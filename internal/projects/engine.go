@@ -205,6 +205,10 @@ type AgentSession struct {
 	// runs the turn with, as a scheduled run's model override does; empty
 	// runs it with the agent's own.
 	Model string
+	// JobTools marks a run whose CLI was handed Aviary's job MCP tools
+	// (#1700), so its prompt tells the agent to read and wait through them.
+	// It is set per launch and never saved.
+	JobTools bool `json:"-"`
 }
 
 // SessionAgentRunner runs a coding agent in a session it can resume.

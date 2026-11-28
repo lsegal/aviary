@@ -30,6 +30,10 @@ A job is named by its issue `number`. `target` is needed only when several proje
 | `project_issue_create` | `aviary project issue create` | |
 | `project_issue_backfill_media` | `aviary project issue backfill-media` | |
 | `project_github_read` | `aviary project github read` | read-only |
+| `project_issue_read` | `aviary project issue read` | read-only |
+| `project_pr_read` | `aviary project pr read` | read-only |
+| `project_pr_checks` | `aviary project pr checks` | read-only |
+| `project_wait_for` | `aviary project wait` | read-only |
 | `project_site_fetch` | `aviary project site fetch` | read-only |
 | `project_task_list` | `aviary project task list` | read-only |
 | `project_task_get` | `aviary project task get` | read-only |
@@ -227,6 +231,19 @@ One `GET` of the GitHub REST API under a watched repository, through `gh` with t
 - `media` is `diff` or `patch` for a commit, comparison or pull request diff, or `raw` for a file's text, which is the default for `contents/` paths.
 
 The result has the `repository` and `path` read, and `data` for a JSON answer or `text` for anything else. A body over 64 KB is cut and `truncated` is set. A log keeps its tail, where failures are.
+
+## Job read and wait tools
+
+Each Code Loop job's agent CLI is handed these tools on a loopback MCP server scoped to that job, registered as `aviary` beside the CLI's own servers, and its prompt says so with a line beginning `Aviary MCP tools: available.` that names the project's delivery mode. The bundled `gh-fix`, `gh-safe-merge`, `gh-discuss` and `gh-create` skills then read and wait through them instead of polling GitHub with `gh`, which spends the REST quota Code Loop needs to read comments. Without the tools, the skills use `gh` as before. claude, codex and any agent whose definition declares an `mcp` block get them. The same tools are on the main MCP server.
+
+A read is one GraphQL query for the thread's state, labels, reviews, head and checks, plus its comments through the project's delivery source (Aviary's browser under browser delivery). Reads are cached for 15 seconds and shared by every job, and a wait reads again every 30 seconds. When a job's run ends, the Code Loop log records how many tool calls it made, how many GraphQL queries and comment reads they cost, and how many were answered from the cache.
+
+All four take `number` and an optional `repository`, which defaults to the job's repository on a job's server and to the only watched repository otherwise.
+
+- `project_issue_read` returns an issue or pull request's `kind`, `state`, `title`, `body`, `labels`, `comments` and, for a pull request, `draft`, `merged`, `mergeable`, `merge_state`, `review_decision`, `head_ref`, `head_sha`, `base_ref`, `reviews` and `checks_state`. Pass the returned `cursor` as `since` to get only newer comments and reviews.
+- `project_pr_read` is the same for a pull request, and refuses an issue.
+- `project_pr_checks` returns the head's `checks`, each with its `name`, `status`, `conclusion` and `url`, and a summary `state` of `none`, `pending`, `failure` or `success`. With `wait`, it blocks until no check is pending or the head moves (`head_moved`), or until `timeout_seconds` (default 600, at most 1500) passes and `timed_out` is set.
+- `project_wait_for` blocks until one of `events` happens: `comment` or `review` (newer than `since`, or than the newest one when `since` is empty), `checks` (the summary changes), `push` (the head moves) or `merge` (the state changes). It returns the `events` that happened, or `timed_out`, and the `thread` as `project_issue_read` returns it.
 
 ## project_site_fetch
 

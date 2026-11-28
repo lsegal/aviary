@@ -360,6 +360,11 @@
 		"skip_turn_media",
 		"text"
 	],
+	"project_issue_read": [
+		"number",
+		"repository",
+		"since"
+	],
 	"project_job_clear": [
 		"number",
 		"target",
@@ -416,6 +421,17 @@
 	"project_job_stop": [
 		"number",
 		"target"
+	],
+	"project_pr_checks": [
+		"number",
+		"repository",
+		"timeout_seconds",
+		"wait"
+	],
+	"project_pr_read": [
+		"number",
+		"repository",
+		"since"
 	],
 	"project_queue_candidates": [
 		"repository",
@@ -520,6 +536,13 @@
 		"mode",
 		"reset_filter",
 		"target"
+	],
+	"project_wait_for": [
+		"events",
+		"number",
+		"repository",
+		"since",
+		"timeout_seconds"
 	],
 	"provider_cli_list": [],
 	"server_restart": [

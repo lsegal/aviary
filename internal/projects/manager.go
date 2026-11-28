@@ -123,6 +123,12 @@ type Manager struct {
 	// aviaryRunner runs in-process agent definitions; see
 	// SetAviaryAgentRunner.
 	aviaryRunner atomic.Pointer[AviaryAgentRunner]
+	// jobToolServer serves each job's MCP read and wait tools; see
+	// SetJobToolServer.
+	jobToolServer atomic.Pointer[JobToolServer]
+	// threads caches the GitHub threads jobs read through those tools, so
+	// concurrent jobs waiting on the same issue share one read.
+	threads threadCache
 	// usageRecorder receives each job run's token use; see
 	// SetUsageRecorder.
 	usageRecorder atomic.Pointer[UsageRecorder]
@@ -967,6 +973,10 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 	if aviary := m.aviaryRunner.Load(); aviary != nil {
 		runner.Aviary = *aviary
 	}
+	if tools := m.jobToolServer.Load(); tools != nil {
+		runner.JobTools = *tools
+	}
+	runner.Delivery = s.Delivery
 	if record := m.usageRecorder.Load(); record != nil {
 		runner.RecordUsage = *record
 	}

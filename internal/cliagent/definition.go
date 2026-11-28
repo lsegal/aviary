@@ -279,23 +279,29 @@ func (s *definitionSession) wiring() (args, env []string, cleanup func(), err er
 // mcpWiring renders the MCP arguments and environment, writing the allow and
 // settings files the definition names and adding their removal to cleanups.
 func (s *definitionSession) mcpWiring(cleanups *[]func()) (args, env []string, err error) {
+	return definitionMCPWiring(s.definition, s.opts.MCPURL, cleanups)
+}
+
+// definitionMCPWiring renders definition's mcp block for url, writing the
+// files it names and adding their removal to cleanups.
+func definitionMCPWiring(definition clidefs.Definition, url string, cleanups *[]func()) (args, env []string, err error) {
 	values := clidefs.MCPValues{
 		Name:     MCPServerName,
-		URL:      s.opts.MCPURL,
+		URL:      url,
 		TokenEnv: mcpTokenEnv,
 		AuthEnv:  mcpAuthEnv,
 		Timeout:  MCPToolTimeout,
 	}
-	if ext, ok := s.definition.MCPAllowFileExtension(); ok {
-		path, remove, err := writeTempFile("aviary-mcp-allow-*"+ext, s.definition.MCPAllowFile(values))
+	if ext, ok := definition.MCPAllowFileExtension(); ok {
+		path, remove, err := writeTempFile("aviary-mcp-allow-*"+ext, definition.MCPAllowFile(values))
 		if err != nil {
 			return nil, nil, fmt.Errorf("writing the MCP allow file: %w", err)
 		}
 		*cleanups = append(*cleanups, remove)
 		values.AllowFile = path
 	}
-	if s.definition.MCPWritesFile() {
-		data, err := s.definition.MCPFile(values)
+	if definition.MCPWritesFile() {
+		data, err := definition.MCPFile(values)
 		if err != nil {
 			return nil, nil, fmt.Errorf("rendering the MCP settings file: %w", err)
 		}
@@ -306,7 +312,7 @@ func (s *definitionSession) mcpWiring(cleanups *[]func()) (args, env []string, e
 		*cleanups = append(*cleanups, remove)
 		values.File = path
 	}
-	return s.definition.MCPArgs(values), s.definition.MCPEnv(values), nil
+	return definition.MCPArgs(values), definition.MCPEnv(values), nil
 }
 
 // systemPromptWiring renders the system prompt arguments and environment,
