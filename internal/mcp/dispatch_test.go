@@ -19,17 +19,22 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 )
 
+// useNoServer makes the server checker report no running server, restoring
+// the previous checker afterwards.
+func useNoServer(t *testing.T) {
+	t.Helper()
+	prevChecker := checkServerRunning
+	t.Cleanup(func() { checkServerRunning = prevChecker })
+	SetServerChecker(func() bool { return false })
+}
+
 // useInProcessDispatch makes Dispatcher resolve to an in-process client
 // backed by deps, restoring the previous server checker and deps afterwards.
 func useInProcessDispatch(t *testing.T, deps *Deps) *Dispatcher {
 	t.Helper()
 	oldDeps, oldDepsSet := globalDeps, depsSet
-	prevChecker := checkServerRunning
-	t.Cleanup(func() {
-		globalDeps, depsSet = oldDeps, oldDepsSet
-		checkServerRunning = prevChecker
-	})
-	SetServerChecker(func() bool { return false })
+	t.Cleanup(func() { globalDeps, depsSet = oldDeps, oldDepsSet })
+	useNoServer(t)
 	SetDeps(deps)
 	return NewDispatcher("https://localhost:16677", "")
 }

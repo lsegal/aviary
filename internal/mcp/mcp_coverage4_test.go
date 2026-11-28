@@ -18,20 +18,11 @@ import (
 // ── session_stop via context session ID ──────────────────────────────────────
 
 func TestSessionStop_ViaContextSessionID(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Create a session and inject its ID into context
 	agentID := "bot"
@@ -235,22 +226,11 @@ func TestAuthGet_Found(t *testing.T) {
 // ── session_messages with actual session data ─────────────────────────────────
 
 func TestSessionMessages_WithData(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
-	SetDeps(&Deps{Agents: mgr})
-
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Create a session and list its messages
 	agentID := "bot"
@@ -266,22 +246,12 @@ func TestSessionMessages_WithData(t *testing.T) {
 }
 
 func TestSessionHistory_ReversePaging(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
-	SetDeps(&Deps{Agents: mgr})
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
-	d := NewDispatcher("https://localhost:16677", "")
 	agentID := "bot"
 	sess, err := agent.NewSessionManager().GetOrCreateNamed(agentID, "main")
 	assert.NoError(t, err)
@@ -336,10 +306,7 @@ func TestSessionHistory_ReversePaging(t *testing.T) {
 // ── server tools: config_validate with provider models ───────────────────────
 
 func TestConfigValidate_WithProviders(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
+	useTempStore(t)
 
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
@@ -347,20 +314,12 @@ func TestConfigValidate_WithProviders(t *testing.T) {
 			Model: "anthropic/claude-3-haiku",
 		}},
 	}
-	err = config.Save("", cfg)
+	err := config.Save("", cfg)
 	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr})
-
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	out, err := d.CallTool(context.Background(), "config_validate", map[string]any{})
 	assert.NoError(t, err)

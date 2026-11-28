@@ -331,9 +331,7 @@ func TestTaskAnalyzeProjectRunsAnalyzerWithClone(t *testing.T) {
 
 func TestTaskAnalyzeToolViaDispatcher(t *testing.T) {
 	stubTaskAnalyzer(t, sampleTaskAnalyses)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useNoServer(t)
 
 	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "task_analyze", map[string]any{
@@ -461,9 +459,7 @@ func TestCompileTaskProviderRunsCLIModelsThroughTheirCLI(t *testing.T) {
 
 func TestTaskAnalyzeLogsFailures(t *testing.T) {
 	stubTaskAnalyzer(t, sampleTaskAnalyses)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useNoServer(t)
 	var buf bytes.Buffer
 	prevLog := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))

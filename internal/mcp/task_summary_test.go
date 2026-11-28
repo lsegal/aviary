@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -13,19 +12,13 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/scheduler"
-	"github.com/lsegal/aviary/internal/store"
 )
 
 // setupSummaryTest saves cfg as the config in a fresh base dir, turns summary
 // generation on and replaces the generator with gen.
 func setupSummaryTest(t *testing.T, cfg *config.Config, gen func(context.Context, string, string) (string, error)) {
 	t.Helper()
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(filepath.Join(base, "aviary"))
-	t.Cleanup(func() { store.SetDataDir("") })
-	t.Setenv("AVIARY_CONFIG_BASE_DIR", filepath.Join(base, "aviary"))
-	require.NoError(t, store.EnsureDirs())
+	useTempStore(t)
 	require.NoError(t, config.Save("", cfg))
 
 	old := GetDeps()

@@ -114,14 +114,7 @@ func TestDispatcherResolve_ServerRunningTokenLoadError(t *testing.T) {
 }
 
 func TestDispatcherCallTool_PingAndToolError(t *testing.T) {
-	d := NewDispatcher("https://localhost:16677", "")
-	oldDeps := GetDeps()
-	SetDeps(&Deps{})
-	t.Cleanup(func() { SetDeps(oldDeps) })
-
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	d := useInProcessDispatch(t, &Deps{})
 
 	out, err := d.CallTool(context.Background(), "ping", map[string]any{})
 	assert.NoError(t, err)
@@ -264,15 +257,7 @@ func toolCallContains(t *testing.T, d *Dispatcher, tool string, args map[string]
 }
 
 func TestBrowserTools_NilDeps(t *testing.T) {
-	old := GetDeps()
-	SetDeps(&Deps{Browser: nil})
-	t.Cleanup(func() { SetDeps(old) })
-
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Browser: nil})
 
 	tests := []struct {
 		tool string
@@ -386,12 +371,6 @@ func TestAgentRun_RejectsSessionIDAgentMismatch(t *testing.T) {
 	t.Cleanup(func() { store.SetDataDir("") })
 	require.NoError(t, store.EnsureDirs())
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{
@@ -399,7 +378,7 @@ func TestAgentRun_RejectsSessionIDAgentMismatch(t *testing.T) {
 			{Name: "other", Model: "stub"},
 		},
 	})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	sess, err := agent.NewSessionManager().CreateWithName("assistant", "signal:+15551234567")
 	require.NoError(t, err)
@@ -474,18 +453,9 @@ func TestSessionList_IsProcessing(t *testing.T) {
 }
 
 func TestBrowserTools_WithManager(t *testing.T) {
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	// Use a real Manager with no Chrome running to verify routing through the dep.
 	mgr := browser.NewManager("", 0, t.TempDir(), false)
-	SetDeps(&Deps{Browser: mgr})
-
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Browser: mgr})
 
 	// Click without tab_id is rejected by the SDK schema validator before reaching
 	// the handler; the error contains "tab_id" (the missing property name).
@@ -534,14 +504,9 @@ func TestParseDuration(t *testing.T) {
 
 func setupMCPDispatcher(t *testing.T) *Dispatcher {
 	t.Helper()
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 	return NewDispatcher("https://localhost:16677", "")
 }
 
@@ -992,12 +957,7 @@ func TestChannelSendFile_PersistsMediaForWebSession(t *testing.T) {
 	err := store.EnsureDirs()
 	assert.NoError(t, err)
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{})
+	useInProcessDispatch(t, &Deps{})
 
 	agentID := "bot"
 	sess, err := agent.NewSessionManager().GetOrCreateNamed(agentID, "main")
@@ -1047,24 +1007,14 @@ func TestChannelSendFile_PersistsMediaForWebSession(t *testing.T) {
 // temp dir, then wires them into the global Deps.
 func setupMCPWithAuth(t *testing.T) (*Dispatcher, string) {
 	t.Helper()
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	base := useTempStore(t)
 
 	authPath := base + "/aviary/auth/credentials.json"
 	authStore, err := auth.NewFileStore(authPath)
 	assert.NoError(t, err)
 
 	mgr := agent.NewManager(nil)
-	SetDeps(&Deps{Agents: mgr, Auth: authStore})
+	useInProcessDispatch(t, &Deps{Agents: mgr, Auth: authStore})
 	return NewDispatcher("https://localhost:16677", ""), base
 }
 
@@ -1131,17 +1081,9 @@ func TestSlackChannelsListTool(t *testing.T) {
 }
 
 func TestUsageQueryTool(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
+	useTempStore(t)
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{Agents: agent.NewManager(nil)})
+	useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
 
 	// Write a usage record within the last 30 days.
 	rec := domain.UsageRecord{
@@ -1153,7 +1095,7 @@ func TestUsageQueryTool(t *testing.T) {
 		OutputTokens: 50,
 	}
 	usagePath := store.UsagePath()
-	err = store.AppendJSONL(usagePath, rec)
+	err := store.AppendJSONL(usagePath, rec)
 	assert.NoError(t, err)
 
 	d := NewDispatcher("https://localhost:16677", "")
@@ -1165,17 +1107,11 @@ func TestUsageQueryTool(t *testing.T) {
 }
 
 func TestUsageQueryTool_DateFilter(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
+	useTempStore(t)
 
 	old := GetDeps()
 	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{Agents: agent.NewManager(nil)})
+	useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
 
 	now := time.Now()
 
@@ -1213,11 +1149,8 @@ func TestUsageQueryTool_DateFilter(t *testing.T) {
 }
 
 func TestListToolsAndCallToolText(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-	err = config.Save("", &config.Config{
+	useTempStore(t)
+	err := config.Save("", &config.Config{
 		Skills: map[string]config.SkillConfig{
 			"gogcli":   {Enabled: true},
 			"himalaya": {Enabled: true},
@@ -1322,10 +1255,7 @@ func TestTaskScheduleToolExposesStrictInputSchema(t *testing.T) {
 }
 
 func TestConfigSaveDoesNotSyncLiveSkillTools(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	require.NoError(t, err)
+	useTempStore(t)
 	require.NoError(t, config.Save("", &config.Config{}))
 
 	oldDeps := GetDeps()
@@ -1621,21 +1551,13 @@ func TestStartProviderPingIfStale(t *testing.T) {
 }
 
 func TestAgentFileWriteTool(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	require.NoError(t, store.EnsureDirs())
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
 	})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "main")
 	require.NoError(t, err)
@@ -1669,15 +1591,7 @@ func TestAgentFileWriteTool(t *testing.T) {
 
 func setupMCPWithFilesystemAgent(t *testing.T, allowedPaths []string) (*Dispatcher, context.Context, string) {
 	t.Helper()
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	require.NoError(t, store.EnsureDirs())
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{
@@ -1689,7 +1603,7 @@ func setupMCPWithFilesystemAgent(t *testing.T, allowedPaths []string) (*Dispatch
 			},
 		}},
 	})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "main")
 	require.NoError(t, err)
@@ -1704,12 +1618,6 @@ func setupMCPWithExecAgent(t *testing.T, execPerms *config.ExecPermissionsConfig
 	t.Cleanup(func() { store.SetDataDir("") })
 	require.NoError(t, store.EnsureDirs())
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{{
@@ -1720,7 +1628,7 @@ func setupMCPWithExecAgent(t *testing.T, execPerms *config.ExecPermissionsConfig
 			},
 		}},
 	})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "main")
 	require.NoError(t, err)
@@ -2028,19 +1936,12 @@ func TestJobQueryTool(t *testing.T) {
 }
 
 func TestAgentListWithAgents(t *testing.T) {
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{
 		{Name: "alpha", Model: "x"},
 		{Name: "beta", Model: "y"},
 	}})
-	SetDeps(&Deps{Agents: mgr})
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	out, err := d.CallTool(context.Background(), "agent_list", map[string]any{})
 	assert.NoError(t, err)
@@ -2058,44 +1959,21 @@ func TestServerStatusTool(t *testing.T) {
 }
 
 func TestWebSearchTool_NoBrowserNoAuth(t *testing.T) {
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	// No browser, no auth → MCP error result about no search backend.
-	SetDeps(&Deps{Browser: nil})
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Browser: nil})
 
 	toolCallContains(t, d, "web_search", map[string]any{"query": "test"}, "no search backend")
 }
 
 func TestWebSearchTool_EmptyQuery(t *testing.T) {
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	SetDeps(&Deps{Browser: nil})
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Browser: nil})
 
 	// The tool returns an MCP error result (not a Go error) for empty query.
 	toolCallContains(t, d, "web_search", map[string]any{"query": ""}, "query is required")
 }
 
 func TestWebSearchTool_WithBraveAuth(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	base := useTempStore(t)
 
 	// Set up auth store with brave api key.
 	authPath := base + "/aviary/auth/credentials.json"
@@ -2111,7 +1989,7 @@ func TestWebSearchTool_WithBraveAuth(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	SetDeps(&Deps{Auth: as, Browser: nil})
+	useInProcessDispatch(t, &Deps{Auth: as, Browser: nil})
 
 	// Mock Brave search endpoint.
 	mockPayload := map[string]any{
@@ -2146,16 +2024,7 @@ func TestWebSearchTool_WithBraveAuth(t *testing.T) {
 }
 
 func TestWebSearchTool_DoesNotImplicitlyUseBraveCredential(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	base := useTempStore(t)
 
 	authPath := base + "/aviary/auth/credentials.json"
 	as, err := auth.NewFileStore(authPath)
@@ -2163,9 +2032,8 @@ func TestWebSearchTool_DoesNotImplicitlyUseBraveCredential(t *testing.T) {
 	err = as.Set("brave_api_key", "test-brave-key")
 	assert.NoError(t, err)
 
-	SetDeps(&Deps{Auth: as, Browser: nil})
+	d := useInProcessDispatch(t, &Deps{Auth: as, Browser: nil})
 
-	d := NewDispatcher("https://localhost:16677", "")
 	toolCallContains(t, d, "web_search", map[string]any{"query": "test"}, "no search backend")
 }
 
@@ -2369,20 +2237,11 @@ func TestRunHimalayaCLI_MockBinary(t *testing.T) {
 }
 
 func TestSessionSendTool_DeliversToRegisteredTargets(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	require.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "main")
 	require.NoError(t, err)
@@ -2404,13 +2263,10 @@ func TestSessionSendTool_DeliversToRegisteredTargets(t *testing.T) {
 }
 
 func TestLoadSessionByID_UsesAgentHintForShortSessionID(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	require.NoError(t, err)
+	useTempStore(t)
 
 	shortSessionID := "signal:+15551234567"
-	_, err = agent.NewSessionManager().GetOrCreateNamed("Coder", shortSessionID)
+	_, err := agent.NewSessionManager().GetOrCreateNamed("Coder", shortSessionID)
 	require.NoError(t, err)
 	lobbySess, err := agent.NewSessionManager().GetOrCreateNamed("Lobby", shortSessionID)
 	require.NoError(t, err)
@@ -2422,26 +2278,17 @@ func TestLoadSessionByID_UsesAgentHintForShortSessionID(t *testing.T) {
 }
 
 func TestSessionSendTool_RequiresAgent(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	require.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{
 		{Name: "Coder", Model: "test/x"},
 		{Name: "Lobby", Model: "test/x"},
 	}})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	shortSessionID := "signal:+15551234567"
-	_, err = agent.NewSessionManager().GetOrCreateNamed("Coder", shortSessionID)
+	_, err := agent.NewSessionManager().GetOrCreateNamed("Coder", shortSessionID)
 	require.NoError(t, err)
 	_, err = agent.NewSessionManager().GetOrCreateNamed("Lobby", shortSessionID)
 	require.NoError(t, err)
@@ -2568,16 +2415,7 @@ func TestTaskScheduleUnnamedRecurringTaskReusesMatchingGeneratedTask(t *testing.
 }
 
 func TestAgentRunScript_UsesCurrentAgentContextForToolCalls(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	require.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
@@ -2587,14 +2425,13 @@ func TestAgentRunScript_UsesCurrentAgentContextForToolCalls(t *testing.T) {
 			},
 		}},
 	}
-	err = config.Save("", cfg)
+	err := config.Save("", cfg)
 	require.NoError(t, err)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr})
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
-	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "agent_run_script", map[string]any{
 		"agent":  "bot",
 		"script": "local sessions = tool.session_list({})\nprint(#sessions > 0)\n",
@@ -2604,16 +2441,7 @@ func TestAgentRunScript_UsesCurrentAgentContextForToolCalls(t *testing.T) {
 }
 
 func TestAgentRunScript_RespectsDisabledToolPermissions(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	require.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
@@ -2624,14 +2452,13 @@ func TestAgentRunScript_RespectsDisabledToolPermissions(t *testing.T) {
 			},
 		}},
 	}
-	err = config.Save("", cfg)
+	err := config.Save("", cfg)
 	require.NoError(t, err)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr})
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
-	d := NewDispatcher("https://localhost:16677", "")
 	_, err = d.CallTool(context.Background(), "agent_run_script", map[string]any{
 		"agent":  "bot",
 		"script": "tool.session_list({})\n",
@@ -2641,45 +2468,26 @@ func TestAgentRunScript_RespectsDisabledToolPermissions(t *testing.T) {
 }
 
 func TestAgentStop_NotFound(t *testing.T) {
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	mgr := agent.NewManager(nil)
-	SetDeps(&Deps{Agents: mgr})
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// agent_stop returns an MCP error result for a nonexistent agent.
 	toolCallContains(t, d, "agent_stop", map[string]any{"name": "nonexistent"}, "not found")
 }
 
 func TestAgentFileWriteTool_NoSession(t *testing.T) {
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useNoServer(t)
 
 	d := NewDispatcher("https://localhost:16677", "")
 	toolCallContains(t, d, "agent_file_write", map[string]any{"file": "test.md", "content": "x"}, "session context")
 }
 
 func TestAgentRulesGetSet_WithTempDir(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "x"}}})
-	SetDeps(&Deps{Agents: mgr})
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// agent_rules_set writes a rules file.
 	out, err := d.CallTool(context.Background(), "agent_rules_set", map[string]any{"agent": "bot", "content": "be helpful"})
@@ -2694,13 +2502,10 @@ func TestAgentRulesGetSet_WithTempDir(t *testing.T) {
 }
 
 func TestAgentFileCRUD_WithTempDir(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
+	useTempStore(t)
 
 	agentDir := store.AgentDir("bot")
-	err = os.MkdirAll(filepath.Join(agentDir, "notes"), 0o700)
+	err := os.MkdirAll(filepath.Join(agentDir, "notes"), 0o700)
 	assert.NoError(t, err)
 	assert.NoError(t, os.WriteFile(filepath.Join(agentDir, "IDENTITY.md"), []byte("identity"), 0o600))
 	assert.NoError(t, os.WriteFile(filepath.Join(agentDir, "notes", "USER.md"), []byte("user"), 0o600))
@@ -2709,17 +2514,13 @@ func TestAgentFileCRUD_WithTempDir(t *testing.T) {
 	assert.NoError(t, os.WriteFile(filepath.Join(agentDir, "AGENTS.md"), []byte("agents"), 0o600))
 	assert.NoError(t, os.WriteFile(filepath.Join(agentDir, "state.json"), []byte(`{"ok":true}`), 0o600))
 
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
 	})
 	old := GetDeps()
 	t.Cleanup(func() { SetDeps(old) })
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "main")
 	require.NoError(t, err)
@@ -2793,23 +2594,11 @@ func TestAgentFileCRUD_WithTempDir(t *testing.T) {
 }
 
 func TestAgentAdd_CopiesTemplate(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(filepath.Join(base, "aviary"))
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	SetDeps(&Deps{Agents: mgr})
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
-	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "agent_add", map[string]any{"name": "bot", "model": "test/x"})
 	assert.NoError(t, err)
 	assert.Contains(t, out, "added")
@@ -2825,21 +2614,10 @@ func TestAgentAdd_CopiesTemplate(t *testing.T) {
 }
 
 func TestConfigSave_AddAgentCopiesTemplate(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(filepath.Join(base, "aviary"))
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	assert.NoError(t, config.Save("", &config.Config{}))
 
@@ -2856,21 +2634,10 @@ func TestConfigSave_AddAgentCopiesTemplate(t *testing.T) {
 }
 
 func TestConfigSave_RenamesAgentDirWhenNameChanges(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(filepath.Join(base, "aviary"))
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	oldDir := store.AgentDir("bot")
 	assert.NoError(t, os.MkdirAll(oldDir, 0o700))

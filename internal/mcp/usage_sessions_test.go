@@ -22,12 +22,7 @@ func setupUsageTools(t *testing.T) *Dispatcher {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	require.NoError(t, store.EnsureDirs())
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{Agents: agent.NewManager(nil)})
+	useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
 	return NewDispatcher("https://localhost:16677", "")
 }
 

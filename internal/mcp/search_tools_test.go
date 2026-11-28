@@ -116,15 +116,8 @@ func TestWebSearchBrowser_UsesDepsBrowser(t *testing.T) {
 // fallback browser.
 func setupWebSearch(t *testing.T, braveRef, braveKey string, br searchBrowser) *Dispatcher {
 	t.Helper()
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	require.NoError(t, store.EnsureDirs())
+	base := useTempStore(t)
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
 	prevBrowser := webSearchBrowser
 	t.Cleanup(func() { webSearchBrowser = prevBrowser })
 	webSearchBrowser = func() searchBrowser { return br }
@@ -137,7 +130,7 @@ func setupWebSearch(t *testing.T, braveRef, braveKey string, br searchBrowser) *
 	require.NoError(t, config.Save("", &config.Config{
 		Search: config.SearchConfig{Web: config.WebSearchConfig{BraveAPIKey: braveRef}},
 	}))
-	SetDeps(&Deps{Auth: as})
+	useInProcessDispatch(t, &Deps{Auth: as})
 	return NewDispatcher("https://localhost:16677", "")
 }
 
