@@ -10,6 +10,16 @@ export function mockAviary(extra: ToolFixtures = {}) {
 	setAuthToken();
 	mockMCP({
 		agent_list: [{ id: "Aviary", name: "Aviary", model: "x/y", state: "idle" }],
+		// The Skills page's status, with no CLI found (#1636): unanswered, the
+		// page reads the empty default as a status and fails after the test.
+		coding_skills_list: {
+			version: "1.0.0",
+			source: "bundled",
+			release: true,
+			clis: [],
+			skills: [],
+			outdated: 0,
+		},
 		config_get: {
 			agents: [
 				{
