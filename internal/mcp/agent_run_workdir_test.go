@@ -83,11 +83,6 @@ func setupScriptedAgent(t *testing.T) (*Dispatcher, *scriptedToolModel) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	require.NoError(t, store.EnsureDirs())
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
 	agent.SetToolClientFactory(NewAgentToolClient)
 	t.Cleanup(func() { agent.SetToolClientFactory(nil) })
 
@@ -107,7 +102,7 @@ func setupScriptedAgent(t *testing.T) (*Dispatcher, *scriptedToolModel) {
 		// the static allowedPaths.
 		Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull},
 	}}})
-	SetDeps(&Deps{Agents: mgr})
+	useInProcessDispatch(t, &Deps{Agents: mgr})
 	return NewDispatcher("https://localhost:16677", ""), model
 }
 

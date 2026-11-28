@@ -30,12 +30,7 @@ func corruptConfigDispatcher(t *testing.T, deps *Deps) *Dispatcher {
 	assert.NoError(t, os.MkdirAll(configDir, 0o700))
 	assert.NoError(t, os.WriteFile(filepath.Join(configDir, "aviary.yaml"), []byte("{ bad: yaml: ["), 0o600))
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(deps)
+	useInProcessDispatch(t, deps)
 
 	return NewDispatcher("https://localhost:16677", "")
 }
@@ -165,14 +160,7 @@ func TestAgentRulesSet_Success(t *testing.T) {
 	err := store.EnsureDirs()
 	assert.NoError(t, err)
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{})
-
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{})
 
 	// Valid set
 	out, err := d.CallTool(context.Background(), "agent_rules_set", map[string]any{

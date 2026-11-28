@@ -44,16 +44,10 @@ func setupProjects(t *testing.T) (*Dispatcher, *projects.Manager) {
 	require.NoError(t, store.EnsureDirs())
 	require.NoError(t, config.Save("", &config.Config{}))
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	m, err := projects.NewManager(filepath.Join(base, "projects"))
 	require.NoError(t, err)
 	m.SetEngineEnabled(false)
-	SetDeps(&Deps{Projects: m})
+	useInProcessDispatch(t, &Deps{Projects: m})
 	return NewDispatcher("https://localhost:16677", ""), m
 }
 
@@ -67,13 +61,7 @@ func callJSON(t *testing.T, d *Dispatcher, tool string, args map[string]any) map
 }
 
 func TestProjectTools_NilDeps(t *testing.T) {
-	old := GetDeps()
-	SetDeps(&Deps{})
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{})
 	job := map[string]any{"number": 1}
 	args := map[string]map[string]any{
 		"project_job_get": job, "project_job_explain": job, "project_job_retry": job,

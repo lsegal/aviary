@@ -126,12 +126,20 @@ func (e Env) getenv(key string) string {
 }
 
 func (e Env) detected(binary string) bool {
+	return e.binaryPath(binary) != ""
+}
+
+// binaryPath is where binary resolves on PATH, or "" when it is not there.
+func (e Env) binaryPath(binary string) string {
 	lookPath := e.LookPath
 	if lookPath == nil {
 		lookPath = exec.LookPath
 	}
-	_, err := lookPath(binary)
-	return err == nil
+	resolved, err := lookPath(binary)
+	if err != nil {
+		return ""
+	}
+	return resolved
 }
 
 // canonicalDir is where `npx skills add --global` keeps the copy every
@@ -140,27 +148,27 @@ func (e Env) canonicalDir() string {
 	return filepath.Join(e.home(), ".agents", "skills")
 }
 
-// SkillsDir is the global skills directory skills.sh installs target into.
-// Targets that read .agents/skills share the canonical directory; the others
-// get a link to it in their own home.
+func (e Env) configHome() string {
+	if dir := e.getenv("XDG_CONFIG_HOME"); dir != "" {
+		return dir
+	}
+	return filepath.Join(e.home(), ".config")
+}
+
+// SkillsDir is the global skills directory `npx skills add --global` installs
+// target into, per skills.sh's agent table. Targets that read .agents/skills
+// globally (codex, cline, gemini-cli, opencode and the rest) share the
+// canonical directory; the others get a link to it in their own home.
 func (e Env) SkillsDir(target string) string {
 	home := e.home()
-	configHome := e.getenv("XDG_CONFIG_HOME")
-	if configHome == "" {
-		configHome = filepath.Join(home, ".config")
-	}
 	switch target {
 	case "claude-code":
 		if dir := strings.TrimSpace(e.getenv("CLAUDE_CONFIG_DIR")); dir != "" {
 			return filepath.Join(dir, "skills")
 		}
 		return filepath.Join(home, ".claude", "skills")
-	case "gemini-cli":
-		return filepath.Join(home, ".gemini", "skills")
 	case "antigravity-cli":
-		return filepath.Join(home, ".gemini", "antigravity-cli", "skills")
-	case "opencode":
-		return filepath.Join(configHome, "opencode", "skills")
+		return filepath.Join(home, ".gemini", "config", "skills")
 	default:
 		return e.canonicalDir()
 	}
@@ -177,10 +185,27 @@ func (e Env) SkillsDirs(target string) []string {
 		dirs = append(dirs, filepath.Join(home, ".codex", "skills"))
 	case "cline":
 		dirs = append(dirs, filepath.Join(home, ".cline", "skills"))
+	case "gemini-cli":
+		dirs = append(dirs, filepath.Join(home, ".gemini", "skills"))
+	case "antigravity-cli":
+		dirs = append(dirs, filepath.Join(home, ".gemini", "antigravity-cli", "skills"))
 	case "opencode":
-		dirs = append(dirs, filepath.Join(filepath.Dir(dirs[0]), "skill"))
+		dirs = append(dirs,
+			filepath.Join(e.configHome(), "opencode", "skills"),
+			filepath.Join(e.configHome(), "opencode", "skill"))
 	}
 	return dirs
+}
+
+// findSkill is the first of target's skills directories that holds skill
+// name, or "" when none does.
+func (e Env) findSkill(target, name string) string {
+	for _, dir := range e.SkillsDirs(target) {
+		if _, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); err == nil {
+			return filepath.Join(dir, name)
+		}
+	}
+	return ""
 }
 
 // lockPath is skills.sh's record of where each global skill came from.
@@ -259,6 +284,11 @@ type Manager struct {
 	Run func(ctx context.Context, args ...string) error
 
 	mu sync.Mutex
+	// unverified holds the copies an install reported done but that were
+	// not detected afterwards, keyed by unverifiedKey. Sync does not retry
+	// them until the key changes, so a target skills.sh skips or installs
+	// elsewhere is not reinstalled on every check.
+	unverified map[string]bool
 }
 
 var (
@@ -358,9 +388,9 @@ func (m *Manager) StaleNote(cli CLI) string {
 }
 
 func (m *Manager) install(name string, cli CLI, lock map[string]lockEntry, version string) Install {
-	dir := filepath.Join(m.Env.SkillsDir(cli.Target), name)
 	install := Install{CLI: cli.ID}
-	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil {
+	dir := m.Env.findSkill(cli.Target, name)
+	if dir == "" {
 		return install
 	}
 	install.Installed = true
@@ -422,11 +452,24 @@ type Request struct {
 	Missing bool `json:"missing,omitempty"`
 	// Outdated reinstalls copies that differ from the bundled skills.
 	Outdated bool `json:"outdated,omitempty"`
+	// SkipUnverified skips copies an earlier install could not verify, as
+	// long as the Aviary version, the CLI binary and its skills directory
+	// are unchanged. The automatic Sync sets it; an explicit install retries.
+	SkipUnverified bool `json:"-"`
 }
 
 // Result names the copies an Install call installed, as "skill/cli".
 type Result struct {
 	Installed []string `json:"installed"`
+	// Unverified names the copies skills.sh reported installed but that are
+	// still missing or outdated where the CLI reads skills.
+	Unverified []string `json:"unverified,omitempty"`
+}
+
+// unverifiedKey identifies one copy's install attempt by everything that,
+// once changed, makes a retry worthwhile.
+func (m *Manager) unverifiedKey(skill string, cli CLI, version string) string {
+	return strings.Join([]string{skill, cli.ID, version, m.Env.binaryPath(cli.Binary), m.Env.SkillsDir(cli.Target)}, "\x00")
 }
 
 // Install installs every selected copy that is missing or outdated, as the
@@ -443,9 +486,9 @@ func (m *Manager) Install(ctx context.Context, req Request) (Result, error) {
 	if req.CLI != "" && !hasCLI(status.CLIs, req.CLI) {
 		return result, fmt.Errorf("CLI provider %q is not installed", req.CLI)
 	}
-	targets := map[string]string{}
+	clis := map[string]CLI{}
 	for _, cli := range status.CLIs {
-		targets[cli.ID] = cli.Target
+		clis[cli.ID] = cli
 	}
 
 	var source func(string) string
@@ -459,7 +502,8 @@ func (m *Manager) Install(ctx context.Context, req Request) (Result, error) {
 		if req.Skill != "" && skill.Name != req.Skill {
 			continue
 		}
-		var agents, names []string
+		var agents []string
+		var selected []CLI
 		for _, install := range skill.Installs {
 			if req.CLI != "" && install.CLI != req.CLI {
 				continue
@@ -467,8 +511,12 @@ func (m *Manager) Install(ctx context.Context, req Request) (Result, error) {
 			if install.Current || (!install.Installed && !req.Missing) || (install.Installed && !req.Outdated) {
 				continue
 			}
-			agents = appendUnique(agents, targets[install.CLI])
-			names = append(names, skill.Name+"/"+install.CLI)
+			cli := clis[install.CLI]
+			if req.SkipUnverified && m.unverified[m.unverifiedKey(skill.Name, cli, status.Version)] {
+				continue
+			}
+			agents = appendUnique(agents, cli.Target)
+			selected = append(selected, cli)
 		}
 		if len(agents) == 0 {
 			continue
@@ -489,9 +537,47 @@ func (m *Manager) Install(ctx context.Context, req Request) (Result, error) {
 		if err != nil {
 			return result, fmt.Errorf("install %s: %w", skill.Name, err)
 		}
-		result.Installed = append(result.Installed, names...)
+		m.verify(skill.Name, selected, status.Version, &result)
 	}
 	return result, nil
+}
+
+// verify checks that each CLI in clis now has the current copy of skill,
+// since skills.sh exits successfully even when it installs a target's copy
+// somewhere the CLI does not read, or skips the target. A copy that is
+// detected is reported installed; one that is not is warned about once and
+// remembered, so Sync does not reinstall it on every check.
+func (m *Manager) verify(skill string, clis []CLI, version string, result *Result) {
+	lock := m.Env.readLock()
+	for _, cli := range clis {
+		name := skill + "/" + cli.ID
+		key := m.unverifiedKey(skill, cli, version)
+		if m.install(skill, cli, lock, version).Current {
+			delete(m.unverified, key)
+			result.Installed = append(result.Installed, name)
+			continue
+		}
+		result.Unverified = append(result.Unverified, name)
+		if m.unverified[key] {
+			continue
+		}
+		if m.unverified == nil {
+			m.unverified = map[string]bool{}
+		}
+		m.unverified[key] = true
+		actual := m.Env.findSkill(cli.Target, skill)
+		if actual == "" {
+			actual = "not found"
+			if _, err := os.Stat(filepath.Join(m.Env.canonicalDir(), skill, "SKILL.md")); err == nil {
+				actual = "not found; skills.sh copy at " + filepath.Join(m.Env.canonicalDir(), skill)
+			}
+		} else {
+			actual += " (outdated)"
+		}
+		slog.Warn("coding skills: install did not produce a detectable copy; not retrying until Aviary, the CLI or its path changes",
+			"skill", skill, "cli", cli.ID, "target", cli.Target,
+			"expected", filepath.Join(m.Env.SkillsDir(cli.Target), skill), "actual", actual)
+	}
 }
 
 // UpdateTo reinstalls every installed copy of the skills from release
@@ -589,8 +675,9 @@ func (m *Manager) Sync(ctx context.Context, cfg *config.Config) {
 		return
 	}
 	req := Request{
-		Missing:  config.EffectiveCodingSkillsInstallNewCLIs(cfg),
-		Outdated: config.EffectiveCodingSkillsAutoUpdate(cfg),
+		Missing:        config.EffectiveCodingSkillsInstallNewCLIs(cfg),
+		Outdated:       config.EffectiveCodingSkillsAutoUpdate(cfg),
+		SkipUnverified: true,
 	}
 	if !req.Missing && !req.Outdated {
 		return
