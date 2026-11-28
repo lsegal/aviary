@@ -30,7 +30,6 @@ import (
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/saferestart"
-	"github.com/lsegal/aviary/internal/scheduler"
 	"github.com/lsegal/aviary/internal/store"
 	"github.com/lsegal/aviary/internal/update"
 )
@@ -575,39 +574,13 @@ func TestServerTools(t *testing.T) {
 }
 
 func TestTaskScheduleRecurringCreatesConfiguredTask(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(filepath.Join(base, "aviary"))
-	t.Cleanup(func() { store.SetDataDir("") })
-	t.Setenv("AVIARY_CONFIG_BASE_DIR", filepath.Join(base, "aviary"))
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	// task_schedule precompiles a recurring prompt task in the background.
-	t.Cleanup(backgroundCompiles.Wait)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
 			Model: "test/x",
 		}},
 	}
-	err = config.Save("", cfg)
-	assert.NoError(t, err)
-
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	s.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
@@ -636,39 +609,13 @@ func TestTaskScheduleRecurringCreatesConfiguredTask(t *testing.T) {
 }
 
 func TestTaskScheduleRecurringAcceptsStandardCron(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(filepath.Join(base, "aviary"))
-	t.Cleanup(func() { store.SetDataDir("") })
-	t.Setenv("AVIARY_CONFIG_BASE_DIR", filepath.Join(base, "aviary"))
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	// task_schedule precompiles a recurring prompt task in the background.
-	t.Cleanup(backgroundCompiles.Wait)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
 			Model: "test/x",
 		}},
 	}
-	err = config.Save("", cfg)
-	assert.NoError(t, err)
-
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	s.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
@@ -688,17 +635,6 @@ func TestTaskScheduleRecurringAcceptsStandardCron(t *testing.T) {
 }
 
 func TestTaskListReturnsConfiguredTasks(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
@@ -710,14 +646,7 @@ func TestTaskListReturnsConfiguredTasks(t *testing.T) {
 			}},
 		}},
 	}
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	s.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	out, err := NewDispatcher("https://localhost:16677", "").CallTool(context.Background(), "task_list", map[string]any{})
 	assert.NoError(t, err)
@@ -883,36 +812,13 @@ func TestTaskSchedule_PrecompileDisabledSkipsCompilation(t *testing.T) {
 }
 
 func TestTaskSchedule_RejectsLegacyStructuredTaskPayload(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	// task_schedule precompiles a recurring prompt task in the background.
-	t.Cleanup(backgroundCompiles.Wait)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
 			Model: "test/x",
 		}},
 	}
-	err = config.Save("", cfg)
-	assert.NoError(t, err)
-
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	s.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
@@ -947,33 +853,16 @@ func TestTaskSchedule_RejectsLegacyStructuredTaskPayload(t *testing.T) {
 }
 
 func TestJobRunNowForceStartsPendingJob(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
 			Model: "test/x",
 		}},
 	}
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
+	s := setupSchedulerDeps(t, cfg)
 
-	t.Cleanup(s.Stop)
 	job, err := s.Queue().EnqueueAt("bot/daily", "bot", "send hi", "", 1, time.Now().Add(1*time.Hour), "", "")
 	assert.NoError(t, err)
-
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
 
 	out, err := NewDispatcher("https://localhost:16677", "").CallTool(context.Background(), "job_run_now", map[string]any{"id": job.ID})
 	assert.NoError(t, err)
@@ -983,32 +872,13 @@ func TestJobRunNowForceStartsPendingJob(t *testing.T) {
 }
 
 func TestTaskScheduleRejectsMixedRecurringAndDelayArgs(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	// task_schedule precompiles a recurring prompt task in the background.
-	t.Cleanup(backgroundCompiles.Wait)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
 			Model: "test/x",
 		}},
 	}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
@@ -1029,37 +899,16 @@ func TestTaskScheduleRejectsMixedRecurringAndDelayArgs(t *testing.T) {
 }
 
 func TestTaskSchedule_OneShotUsesBareNamedTaskID(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	// task_schedule precompiles a recurring prompt task in the background.
-	t.Cleanup(backgroundCompiles.Wait)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "Lobby",
 			Model: "test/x",
 		}},
 	}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
-	_, err = d.CallTool(context.Background(), "task_schedule", map[string]any{
+	_, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
 		"agent":   "Lobby",
 		"name":    "subscript-uptime-check",
 		"content": "check subscript uptime",
@@ -1075,37 +924,16 @@ func TestTaskSchedule_OneShotUsesBareNamedTaskID(t *testing.T) {
 }
 
 func TestTaskSchedule_OneShotGeneratedTaskIDIsNotAgentPrefixed(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	// task_schedule precompiles a recurring prompt task in the background.
-	t.Cleanup(backgroundCompiles.Wait)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "Lobby",
 			Model: "test/x",
 		}},
 	}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
-	_, err = d.CallTool(context.Background(), "task_schedule", map[string]any{
+	_, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
 		"agent":   "Lobby",
 		"content": "check subscript uptime",
 		"in":      "10m",
@@ -1120,18 +948,6 @@ func TestTaskSchedule_OneShotGeneratedTaskIDIsNotAgentPrefixed(t *testing.T) {
 }
 
 func TestTaskRunTool(t *testing.T) {
-	store.SetDataDir(t.TempDir())
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
@@ -1139,13 +955,7 @@ func TestTaskRunTool(t *testing.T) {
 			Tasks: []config.TaskConfig{{Name: "daily", Prompt: "run now", Schedule: "0 9 * * *"}},
 		}},
 	}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	s.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	out, err := NewDispatcher("https://localhost:16677", "").CallTool(context.Background(), "task_run", map[string]any{"name": "bot/daily"})
 	assert.NoError(t, err)
@@ -1154,18 +964,6 @@ func TestTaskRunTool(t *testing.T) {
 }
 
 func TestTaskStopTool(t *testing.T) {
-	store.SetDataDir(t.TempDir())
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
@@ -1173,13 +971,7 @@ func TestTaskStopTool(t *testing.T) {
 			Tasks: []config.TaskConfig{{Name: "daily", Prompt: "run now"}},
 		}},
 	}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	s.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	job, err := s.Queue().Enqueue("bot/daily", "bot", "run now", "", 1, "", "")
 	assert.NoError(t, err)
@@ -2185,18 +1977,6 @@ func TestCommandEnvHelperProcess(_ *testing.T) {
 }
 
 func TestJobQueryTool(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
@@ -2204,13 +1984,7 @@ func TestJobQueryTool(t *testing.T) {
 			Tasks: []config.TaskConfig{{Name: "daily", Prompt: "run now", Schedule: "0 9 * * *"}},
 		}},
 	}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	s.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 

@@ -12,7 +12,6 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
-	"github.com/lsegal/aviary/internal/scheduler"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -53,27 +52,8 @@ func TestSessionStop_ViaContextSessionID(t *testing.T) {
 // ── job_query date filter exclusion paths ────────────────────────────────────
 
 func TestJobQuery_DateFilterExclusion(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	// Enqueue a job
 	job, err := s.Queue().Enqueue("bot/daily", "bot", "run", "", 1, "", "")
@@ -113,37 +93,17 @@ func TestJobQuery_DateFilterExclusion(t *testing.T) {
 // ── task_schedule: agent in agents but not in config ─────────────────────────
 
 func TestTaskSchedule_AgentNotInConfig(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
 	// Save a config without the "ghost" agent
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
 	}
-	err = config.Save("", cfg)
-	assert.NoError(t, err)
+	setupSchedulerDeps(t, cfg)
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	// task_schedule precompiles a recurring prompt task in the background.
-	t.Cleanup(backgroundCompiles.Wait)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	// Create a manager that has "ghost" but config doesn't
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{
+	// Give the manager a "ghost" agent that the saved config doesn't have
+	GetDeps().Agents.Reconcile(&config.Config{Agents: []config.AgentConfig{
 		{Name: "bot", Model: "test/x"},
 		{Name: "ghost", Model: "test/x"},
 	}})
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
 
 	d := NewDispatcher("https://localhost:16677", "")
 
@@ -158,11 +118,6 @@ func TestTaskSchedule_AgentNotInConfig(t *testing.T) {
 // ── task_schedule recurring update ───────────────────────────────────────────
 
 func TestTaskSchedule_RecurringUpdate(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
@@ -174,25 +129,7 @@ func TestTaskSchedule_RecurringUpdate(t *testing.T) {
 			}},
 		}},
 	}
-	err = config.Save("", cfg)
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	// task_schedule precompiles a recurring prompt task in the background.
-	t.Cleanup(backgroundCompiles.Wait)
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	s.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 
@@ -211,27 +148,8 @@ func TestTaskSchedule_RecurringUpdate(t *testing.T) {
 // ── job_query with matching jobs ──────────────────────────────────────────────
 
 func TestJobQuery_MatchingJobs(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	// Enqueue a job
 	job, err := s.Queue().Enqueue("bot/daily", "bot", "run", "", 1, "", "")
@@ -259,27 +177,8 @@ func TestJobQuery_MatchingJobs(t *testing.T) {
 // ── task_stop with job_id ─────────────────────────────────────────────────────
 
 func TestTaskStop_ByJobID(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	job, err := s.Queue().Enqueue("bot/task", "bot", "run", "", 1, "", "")
 	assert.NoError(t, err)
@@ -296,30 +195,11 @@ func TestTaskStop_ByJobID(t *testing.T) {
 // ── task_stop all jobs (multiple stopped) ────────────────────────────────────
 
 func TestTaskStop_AllJobs(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	// Enqueue two jobs
-	_, err = s.Queue().Enqueue("bot/task1", "bot", "run 1", "", 1, "", "")
+	_, err := s.Queue().Enqueue("bot/task1", "bot", "run 1", "", 1, "", "")
 	assert.NoError(t, err)
 
 	_, err = s.Queue().Enqueue("bot/task2", "bot", "run 2", "", 1, "", "")

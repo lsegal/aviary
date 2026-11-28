@@ -292,27 +292,8 @@ func TestBrowserTools_WithManager_TabsAndErrors(t *testing.T) {
 // ── Job tools ─────────────────────────────────────────────────────────────────
 
 func TestJobLogsTool(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 
@@ -335,27 +316,8 @@ func TestJobLogsTool(t *testing.T) {
 }
 
 func TestJobLogsNoOutput(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 
@@ -369,30 +331,11 @@ func TestJobLogsNoOutput(t *testing.T) {
 }
 
 func TestJobQueryWithDateRange(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	store.SetDataDir(base + "/aviary")
-	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
-	mgr := agent.NewManager(nil)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-
-	t.Cleanup(s.Stop)
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	s := setupSchedulerDeps(t, cfg)
 
 	// Enqueue a job so there is something to query.
-	_, err = s.Queue().Enqueue("bot/daily", "agent_bot", "run", "", 1, "", "")
+	_, err := s.Queue().Enqueue("bot/daily", "agent_bot", "run", "", 1, "", "")
 	assert.NoError(t, err)
 
 	d := NewDispatcher("https://localhost:16677", "")
@@ -1339,30 +1282,13 @@ func TestAgentRun_AgentNotFound(t *testing.T) {
 // ── job_stop ──────────────────────────────────────────────────────────────────
 
 func TestJobStop_StopsPendingJob(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
 	}
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-	t.Cleanup(s.Stop)
+	s := setupSchedulerDeps(t, cfg)
 
 	job, err := s.Queue().EnqueueAt("bot/daily", "bot", "send hi", "", 1, time.Now().Add(1*time.Hour), "", "")
 	assert.NoError(t, err)
-
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
 
 	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "job_stop", map[string]any{"id": job.ID})
@@ -1372,27 +1298,10 @@ func TestJobStop_StopsPendingJob(t *testing.T) {
 }
 
 func TestJobStop_NotFound(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
 	}
-	mgr := agent.NewManager(nil)
-	mgr.Reconcile(cfg)
-	s, err := scheduler.New(mgr, 1)
-	assert.NoError(t, err)
-	t.Cleanup(s.Stop)
-
-	SetDeps(&Deps{Agents: mgr, Scheduler: s})
+	setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "job_stop", map[string]any{"id": "nonexistent-job-xyz"})
