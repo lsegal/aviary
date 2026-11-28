@@ -192,6 +192,32 @@ func (s *Server) observeCodeLoopJob(job core.JobSnapshot, event, text string) {
 	s.emit(e)
 }
 
+// gitHubRateLimitSource is the notification source of GitHub rate-limit
+// episodes, so a repeat merges and a reset clears its streak.
+const gitHubRateLimitSource = "GitHub rate limit"
+
+// observeGitHubRateLimit notifies once when Code Loop's GitHub REST budget
+// runs out, and ends that episode when it resets (issue #1693).
+func (s *Server) observeGitHubRateLimit(status core.GitHubRateLimit) {
+	if !status.Limited {
+		if s.notifier != nil {
+			s.notifier.Recover(gitHubRateLimitSource)
+		}
+		return
+	}
+	title := "GitHub rate-limited"
+	if !status.Reset.IsZero() {
+		title += " until " + status.Reset.Local().Format("15:04")
+	}
+	s.emit(notify.Event{
+		Type:     notify.TypeCodeLoopBlocked,
+		Severity: notify.SeverityWarning,
+		Title:    title,
+		Body:     "Code Loop spent its GitHub REST budget. Comments are read through GraphQL meanwhile and may be delayed.",
+		Source:   gitHubRateLimitSource,
+	})
+}
+
 // codeLoopJobPath is the web UI path of job's card.
 func (s *Server) codeLoopJobPath(job core.JobSnapshot) string {
 	board := "/system/watches/" + url.PathEscape(job.Target)

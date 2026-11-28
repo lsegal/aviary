@@ -304,3 +304,16 @@ func TestRecordTaskScriptResult_NotifiesOncePerFailureStreak(t *testing.T) {
 	require.NoError(t, s.recordTaskScriptResult("bot", "release", broken))
 	assert.Len(t, *published, 2)
 }
+
+func TestObserveGitHubRateLimit_NotifiesWhenTheBudgetRunsOut(t *testing.T) {
+	s, published := notifyServer(t, notify.DefaultSettings())
+	reset := time.Date(2026, 11, 28, 18, 21, 0, 0, time.UTC)
+	s.observeGitHubRateLimit(core.GitHubRateLimit{Limited: true, Limit: 5000, Reset: reset})
+	s.observeGitHubRateLimit(core.GitHubRateLimit{Limit: 5000, Remaining: 5000})
+
+	require.Len(t, *published, 1)
+	assert.Equal(t, notify.TypeCodeLoopBlocked, (*published)[0].Type)
+	assert.Equal(t, notify.SeverityWarning, (*published)[0].Severity)
+	assert.Equal(t, "GitHub rate-limited until "+reset.Local().Format("15:04"), (*published)[0].Title)
+	assert.Contains(t, (*published)[0].Body, "GraphQL")
+}

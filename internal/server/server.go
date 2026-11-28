@@ -159,6 +159,7 @@ func New(cfg *config.Config, token string) *Server {
 		manager.SetLogSource(globalHub.since)
 		manager.SetReportDelivery(s.deliverTaskOutput)
 		manager.SetJobObserver(s.observeCodeLoopJob)
+		manager.SetRateLimitObserver(s.observeGitHubRateLimit)
 		manager.SetMentionRouter(s.promptProjectsAgent)
 		manager.SetAviaryAgentRunner(s.runProjectsJobTurn)
 		manager.SetProjectObserver(func(ev projects.ProjectEvent) {

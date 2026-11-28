@@ -130,6 +130,7 @@ function makeStatus(over: Partial<ProjectStatus> = {}): ProjectStatus {
 		clis: [],
 		log: ["line one"],
 		github: null,
+		rateLimit: null,
 		...over,
 	};
 }
@@ -402,6 +403,33 @@ describe("ProjectsView header", () => {
 		expect(testid(w, "delivery-status").text()).toBe("offline");
 		expect(testid(w, "project-manual-chip").exists()).toBe(true);
 		expect(testid(w, "board-issues").exists()).toBe(false);
+	});
+
+	it("shows a spent GitHub rate limit on the board and on watching job cards", async () => {
+		board.status.value = makeStatus({
+			rateLimit: {
+				limited: true,
+				remaining: 0,
+				limit: 5000,
+				reset: "2026-11-28T18:21:00Z",
+			},
+		});
+		const { w } = await render("/agents/bot/projects/o%2Fr");
+		expect(testid(w, "github-rate-limit-banner").text()).toContain(
+			"GitHub rate-limited until",
+		);
+		for (const card of w.findAllComponents(JobCard)) {
+			expect(card.props("rateLimited")).toContain("GitHub rate-limited until");
+		}
+	});
+
+	it("shows no rate-limit banner while budget remains", async () => {
+		board.status.value = makeStatus({
+			rateLimit: { limited: false, remaining: 4000, limit: 5000, reset: "" },
+		});
+		const { w } = await render("/agents/bot/projects/o%2Fr");
+		expect(testid(w, "github-rate-limit-banner").exists()).toBe(false);
+		expect(w.findAllComponents(JobCard)[0].props("rateLimited")).toBe("");
 	});
 
 	it("counts a signed-out browser session as offline and acts on its banner", async () => {

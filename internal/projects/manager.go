@@ -117,6 +117,9 @@ type Manager struct {
 	// mentionRouter prompts the built-in Code Loop agent; see
 	// SetMentionRouter.
 	mentionRouter atomic.Pointer[MentionRouter]
+	// rateLimitObserver learns when the GitHub REST rate limit runs out and
+	// resets (issue #1693).
+	rateLimitObserver atomic.Pointer[func(core.GitHubRateLimit)]
 	// aviaryRunner runs in-process agent definitions; see
 	// SetAviaryAgentRunner.
 	aviaryRunner atomic.Pointer[AviaryAgentRunner]
@@ -920,6 +923,11 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 		return nil, err
 	}
 	gh := GHCLI{Binary: "gh", ReadyState: s.ReadyState, Filter: s.Filter, AllIssues: s.AllIssues, FilterOverrides: run.filters, publicRepoCache: &sync.Map{}, selfLoginCache: &sync.Map{}, runCommand: m.ghRunCommand}
+	if m.ghRunCommand == nil {
+		// Tests that stub gh expect its plain arguments, so only real gh
+		// goes through conditional requests (issue #1693).
+		gh.rest = newGHREST()
+	}
 	allowed := s.AllowedCommenters
 	if len(allowed) == 0 {
 		login, err := gh.resolveSelfLogin(ctx)
@@ -997,6 +1005,12 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 		Transcripts:   m.transcripts,
 		Held:          m.heldForRestart,
 		RestartNotice: m.restartNotice,
+		githubAPI:     gh.rest,
+		RateLimitNotice: func(status core.GitHubRateLimit) {
+			if observe := m.rateLimitObserver.Load(); observe != nil && *observe != nil {
+				(*observe)(status)
+			}
+		},
 	}
 	if route := m.mentionRouter.Load(); route != nil && *route != nil {
 		engine.RouteMention = *route
@@ -1256,6 +1270,12 @@ func (m *Manager) Snapshot(snapshot core.Snapshot) {
 // through an agent's channels.
 func (m *Manager) SetReportDelivery(deliver ReportDelivery) {
 	m.reports.setDelivery(deliver)
+}
+
+// SetRateLimitObserver sets what learns when the GitHub REST rate limit runs
+// out and when it resets (issue #1693). Notifications use it.
+func (m *Manager) SetRateLimitObserver(observe func(core.GitHubRateLimit)) {
+	m.rateLimitObserver.Store(&observe)
 }
 
 // SetJobObserver sets what learns every job whose status moves to a new
