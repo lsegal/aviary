@@ -1963,6 +1963,103 @@ for (const { name, width, height } of [
 	{ name: "mobile", width: 390, height: 844 },
 	{ name: "wide desktop", width: 1600, height: 900 },
 ]) {
+	test(`the job detail stepper's current ring is not clipped at ${name} width (#1688)`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height });
+		await setup(page);
+		await page.goto("/agents/coder/projects/lsegal%2Faviary/jobs/218");
+		const steps = page.getByTestId("lifecycle");
+		const ring = steps
+			.locator('[aria-current="step"]')
+			.getByTestId("lifecycle-marker");
+		await expect(ring).toBeVisible();
+		// The ring is the marker's own box, so it must sit wholly inside the
+		// stepper, which hides its overflow, and around the 24px circle.
+		const box = await ring.boundingBox();
+		const clip = await steps.boundingBox();
+		expect(box && clip).toBeTruthy();
+		if (!box || !clip) return;
+		expect(box.width).toBe(30);
+		expect(box.height).toBe(30);
+		expect(box.y).toBeGreaterThanOrEqual(clip.y);
+		expect(box.y + box.height).toBeLessThanOrEqual(clip.y + clip.height);
+		expect(box.x).toBeGreaterThanOrEqual(clip.x);
+		expect(box.x + box.width).toBeLessThanOrEqual(clip.x + clip.width);
+		const ringColor = await ring.evaluate(
+			(el) => getComputedStyle(el).backgroundColor,
+		);
+		expect(ringColor).not.toBe("rgba(0, 0, 0, 0)");
+	});
+}
+
+test("a running job's current step travels like a running workflow card (#1688)", async ({
+	page,
+}) => {
+	await setup(page);
+	await page.goto("/agents/coder/projects/lsegal%2Faviary/jobs/218");
+	const markers = page.getByTestId("lifecycle").getByTestId("lifecycle-marker");
+	const current = page
+		.getByTestId("lifecycle")
+		.locator('[aria-current="step"]')
+		.getByTestId("lifecycle-marker");
+	await expect(current).toHaveClass(/snake-border/);
+	const style = await current.evaluate((el) => {
+		const before = getComputedStyle(el, "::before");
+		return {
+			name: before.animationName,
+			duration: before.animationDuration,
+			easing: before.animationTimingFunction,
+			color: el.style.getPropertyValue("--snake"),
+		};
+	});
+	expect(style).toEqual({
+		name: "snake-border",
+		duration: "1.6s",
+		easing: "linear",
+		color: "#3b82f6",
+	});
+	// Only the current step animates.
+	await expect(markers.and(page.locator(".snake-border"))).toHaveCount(1);
+});
+
+test("the current step's ring is static under reduced motion (#1688)", async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await setup(page);
+	await page.goto("/agents/coder/projects/lsegal%2Faviary/jobs/218");
+	const current = page
+		.getByTestId("lifecycle")
+		.locator('[aria-current="step"]')
+		.getByTestId("lifecycle-marker");
+	await expect(current).toBeVisible();
+	const animation = await current.evaluate(
+		(el) => getComputedStyle(el, "::before").animationName,
+	);
+	expect(animation).toBe("none");
+});
+
+for (const { state, number } of [
+	{ state: "paused", number: 214 },
+	{ state: "failed", number: 209 },
+	{ state: "starting", number: 221 },
+]) {
+	test(`a ${state} job's current step does not animate (#1688)`, async ({
+		page,
+	}) => {
+		await setup(page);
+		await page.goto(`/agents/coder/projects/lsegal%2Faviary/jobs/${number}`);
+		const steps = page.getByTestId("lifecycle");
+		await expect(steps.locator('[aria-current="step"]')).toHaveCount(1);
+		await expect(steps.locator(".snake-border")).toHaveCount(0);
+	});
+}
+
+for (const { name, width, height } of [
+	{ name: "mobile", width: 390, height: 844 },
+	{ name: "wide desktop", width: 1600, height: 900 },
+]) {
 	test(`the job detail page never scrolls past its content at ${name} width (#854)`, async ({
 		page,
 	}) => {
