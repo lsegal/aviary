@@ -483,7 +483,7 @@ test("on desktop a project's header keeps its title, with the icons and toolbar 
 	expect((titleBox?.x ?? 0) - (main?.x ?? 0)).toBeLessThanOrEqual(25);
 });
 
-test("on a phone the models and quota move into the details popover, which warns while closed (#1580)", async () => {
+test("on a phone the models and quota are in the details popover, which warns while closed (#1580, #1714)", async () => {
 	await page.viewport(390, 844);
 	setup();
 	for (const path of [
@@ -500,15 +500,9 @@ test("on a phone the models and quota move into the details popover, which warns
 						.length,
 			)
 			.toBe(0);
-		if (path.endsWith("projects"))
-			await expect
-				.poll(() => {
-					const row = page.getByTestId("board-nav-row").element();
-					// biome-ignore lint/performance/useDomNodeTextContent: only rendered text counts, as useInnerText did.
-					return (row as HTMLElement).innerText;
-				})
-				.not.toContain("Models & quota");
-		else await expectHidden(page.getByTestId("board-nav-row"));
+		expect(page.getByTestId("board-body").element().textContent).not.toContain(
+			"Models & quota",
+		);
 
 		// gemini is signed out, so the closed icon carries a described dot.
 		const info = page.getByRole("button", {
@@ -578,18 +572,18 @@ test("with the details in … on a narrow phone, … carries the provider warnin
 	await expect.element(clis).toMatchTextContent("38% of 5h quota left");
 });
 
-test("on desktop the models and quota stay inline with no warning dot (#1580)", async () => {
+test("on desktop the models and quota are only in the details popover, which warns while closed (#1714)", async () => {
 	setup();
 	await renderApp("/agents/coder/projects/lsegal%2Faviary");
+	await headerSettled();
+	expect(page.getByTestId("board-body").element().textContent).not.toContain(
+		"Models & quota",
+	);
+	await expect.element(page.getByTestId("board-info-alert")).toBeVisible();
+	const popover = await openBoardInfo();
 	await expect
-		.element(page.getByRole("region", { name: "Models and quota" }))
+		.element(popover.getByTestId("board-info-clis"))
 		.toMatchTextContent("signed out");
-	await expect.element(page.getByTestId("board-info")).toBeVisible();
-	await expect
-		.poll(() => page.getByTestId("board-info-alert").elements().length)
-		.toBe(0);
-	await page.getByTestId("board-info").click();
-	await expectHidden(page.getByTestId("board-info-clis"));
 });
 
 test("the instance tag and details popovers work by keyboard, tap and hover (#1570)", async () => {
@@ -787,28 +781,19 @@ test("the inline instance badge and details summary open their popovers (#1584)"
 	await expect.element(page.getByTestId("board-mode")).toHaveText("Watch");
 });
 
-test("the CLI providers show inline only when they fit on one line (#1584)", async () => {
+test("the models and quota never show inline, only in the details popover (#1714)", async () => {
 	setup();
 	await renderApp("/agents/coder/projects/lsegal%2Faviary");
 	for (const width of [1600, 1200, 900, 710, 430]) {
 		await page.viewport(width, 800);
 		await headerSettled();
-		const inline = page
-			.getByTestId("board-nav-row")
-			.getByTestId("cli-provider");
-		const shown = inline.elements().length;
-		if (shown) {
-			// Shown inline: the row is one line tall.
-			const tops = inline
-				.elements()
-				.map((e) => Math.round(e.getBoundingClientRect().top));
-			expect(new Set(tops).size, `${width}px`).toBe(1);
-		} else {
-			const popover = await openBoardInfo();
-			await expect
-				.element(popover.getByTestId("board-info-clis"))
-				.toBeVisible();
-			await commands.keyPress("Escape");
-		}
+		expect(
+			page.getByTestId("board-body").getByTestId("cli-provider").elements(),
+			`${width}px`,
+		).toHaveLength(0);
+		const popover = await openBoardInfo();
+		await expect.element(popover.getByTestId("board-info-clis")).toBeVisible();
+		await commands.keyPress("Escape");
+		await expectHidden(popover);
 	}
 });

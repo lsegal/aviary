@@ -1,26 +1,20 @@
 import { expect, type Page, test } from "@playwright/test";
 import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 
-// The Code Loop board's agent models and quota show in exactly one place at
-// every width: inline under the stats when they fit there on one line, or in
-// the ⓘ Board details popover, or in "…" when the details moved there
-// (#1580, #1582, #1584).
+// The Code Loop board's agent models and quota show only in the ⓘ Board
+// details popover, or in "…" when the details moved there, never inline on
+// the board (#1580, #1714).
 // Fixtures follow the payloads of project_status and project_job_list.
-// The width sweeps moved to
+// The width sweeps are in
 // web/src/scenarios/codeloop-model-quota-placement.component.test.ts (#1636);
 // the browser font size cases stay here because they set the browser's
-// default font size through CDP, which a component test cannot reach (media
-// queries in rem follow that setting, not the page's root font size).
+// default font size through CDP, which a component test cannot reach.
 
 const QUOTA = "week 65% left";
 const TARGETS = ["lsegal/aviary", "lsegal/forgo"];
 
-async function setup(page: Page, collapsed: boolean) {
+async function setup(page: Page) {
 	await setAuthToken(page);
-	await page.addInitScript(
-		(value) => localStorage.setItem("aviary.sidebar.collapsed", value),
-		collapsed ? "1" : "0",
-	);
 	await mockMCP(page, {
 		agent_list: [{ name: "coder" }],
 		job_list: [],
@@ -55,10 +49,8 @@ async function setup(page: Page, collapsed: boolean) {
 // Where the models and quota are actually visible, opening the details
 // popover and "…" to look inside them.
 async function placesShowingQuota(page: Page) {
-	const region = (scope: ReturnType<Page["getByTestId"]>) =>
-		scope.getByRole("region", { name: "Models and quota" }).getByText(QUOTA);
 	const places: string[] = [];
-	if (await region(page.getByTestId("board-nav-row")).isVisible())
+	if (await page.getByTestId("board-body").getByText(QUOTA).isVisible())
 		places.push("inline");
 
 	const info = page.getByTestId("board-info");
@@ -80,24 +72,10 @@ async function placesShowingQuota(page: Page) {
 	return places;
 }
 
-// Whether the models and quota fit on one line in the board's content box,
-// measured from the board's hidden one-line copy (#1584).
-async function quotaFits(page: Page) {
-	return page.getByTestId("board-body").evaluate((body) => {
-		const copy = body.querySelector('[data-testid="board-clis-measure"]');
-		const style = getComputedStyle(body);
-		const room =
-			body.clientWidth -
-			Number.parseFloat(style.paddingLeft) -
-			Number.parseFloat(style.paddingRight);
-		return (copy?.getBoundingClientRect().width ?? 0) <= room + 0.5;
-	});
-}
-
-// With a larger or smaller browser font size the models and quota take more
-// or less room, and still show in exactly one place, chosen by measured fit.
+// With a larger or smaller browser font size the models and quota still show
+// only in the details.
 for (const fontSize of [12, 20]) {
-	test(`with a ${fontSize}px browser font the models and quota still show in exactly one place (#1582)`, async ({
+	test(`with a ${fontSize}px browser font the models and quota show only in the details (#1582, #1714)`, async ({
 		page,
 		browserName,
 	}) => {
@@ -106,18 +84,15 @@ for (const fontSize of [12, 20]) {
 		await cdp.send("Page.setFontSizes", {
 			fontSizes: { standard: fontSize },
 		});
-		await setup(page, false);
+		await setup(page);
 		const breakpoint = 40 * fontSize;
 		for (const width of [breakpoint - 1, breakpoint, 639, 640, 1024]) {
 			await page.setViewportSize({ width, height: 900 });
 			await page.goto("/agents/coder/projects/lsegal%2Faviary");
 			await expect(page.getByTestId("stats-toggle")).toBeVisible();
-			const fits = await quotaFits(page);
 			const places = await placesShowingQuota(page);
 			expect(places, `${width}px`).toHaveLength(1);
-			// When they don't fit, a narrow header may move the details into "…".
-			if (fits) expect(places[0], `${width}px`).toBe("inline");
-			else expect(places[0], `${width}px`).not.toBe("inline");
+			expect(places[0], `${width}px`).not.toBe("inline");
 		}
 	});
 }

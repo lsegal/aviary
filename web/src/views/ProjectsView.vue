@@ -17,7 +17,7 @@
 					class="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200"
 					:title="issueSummary.title">{{ issueSummary.label }}</span>
 				<BoardHeaderInfo v-if="status" :status="status" :manual="manual" :filter-target="filterTarget" :now="now"
-					:hide-instance="inMenu.has('instance-tag')" :hide-info="inMenu.has('board-info')" :show-clis="!inlineCLIs"
+					:hide-instance="inMenu.has('instance-tag')" :hide-info="inMenu.has('board-info')"
 					:instance-inline="!taken.has(INSTANCE_STEP)" :info-inline="!taken.has(INFO_STEP)"
 					@saved="refresh" />
 		</template>
@@ -62,7 +62,7 @@
 				:logs-in-menu="logsInMenu" v-model:logs-open="logsOpen"
 				:mode-target="watchInMenu ? filterTarget : null" :manual="manual"
 				:default-mode="status?.defaultMode ?? 'watch'"
-				:hidden="[...inMenu]" :status="status" :filter-target="filterTarget" :now="now" :show-clis="!inlineCLIs"
+				:hidden="[...inMenu]" :status="status" :filter-target="filterTarget" :now="now"
 				v-model:chat-open="chatOpen" :can-schedule="!!scheduleAgent"
 				@refresh="onCheckNow" @cleared="refresh" @mode-changed="refresh" @saved="refresh"
 				@add-project="openAdd" @queue="openQueue($event, project || targets[0])" @schedule="onNewSchedule" />
@@ -73,7 +73,7 @@
 			<div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
 				<template v-if="project || aggregate">
 					<router-view v-if="jobOpen" />
-					<div v-else ref="boardBody" data-testid="board-body" class="relative space-y-4 px-4 py-4 sm:px-6">
+					<div v-else data-testid="board-body" class="relative space-y-4 px-4 py-4 sm:px-6">
 						<GitHubSignInBanner v-if="status?.github" :session="status.github" :busy="signingIn"
 							@signin="onGitHub(signInToGitHub)" @use-polling="onGitHub(switchToPolling)"
 							@import="onGitHub(() => importProfile($event))" />
@@ -118,19 +118,10 @@
 							</button>
 						</div>
 
-						<!-- The projects' pills lead into each project, left of the agent
-							models and quota, which show in the details popover (or "…")
-							instead when they don't fit on one line (#1580, #1584). One
-							measured decision picks the place, so they always show in
-							exactly one (#1582); the hidden copy measures them. -->
-						<div v-if="status?.clis.length" aria-hidden="true"
-							class="pointer-events-none invisible absolute top-0 left-0 h-0 w-0 overflow-hidden">
-							<div class="absolute top-0 right-0 w-max"><CLIProviderList ref="cliMeasure" testid="board-clis-measure" :clis="status.clis" /></div>
-						</div>
-						<div v-if="navPills || inlineCLIs" class="flex min-w-0 flex-wrap items-center gap-2" data-testid="board-nav-row">
+						<!-- The projects' pills lead into each project. The agent models
+							and quota show only in the details popover (or "…"), at
+							every width (#1714). -->
 						<ProjectNavRow v-if="navPills" :agent="routeAgent" :targets="targets" />
-						<CLIProviderList v-if="inlineCLIs && status" class="ml-auto" :clis="status.clis" />
-						</div>
 
 						<!-- Search keeps a usable width; the state filters fold into "Filters"
 							when the toolbar can't fit them beside it (#1490). -->
@@ -232,7 +223,6 @@ import AddProjectDialog from "../components/projects/AddProjectDialog.vue";
 import BoardHeaderInfo from "../components/projects/BoardHeaderInfo.vue";
 import BoardMoreMenu from "../components/projects/BoardMoreMenu.vue";
 import BoardStateFilter from "../components/projects/BoardStateFilter.vue";
-import CLIProviderList from "../components/projects/CLIProviderList.vue";
 import GitHubSignInBanner from "../components/projects/GitHubSignInBanner.vue";
 import JobCard from "../components/projects/JobCard.vue";
 import KanbanBoard from "../components/projects/KanbanBoard.vue";
@@ -250,7 +240,6 @@ import UpNextStrip from "../components/projects/UpNextStrip.vue";
 import HeaderOverflow from "../components/ui/HeaderOverflow.vue";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { useFilterRowFit } from "../composables/useFilterRowFit";
-import { useFitsWidth } from "../composables/useFitsWidth";
 import {
 	type HeaderCollapseItem,
 	useHeaderCollapse,
@@ -687,15 +676,6 @@ onMounted(() => {
 	smQuery.addEventListener("change", onSmChange);
 });
 onUnmounted(() => smQuery.removeEventListener("change", onSmChange));
-// The agent models and quota show under the stats when they fit there on one line,
-// and in the details popover otherwise (#1580, #1584).
-const boardBody = ref<HTMLElement | null>(null);
-const cliMeasure = ref<{ $el: HTMLElement } | null>(null);
-const cliFits = useFitsWidth(
-	boardBody,
-	computed(() => cliMeasure.value?.$el),
-);
-const inlineCLIs = computed(() => cliFits.value && !!status.value?.clis.length);
 const navPills = computed(() => aggregate.value && targets.value.length > 0);
 const statsCompact = computed(() => statsChoice.value ?? !wide.value);
 

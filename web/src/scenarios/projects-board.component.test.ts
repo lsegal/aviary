@@ -89,7 +89,10 @@ test("board shows status, ordered job cards and live output", async () => {
 			.toBe(count);
 		await chip.click();
 	}
-	const clis = page.getByRole("region", { name: "Models and quota" });
+	// The models and quota are only in the details popover (#1714).
+	const clis = (await openBoardInfo()).getByRole("region", {
+		name: "Models and quota",
+	});
 	await expect.element(clis).toMatchTextContent("38% of 5h quota left");
 	await expect.element(clis).toMatchTextContent("signed out");
 	// A provider/model agent is its provider running a model, not a second
@@ -99,6 +102,7 @@ test("board shows status, ordered job cards and live output", async () => {
 	await expect.element(claude).toHaveText(/claudes*opuss*38% of 5h quota left/);
 	await expect.element(clis).not.toMatchTextContent("claude/opus");
 	await expect.element(clis).not.toMatchTextContent("no quota reported");
+	await commands.keyPress("Escape");
 
 	const cards = page.getByTestId("job-card");
 	await expect.poll(() => cards.elements().length).toBe(5);

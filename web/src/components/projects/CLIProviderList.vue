@@ -14,9 +14,9 @@
 
 <script setup lang="ts">
 // The Code Loop board's agent models and quota (#1582): each agent CLI's
-// status dot, name, the models its jobs run on and its quota. It shows as a
-// row under the stats on a wide screen, and stacked in the header's details
-// popover on a phone (#1580).
+// status dot, name, the models its jobs run on and its quota. It shows
+// stacked in the header's details popover, or in "…" when the details moved
+// there, at every width (#1580, #1714).
 import type { CLIStatus } from "../../lib/projects";
 
 defineProps<{
