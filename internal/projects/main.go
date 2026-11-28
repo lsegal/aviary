@@ -1440,6 +1440,12 @@ type CommandRunner struct {
 	// RecordUsage receives each run's token use for core usage tracking. Nil
 	// records nothing.
 	RecordUsage UsageRecorder
+	// JobTools serves the GitHub read and wait tools a job's CLI is handed
+	// over Aviary's MCP (#1700). Nil hands it none.
+	JobTools JobToolServer
+	// Delivery is how the project reads GitHub (browser, webhook or poll),
+	// which a job's prompt names alongside its tools.
+	Delivery string
 }
 
 // UsageRecorder receives the token use of one agent run, or one record of
@@ -1704,6 +1710,7 @@ func jobPrompt(r CommandRunner, issue Issue, session AgentSession) string {
 		if session.ReusedClone && inCheckout && writes {
 			prompt += "\n\nReuse clone: " + session.CheckoutDirectory
 		}
+		prompt += jobToolsPrompt(r, session)
 		prompt += freshUpdate(session)
 	} else if session.Update != "" {
 		// The session is being resumed to relay a change made to the issue
@@ -1711,8 +1718,10 @@ func jobPrompt(r CommandRunner, issue Issue, session AgentSession) string {
 		// prompt rather than a bare "continue".
 		prompt = session.Update
 		prompt += "\n\nKeep your responses concise. Do not include code diffs or large code blocks; summarize the changes and tests instead."
+		prompt += jobToolsPrompt(r, session)
 	} else {
 		prompt += "\n\nRecover the existing work. If this issue has a draft pull request, inspect it and pull its branch before continuing."
+		prompt += jobToolsPrompt(r, session)
 		if session.CheckoutDirectory != "" {
 			if _, err := os.Stat(session.CheckoutDirectory); os.IsNotExist(err) {
 				prompt += "\n\nThe original repository directory no longer exists. Regenerate any missing work before continuing."
@@ -2303,6 +2312,9 @@ func (r CommandRunner) runOnce(ctx context.Context, issue Issue, session AgentSe
 	if err != nil {
 		return false, err
 	}
+	mcpArgs, mcpEnv, releaseTools := r.jobTools(definition, issue)
+	defer releaseTools()
+	session.JobTools = len(mcpArgs) > 0
 	_, mode, values, _ := commandValuesForSession(r, issue, session)
 	// A scheduled run's prompt is user-authored and unbounded, so one too
 	// large for argv reaches the agent on stdin or through a file instead.
@@ -2311,7 +2323,7 @@ func (r CommandRunner) runOnce(ctx context.Context, issue Issue, session AgentSe
 		return false, err
 	}
 	defer call.cleanup()
-	args := definition.Render(mode, call.Values)
+	args := append(definition.Render(mode, call.Values), mcpArgs...)
 	cmd := newAgentCommand(ctx, binary, args...)
 	if call.Stdin != nil {
 		cmd.Stdin = call.Stdin
@@ -2326,7 +2338,7 @@ func (r CommandRunner) runOnce(ctx context.Context, issue Issue, session AgentSe
 	// settings file, as codex records trusted workspaces, at a private
 	// overlay of its settings directory, so the user's file is left alone.
 	cmd.Dir, _ = sessionRunDir(session)
-	if env := launchEnv(definition, cmd.Dir); len(env) > 0 {
+	if env := append(launchEnv(definition, cmd.Dir), mcpEnv...); len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
 	// Record the run for the shutdown checkpoint, following the checkout the

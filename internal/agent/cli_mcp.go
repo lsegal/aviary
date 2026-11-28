@@ -172,3 +172,25 @@ func (s *cliToolScope) call(name string, req *sdkmcp.CallToolRequest) (*sdkmcp.C
 		IsError: strings.HasPrefix(text, "error: "),
 	}, nil
 }
+
+// ServeScopedMCP serves server on the loopback MCP endpoint CLI sessions use,
+// under a token of its own, for a caller outside a chat, such as a Code Loop
+// job, to hand a CLI exactly the tools server registers. release revokes the
+// token.
+func ServeScopedMCP(server *sdkmcp.Server) (url, token string, release func(), err error) {
+	url, err = cliMCPURL()
+	if err != nil {
+		return "", "", nil, err
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", "", nil, err
+	}
+	scope := &cliToolScope{token: "aviary_job_" + hex.EncodeToString(buf)}
+	scope.handler = sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server },
+		&sdkmcp.StreamableHTTPOptions{Stateless: true})
+	cliMCP.mu.Lock()
+	cliMCP.scopes[scope.token] = scope
+	cliMCP.mu.Unlock()
+	return url, scope.token, scope.release, nil
+}
