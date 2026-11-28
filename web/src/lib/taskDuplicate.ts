@@ -87,3 +87,28 @@ export function replaceRepoReferences(
 		)
 		.replaceAll(placeholder, dest);
 }
+
+/** The fields a copy leaves behind: its file and what Aviary tracks per task. */
+const NOT_COPIED = [
+	"file",
+	"compiled",
+	"compiled_key",
+	"script_verified",
+	"script_failures",
+	"script_last_error",
+] as const;
+
+/**
+ * A copy of task named name, for duplicating a workflow, which the create
+ * form cannot edit (#1692): every setting is kept, but not its file, its
+ * compiled script or what Aviary tracks about it, so it starts afresh in a
+ * file of its own.
+ */
+export function taskCopy<T extends { name: string; from_file?: boolean }>(
+	task: T,
+	name: string,
+): T {
+	const copy: T = { ...task, name, from_file: true };
+	for (const key of NOT_COPIED) delete (copy as Record<string, unknown>)[key];
+	return copy;
+}

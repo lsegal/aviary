@@ -1100,6 +1100,49 @@ test("a scheduled card's menu duplicates its task through the shared create form
 	).toHaveCount(1);
 });
 
+test("a scheduled task's settings page, opened from its board, shows Duplicate (#1692)", async ({
+	page,
+}) => {
+	await setup(page, {
+		extra: () => ({
+			config_get: {
+				agents: [
+					{
+						name: "assistant",
+						model: "cli/codex/gpt-5.5",
+						projects: [{ target: "lsegal/aviary" }],
+						tasks: [
+							{
+								name: "nightly-triage",
+								type: "project",
+								project: "lsegal/aviary",
+								prompt:
+									"Triage issues opened since the last run and label them.",
+								trigger: "daily",
+								at: "02:00",
+							},
+						],
+					},
+				],
+			},
+		}),
+	});
+	await page.goto("/system/watches/lsegal%2Faviary");
+	await page.getByTestId("scheduled-card-link").first().click();
+	await expect(page).toHaveURL(/\/agents\/assistant\/tasks\/nightly-triage/);
+	await page.getByTestId("task-settings-link").click();
+	await expect(page).toHaveURL(
+		/\/agents\/assistant\/tasks\?task=nightly-triage$/,
+	);
+
+	await page.getByTestId("task-settings-duplicate").click();
+	const dialog = page.getByRole("dialog", { name: "Duplicate nightly-triage" });
+	await expect(dialog.getByLabel("Task name")).toHaveValue("nightly-triage-2");
+	await expect(dialog.getByLabel("Project", { exact: true })).toHaveValue(
+		"lsegal/aviary",
+	);
+});
+
 test("up next strip is hidden when no schedule is enabled", async ({
 	page,
 }) => {

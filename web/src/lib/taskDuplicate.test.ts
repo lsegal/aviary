@@ -3,6 +3,7 @@ import {
 	nextTaskName,
 	replaceRepoReferences,
 	repoReferences,
+	taskCopy,
 } from "./taskDuplicate";
 
 describe("nextTaskName", () => {
@@ -60,5 +61,42 @@ describe("replaceRepoReferences", () => {
 		).toBe(
 			"Release lsegal/yard from https://github.com/lsegal/yard.git in /home/me/yard; leave lsegal/aviary-docs.",
 		);
+	});
+});
+
+describe("taskCopy", () => {
+	it("keeps the settings but not the file or compiled script", () => {
+		const copy = taskCopy(
+			{
+				name: "triage",
+				trigger: "message",
+				channel: "signal",
+				match: "bug*",
+				prompt: "triage it",
+				model: "x/y",
+				target: "channel:signal",
+				precompile: true,
+				enabled: false,
+				file: "tasks/triage.md",
+				compiled: "echo hi",
+				compiled_key: "k",
+				script_verified: true,
+				script_failures: 2,
+				script_last_error: "boom",
+			},
+			"triage-2",
+		);
+		expect(copy).toEqual({
+			name: "triage-2",
+			trigger: "message",
+			channel: "signal",
+			match: "bug*",
+			prompt: "triage it",
+			model: "x/y",
+			target: "channel:signal",
+			precompile: true,
+			enabled: false,
+			from_file: true,
+		});
 	});
 });

@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import type { AgentTask } from "../stores/settings";
 
 /** The agent items the sidebar adds, edits and deletes through dialogs. */
 export type AgentItemKind = "task" | "file";
@@ -19,6 +20,11 @@ export interface AgentItemDialog {
 	 * copy of it: Duplicate in a task's menus (#1465).
 	 */
 	duplicate?: string;
+	/**
+	 * The task to prefill a duplicate from in place of duplicate's saved
+	 * version, such as the task page's unsaved edits (#1692).
+	 */
+	source?: AgentTask;
 	/**
 	 * Called with the new task's agent and name in place of opening it on
 	 * the Scheduled Tasks page.

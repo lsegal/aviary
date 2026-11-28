@@ -24,15 +24,20 @@
 				New task
 			</button>
 			<template v-if="!tasksRoot && activeTab !== 'display' && activeTab !== 'notifications' && activeTab !== 'sessions'">
-			<!-- On phones Revert and Reload show only their icons, so the
-				actions fit one row (#1347). -->
+			<!-- On phones Revert, Reload and Duplicate show only their icons,
+				so the actions fit one row (#1347), and move into "…" when even
+				that does not fit (#1576, #1692). -->
+			<HeaderOverflow :collapsed="secondaryCollapsed" label="More settings actions">
+			<TaskDuplicateButton v-if="duplicateSource" :agent="duplicateSource.agent" :name="duplicateSource.name"
+				:saved="duplicateSource.saved" :edited="duplicateSource.edited" :disabled="loading || saving || reverting" />
 			<button v-if="revertAvailable" type="button" :class="HEADER_COLLAPSE_CLS"
 				:disabled="loading || saving || reverting" :aria-label="revertLabel" :title="revertLabel"
 				@click="revertToLatestBackup"><ArrowUturnLeftIcon aria-hidden="true" :class="HEADER_COLLAPSE_ICON_CLS" /><span :class="HEADER_COLLAPSE_LABEL_CLS">{{ revertLabel }}</span></button>
 			<button type="button" :class="HEADER_COLLAPSE_CLS"
 				:disabled="loading || saving || reverting" :aria-label="reloadLabel" :title="reloadLabel"
 				@click="loadConfig"><ArrowPathIcon aria-hidden="true" :class="HEADER_COLLAPSE_ICON_CLS" /><span :class="HEADER_COLLAPSE_LABEL_CLS">{{ reloadLabel }}</span></button>
-			<button type="button" :class="HEADER_ACTION_CLS"
+			</HeaderOverflow>
+			<button ref="saveButton" type="button" :class="HEADER_ACTION_CLS"
 				:disabled="saving || reverting" @click="saveAll()"><ArrowDownTrayIcon aria-hidden="true" class="h-4 w-4" />{{ saving ? "Saving…" : "Save Changes" }}</button>
 			</template>
 			<SystemSettingsLink v-if="activeTab === 'sessions' || activeTab === 'skills'" />
@@ -312,8 +317,10 @@ import SettingsProjectsTab from "../components/settings/SettingsProjectsTab.vue"
 import SettingsProvidersTab from "../components/settings/SettingsProvidersTab.vue";
 import SettingsSessionsTab from "../components/settings/SettingsSessionsTab.vue";
 import SettingsSkillsTab from "../components/settings/SettingsSkillsTab.vue";
+import TaskDuplicateButton from "../components/tasks/TaskDuplicateButton.vue";
 import ConfirmDialog from "../components/ui/ConfirmDialog.vue";
 import DeleteDataOption from "../components/ui/DeleteDataOption.vue";
+import HeaderOverflow from "../components/ui/HeaderOverflow.vue";
 import { Skeleton } from "../components/ui/skeleton";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { useAgentNav } from "../composables/useAgentNav";
@@ -323,6 +330,7 @@ import {
 	KNOWN_PROVIDERS,
 	useProviderAuth,
 } from "../composables/useProviderAuth";
+import { useRowOverflow } from "../composables/useRowOverflow";
 import { useTriggerPreview } from "../composables/useTriggerPreview";
 import {
 	type KeepsEdits,
@@ -775,6 +783,27 @@ const tasksRoot = computed(
 		!(typeof route.query.task === "string" && route.query.task),
 );
 
+// The task page's Duplicate (#1692) copies the task as saved, or with the
+// page's unsaved edits; both in the form Save Changes writes.
+const duplicateSource = computed(() => {
+	const task = selectedTask.value;
+	const agent = draft.value.agents[selectedAgentIdx.value];
+	if (selectedAgentSubtab.value !== "tasks" || !task || !agent?.name)
+		return null;
+	const idx = agent.tasks.indexOf(task);
+	const edited =
+		normalizedDraftConfig().agents[selectedAgentIdx.value]?.tasks?.[idx];
+	if (!edited?.name) return null;
+	const saved = lastSavedSnapshot.value
+		? (JSON.parse(lastSavedSnapshot.value) as AppConfig).agents
+				.find((a) => a.name === agent.name)
+				?.tasks?.find((t) => t.name === edited.name)
+		: undefined;
+	return { agent: agent.name, name: edited.name, saved, edited };
+});
+const saveButton = ref<HTMLElement | null>(null);
+const secondaryCollapsed = useRowOverflow(saveButton);
+
 const selectedTask = computed((): AgentTask | null => {
 	if (tasksRoot.value) return null;
 	const agent = draft.value.agents[selectedAgentIdx.value];
@@ -928,22 +957,39 @@ watch(
 );
 
 // The sidebar saves tasks straight away; take them into the draft so Save
-// Changes does not write the old list back.
+// Changes does not write the old list back. A task the save left as it was
+// keeps its unsaved edits, such as the task a duplicate was made of (#1692).
 watch(
 	() =>
 		JSON.stringify((store.config?.agents ?? []).map((a) => [a.name, a.tasks])),
-	() => {
+	(_, before) => {
 		if (!store.config || !lastSavedSnapshot.value) return;
+		const previous = new Map(
+			before ? (JSON.parse(before) as [string, AgentTask[] | undefined][]) : [],
+		);
 		const saved = hydrateDraftConfig(store.config);
-		let changed = false;
+		const raw = new Map(store.config.agents.map((a) => [a.name, a.tasks]));
+		const edits = new Map<AgentEntry, AgentTask[]>();
 		for (const agent of saved.agents) {
 			const entry = draft.value.agents.find((a) => a.name === agent.name);
 			if (!entry) continue;
 			if (JSON.stringify(entry.tasks) === JSON.stringify(agent.tasks)) continue;
+			const was = previous.get(agent.name) ?? [];
+			const now = raw.get(agent.name) ?? [];
+			edits.set(
+				entry,
+				agent.tasks.map((task, i) => {
+					const old = was.find((t) => t.name === task.name);
+					const unchanged =
+						!!old && JSON.stringify(old) === JSON.stringify(now[i]);
+					return (
+						(unchanged && entry.tasks.find((t) => t.name === task.name)) || task
+					);
+				}),
+			);
 			entry.tasks = agent.tasks;
-			changed = true;
 		}
-		if (!changed) return;
+		if (!edits.size) return;
 		// They are saved already, so they are no unsaved change of the draft's.
 		const snapshot = JSON.parse(lastSavedSnapshot.value) as AppConfig;
 		const normalized = normalizedDraftConfig();
@@ -952,6 +998,7 @@ watch(
 			if (next) agent.tasks = next.tasks;
 		}
 		lastSavedSnapshot.value = JSON.stringify(snapshot);
+		for (const [entry, tasks] of edits) entry.tasks = tasks;
 	},
 );
 
