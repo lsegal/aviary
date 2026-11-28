@@ -95,8 +95,9 @@ func TestGHShimBatchRecordsTheSubcommandAndKeepsTheExitCode(t *testing.T) {
 	assert.Contains(t, batch, "exit /b %ERRORLEVEL%")
 
 	script := ghShimScript(`C:\Program Files\GitHub CLI\gh.exe`, `C:\it's\calls`)
-	assert.Contains(t, script, `exec 'C:\Program Files\GitHub CLI\gh.exe' "$@"`)
-	assert.Contains(t, script, `>> 'C:\it'\''s\calls'`)
+	// Git Bash reads forward slashes, which ToSlash only writes on Windows.
+	assert.Contains(t, script, "exec '"+filepath.ToSlash(`C:\Program Files\GitHub CLI\gh.exe`)+`' "$@"`)
+	assert.Contains(t, script, ">> '"+filepath.ToSlash(`C:\it`)+`'\''`+filepath.ToSlash(`s\calls`)+"'")
 }
 
 // A path with a double quote could end the batch shim's quotes early, so the
