@@ -236,7 +236,8 @@ const projectChoices = computed(() => {
 	if (d.mode === "create" && d.project) owners.set(d.project, d.agent);
 	// A duplicate may stay on its source's project, under the source's agent.
 	const source = d.duplicate
-		? agentTasks(d.agent).find((t) => t.name === d.duplicate)?.project
+		? (d.source ?? agentTasks(d.agent).find((t) => t.name === d.duplicate))
+				?.project
 		: "";
 	if (source) owners.set(source, d.agent);
 	for (const a of settings.config?.agents ?? []) {
@@ -386,7 +387,8 @@ watch(dialog, (d) => {
 	busy.value = false;
 	const source = d?.kind === "task" ? (d.duplicate ?? d.name) : undefined;
 	const task = source
-		? agentTasks(d?.agent ?? "").find((t) => t.name === source)
+		? ((d?.duplicate ? d.source : undefined) ??
+			agentTasks(d?.agent ?? "").find((t) => t.name === source))
 		: undefined;
 	const type = task ? agentTaskType(task.type) : "prompt";
 	const project = task ? type === "project" : !!d?.project;
