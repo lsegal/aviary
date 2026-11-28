@@ -38,6 +38,7 @@ type taskFileFrontmatter struct {
 	Project         string `yaml:"project,omitempty"`
 	Model           string `yaml:"model,omitempty"`
 	IdleTimeout     string `yaml:"idle_timeout,omitempty"`
+	NotifyOnFinish  string `yaml:"notify_on_finish,omitempty"`
 	Precompile      *bool  `yaml:"precompile,omitempty"`
 	Compiled        string `yaml:"compiled,omitempty"`
 	CompiledKey     string `yaml:"compiled_key,omitempty"`
@@ -102,6 +103,7 @@ func ParseMarkdownTask(defaultName string, data []byte) (TaskConfig, error) {
 	task.Project = fm.Project
 	task.Model = fm.Model
 	task.IdleTimeout = fm.IdleTimeout
+	task.NotifyOnFinish = fm.NotifyOnFinish
 	task.Precompile = fm.Precompile
 	task.Compiled = fm.Compiled
 	task.CompiledKey = fm.CompiledKey
@@ -162,6 +164,7 @@ func SaveMarkdownTask(dir string, task TaskConfig) (string, error) {
 		Project:         task.Project,
 		Model:           task.Model,
 		IdleTimeout:     task.IdleTimeout,
+		NotifyOnFinish:  task.NotifyOnFinish,
 		Precompile:      task.Precompile,
 		Compiled:        task.Compiled,
 		CompiledKey:     task.CompiledKey,

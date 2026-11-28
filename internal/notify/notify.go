@@ -45,6 +45,10 @@ type Event struct {
 	// PauseTask is the "<agent>/<task>" a streak notification offers to
 	// pause.
 	PauseTask string `json:"-"`
+	// Force delivers the event even when its type is turned off, such as a
+	// scheduled task set to always notify (#1720). Notifications turned off
+	// altogether still win. Only Aviary's own event sources set it.
+	Force bool `json:"-"`
 }
 
 // Notification is an event as delivered and kept in the history.
@@ -158,7 +162,7 @@ func (s *Service) Emit(e Event) (Notification, Outcome) {
 	}
 	test := e.Type == TypeTest
 	ev, known := settings.Events[e.Type]
-	if !test && (!known || !ev.Enabled) {
+	if !test && (!known || (!ev.Enabled && !e.Force)) {
 		return Notification{}, Suppressed
 	}
 	if test {
@@ -443,5 +447,6 @@ func Sanitize(e Event) Event {
 		e.Link = ""
 	}
 	e.Section = ""
+	e.Source, e.PauseTask, e.Force = "", "", false
 	return e
 }
