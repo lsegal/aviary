@@ -289,6 +289,12 @@ test("a task can target one of its agent's projects and keeps it when saved", as
 	await expect
 		.element(model.getByRole("combobox"))
 		.toHaveValue("cli/claude/opus");
+	// A project task can override whether its finished runs notify (#1720).
+	const notifyOnFinish = page.getByRole("combobox", {
+		name: "Notify when a run finishes",
+	});
+	await expectValue(notifyOnFinish, "inherit");
+	await chooseOption(notifyOnFinish, "Always");
 
 	// Turning the first task into a project task offers the watched projects.
 	await openTaskSettings("daily-briefing");
@@ -313,6 +319,7 @@ test("a task can target one of its agent's projects and keeps it when saved", as
 						type: "project",
 						project: "o/r",
 						model: "cli/claude/opus",
+						notify_on_finish: "always",
 					},
 				],
 				projects: [{ target: "o/r" }, { target: "o/other" }],
