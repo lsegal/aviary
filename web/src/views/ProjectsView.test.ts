@@ -158,6 +158,7 @@ function makeSchedule(
 		project: "o/r",
 		model: "",
 		prompt: `Prompt for ${name}`,
+		summary: "",
 		enabled: true,
 		precompile: false,
 		compiled: false,

@@ -34,7 +34,7 @@
 				<router-link :to="taskTo" data-testid="scheduled-card-link"
 					class="after:absolute after:inset-0 after:rounded-xl hover:underline focus:outline-none">{{ schedule.name }}</router-link>
 			</h3>
-			<p class="truncate text-xs text-gray-500 dark:text-gray-400" :title="schedule.prompt">{{ truncatePrompt(schedule.prompt, 120) }}</p>
+			<p data-testid="scheduled-summary" class="truncate text-xs text-gray-500 dark:text-gray-400" :title="summary">{{ summary }}</p>
 			<!-- Trigger and next run share one line. A one-time trigger that has
 				fired has no next run while its run is in flight: the running
 				chip above says so, instead of "none". -->
@@ -153,9 +153,9 @@ import {
 	scheduleNext,
 	scheduleRunning,
 	triggerSummary,
-	truncatePrompt,
 	until,
 } from "../../lib/projects";
+import { taskSummary } from "../../lib/taskSummary";
 import { taskSessionPath, useSettingsStore } from "../../stores/settings";
 import PausedChip from "../tasks/PausedChip.vue";
 import JobOutputPane from "./JobOutputPane.vue";
@@ -188,6 +188,15 @@ const ICON_BUTTON =
 	"shrink-0 rounded-lg border border-gray-200 p-1.5 text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800";
 
 const entry = computed(() => props.job?.schedule);
+// What the task does: its prompt's summary, or the start of its prompt.
+const summary = computed(
+	() =>
+		taskSummary({
+			type: "project",
+			prompt: props.schedule.prompt,
+			summary: props.schedule.summary,
+		}).text,
+);
 const trigger = computed(() => triggerSummary(props.schedule));
 const next = computed(() => scheduleNext(props.schedule, entry.value));
 const active = computed(() => activeScheduleRun(props.schedule));

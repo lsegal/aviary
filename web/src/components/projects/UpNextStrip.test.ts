@@ -49,3 +49,11 @@ it("renders nothing when no run is due within the window", async () => {
 	expect(await render([due("later", 10)], NOW)).not.toContain("Up next");
 	expect(await render([], NOW)).not.toContain("Up next");
 });
+
+it("puts what the task does in the chip's tooltip (#1691)", async () => {
+	const html = await render(
+		[{ ...due("codecs", 2), summary: "Adds missing codecs." }],
+		NOW,
+	);
+	expect(html).toMatch(/title="[^"]*\nAdds missing codecs\."/);
+});

@@ -110,6 +110,7 @@
 						<CompiledStatusChip :task="r.task" />
 						<p class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400" data-testid="task-owner">{{ r.owner }}</p>
 					</div>
+					<p v-if="r.summary" class="truncate text-xs text-gray-500 dark:text-gray-400" data-testid="task-summary" :title="r.summary">{{ r.summary }}</p>
 					<p class="truncate text-xs text-gray-700 dark:text-gray-300" data-testid="task-schedule" :title="r.schedule">{{ r.schedule }}</p>
 					<div class="flex items-center justify-between gap-2">
 						<p class="min-w-0 truncate text-xs" data-testid="task-last-run">
@@ -149,6 +150,7 @@
 									<PausedChip v-if="!r.enabled" />
 									<CompiledStatusChip :task="r.task" />
 								</span>
+								<p v-if="r.summary" class="max-w-md truncate text-gray-500 dark:text-gray-400" data-testid="task-summary" :title="r.summary">{{ r.summary }}</p>
 							</td>
 							<td class="px-3 py-2"><TaskEnabledSwitch :task="r.task.name" :enabled="r.enabled" :busy="busy === r.id || isPending(agent, r.task.name)" @update="setEnabled(r, $event)" /></td>
 							<td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ r.owner }}</td>
@@ -183,6 +185,7 @@ import { useAgentItemDialogs } from "../../composables/useAgentItemDialogs";
 import { useMCP } from "../../composables/useMCP";
 import { useTaskPause } from "../../composables/useTaskPause";
 import { age, parseToolJSON, until } from "../../lib/projects";
+import { taskSummary } from "../../lib/taskSummary";
 import {
 	formatDuration,
 	type Job,
@@ -302,6 +305,7 @@ const rowsAll = computed((): TaskRow[] =>
 					? `project ${task.project}`
 					: `agent ${props.agent}`,
 			schedule: scheduleText(task, enabled),
+			summary: taskSummary(task).text,
 			running: runs.some((j) => j.status === "in_progress"),
 			// Jobs are newest first.
 			last: runs.find((j) => j.status !== "pending"),
@@ -345,8 +349,8 @@ const rows = computed(() => {
 		(r) =>
 			matchesFilter(r, filter.value) &&
 			(!q ||
-				[r.task.name, r.owner, r.schedule, r.task.prompt ?? ""].some((s) =>
-					s.toLowerCase().includes(q),
+				[r.task.name, r.owner, r.schedule, r.summary, r.task.prompt ?? ""].some(
+					(s) => s.toLowerCase().includes(q),
 				)),
 	);
 });

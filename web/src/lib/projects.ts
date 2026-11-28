@@ -1,3 +1,4 @@
+import { taskSummary } from "./taskSummary";
 import { type ScheduleTrigger, TRIGGERS, type TriggerFields } from "./trigger";
 
 // View models for the Projects board and run view, normalized from the
@@ -1145,6 +1146,8 @@ export interface ProjectSchedule extends TriggerFields {
 	/** Overrides the project agent's model for the task's runs; empty uses the agent's own. */
 	model: string;
 	prompt: string;
+	/** The model-written summary of the prompt; empty until Aviary generates one. */
+	summary: string;
 	enabled: boolean;
 	/** Whether runs try the task's compiled script in the clone before the model. */
 	precompile: boolean;
@@ -1176,6 +1179,7 @@ export function normalizeSchedule(v: unknown): ProjectSchedule {
 		project: str(raw.project),
 		model: str(raw.model),
 		prompt: str(raw.prompt),
+		summary: str(raw.summary),
 		enabled: raw.enabled !== false,
 		precompile: raw.precompile === true,
 		compiled: raw.compiled === true,
@@ -1222,6 +1226,29 @@ export interface UpcomingRun {
 	name: string;
 	project: string;
 	at: string;
+	/** What the task does, for the chip's tooltip; see withRunSummaries. */
+	summary?: string;
+}
+
+/**
+ * runs with each one's task summary from schedules, the project tasks
+ * task_list returned, for the "Up next" chips' tooltips.
+ */
+export function withRunSummaries(
+	runs: UpcomingRun[],
+	schedules: ProjectSchedule[],
+): UpcomingRun[] {
+	const byID = new Map(schedules.map((s) => [s.id, s]));
+	return runs.map((run) => {
+		const schedule = byID.get(run.id);
+		if (!schedule) return run;
+		const summary = taskSummary({
+			type: "project",
+			prompt: schedule.prompt,
+			summary: schedule.summary,
+		}).text;
+		return summary ? { ...run, summary } : run;
+	});
 }
 
 /**
@@ -1567,17 +1594,11 @@ export function triggerSummary(s: ProjectSchedule): string {
 	}
 }
 
-/** The prompt's first line, cut to max characters with an ellipsis. */
-export function truncatePrompt(prompt: string, max = 80): string {
-	const line = prompt.trim().split("\n")[0]?.trim() ?? "";
-	return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
-}
-
 /** Whether a schedule matches the board's search text. */
 export function scheduleMatches(s: ProjectSchedule, search: string): boolean {
 	const q = search.trim().toLowerCase();
 	if (!q) return true;
-	return [s.id, s.name, s.prompt, triggerSummary(s)].some((f) =>
+	return [s.id, s.name, s.prompt, s.summary, triggerSummary(s)].some((f) =>
 		f.toLowerCase().includes(q),
 	);
 }

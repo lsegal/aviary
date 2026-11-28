@@ -11,6 +11,8 @@ export interface TaskRow {
 	owner: string;
 	/** The schedule in words, with its next fire or "paused". */
 	schedule: string;
+	/** What the task does: its prompt's summary, or the start of its prompt. */
+	summary: string;
 	running: boolean;
 	/** The latest run that started, newest first in the range. */
 	last?: Job;
