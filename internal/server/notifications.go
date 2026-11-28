@@ -214,7 +214,6 @@ func (s *Server) observeGitHubRateLimit(status core.GitHubRateLimit) {
 		Severity: notify.SeverityWarning,
 		Title:    title,
 		Body:     "Code Loop spent its GitHub REST budget. Comments are read through GraphQL meanwhile and may be delayed.",
-		Link:     "/system/watches",
 		Source:   gitHubRateLimitSource,
 	})
 }

@@ -77,6 +77,10 @@
 						<GitHubSignInBanner v-if="status?.github" :session="status.github" :busy="signingIn"
 							@signin="onGitHub(signInToGitHub)" @use-polling="onGitHub(switchToPolling)"
 							@import="onGitHub(() => importProfile($event))" />
+						<p v-if="rateLimitText" data-testid="github-rate-limit-banner" role="status"
+							class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+							{{ rateLimitText }} — comments may be delayed. Code Loop reads them through GraphQL until the REST limit resets.
+						</p>
 						<p v-if="status && !status.running" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
 							The watch isn't running{{ status.error ? `: ${status.error}` : "." }}
 						</p>
@@ -190,7 +194,7 @@
 									@run="onScheduleAction(runScheduleNow, $event)"
 									@toggle="onScheduleAction(toggleSchedule, $event)" @settings="openScheduleSettings"
 									@duplicate="duplicateSchedule" @dismiss="onAction(dismiss, $event)" />
-								<JobCard v-else :job="item.job" :now="now" :show-project="aggregate"
+								<JobCard v-else :job="item.job" :now="now" :show-project="aggregate" :rate-limited="rateLimitText"
 									:busy="busyJob === item.job.id" @retry="onAction(retry, $event)" @stop="onAction(stop, $event)"
 									@clear="onAction(clear, $event)" @summarize="onSummarize" />
 							</template>
@@ -284,6 +288,7 @@ import {
 	parseBoardStates,
 	projectPath,
 	type QueueSkill,
+	rateLimitSummary,
 	scheduleJob,
 	scheduleMatches,
 	stateLabel,
@@ -616,6 +621,12 @@ const STATE_CARD: Record<BoardState, string> = {
 };
 
 // Each card also has a short chip form for the compact row.
+// A spent GitHub budget delays comments on every job still watching its
+// issue, so the board and those jobs' cards say so (#1693).
+const rateLimitText = computed(() =>
+	rateLimitSummary(status.value?.rateLimit ?? null),
+);
+
 const statCards = computed<StatChip[]>(() => {
 	const s = status.value;
 	if (!s) return [];

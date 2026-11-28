@@ -161,6 +161,38 @@ export interface ProjectStatus {
 	log: string[];
 	/** Browser delivery's GitHub sign-in; null in other delivery modes. */
 	github: GitHubSession | null;
+	/** The GitHub REST budget; null before any response reported it. */
+	rateLimit: GitHubRateLimit | null;
+}
+
+/** The GitHub REST rate-limit budget Code Loop's gh client last saw (#1693). */
+export interface GitHubRateLimit {
+	/** The budget is spent and not reset yet. */
+	limited: boolean;
+	remaining: number;
+	limit: number;
+	/** When the window resets; empty once it has. */
+	reset: string;
+}
+
+export function normalizeGitHubRateLimit(v: unknown): GitHubRateLimit | null {
+	if (v === undefined || v === null) return null;
+	const raw = obj(v);
+	return {
+		limited: raw.limited === true,
+		remaining: num(raw.remaining),
+		limit: num(raw.limit),
+		reset: str(raw.reset),
+	};
+}
+
+/** The one-line summary of a spent budget, or "" while it is not spent. */
+export function rateLimitSummary(rate: GitHubRateLimit | null): string {
+	if (!rate?.limited) return "";
+	if (!rate.reset) return "GitHub rate-limited";
+	const at = new Date(rate.reset);
+	if (Number.isNaN(at.getTime())) return "GitHub rate-limited";
+	return `GitHub rate-limited until ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 /** What browser delivery knows about its GitHub sign-in. */
@@ -757,6 +789,7 @@ export function normalizeStatus(v: unknown): ProjectStatus {
 		) as Record<BoardState, number>,
 		merged24h: num(jobs.merged_24h),
 		github: normalizeGitHubSession(raw.github),
+		rateLimit: normalizeGitHubRateLimit(raw.github_rate_limit),
 		targets: arr(raw.targets).map((t) => ({
 			name: str(t),
 			issues: num(counts[str(t)]),
