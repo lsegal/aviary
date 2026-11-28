@@ -99,6 +99,19 @@ func TestGHShimBatchRecordsTheSubcommandAndKeepsTheExitCode(t *testing.T) {
 	assert.Contains(t, script, `>> 'C:\it'\''s\calls'`)
 }
 
+// A path with a double quote could end the batch shim's quotes early, so the
+// shim refuses one and batchQuote escapes it anyway, along with % (go/unsafe-quoting).
+func TestGHShimRefusesAndEscapesQuotedPaths(t *testing.T) {
+	shim, err := newGHShim(`C:\evil" & calc & "\gh.exe`)
+	assert.Nil(t, shim)
+	assert.ErrorContains(t, err, "double quote")
+
+	assert.Equal(t, `"C:\a""b\100%%\gh.exe"`, batchQuote(`C:\a"b\100%\gh.exe`))
+	batch := ghShimBatch(`C:\a"b\gh.exe`, `C:\c"d\calls`)
+	assert.Contains(t, batch, `>>"C:\c""d\calls" echo(%1`)
+	assert.Contains(t, batch, `"C:\a""b\gh.exe" %*`)
+}
+
 // cmd's echo(%1 keeps a quoted argument's quotes and ends lines with CRLF.
 func TestGHShimCountsWindowsLines(t *testing.T) {
 	dir := t.TempDir()

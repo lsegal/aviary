@@ -27,11 +27,18 @@ type ghShim struct {
 // script for Git Bash, which is where CLIs such as Claude run their shell
 // commands; elsewhere only the shell script.
 func newGHShim(binary string) (*ghShim, error) {
+	if strings.ContainsRune(binary, '"') {
+		return nil, fmt.Errorf("gh path %q contains a double quote", binary)
+	}
 	dir, err := os.MkdirTemp("", "aviary-gh-shim-")
 	if err != nil {
 		return nil, err
 	}
 	shim := &ghShim{dir: dir, countFile: filepath.Join(dir, "calls")}
+	if strings.ContainsRune(shim.countFile, '"') {
+		shim.remove()
+		return nil, fmt.Errorf("gh shim path %q contains a double quote", shim.countFile)
+	}
 	if err := os.WriteFile(shim.countFile, nil, 0o600); err != nil {
 		shim.remove()
 		return nil, err
@@ -58,9 +65,18 @@ func ghShimScript(binary, countFile string) string {
 }
 
 // ghShimBatch is the Windows batch shim, the same as ghShimScript for cmd
-// and PowerShell. It keeps binary's exit code.
+// and PowerShell. It keeps binary's exit code. newGHShim refuses paths with
+// a double quote, which Windows paths cannot hold; batchQuote escapes them
+// anyway so no path can end its quotes early.
 func ghShimBatch(binary, countFile string) string {
-	return "@echo off\r\n>>\"" + countFile + "\" echo(%1\r\n\"" + binary + "\" %*\r\nexit /b %ERRORLEVEL%\r\n"
+	return "@echo off\r\n>>" + batchQuote(countFile) + " echo(%1\r\n" + batchQuote(binary) + " %*\r\nexit /b %ERRORLEVEL%\r\n"
+}
+
+// batchQuote double-quotes s for a batch file line, doubling any double
+// quote, and any percent sign so cmd does not expand it as a variable.
+func batchQuote(s string) string {
+	s = strings.ReplaceAll(s, "%", "%%")
+	return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
 }
 
 // shellQuote single-quotes s for a POSIX shell.
