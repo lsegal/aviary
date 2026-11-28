@@ -32,7 +32,7 @@
 		</template>
 		<BoardDetailsList v-model:editing="editing" :status="status" :manual="manual" :filter-target="filterTarget"
 			:now="now" @saved="emit('saved')" />
-		<div v-if="showClis && status.clis.length" class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
+		<div v-if="status.clis.length" class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
 			<CLIProviderList stacked testid="board-info-clis" :clis="status.clis" />
 		</div>
 	</HeaderInfoPopover>
@@ -60,10 +60,10 @@
 // header has room, they show as the inline `Instance <ID>` badge and a
 // one-line summary instead, which open the same popovers; the header decides
 // from their hidden copies' widths (#1584). On a narrow phone either icon can
-// move into the header's "…" menu (#1576). When the board's agent models and
-// quota don't fit inline on one line, the details list them instead (#1582,
-// #1584), and the icon carries a warning dot while one of them is signed
-// out, out of quota or failing (#1580).
+// move into the header's "…" menu (#1576). The details are the only place
+// that lists the board's agent models and quota, at every width (#1714), and
+// the icon carries a warning dot while one of them is signed out, out of
+// quota or failing (#1580).
 import ClipboardDocumentIcon from "@heroicons/vue/24/outline/ClipboardDocumentIcon";
 import InformationCircleIcon from "@heroicons/vue/24/outline/InformationCircleIcon";
 import TagIcon from "@heroicons/vue/24/outline/TagIcon";
@@ -84,11 +84,6 @@ const props = defineProps<{
 	hideInstance?: boolean;
 	/** The details icon is in the header's "…" menu instead (#1576). */
 	hideInfo?: boolean;
-	/**
-	 * The agent models and quota don't fit inline, so the details list them
-	 * and the icon warns about their problems (#1580, #1584).
-	 */
-	showClis?: boolean;
 	/** The instance shows as its inline badge rather than the tag (#1584). */
 	instanceInline?: boolean;
 	/** The details show as an inline summary rather than the icon (#1584). */
@@ -124,7 +119,7 @@ const summary = computed(() => {
 
 const editing = ref(false);
 const cliAlert = computed(() =>
-	props.showClis ? cliProblemSummary(props.status.clis ?? []) : "",
+	cliProblemSummary(props.status.clis ?? []),
 );
 const { status: copyStatus, copy } = useCopyText(
 	"Couldn't copy; select the ID instead",
