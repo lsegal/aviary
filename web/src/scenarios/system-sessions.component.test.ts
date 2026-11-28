@@ -87,6 +87,15 @@ function mockSessions(
 			{ id: "assistant", name: "assistant", model: "", state: "idle" },
 			{ id: "helper", name: "helper", model: "", state: "idle" },
 		],
+		// The Skills page, which one test visits.
+		coding_skills_list: {
+			version: "",
+			source: "",
+			release: false,
+			clis: [],
+			skills: [],
+			outdated: 0,
+		},
 		session_list: (args?: Record<string, unknown>) => {
 			const agent = String(args?.agent ?? "");
 			calls.list.push(agent);
