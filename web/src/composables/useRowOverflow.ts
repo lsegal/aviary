@@ -2,8 +2,8 @@
 // when its action row has no room for them even as icons, such as a task's
 // Revert, Reload and Duplicate on a narrow phone (#1576, #1692). The row's
 // full width is measured while the actions show and remembered while they
-// are in the menu, so they come back once the header is that wide again,
-// at any window width or text size (#1093).
+// are in the menu, scaled with the text size, so they come back once the
+// header is that wide again, at any window width or text size (#1093).
 
 import { onBeforeUnmount, type Ref, ref, watch } from "vue";
 import { fitsWidth } from "./useFitsWidth";
@@ -24,6 +24,20 @@ export function rowCollapsed(
 }
 
 /**
+ * The width row's items take on one line. The row is right-aligned, so it
+ * overflows on the left, where scrollWidth does not count it.
+ */
+function contentWidth(row: HTMLElement): number {
+	const widths = [...row.children]
+		.map((el) => el.getBoundingClientRect().width)
+		.filter((w) => w > 0);
+	const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+	return (
+		widths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, widths.length - 1)
+	);
+}
+
+/**
  * Whether the header row holding anchor, its settings-actions row, should
  * collapse its secondary actions into "…".
  */
@@ -32,7 +46,10 @@ export function useRowOverflow(
 ): Ref<boolean> {
 	const collapsed = ref(false);
 	let openWidth = 0;
+	/** The anchor's width when openWidth was measured. */
+	let openAnchorWidth = 0;
 	let observer: ResizeObserver | null = null;
+	let mutations: MutationObserver | null = null;
 
 	function elements() {
 		const row = anchor.value?.closest<HTMLElement>(
@@ -49,11 +66,22 @@ export function useRowOverflow(
 			box.clientWidth -
 			(Number.parseFloat(style.paddingLeft) || 0) -
 			(Number.parseFloat(style.paddingRight) || 0);
-		if (!collapsed.value) openWidth = row.scrollWidth;
+		const width = contentWidth(row);
+		const anchorWidth = anchor.value?.getBoundingClientRect().width ?? 0;
+		if (!collapsed.value) {
+			openWidth = width;
+			openAnchorWidth = anchorWidth;
+		}
+		// The text size scales every action alike, so the remembered width
+		// follows the anchor's change since it was measured.
+		const scale =
+			openAnchorWidth > 0 && anchorWidth > 0
+				? anchorWidth / openAnchorWidth
+				: 1;
 		collapsed.value = rowCollapsed(
 			collapsed.value,
-			row.scrollWidth,
-			openWidth,
+			width,
+			openWidth * scale,
 			room,
 		);
 	}
@@ -62,19 +90,40 @@ export function useRowOverflow(
 		anchor,
 		() => {
 			observer?.disconnect();
+			mutations?.disconnect();
 			observer = null;
+			mutations = null;
 			const { row, box } = elements();
 			if (!row || !box) return;
+			// The row's own box is clamped to the header, so it does not
+			// resize when its actions grow, such as at a larger text size;
+			// each action is observed, and actions coming and going re-measure.
 			if (typeof ResizeObserver !== "undefined") {
-				observer = new ResizeObserver(() => measure());
-				observer.observe(box);
-				observer.observe(row);
+				const resize = new ResizeObserver(() => measure());
+				const observeAll = () => {
+					resize.disconnect();
+					resize.observe(box);
+					resize.observe(row);
+					for (const el of row.children) resize.observe(el);
+				};
+				observer = resize;
+				observeAll();
+				if (typeof MutationObserver !== "undefined") {
+					mutations = new MutationObserver(() => {
+						observeAll();
+						measure();
+					});
+					mutations.observe(row, { childList: true });
+				}
 			}
 			measure();
 		},
 		{ flush: "post", immediate: true },
 	);
-	onBeforeUnmount(() => observer?.disconnect());
+	onBeforeUnmount(() => {
+		observer?.disconnect();
+		mutations?.disconnect();
+	});
 
 	return collapsed;
 }

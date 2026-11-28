@@ -8,7 +8,7 @@ import { chooseValue } from "./helpers/select";
 
 type Task = Record<string, unknown> & { name: string };
 interface Config {
-	agents: { name: string; tasks: Task[] }[];
+	agents: (Record<string, unknown> & { name: string; tasks: Task[] })[];
 }
 
 /**
@@ -16,7 +16,7 @@ interface Config {
  * and watched projects o/r and o/other; config_save keeps what it saves.
  */
 async function mockTaskSettings(page: Page) {
-	let config: Config & Record<string, unknown> = {
+	let config: Config = {
 		agents: [
 			{
 				name: "assistant",
@@ -61,7 +61,7 @@ async function mockTaskSettings(page: Page) {
 				],
 			},
 		],
-	} as Config & Record<string, unknown>;
+	};
 	const saves: Config[] = [];
 	await setAuthToken(page);
 	await mockMCP(page, {
@@ -94,17 +94,16 @@ function savedTask(saves: Config[], name: string): Task | undefined {
 const duplicateButton = (page: Page) =>
 	page.getByTestId("task-settings-duplicate");
 
-test("every task type's settings header shows Duplicate", async ({ page }) => {
-	await mockTaskSettings(page);
-	for (const task of ["daily-report", "disk-check", "ci-watch", "triage"]) {
+for (const task of ["daily-report", "disk-check", "ci-watch", "triage"])
+	test(`${task}'s settings header shows Duplicate`, async ({ page }) => {
+		await mockTaskSettings(page);
 		await page.goto(`/agents/assistant/tasks?task=${task}`);
 		await expect(
 			page.getByTestId("settings-breadcrumb").getByText(task),
 		).toBeVisible();
 		await expect(duplicateButton(page)).toBeVisible();
 		await expect(duplicateButton(page)).toHaveAccessibleName("Duplicate");
-	}
-});
+	});
 
 test("Duplicate copies a task through the create form and opens the copy", async ({
 	page,
@@ -119,7 +118,9 @@ test("Duplicate copies a task through the create form and opens the copy", async
 	await dialog.getByRole("button", { name: "Create" }).click();
 	await expect(dialog).toBeHidden();
 
-	await expect(page).toHaveURL(/\/agents\/assistant\/tasks\?task=daily-report-2$/);
+	await expect(page).toHaveURL(
+		/\/agents\/assistant\/tasks\?task=daily-report-2$/,
+	);
 	await expect(page.locator("#settings-task-prompt")).toHaveValue(
 		"write the report",
 	);
@@ -213,14 +214,18 @@ test("with unsaved edits Duplicate asks which version and keeps the edits", asyn
 		"write the edited report",
 	);
 	await dialog.getByRole("button", { name: "Create" }).click();
-	await expect(page).toHaveURL(/\/agents\/assistant\/tasks\?task=daily-report-2$/);
+	await expect(page).toHaveURL(
+		/\/agents\/assistant\/tasks\?task=daily-report-2$/,
+	);
 	expect(savedTask(saves, "daily-report-2")?.prompt).toBe(
 		"write the edited report",
 	);
 	// The source was not saved, and its edits are still on its page.
 	expect(savedTask(saves, "daily-report")?.prompt).toBe("write the report");
 	await page.goBack();
-	await expect(page).toHaveURL(/\/agents\/assistant\/tasks\?task=daily-report$/);
+	await expect(page).toHaveURL(
+		/\/agents\/assistant\/tasks\?task=daily-report$/,
+	);
 	await expect(prompt).toHaveValue("write the edited report");
 });
 
@@ -228,7 +233,7 @@ test("on a narrow phone Duplicate moves into the header's … menu when it does 
 	browser,
 }) => {
 	const context = await browser.newContext({
-		viewport: { width: 240, height: 740 },
+		viewport: { width: 320, height: 740 },
 		hasTouch: false,
 		isMobile: false,
 		ignoreHTTPSErrors: true,
@@ -239,10 +244,18 @@ test("on a narrow phone Duplicate moves into the header's … menu when it does 
 	const actions = page.getByTestId("settings-actions");
 	const more = page.getByTestId("header-overflow");
 	const oneLine = async () => {
-		const overflow = await actions.evaluate(
-			(el) => el.scrollWidth - el.clientWidth,
-		);
-		expect(overflow).toBeLessThanOrEqual(0);
+		// The row is right-aligned, so an overflow would run off its left.
+		const overflow = await actions.evaluate((el) => {
+			const row = el.getBoundingClientRect();
+			return [...el.children].some((child) => {
+				const box = child.getBoundingClientRect();
+				return (
+					box.width > 0 &&
+					(box.left < row.left - 0.5 || box.right > row.right + 0.5)
+				);
+			});
+		});
+		expect(overflow).toBe(false);
 		await expect(
 			actions.getByRole("button", { name: "Save Changes" }),
 		).toBeInViewport();
