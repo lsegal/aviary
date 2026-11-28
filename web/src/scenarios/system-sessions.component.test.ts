@@ -1,9 +1,20 @@
-import { expect, type Page, test } from "@playwright/test";
-import { mockMCP, setAuthToken, type ToolFixtures } from "./helpers/mockMCP";
+import { expect, test } from "vitest";
+import { type Locator, page } from "vitest/browser";
+import { currentURL, renderApp } from "../component-test/app";
+import { declarePages } from "../component-test/routes";
+import {
+	mockMCP,
+	routeWebSocket,
+	type ToolFixtures,
+	type WebSocketRoute,
+} from "../component-test/server";
 import { chooseValue, expectValue } from "./helpers/select";
 import { systemList } from "./helpers/sidebar";
 
 // System → Sessions (/system/sessions, SettingsSessionsTab.vue) (#1673).
+
+// The pages this file renders (see component-test/routes.ts).
+declarePages(() => import("../views/SettingsView.vue"));
 
 interface Session {
 	id: string;
@@ -50,8 +61,7 @@ interface Calls {
  * returned `calls` records each session tool call; `overrides` replace the
  * default handlers.
  */
-async function mockSessions(
-	page: Page,
+function mockSessions(
 	store: Record<string, Session[]>,
 	overrides: ToolFixtures = {},
 	holdCreate: (calls: Calls) => Promise<void> = async () => {},
@@ -64,11 +74,7 @@ async function mockSessions(
 		stop: [],
 	};
 	let created = 0;
-	await setAuthToken(page);
-	// Keep the real server's live frames out; specs that need them route
-	// /api/ws again.
-	await page.routeWebSocket(/\/api\/ws/, () => {});
-	await mockMCP(page, {
+	mockMCP({
 		config_get: {
 			server: { port: 16677 },
 			agents: [
@@ -81,7 +87,7 @@ async function mockSessions(
 			{ id: "assistant", name: "assistant", model: "", state: "idle" },
 			{ id: "helper", name: "helper", model: "", state: "idle" },
 		],
-		session_list: (args) => {
+		session_list: (args?: Record<string, unknown>) => {
 			const agent = String(args?.agent ?? "");
 			calls.list.push(agent);
 			return store[agent] ?? [];
@@ -118,59 +124,69 @@ async function mockSessions(
 	return calls;
 }
 
-function sessionsCard(page: Page) {
+function sessionsCard() {
 	return page
 		.locator("section")
 		.filter({ has: page.getByRole("heading", { name: "Sessions" }) });
 }
 
-function agentPicker(page: Page) {
-	return sessionsCard(page).getByLabel("Agent");
+function agentPicker() {
+	return sessionsCard().getByLabelText("Agent");
 }
 
-function rows(page: Page) {
-	return sessionsCard(page).locator("tbody tr");
+function rows() {
+	return sessionsCard().locator("tbody tr");
 }
 
-function row(page: Page, name: string) {
-	return rows(page).filter({
+function row(name: string) {
+	return rows().filter({
 		has: page.getByRole("cell", { name, exact: true }),
 	});
 }
 
-test("selects the first agent and reloads the table when switching agents", async ({
-	page,
-}) => {
-	const calls = await mockSessions(page, {
+/** Waits until locator matches n elements, as Playwright's toHaveCount. */
+async function expectCount(locator: Locator, n: number) {
+	await expect.poll(() => locator.elements().length).toBe(n);
+}
+
+/** Waits until the rows' first cells read `expected`, in order, as
+ * Playwright's toHaveText with an array. */
+async function expectFirstCells(expected: string[]) {
+	await expect
+		.poll(() =>
+			rows()
+				.locator("td:first-child")
+				.elements()
+				.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim()),
+		)
+		.toEqual(expected);
+}
+
+test("selects the first agent and reloads the table when switching agents", async () => {
+	const calls = mockSessions({
 		assistant: [
 			mainChat("assistant"),
 			session("assistant", "a1", { title: "Alpha" }),
 		],
 		helper: [session("helper", "h1", { title: "Helper chat" })],
 	});
-	await page.goto("/system/sessions");
+	await renderApp("/system/sessions");
 
-	await expectValue(agentPicker(page), "assistant");
-	await expect(rows(page).locator("td:first-child")).toHaveText([
-		"Main Chat",
-		"Alpha",
-	]);
+	await expectValue(agentPicker(), "assistant");
+	await expectFirstCells(["Main Chat", "Alpha"]);
 	expect(calls.list).toContain("assistant");
 
-	await chooseValue(agentPicker(page), "helper");
-	await expect(rows(page).locator("td:first-child")).toHaveText([
-		"Helper chat",
-	]);
+	await chooseValue(agentPicker(), "helper");
+	await expectFirstCells(["Helper chat"]);
 	expect(calls.list).toContain("helper");
 });
 
-test("Create Session adds a New chat row, once per click", async ({ page }) => {
+test("Create Session adds a New chat row, once per click", async () => {
 	// Once armed, each create waits for the next one, so the second of two
 	// quick clicks lands while the first create is still running.
 	let pair: { arrived: number; both: Promise<void>; go: () => void } | null =
 		null;
-	const calls = await mockSessions(
-		page,
+	const calls = mockSessions(
 		{ assistant: [mainChat("assistant")], helper: [] },
 		{},
 		async () => {
@@ -180,15 +196,15 @@ test("Create Session adds a New chat row, once per click", async ({ page }) => {
 			await pair.both;
 		},
 	);
-	await page.goto("/system/sessions");
-	await expect(rows(page)).toHaveCount(1);
+	await renderApp("/system/sessions");
+	await expectCount(rows(), 1);
 
-	const create = sessionsCard(page).getByRole("button", {
+	const create = sessionsCard().getByRole("button", {
 		name: "+ Create Session",
 	});
 	await create.click();
-	await expect(rows(page)).toHaveCount(2);
-	await expect(row(page, "New chat")).toHaveCount(1);
+	await expectCount(rows(), 2);
+	await expectCount(row("New chat"), 1);
 	expect(calls.create).toEqual(["assistant"]);
 
 	let go: () => void = () => {};
@@ -198,78 +214,74 @@ test("Create Session adds a New chat row, once per click", async ({ page }) => {
 	pair = { arrived: 0, both, go };
 	await create.click();
 	await expect.poll(() => calls.create).toHaveLength(2);
-	await expect(create).toBeEnabled();
+	await expect.element(create).toBeEnabled();
 	await create.click();
 	await expect.poll(() => calls.create).toHaveLength(3);
-	await expect(rows(page)).toHaveCount(4);
-	await expect(row(page, "New chat")).toHaveCount(3);
+	await expectCount(rows(), 4);
+	await expectCount(row("New chat"), 3);
 	expect(calls.create).toEqual(["assistant", "assistant", "assistant"]);
 });
 
-test("Main Chat is cleared and other chats are removed, and Cancel changes nothing", async ({
-	page,
-}) => {
-	const calls = await mockSessions(page, {
+test("Main Chat is cleared and other chats are removed, and Cancel changes nothing", async () => {
+	const calls = mockSessions({
 		assistant: [
 			mainChat("assistant"),
 			session("assistant", "a1", { title: "Alpha" }),
 		],
 		helper: [],
 	});
-	await page.goto("/system/sessions");
+	await renderApp("/system/sessions");
 	const dialog = page.getByRole("alertdialog");
 
 	// Main Chat is not deletable, so it offers Clear.
-	const main = row(page, "Main Chat");
+	const main = row("Main Chat");
 	await main.getByRole("button", { name: "Clear" }).click();
-	await expect(dialog).toContainText("Clear Main Chat?");
-	await expect(dialog).toContainText("The chat itself stays.");
+	await expect.element(dialog).toMatchTextContent("Clear Main Chat?");
+	await expect.element(dialog).toMatchTextContent("The chat itself stays.");
 	await dialog.getByRole("button", { name: "Cancel" }).click();
-	await expect(dialog).toHaveCount(0);
+	await expectCount(dialog, 0);
 	expect(calls.clear).toEqual([]);
 
 	await main.getByRole("button", { name: "Clear" }).click();
 	await dialog.getByRole("button", { name: "Clear", exact: true }).click();
-	await expect(dialog).toHaveCount(0);
+	await expectCount(dialog, 0);
 	await expect
 		.poll(() => calls.clear)
 		.toEqual([{ agent: "assistant", session_id: "assistant_main" }]);
-	await expect(row(page, "Main Chat")).toHaveCount(1);
+	await expectCount(row("Main Chat"), 1);
 
 	// Other chats are deletable, so they offer Remove.
-	const alpha = row(page, "Alpha");
+	const alpha = row("Alpha");
 	await alpha.getByRole("button", { name: "Remove" }).click();
-	await expect(dialog).toContainText("Remove session?");
-	await expect(dialog).toContainText("permanently delete");
+	await expect.element(dialog).toMatchTextContent("Remove session?");
+	await expect.element(dialog).toMatchTextContent("permanently delete");
 	await dialog.getByRole("button", { name: "Cancel" }).click();
-	await expect(dialog).toHaveCount(0);
+	await expectCount(dialog, 0);
 	expect(calls.remove).toEqual([]);
-	await expect(rows(page)).toHaveCount(2);
+	await expectCount(rows(), 2);
 
 	await alpha.getByRole("button", { name: "Remove" }).click();
 	await dialog.getByRole("button", { name: "Remove", exact: true }).click();
-	await expect(dialog).toHaveCount(0);
+	await expectCount(dialog, 0);
 	expect(calls.remove).toEqual([{ agent: "assistant", session_id: "a1" }]);
-	await expect(rows(page).locator("td:first-child")).toHaveText(["Main Chat"]);
+	await expectFirstCells(["Main Chat"]);
 	expect(calls.clear).toHaveLength(1);
 });
 
-test("Stop is enabled live by session_processing and disabled again once stopped", async ({
-	page,
-}) => {
+test("Stop is enabled live by session_processing and disabled again once stopped", async () => {
 	const store = {
 		assistant: [session("assistant", "a1", { title: "Busy" })],
 		helper: [],
 	};
-	const calls = await mockSessions(page, store);
-	const sockets: Array<{ send: (m: string) => void }> = [];
-	await page.routeWebSocket(/\/api\/ws/, (ws) => {
+	const calls = mockSessions(store);
+	const sockets: WebSocketRoute[] = [];
+	routeWebSocket(/\/api\/ws/, (ws) => {
 		sockets.push(ws);
 	});
-	await page.goto("/system/sessions");
+	await renderApp("/system/sessions");
 
-	const stop = row(page, "Busy").getByRole("button", { name: "Stop" });
-	await expect(stop).toBeDisabled();
+	const stop = row("Busy").getByRole("button", { name: "Stop" });
+	await expect.element(stop).toBeDisabled();
 	await expect.poll(() => sockets.length).toBeGreaterThan(0);
 
 	store.assistant[0].is_processing = true;
@@ -281,63 +293,53 @@ test("Stop is enabled live by session_processing and disabled again once stopped
 				session_id: "a1",
 			}),
 		);
-	await expect(stop).toBeEnabled();
+	await expect.element(stop).toBeEnabled();
 
 	await stop.click();
-	await expect(stop).toBeDisabled();
+	await expect.element(stop).toBeDisabled();
 	expect(calls.stop).toEqual([{ agent: "assistant", session_id: "a1" }]);
 });
 
-test("leaving for Skills and coming back keeps the agent and reloads its sessions", async ({
-	page,
-}) => {
+test("leaving for Skills and coming back keeps the agent and reloads its sessions", async () => {
 	const store: Record<string, Session[]> = {
 		assistant: [session("assistant", "a1", { title: "Alpha" })],
 		helper: [session("helper", "h1", { title: "Helper chat" })],
 	};
-	const calls = await mockSessions(page, store);
-	await page.goto("/system/sessions");
-	await chooseValue(agentPicker(page), "helper");
-	await expect(rows(page).locator("td:first-child")).toHaveText([
-		"Helper chat",
-	]);
+	const calls = mockSessions(store);
+	await renderApp("/system/sessions");
+	await chooseValue(agentPicker(), "helper");
+	await expectFirstCells(["Helper chat"]);
 
-	await (await systemList(page))
+	await (await systemList())
 		.getByRole("link", { name: "Skills", exact: true })
 		.click();
-	await expect(page).toHaveURL(/\/system\/skills$/);
+	await expect.poll(currentURL).toMatch(/\/system\/skills$/);
 
 	store.helper.push(session("helper", "h2", { title: "Arrived meanwhile" }));
 	const before = calls.list.filter((a) => a === "helper").length;
-	await (await systemList(page))
+	await (await systemList())
 		.getByRole("link", { name: "Sessions", exact: true })
 		.click();
-	await expect(page).toHaveURL(/\/system\/sessions$/);
+	await expect.poll(currentURL).toMatch(/\/system\/sessions$/);
 
-	await expectValue(agentPicker(page), "helper");
-	await expect(rows(page).locator("td:first-child")).toHaveText([
-		"Helper chat",
-		"Arrived meanwhile",
-	]);
+	await expectValue(agentPicker(), "helper");
+	await expectFirstCells(["Helper chat", "Arrived meanwhile"]);
 	expect(calls.list.filter((a) => a === "helper").length).toBeGreaterThan(
 		before,
 	);
 });
 
-test("an empty list says so", async ({ page }) => {
-	await mockSessions(page, { assistant: [], helper: [] });
-	await page.goto("/system/sessions");
-	await expect(
-		sessionsCard(page).getByText("No sessions found."),
-	).toBeVisible();
-	await expect(sessionsCard(page).locator("table")).toHaveCount(0);
+test("an empty list says so", async () => {
+	mockSessions({ assistant: [], helper: [] });
+	await renderApp("/system/sessions");
+	await expect
+		.element(sessionsCard().getByText("No sessions found."))
+		.toBeVisible();
+	await expectCount(sessionsCard().locator("table"), 0);
 });
 
-test("a failing session_list shows the error and an empty table", async ({
-	page,
-}) => {
-	await mockSessions(
-		page,
+test("a failing session_list shows the error and an empty table", async () => {
+	mockSessions(
 		{},
 		{
 			session_list: () => {
@@ -345,17 +347,17 @@ test("a failing session_list shows the error and an empty table", async ({
 			},
 		},
 	);
-	await page.goto("/system/sessions");
-	await expect(page.getByText("session store unavailable")).toBeVisible();
-	await expect(
-		sessionsCard(page).getByText("No sessions found."),
-	).toBeVisible();
-	await expect(sessionsCard(page).locator("table")).toHaveCount(0);
+	await renderApp("/system/sessions");
+	await expect
+		.element(page.getByText("session store unavailable"))
+		.toBeVisible();
+	await expect
+		.element(sessionsCard().getByText("No sessions found."))
+		.toBeVisible();
+	await expectCount(sessionsCard().locator("table"), 0);
 });
 
-test("a slow list for the previous agent does not replace the current agent's sessions", async ({
-	page,
-}) => {
+test("a slow list for the previous agent does not replace the current agent's sessions", async () => {
 	const store: Record<string, Session[]> = {
 		assistant: [session("assistant", "a1", { title: "Alpha" })],
 		helper: [session("helper", "h1", { title: "Helper chat" })],
@@ -365,31 +367,27 @@ test("a slow list for the previous agent does not replace the current agent's se
 	const held = new Promise<void>((r) => {
 		release = r;
 	});
-	await mockSessions(page, store, {
-		session_list: async (args) => {
+	mockSessions(store, {
+		session_list: async (args?: Record<string, unknown>) => {
 			const agent = String(args?.agent ?? "");
 			if (agent === "assistant" && slow) await held;
 			return store[agent] ?? [];
 		},
 	});
-	await page.goto("/system/sessions");
-	await expect(rows(page).locator("td:first-child")).toHaveText(["Alpha"]);
+	await renderApp("/system/sessions");
+	await expectFirstCells(["Alpha"]);
 
 	// Hold assistant's next list, refresh it, then switch to helper.
 	slow = true;
-	await sessionsCard(page)
+	await sessionsCard()
 		.getByRole("button", { name: "Refresh Sessions" })
 		.click();
-	await chooseValue(agentPicker(page), "helper");
-	await expect(rows(page).locator("td:first-child")).toHaveText([
-		"Helper chat",
-	]);
+	await chooseValue(agentPicker(), "helper");
+	await expectFirstCells(["Helper chat"]);
 
 	release();
 	// Give the stale response time to arrive and be ignored.
-	await page.waitForTimeout(300);
-	await expect(rows(page).locator("td:first-child")).toHaveText([
-		"Helper chat",
-	]);
-	await expectValue(agentPicker(page), "helper");
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	await expectFirstCells(["Helper chat"]);
+	await expectValue(agentPicker(), "helper");
 });
