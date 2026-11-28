@@ -134,4 +134,6 @@ afterEach(async () => {
 	localStorage.clear();
 	sessionStorage.clear();
 	await commands.emulateMedia({ colorScheme: null, reducedMotion: null });
+	// A touch test (#1717) leaves the next one a mouse again.
+	await commands.setTouch(false);
 });
