@@ -87,9 +87,10 @@ func (r CommandRunner) jobTools(definition clidefs.Definition, issue Issue) (arg
 	if err != nil || !ok {
 		return nil, nil, release
 	}
+	stop := release
 	return args, env, func() {
 		cleanup()
-		release()
+		stop()
 	}
 }
 
