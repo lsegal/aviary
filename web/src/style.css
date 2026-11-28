@@ -135,6 +135,54 @@ body {
 	}
 }
 
+/* The running border: a short arc of a conic gradient in --snake that travels
+   clockwise behind an element's inner surface. Workflow cards and the Code
+   Loop job stepper's running step share it (#1688); the element pads its
+   inner surface by the border's width and paints that surface above it. */
+@property --snake-angle {
+	syntax: "<angle>";
+	inherits: false;
+	initial-value: 0deg;
+}
+
+@property --snake {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #f59e0b;
+}
+
+.snake-border {
+	position: relative;
+}
+
+.snake-border::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: conic-gradient(
+		from var(--snake-angle),
+		transparent 0deg 270deg,
+		var(--snake) 330deg,
+		transparent 360deg
+	);
+	animation: snake-border 1.6s linear infinite;
+}
+
+@keyframes snake-border {
+	to {
+		--snake-angle: 360deg;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	/* No travel: a static border in the state's color. */
+	.snake-border::before {
+		animation: none;
+		background: var(--snake);
+	}
+}
+
 /* Chat Markdown stays inside its bubble: wide code blocks and tables scroll,
    long URLs and paths break, and inline code drops Typography's backticks. */
 .chat-markdown {

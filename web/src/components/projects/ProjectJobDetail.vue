@@ -10,15 +10,19 @@
 			</span>
 		</Teleport>
 		<Teleport defer to="#page-header-subtitle">
-			<p data-testid="job-detail-title" class="min-w-0 break-words">
-				<template v-if="!job?.scheduled">
+			<!-- The issue and PR links are one centered group, since the PR
+				icon has no text baseline to line up with (#1687); the title
+				goes on its own line on narrow screens. -->
+			<p data-testid="job-detail-title" class="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-x-1">
+				<span v-if="!job?.scheduled" data-testid="job-detail-meta" class="inline-flex shrink-0 items-center gap-1">
 					<a v-if="issueURL" :href="issueURL" target="_blank" rel="noreferrer" data-testid="job-detail-issue-link"
 						:title="`Open issue #${number} on GitHub`" class="text-blue-600 hover:underline dark:text-blue-400">#{{ number }}</a>
-					<template v-else>#{{ number }}</template>
-					<template v-if="job?.pr"> •
-						<PullRequestLink :job="job" data-testid="job-detail-pr-link" :title="`Open PR ${prLabel} on GitHub`"
-							class="align-baseline text-blue-600 dark:text-blue-400" /></template>{{ " " }}
-				</template>{{ job?.title ?? "" }}
+					<span v-else>#{{ number }}</span>{{ " " }}<template
+						v-if="job?.pr"><span aria-hidden="true">•</span>{{ " " }}<PullRequestLink
+							:job="job" data-testid="job-detail-pr-link" :title="`Open PR ${prLabel} on GitHub`"
+							class="text-blue-600 dark:text-blue-400" /></template>
+				</span>{{ " " }}<span
+					v-if="job?.title" data-testid="job-detail-job-title" class="min-w-0 break-words">{{ job.title }}</span>
 			</p>
 		</Teleport>
 		<Teleport defer to="#page-header-actions">
@@ -86,11 +90,17 @@
 					:title="`Step ${i + 1} of ${LIFECYCLE_STEPS.length}: ${label} (${STEP_TEXT[stepState(i)]})`"
 					:aria-label="`${label}, ${STEP_TEXT[stepState(i)]}`"
 					:aria-current="stepState(i) === 'current' || stepState(i) === 'failed' ? 'step' : undefined">
-					<span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-						:class="STEP_CLASS[stepState(i)]">
-						<template v-if="stepState(i) === 'done'">✓</template>
-						<XMarkIcon v-else-if="stepState(i) === 'failed'" aria-hidden="true" class="h-3.5 w-3.5" />
-						<template v-else>{{ i + 1 }}</template>
+					<!-- The ring is the padding of a box the row reserves, so the
+						stepper's overflow-hidden never clips it (#1688). -->
+					<span data-testid="lifecycle-marker" class="shrink-0 rounded-full p-[3px]"
+						:class="[RING_CLASS[stepState(i)], { 'snake-border': stepAnimates(i) }]"
+						:style="stepAnimates(i) ? { '--snake': SNAKE_RUNNING } : undefined">
+						<span class="relative flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold"
+							:class="STEP_CLASS[stepState(i)]">
+							<template v-if="stepState(i) === 'done'">✓</template>
+							<XMarkIcon v-else-if="stepState(i) === 'failed'" aria-hidden="true" class="h-3.5 w-3.5" />
+							<template v-else>{{ i + 1 }}</template>
+						</span>
 					</span>
 					<span class="min-w-0 truncate @max-4xl:sr-only"
 						:class="stepState(i) === 'current' || stepState(i) === 'failed' ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'">
@@ -173,6 +183,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAutoFollow } from "../../composables/useAutoFollow";
 import { useProjectJob } from "../../composables/useProjects";
+import { SNAKE_RUNNING } from "../../constants/snakeBorder";
 import { HEADER_ICON_CLS, HEADER_ICON_ON_CLS } from "../../lib/headerActions";
 import {
 	githubURL,
@@ -251,12 +262,17 @@ const lifecycle = computed(() =>
 	detail.value ? lifecycleStep(detail.value) : { step: 0, done: false },
 );
 type StepState = "done" | "current" | "failed" | "pending";
+// The current and failed steps' rings, with a 1px gap to their circles.
+const RING_CLASS: Record<StepState, string> = {
+	done: "",
+	current: "bg-blue-300 dark:bg-blue-800",
+	failed: "bg-red-300 dark:bg-red-800",
+	pending: "",
+};
 const STEP_CLASS: Record<StepState, string> = {
 	done: "bg-green-600 text-white",
-	current:
-		"bg-blue-600 text-white ring-2 ring-blue-300 ring-offset-1 dark:ring-blue-800 dark:ring-offset-gray-900",
-	failed:
-		"bg-red-600 text-white ring-2 ring-red-300 ring-offset-1 dark:ring-red-800 dark:ring-offset-gray-900",
+	current: "bg-blue-600 text-white ring-1 ring-white dark:ring-gray-900",
+	failed: "bg-red-600 text-white ring-1 ring-white dark:ring-gray-900",
 	pending:
 		"border border-dashed border-gray-400 text-gray-500 dark:border-gray-600",
 };
@@ -271,6 +287,11 @@ function stepState(i: number): StepState {
 	if (done || i < step) return "done";
 	if (i > step) return "pending";
 	return job.value?.state === "failed" ? "failed" : "current";
+}
+// Only a job that is actually running animates its current step; a paused,
+// waiting, starting, or failed job keeps a static ring.
+function stepAnimates(i: number): boolean {
+	return stepState(i) === "current" && job.value?.state === "running";
 }
 // The stepper's narrow form: only the current step's label, like "5/6 · CI".
 const compactLabel = computed(() => {

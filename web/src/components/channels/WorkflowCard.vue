@@ -2,9 +2,9 @@
 	<router-link :to="taskSessionPath(agent, workflow.name)" data-testid="workflow-card" :data-workflow="workflow.name"
 		:data-activity="status.activity" :data-paused="paused" :title="cardTitle" :aria-label="cardTitle"
 		class="workflow-card group relative block shrink-0 rounded-xl p-[2px]" :class="[
-			status.activity === 'idle' ? '' : 'workflow-card--active',
+			status.activity === 'idle' ? '' : 'snake-border',
 			compact ? 'h-10 w-10' : wide ? 'w-full' : 'w-56',
-		]" :style="{ '--snake': status.activity === 'running' ? RUNNING : TRIGGERING }">
+		]" :style="{ '--snake': status.activity === 'running' ? SNAKE_RUNNING : SNAKE_TRIGGERING }">
 		<div class="relative flex h-full items-center gap-2 rounded-[10px] border bg-white dark:bg-gray-900"
 			:class="[paused ? 'border-dashed border-gray-300 opacity-70 dark:border-gray-700' : 'border-gray-200 dark:border-gray-800', compact ? 'justify-center' : 'px-3 py-2']">
 			<BoltIcon aria-hidden="true" class="h-4 w-4 shrink-0"
@@ -37,6 +37,7 @@
 import BoltIcon from "@heroicons/vue/24/outline/BoltIcon";
 import { computed } from "vue";
 import type { WorkflowStatus } from "../../composables/useWorkflowStatus";
+import { SNAKE_RUNNING, SNAKE_TRIGGERING } from "../../constants/snakeBorder";
 import { type AgentTask, taskSessionPath } from "../../stores/settings";
 import CompiledStatusChip from "../tasks/CompiledStatusChip.vue";
 import PausedChip from "../tasks/PausedChip.vue";
@@ -60,9 +61,6 @@ const LAST_TEXT = {
 	no_reply: "last run: no reply",
 	failed: "last run failed",
 } as const;
-
-const TRIGGERING = "#f59e0b";
-const RUNNING = "#3b82f6";
 
 const paused = computed(() => props.workflow.enabled === false);
 const lastTitle = computed(() => {
@@ -88,53 +86,14 @@ const cardTitle = computed(() => {
 </script>
 
 <style scoped>
-@property --snake-angle {
-	syntax: "<angle>";
-	inherits: false;
-	initial-value: 0deg;
-}
-
-@property --snake {
-	syntax: "<color>";
-	inherits: true;
-	initial-value: #f59e0b;
-}
-
+/* The running border itself is the shared .snake-border in style.css. */
 .workflow-card {
 	transition: --snake 600ms ease;
-}
-
-/* The traveling segment: a short arc of a conic gradient behind the card's
-	inner surface, rotated clockwise around it. */
-.workflow-card--active::before {
-	content: "";
-	position: absolute;
-	inset: 0;
-	border-radius: inherit;
-	background: conic-gradient(
-		from var(--snake-angle),
-		transparent 0deg 270deg,
-		var(--snake) 330deg,
-		transparent 360deg
-	);
-	animation: workflow-snake 1.6s linear infinite;
-}
-
-@keyframes workflow-snake {
-	to {
-		--snake-angle: 360deg;
-	}
 }
 
 @media (prefers-reduced-motion: reduce) {
 	.workflow-card {
 		transition: none;
-	}
-
-	/* No travel and no tween: a static border in the state's color. */
-	.workflow-card--active::before {
-		animation: none;
-		background: var(--snake);
 	}
 }
 </style>
