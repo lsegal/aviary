@@ -99,7 +99,7 @@ func TestGetJobReportsDetailScrollbackAndTranscript(t *testing.T) {
 	started := time.Now().Add(-time.Hour)
 	m, _ := apiTestManager(t,
 		core.JobSnapshot{Target: "o/r", Number: 7, Title: "Fix it", Status: "active", Kind: core.JobKindIssue, Agent: "codex",
-			CheckoutDirectory: checkout, SessionID: "sess-1", Effort: "high", Started: started, Log: "one\ntwo\r\nthree\n"},
+			CheckoutDirectory: checkout, SessionID: "sess-1", Effort: "high", Started: started, Log: "one\ntwo\r\nthree\n", GHCalls: 4},
 		core.JobSnapshot{Target: "o/r", Number: 8, Status: "complete", Kind: core.JobKindIssue, CheckoutDirectory: filepath.Join(checkout, "gone")},
 	)
 	m.transcripts.For("o/r#7").Add(
@@ -111,7 +111,7 @@ func TestGetJobReportsDetailScrollbackAndTranscript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if detail["key"] != "o/r#7" || detail["session_id"] != "sess-1" || detail["effort"] != "high" {
+	if detail["key"] != "o/r#7" || detail["session_id"] != "sess-1" || detail["effort"] != "high" || detail["gh_calls"] != 4 {
 		t.Errorf("detail = %v", detail)
 	}
 	if detail["checkout_directory"] != checkout || detail["checkout_state"] != "present" {

@@ -2,7 +2,6 @@ package projects
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,11 +22,11 @@ type ghShim struct {
 	dir, countFile string
 }
 
-// newGHShim writes a gh shim calling real into a new temporary directory. On
+// newGHShim writes a gh shim calling binary into a new temporary directory. On
 // Windows it writes gh.cmd for cmd and PowerShell, and an extensionless shell
 // script for Git Bash, which is where CLIs such as Claude run their shell
 // commands; elsewhere only the shell script.
-func newGHShim(real string) (*ghShim, error) {
+func newGHShim(binary string) (*ghShim, error) {
 	dir, err := os.MkdirTemp("", "aviary-gh-shim-")
 	if err != nil {
 		return nil, err
@@ -37,12 +36,12 @@ func newGHShim(real string) (*ghShim, error) {
 		shim.remove()
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(ghShimScript(real, shim.countFile)), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(ghShimScript(binary, shim.countFile)), 0o700); err != nil {
 		shim.remove()
 		return nil, err
 	}
 	if runtime.GOOS == "windows" {
-		if err := os.WriteFile(filepath.Join(dir, "gh.cmd"), []byte(ghShimBatch(real, shim.countFile)), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "gh.cmd"), []byte(ghShimBatch(binary, shim.countFile)), 0o700); err != nil {
 			shim.remove()
 			return nil, err
 		}
@@ -51,17 +50,17 @@ func newGHShim(real string) (*ghShim, error) {
 }
 
 // ghShimScript is the POSIX shell shim: it records its first argument, the
-// gh subcommand, as one line of countFile and execs real with every argument.
+// gh subcommand, as one line of countFile and execs binary with every argument.
 // A short append is a single write, so concurrent calls never interleave.
-func ghShimScript(real, countFile string) string {
+func ghShimScript(binary, countFile string) string {
 	return "#!/bin/sh\nprintf '%s\\n' \"${1:-}\" >> " + shellQuote(filepath.ToSlash(countFile)) +
-		"\nexec " + shellQuote(filepath.ToSlash(real)) + " \"$@\"\n"
+		"\nexec " + shellQuote(filepath.ToSlash(binary)) + " \"$@\"\n"
 }
 
 // ghShimBatch is the Windows batch shim, the same as ghShimScript for cmd
-// and PowerShell. It keeps real's exit code.
-func ghShimBatch(real, countFile string) string {
-	return "@echo off\r\n>>\"" + countFile + "\" echo(%1\r\n\"" + real + "\" %*\r\nexit /b %ERRORLEVEL%\r\n"
+// and PowerShell. It keeps binary's exit code.
+func ghShimBatch(binary, countFile string) string {
+	return "@echo off\r\n>>\"" + countFile + "\" echo(%1\r\n\"" + binary + "\" %*\r\nexit /b %ERRORLEVEL%\r\n"
 }
 
 // shellQuote single-quotes s for a POSIX shell.
@@ -144,11 +143,11 @@ func (c ghCalls) String() string {
 // ghShimFor returns a gh shim for a run launched with environ, or nil when gh
 // is not on its PATH, so the run calls nothing it could not before.
 func ghShimFor(environ []string) *ghShim {
-	real, err := lookPathIn("gh", environ)
+	binary, err := lookPathIn("gh", environ)
 	if err != nil {
 		return nil
 	}
-	shim, err := newGHShim(real)
+	shim, err := newGHShim(binary)
 	if err != nil {
 		return nil
 	}
@@ -181,19 +180,17 @@ func lookPathIn(file string, environ []string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
-// reportGHCalls records a finished run's direct gh calls: in the Code Loop
-// log beside its MCP reads, in the job's output, and on the job itself
-// through updateSession, which adds them to the job's total.
-func (r CommandRunner) reportGHCalls(issue Issue, calls ghCalls, jobOutput io.Writer, updateSession func(AgentSession)) {
+// reportGHCalls records a finished run's direct gh calls in the Code Loop
+// log beside its MCP reads, and on the job through updateSession, which adds
+// them to the job's total. The job's output is left alone, since a scheduled
+// run's output is its result.
+func (r CommandRunner) reportGHCalls(issue Issue, calls ghCalls, updateSession func(AgentSession)) {
 	target := issue.Target
 	if target == "" {
 		target = r.Repo
 	}
 	if r.Logf != nil {
 		r.Logf("Code Loop job %s#%d direct gh calls: %s", issueRepository(target, issue), issue.Number, calls)
-	}
-	if jobOutput != nil {
-		_, _ = fmt.Fprintf(jobOutput, "Direct gh calls this run: %s\n", calls)
 	}
 	if updateSession != nil && calls.Total > 0 {
 		updateSession(AgentSession{GHCalls: calls.Total})
