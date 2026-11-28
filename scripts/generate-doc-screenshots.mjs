@@ -1301,6 +1301,24 @@ const projectSchedule = {
 	next_run: iso(-1, 2),
 };
 
+// A frequent scheduled prompt on lsegal/forgo whose next run falls inside the
+// board's 5-minute "Up next" window at capture time, so the strip shows.
+const projectSweep = {
+	id: "coder/pr-review-sweep",
+	name: "pr-review-sweep",
+	agent_name: "coder",
+	agent_id: "coder",
+	type: "project",
+	project: "lsegal/forgo",
+	model: "cli/claude/opus",
+	prompt: "Review open pull requests that changed since the last sweep.",
+	enabled: true,
+	trigger: "interval",
+	every: "15m",
+	description: "every 15m",
+	next_run: minutesAgo(-3),
+};
+
 const projectScheduleEntry = {
 	key: "lsegal/aviary#9001",
 	target: "lsegal/aviary",
@@ -1346,7 +1364,13 @@ const projectsFixtures = {
 	// passed in each board state.
 	project_status: (args) => {
 		const states = { starting: 0, paused: 0, running: 0, done: 0, failed: 0 };
+		// Each project's running and waiting jobs, which the sidebar's
+		// project list and the board's project chips show.
+		const targetJobs = {};
 		for (const job of projectJobs) {
+			const counts = (targetJobs[job.target] ??= { running: 0, waiting: 0 });
+			if (job.state === "running") counts.running++;
+			if (["waiting", "paused", "queued"].includes(job.status)) counts.waiting++;
 			if (projectInTargets(args, job.target)) states[job.state]++;
 		}
 		return {
@@ -1355,6 +1379,7 @@ const projectsFixtures = {
 			targets: projectTargets,
 			issue_counts: { "lsegal/aviary": 6, "lsegal/forgo": 3 },
 			states,
+			target_jobs: targetJobs,
 			jobs: {
 				running: 3,
 				queued: 0,
@@ -1380,7 +1405,16 @@ const projectsFixtures = {
 			last_check: minutesAgo(0.1),
 		};
 	},
-	task_list: [projectSchedule],
+	task_list: [projectSchedule, projectSweep],
+	task_upcoming: (args) =>
+		[projectSchedule, projectSweep]
+			.filter((task) => !args.project || task.project === args.project)
+			.map((task) => ({
+				task_id: task.id,
+				name: task.name,
+				project: task.project,
+				at: task.next_run,
+			})),
 	project_job_list: (args) => {
 		if (Array.isArray(args.kinds) && args.kinds.includes("schedule")) {
 			const jobs = projectInTargets(args, projectScheduleEntry.target)
@@ -1394,7 +1428,15 @@ const projectsFixtures = {
 				(!args.status || job.status === args.status) &&
 				(!Array.isArray(args.states) || args.states.includes(job.state)),
 		);
-		return { jobs, total: jobs.length, offset: 0, limit: args.limit ?? 50 };
+		// The list view asks for each card's latest output with the list.
+		const cards = jobs.map((job) => ({
+			...job,
+			...(args.output_lines > 0 ? { scrollback: "" } : {}),
+			...(args.output_events > 0
+				? { events: (projectEvents[job.number] ?? []).slice(-args.output_events) }
+				: {}),
+		}));
+		return { jobs: cards, total: cards.length, offset: 0, limit: args.limit ?? 50 };
 	},
 	project_job_get: (args) => {
 		const job =
