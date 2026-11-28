@@ -282,8 +282,8 @@ func TestShutdownCheckpointerRunsOnce(t *testing.T) {
 	agents.add(Issue{Target: "o/r", Number: 4}, "")
 	var logged []string
 	s := newShutdownCheckpointer(agents, func(format string, _ ...interface{}) { logged = append(logged, format) })
-	first := s.Checkpoint()
-	second := s.Checkpoint()
+	first := s.Checkpoint(exitFinal)
+	second := s.Checkpoint(exitFinal)
 	if len(first) != 1 || first[0].Number != 4 || first[0].Outcome != checkpointNothing {
 		t.Fatalf("checkpoint = %+v", first)
 	}
@@ -298,7 +298,7 @@ func TestShutdownCheckpointerRunsOnce(t *testing.T) {
 func TestShutdownCheckpointerWithoutRunsLogsNothing(t *testing.T) {
 	logged := 0
 	s := newShutdownCheckpointer(&activeAgents{}, func(string, ...interface{}) { logged++ })
-	if results := s.Checkpoint(); len(results) != 0 || logged != 0 {
+	if results := s.Checkpoint(exitFinal); len(results) != 0 || logged != 0 {
 		t.Fatalf("results = %+v, logged = %d", results, logged)
 	}
 }
@@ -508,7 +508,7 @@ func TestShutdownCheckpointerSetLogRedirectsOutcomes(t *testing.T) {
 	s := newShutdownCheckpointer(agents, func(string, ...interface{}) { early++ })
 	var logged []string
 	s.SetLog(func(format string, args ...interface{}) { logged = append(logged, fmt.Sprintf(format, args...)) })
-	s.Checkpoint()
+	s.Checkpoint(exitFinal)
 	if early != 0 {
 		t.Fatalf("the replaced log got %d lines", early)
 	}

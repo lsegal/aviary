@@ -188,6 +188,18 @@ type checkpointRun struct {
 	Issue Issue
 }
 
+// exitKind says why the shutdown checkpoint runs, as its caller knows it.
+type exitKind int
+
+const (
+	// exitFinal is an exit with no successor process: every checkpointed run
+	// hands its issue's ownership back (issue #420).
+	exitFinal exitKind = iota
+	// exitRestart is a safe restart or upgrade, whose successor process
+	// resumes every checkpointed run, so their claims are kept (issue #1701).
+	exitRestart
+)
+
 // shutdownCheckpointer runs the shutdown checkpoint once per process. The
 // restart button and the shutdown signals both go through it, so whichever
 // asks first does the work and a later caller gets the same results.
@@ -239,9 +251,11 @@ func (s *shutdownCheckpointer) log(format string, args ...interface{}) {
 
 // Checkpoint pauses every active agent, then commits and pushes each one's
 // checkout in parallel within the run and phase budgets, logging each run's
-// outcome as soon as it has one. It always returns, whatever the remotes do,
-// and the caller then stops the paused agents.
-func (s *shutdownCheckpointer) Checkpoint() []core.CheckpointResult {
+// outcome as soon as it has one. A final exit then rescinds each checkpointed
+// run's ownership; a restart keeps every claim for the process that resumes
+// them. It always returns, whatever the remotes do, and the caller then stops
+// the paused agents.
+func (s *shutdownCheckpointer) Checkpoint(kind exitKind) []core.CheckpointResult {
 	s.once.Do(func() {
 		runs := s.agents.pauseAll()
 		if len(runs) == 0 {
@@ -256,7 +270,11 @@ func (s *shutdownCheckpointer) Checkpoint() []core.CheckpointResult {
 		s.progressMu.Unlock()
 		s.log("shutdown checkpoint: pushing the work of %d active run(s) before stopping (up to %s)", len(runs), s.overall)
 		s.results = checkpointAll(runs, s.git, s.run, s.overall, s.report)
-		s.rescindAll(runs, s.results)
+		if kind == exitFinal {
+			s.rescindAll(runs, s.results)
+		} else {
+			s.log("shutdown checkpoint: restarting; keeping the ownership claims of %d run(s) to resume them", len(runs))
+		}
 		s.log("shutdown checkpoint: finished; stopping the agents")
 	})
 	return s.results

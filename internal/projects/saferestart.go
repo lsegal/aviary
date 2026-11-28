@@ -49,7 +49,8 @@ func (m *Manager) heldForRestart() bool { return m.held.Load() }
 
 // Checkpoint commits and pushes every running job's work and stops the
 // engine. The work state keeps each job's session, so the jobs resume in the
-// same sessions once Aviary is back.
+// same sessions once Aviary is back. No job's ownership is rescinded: the
+// restarted process resumes each one under the same claim (issue #1701).
 func (m *Manager) Checkpoint(context.Context, saferestart.Marker) error {
 	m.refreshMu.Lock()
 	defer m.refreshMu.Unlock()
@@ -58,7 +59,7 @@ func (m *Manager) Checkpoint(context.Context, saferestart.Marker) error {
 	m.running = nil
 	m.lastKey = ""
 	m.mu.Unlock()
-	m.stopRun(run)
+	m.stopRun(run, exitRestart)
 	return nil
 }
 

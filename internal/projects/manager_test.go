@@ -617,7 +617,7 @@ func TestManagerStartRunResolvesTheGitHubLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { m.stopRun(run) })
+	t.Cleanup(func() { m.stopRun(run, exitFinal) })
 	runner := run.engine.Runner.(CommandRunner)
 	if run.engine.SelfLogin != "" || !slices.Equal(run.engine.AllowedCommenters, []string{"octo"}) {
 		t.Fatalf("self login = %q, allowed = %q", run.engine.SelfLogin, run.engine.AllowedCommenters)
@@ -755,7 +755,7 @@ echo '[]'
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { m.stopRun(run) })
+	t.Cleanup(func() { m.stopRun(run, exitFinal) })
 	logs, _ := m.logsSince(0, 0)
 	if !slices.ContainsFunc(logs, func(line string) bool { return strings.HasPrefix(line, "ngrok tunnel ready at http://127.0.0.1:") }) ||
 		!slices.Contains(logs, "configured GitHub webhook for o/r") {

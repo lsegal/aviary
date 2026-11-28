@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -202,7 +203,7 @@ func TestShutdownCheckpointerRescindsAfterTheCheckpoint(t *testing.T) {
 	})
 	s.git = func(context.Context, string, ...string) (string, error) { return "", errors.New("not a repository") }
 	s.SetRescind(func(_ context.Context, issue Issue) { record(fmt.Sprintf("rescind #%d", issue.Number)) })
-	s.Checkpoint()
+	s.Checkpoint(exitFinal)
 	want := map[string]int{}
 	for i, event := range events {
 		want[event] = i
@@ -252,5 +253,26 @@ func TestRescindAndReclaimLogCommentFailures(t *testing.T) {
 				t.Fatalf("comments = %+v, want the existing %d unchanged", posted, len(c.existing))
 			}
 		})
+	}
+}
+
+// A restart checkpoints every run but rescinds none of them, so the process
+// that resumes them keeps their claims (issue #1701).
+func TestShutdownCheckpointerKeepsClaimsOnRestart(t *testing.T) {
+	agents := &activeAgents{}
+	agents.add(Issue{Target: "o/r", Number: 1}, "")
+	var logged []string
+	s := newShutdownCheckpointer(agents, func(format string, args ...interface{}) { logged = append(logged, fmt.Sprintf(format, args...)) })
+	var rescinded []int
+	s.SetRescind(func(_ context.Context, issue Issue) { rescinded = append(rescinded, issue.Number) })
+	results := s.Checkpoint(exitRestart)
+	if len(results) != 1 || results[0].Outcome != checkpointNothing {
+		t.Fatalf("results = %+v, want #1 checkpointed", results)
+	}
+	if len(rescinded) != 0 {
+		t.Fatalf("rescinded %v on a restart, want none", rescinded)
+	}
+	if !slices.ContainsFunc(logged, func(line string) bool { return strings.Contains(line, "keeping the ownership claims of 1 run(s)") }) {
+		t.Fatalf("log = %q, want the kept claims noted", logged)
 	}
 }
