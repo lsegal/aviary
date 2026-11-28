@@ -569,7 +569,7 @@ test("the channel chat shows workflow cards, active first, with a remembered col
 	const animation = await cards
 		.nth(1)
 		.evaluate((el) => getComputedStyle(el, "::before").animationName);
-	expect(animation).toContain("workflow-snake");
+	expect(animation).toContain("snake-border");
 
 	await page.getByTestId("workflow-strip-hide-paused").check();
 	await expect(cards).toHaveCount(2);
