@@ -642,3 +642,58 @@ test("a task that does not precompile has no Recompile action", async ({
 	await expect(page.getByTestId("settings-title")).toHaveText("report");
 	await expect(page.getByTestId("task-recompile")).toHaveCount(0);
 });
+
+test("the task page says what the task does, with its full prompt behind an expander (#1691)", async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await mockTask(page, [], {
+		task: {
+			prompt:
+				"# Weekly report\n\nCollect **every** merged PR and post a summary.",
+			summary: "Posts a weekly summary of merged pull requests.",
+		},
+	});
+	await page.goto(`/agents/assistant/tasks/report`);
+
+	const summary = page.getByTestId("task-summary");
+	await expect(summary.getByTestId("task-summary-text")).toHaveText(
+		"Posts a weekly summary of merged pull requests.",
+	);
+	const body = summary.getByTestId("task-full-prompt-body");
+	await expect(body).toBeHidden();
+	await summary.getByTestId("task-full-prompt-toggle").click();
+	await expect(
+		body.getByRole("heading", { name: "Weekly report" }),
+	).toBeVisible();
+	await expect(body.locator("strong")).toHaveText("every");
+	await summary.getByTestId("task-full-prompt-copy").click();
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe("# Weekly report\n\nCollect **every** merged PR and post a summary.");
+	// Edit opens the existing task editor.
+	await summary.getByTestId("task-full-prompt-edit").click();
+	await expect(page).toHaveURL(/\/agents\/assistant\/tasks\?task=report$/);
+});
+
+test("without a summary the task page shows the start of its prompt, and on a phone it wraps collapsed (#1691)", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	const prompt = `Check every open issue. ${"Then do more work. ".repeat(20)}`;
+	await mockTask(page, [], { task: { prompt } });
+	await page.goto(`/agents/assistant/tasks/report`);
+
+	const text = page.getByTestId("task-summary-text");
+	await expect(text).toHaveAttribute("data-generated", "false");
+	const shown = (await text.textContent()) ?? "";
+	expect(shown.startsWith("Check every open issue.")).toBe(true);
+	expect(shown.endsWith("…")).toBe(true);
+	expect(shown.length).toBeLessThanOrEqual(200);
+	// It wraps rather than overflowing the narrow page.
+	const box = await text.boundingBox();
+	expect(box?.height ?? 0).toBeGreaterThan(30);
+	expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+	await expect(page.getByTestId("task-full-prompt-body")).toBeHidden();
+});

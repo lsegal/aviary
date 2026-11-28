@@ -64,7 +64,7 @@ func TestSummarizeTasks_GeneratesOnceAndCachesByPromptHash(t *testing.T) {
 			{Name: "codecs", Type: "project", Project: "o/r", Schedule: "0 0 * * 6", Prompt: "Find codecs we can't decode and add them."},
 			{Name: "lua", Type: "script", Schedule: "0 0 * * *", Prompt: "-- prints hi\nprint('hi')"},
 		},
-	}}}, func(_ context.Context, agentName, prompt string) (string, error) {
+	}}}, func(_ context.Context, agentName, _ string) (string, error) {
 		calls.Add(1)
 		assert.Equal(t, "bot", agentName)
 		return "Summary: \"Finds codecs zvidlib can't decode yet and adds support for them.\"\n", nil
