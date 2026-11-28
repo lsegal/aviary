@@ -138,7 +138,7 @@ const props = defineProps<{
 	 */
 	compact?: boolean;
 	/**
-	 * Shows the icon tile only above the sm breakpoint, so a narrow
+	 * Shows the icon tile only from the md breakpoint up, so a narrow
 	 * screen's title and subtitle start at the row's left edge (#1687).
 	 */
 	iconWide?: boolean;
