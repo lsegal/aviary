@@ -15,7 +15,6 @@ import (
 	"github.com/lsegal/aviary/internal/auth"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/llm"
-	"github.com/lsegal/aviary/internal/store"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -74,16 +73,7 @@ func TestStartProviderPingIfStale_AlreadyInFlight(t *testing.T) {
 // ── web_search Brave fallback (no results → browser) ─────────────────────────
 
 func TestWebSearch_BraveNoResults_FallbackNoBrowser(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	base := useTempStore(t)
 
 	// Set up auth with a brave key
 	authPath := filepath.Join(base, "aviary", "auth", "credentials.json")
@@ -99,7 +89,7 @@ func TestWebSearch_BraveNoResults_FallbackNoBrowser(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	SetDeps(&Deps{Auth: as, Browser: nil})
+	useInProcessDispatch(t, &Deps{Auth: as, Browser: nil})
 
 	// Mock Brave to return empty results
 	emptyPayload := `{"web":{"results":[]}}`
@@ -121,16 +111,7 @@ func TestWebSearch_BraveNoResults_FallbackNoBrowser(t *testing.T) {
 }
 
 func TestWebSearch_BraveError_FallbackNoBrowser(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	base := useTempStore(t)
 
 	authPath := filepath.Join(base, "aviary", "auth", "credentials.json")
 	as, err := auth.NewFileStore(authPath)
@@ -145,7 +126,7 @@ func TestWebSearch_BraveError_FallbackNoBrowser(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	SetDeps(&Deps{Auth: as, Browser: nil})
+	useInProcessDispatch(t, &Deps{Auth: as, Browser: nil})
 
 	// Mock Brave to return an error
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -165,16 +146,7 @@ func TestWebSearch_BraveError_FallbackNoBrowser(t *testing.T) {
 }
 
 func TestWebSearch_CountClamping(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	base := useTempStore(t)
 
 	authPath := filepath.Join(base, "aviary", "auth", "credentials.json")
 	as, err := auth.NewFileStore(authPath)
@@ -189,7 +161,7 @@ func TestWebSearch_CountClamping(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	SetDeps(&Deps{Auth: as, Browser: nil})
+	useInProcessDispatch(t, &Deps{Auth: as, Browser: nil})
 
 	// Mock brave to return a single result
 	payload := `{"web":{"results":[{"title":"R","url":"https://r.com","description":"r"}]}}`
@@ -254,23 +226,13 @@ func TestAuthGet_ShortValue(t *testing.T) {
 // ── config_save validation error path ─────────────────────────────────────────
 
 func TestConfigSave_ValidationError(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
+	useTempStore(t)
 
 	cfg := &config.Config{}
-	err = config.Save("", cfg)
+	err := config.Save("", cfg)
 	assert.NoError(t, err)
 
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{Agents: agent.NewManager(nil)})
-
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
 
 	// Valid JSON but with validation issues (e.g. agent without model)
 	// Use empty config which should pass validation
@@ -371,28 +333,17 @@ func TestJobToolsFindProjectTaskRuns(t *testing.T) {
 // ── agent_update with fallbacks ───────────────────────────────────────────────
 
 func TestAgentUpdate_WithFallbacks(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{Name: "bot", Model: "x"}},
 	}
-	err = config.Save("", cfg)
+	err := config.Save("", cfg)
 	assert.NoError(t, err)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr})
-
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	out, err := d.CallTool(context.Background(), "agent_update", map[string]any{
 		"name":      "bot",
@@ -404,16 +355,7 @@ func TestAgentUpdate_WithFallbacks(t *testing.T) {
 }
 
 func TestAgentList_UsesGlobalDefaultsForEffectiveModel(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
+	useTempStore(t)
 
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{Name: "assistant", Model: ""}},
@@ -424,14 +366,12 @@ func TestAgentList_UsesGlobalDefaultsForEffectiveModel(t *testing.T) {
 			},
 		},
 	}
-	err = config.Save("", cfg)
+	err := config.Save("", cfg)
 	assert.NoError(t, err)
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr})
-
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	out, err := d.CallTool(context.Background(), "agent_list", map[string]any{})
 	assert.NoError(t, err)
@@ -443,28 +383,18 @@ func TestAgentList_UsesGlobalDefaultsForEffectiveModel(t *testing.T) {
 // ── registerSkillTools (skills_list) coverage ────────────────────────────────
 
 func TestSkillsListTool_WithAgents(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", base)
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
+	useTempStore(t)
 
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}},
 	}
-	err = config.Save("", cfg)
+	err := config.Save("", cfg)
 	assert.NoError(t, err)
-
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(cfg)
-	SetDeps(&Deps{Agents: mgr})
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
-	d := NewDispatcher("https://localhost:16677", "")
 	out, err := d.CallTool(context.Background(), "skills_list", map[string]any{})
 	assert.NoError(t, err)
 

@@ -284,12 +284,7 @@ func baSetupBrowser(t *testing.T) (*Dispatcher, *baCDP) {
 	store.SetDataDir(t.TempDir())
 	t.Cleanup(func() { store.SetDataDir("") })
 	f := baNewCDP(t)
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{Browser: browser.NewManager("", f.port(t), t.TempDir(), true)})
+	useInProcessDispatch(t, &Deps{Browser: browser.NewManager("", f.port(t), t.TempDir(), true)})
 	return NewDispatcher("https://localhost:16677", ""), f
 }
 
@@ -352,13 +347,7 @@ func TestBrowserAuthOpenFailsWhenTabCreationFails(t *testing.T) {
 func TestBrowserAuthTabsAndCloseFailWithoutChrome(t *testing.T) {
 	store.SetDataDir(t.TempDir())
 	t.Cleanup(func() { store.SetDataDir("") })
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{Browser: browser.NewManager("", baDeadPort(t), t.TempDir(), true)})
-	d := NewDispatcher("https://localhost:16677", "")
+	d := useInProcessDispatch(t, &Deps{Browser: browser.NewManager("", baDeadPort(t), t.TempDir(), true)})
 
 	assert.Contains(t, baCallErr(t, d, "browser_tabs", nil), "chrome not running")
 	got := baCallErr(t, d, "browser_close", map[string]any{"tab_id": "abc"})
@@ -660,12 +649,7 @@ func baSetupAuth(t *testing.T) (*Dispatcher, *auth.FileStore) {
 	t.Cleanup(func() { store.SetDataDir("") })
 	st, err := auth.NewFileStore(filepath.Join(base, "aviary", "auth", "credentials.json"))
 	require.NoError(t, err)
-	old := GetDeps()
-	t.Cleanup(func() { SetDeps(old) })
-	prevChecker := checkServerRunning
-	t.Cleanup(func() { checkServerRunning = prevChecker })
-	SetServerChecker(func() bool { return false })
-	SetDeps(&Deps{Agents: agent.NewManager(nil), Auth: st})
+	useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil), Auth: st})
 	return NewDispatcher("https://localhost:16677", ""), st
 }
 
