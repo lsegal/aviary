@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,8 +134,21 @@ func TestRunSyncSyncsNowAndOnEveryTick(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	perSync := len(testBundle) / 2 // one npx call per shipped skill
+	// codex is set up once the first sync has installed everything for
+	// claude, so only the next tick has anything to install.
+	var codexSetUp atomic.Bool
+	lookPath := m.Env.LookPath
+	m.Env.LookPath = func(binary string) (string, error) {
+		if binary == "codex" && codexSetUp.Load() {
+			return "/usr/bin/codex", nil
+		}
+		return lookPath(binary)
+	}
 	npx.onRun = func([]string) {
-		if len(npx.calls) == 2*perSync {
+		switch len(npx.calls) {
+		case perSync:
+			codexSetUp.Store(true)
+		case 2 * perSync:
 			cancel()
 		}
 	}

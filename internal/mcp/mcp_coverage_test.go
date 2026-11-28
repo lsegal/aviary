@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1190,7 +1191,13 @@ func TestCodingSkillsTools(t *testing.T) {
 		},
 		Run: func(_ context.Context, args ...string) error {
 			calls = append(calls, args)
-			return nil
+			// Install the copy where claude reads it, as skills.sh does.
+			skill := filepath.Base(args[3])
+			sub, err := fs.Sub(aviary.CodingSkills, aviary.CodingSkillsRoot+"/"+skill)
+			if err != nil {
+				return err
+			}
+			return os.CopyFS(filepath.Join(home, ".claude", "skills", skill), sub)
 		},
 	}
 	prev := codingSkills
