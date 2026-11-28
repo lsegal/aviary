@@ -85,7 +85,7 @@ test("the channel chat shows workflow cards, active first, with a remembered col
 		cards.nth(1).element(),
 		"::before",
 	).animationName;
-	expect(animation).toContain("workflow-snake");
+	expect(animation).toContain("snake-border");
 
 	const hidePaused = page.getByTestId("workflow-strip-hide-paused");
 	await expect.element(hidePaused).not.toBeChecked();
