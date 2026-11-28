@@ -106,19 +106,8 @@ test("with the sidebar collapsed, the board's pills open every project and its s
 	await page.goto("/agents/coder/projects");
 	await page.getByTestId("sidebar-collapse").click();
 
-	// The pills sit left of the models and quota, in the same row.
 	const nav = page.getByRole("navigation", { name: "Projects" });
 	await expect(nav.getByTestId("project-nav-item")).toHaveCount(2);
-	const providers = page.getByRole("region", { name: "Models and quota" });
-	const navBox = await nav.boundingBox();
-	const providersBox = await providers.boundingBox();
-	expect(navBox && providersBox).toBeTruthy();
-	if (navBox && providersBox) {
-		expect(navBox.x + navBox.width).toBeLessThanOrEqual(providersBox.x + 1);
-		expect(Math.abs(navBox.y - providersBox.y)).toBeLessThan(
-			providersBox.height,
-		);
-	}
 
 	const aviary = pill(page, "lsegal/aviary");
 	await expect(aviary.getByTestId("project-nav-count")).toHaveText(
