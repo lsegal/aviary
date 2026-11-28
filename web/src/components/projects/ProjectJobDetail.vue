@@ -10,15 +10,19 @@
 			</span>
 		</Teleport>
 		<Teleport defer to="#page-header-subtitle">
-			<p data-testid="job-detail-title" class="min-w-0 break-words">
-				<template v-if="!job?.scheduled">
+			<!-- The issue and PR links are one centered group, since the PR
+				icon has no text baseline to line up with (#1687); the title
+				goes on its own line on narrow screens. -->
+			<p data-testid="job-detail-title" class="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-x-1">
+				<span v-if="!job?.scheduled" data-testid="job-detail-meta" class="inline-flex shrink-0 items-center gap-1">
 					<a v-if="issueURL" :href="issueURL" target="_blank" rel="noreferrer" data-testid="job-detail-issue-link"
 						:title="`Open issue #${number} on GitHub`" class="text-blue-600 hover:underline dark:text-blue-400">#{{ number }}</a>
-					<template v-else>#{{ number }}</template>
-					<template v-if="job?.pr"> •
-						<PullRequestLink :job="job" data-testid="job-detail-pr-link" :title="`Open PR ${prLabel} on GitHub`"
-							class="align-baseline text-blue-600 dark:text-blue-400" /></template>{{ " " }}
-				</template>{{ job?.title ?? "" }}
+					<span v-else>#{{ number }}</span>{{ " " }}<template
+						v-if="job?.pr"><span aria-hidden="true">•</span>{{ " " }}<PullRequestLink
+							:job="job" data-testid="job-detail-pr-link" :title="`Open PR ${prLabel} on GitHub`"
+							class="text-blue-600 dark:text-blue-400" /></template>
+				</span>{{ " " }}<span
+					v-if="job?.title" data-testid="job-detail-job-title" class="min-w-0 break-words">{{ job.title }}</span>
 			</p>
 		</Teleport>
 		<Teleport defer to="#page-header-actions">

@@ -46,7 +46,8 @@
 			<div class="flex min-w-0 items-center gap-3"
 				:class="compact ? 'flex-[0_1_auto]' : 'flex-[1_1_14rem]'">
 				<span v-if="!compact" data-testid="settings-header-icon" aria-hidden="true"
-					class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" :class="identity.tileClass">
+					class="h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+					:class="[identity.tileClass, iconWide ? 'hidden md:inline-flex' : 'inline-flex']">
 					<slot name="icon">
 						<component :is="identity.icon" class="h-4 w-4" :class="identity.iconClass" />
 					</slot>
@@ -136,6 +137,11 @@ const props = defineProps<{
 	 * line at every width (#1570, #1576, #1584).
 	 */
 	compact?: boolean;
+	/**
+	 * Shows the icon tile only from the md breakpoint up, so a narrow
+	 * screen's title and subtitle start at the row's left edge (#1687).
+	 */
+	iconWide?: boolean;
 	/**
 	 * In a compact header, shows the title only to screen readers, since
 	 * the breadcrumb names the page; the page hides it when the line has

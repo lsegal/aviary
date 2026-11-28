@@ -1,5 +1,5 @@
 <template>
-	<AppLayout :compact-header="!jobOpen" :header-title-hidden="taken.has(TITLE_STEP)"
+	<AppLayout :compact-header="!jobOpen" :header-icon-wide="jobOpen" :header-title-hidden="taken.has(TITLE_STEP)"
 		:title-link="project && !jobOpen ? { href: targetURL(project), title: `Open ${project} on GitHub` } : null">
 		<template v-if="(project || aggregate) && !jobOpen" #header-status>
 				<span v-if="aggregate" data-testid="board-projects"

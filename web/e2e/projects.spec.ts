@@ -3610,6 +3610,58 @@ test("job detail's title PR link shows the PR state (#834)", async ({
 	);
 });
 
+test("job detail header drops the icon tile on narrow screens and centers its PR link (#1687)", async ({
+	page,
+}) => {
+	await setup(page);
+	await page.goto("/agents/coder/projects/lsegal%2Faviary/jobs/218");
+	const tile = page.getByTestId("settings-header-icon");
+	const look = () =>
+		page.getByTestId("settings-title-row").evaluate((row) => {
+			const q = (id: string) =>
+				row.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+			const box = (el: Element) => el.getBoundingClientRect();
+			const mid = (el: Element) => box(el).top + box(el).height / 2;
+			const issue = q("job-detail-issue-link");
+			const pr = q("job-detail-pr-link");
+			const icon = pr.querySelector("[data-testid=pr-state-icon]") as Element;
+			const prText = pr.querySelector("span") as Element;
+			const title = q("job-detail-job-title");
+			const firstLine = title.getClientRects()[0];
+			return {
+				subtitleLeft: box(q("settings-subtitle")).left,
+				rowLeft:
+					box(row).left + Number.parseFloat(getComputedStyle(row).paddingLeft),
+				metaLeft: box(q("job-detail-meta")).left,
+				metaBottom: box(q("job-detail-meta")).bottom,
+				offsets: [mid(icon), mid(prText)].map((m) => Math.abs(m - mid(issue))),
+				iconHeight: box(icon).height,
+				fontSize: Number.parseFloat(getComputedStyle(issue).fontSize),
+				issueTop: box(issue).top,
+				titleTop: firstLine.top,
+			};
+		});
+	for (const width of [360, 430, 640]) {
+		await page.setViewportSize({ width, height: 900 });
+		await expect(tile).toBeHidden();
+		const l = await look();
+		// The meta line starts at the row's left padding, with no tile beside it.
+		expect(Math.abs(l.metaLeft - l.rowLeft)).toBeLessThanOrEqual(1);
+		// The title sits on its own line below the issue and PR links.
+		expect(l.titleTop).toBeGreaterThanOrEqual(l.metaBottom - 1);
+		expect(Math.max(...l.offsets)).toBeLessThanOrEqual(1);
+		expect(l.iconHeight).toBe(l.fontSize);
+	}
+	for (const width of [768, 1280]) {
+		await page.setViewportSize({ width, height: 900 });
+		await expect(tile).toBeVisible();
+		const l = await look();
+		expect(Math.max(...l.offsets)).toBeLessThanOrEqual(1);
+		// The title shares the links' line.
+		expect(Math.abs(l.titleTop - l.issueTop)).toBeLessThanOrEqual(1);
+	}
+});
+
 test("job detail's Raw output is an icon button that toggles its panel (#834)", async ({
 	page,
 }) => {
