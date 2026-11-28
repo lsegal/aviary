@@ -83,6 +83,10 @@ type JobSnapshot struct {
 	// until a run picks it up or a poll finds nothing left to retry
 	// (issue #1424).
 	Retrying bool
+	// GHCalls is the gh calls the job's CLI made directly rather than
+	// through its MCP tools, across its runs since dispatch (#1712), so a job
+	// that polls GitHub with gh stands out.
+	GHCalls int
 }
 
 // Job kinds.

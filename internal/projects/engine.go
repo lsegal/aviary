@@ -209,6 +209,10 @@ type AgentSession struct {
 	// (#1700), so its prompt tells the agent to read and wait through them.
 	// It is set per launch and never saved.
 	JobTools bool `json:"-"`
+	// GHCalls is the gh calls a finished run made directly (#1712),
+	// reported once through the session update and added to the job's
+	// total. It is never saved.
+	GHCalls int `json:"-"`
 }
 
 // SessionAgentRunner runs a coding agent in a session it can resume.
@@ -3322,6 +3326,14 @@ func (w *Engine) Run(ctx context.Context) error {
 					publish()
 				}}
 				updateSession := func(update AgentSession) {
+					if update.GHCalls > 0 {
+						jobMu.Lock()
+						job := jobs[key]
+						job.GHCalls += update.GHCalls
+						jobs[key] = job
+						jobMu.Unlock()
+						publish()
+					}
 					if update.ID == "" && update.CheckoutDirectory == "" {
 						return
 					}
@@ -4300,6 +4312,7 @@ func (w *Engine) Run(ctx context.Context) error {
 			if update.ID != "" {
 				job.SessionID = update.ID
 			}
+			job.GHCalls += update.GHCalls
 			jobs[key] = job
 			jobMu.Unlock()
 			publish()
@@ -4417,6 +4430,7 @@ func (w *Engine) Run(ctx context.Context) error {
 					if update.CheckoutDirectory != "" {
 						job.CheckoutDirectory = update.CheckoutDirectory
 					}
+					job.GHCalls += update.GHCalls
 					jobs[key] = job
 					jobMu.Unlock()
 					publish()

@@ -76,7 +76,7 @@ Each run is still kept as its own job, for run history and usage.
 
 ## project_job_get
 
-One job's state, agent session, checkout directory, structured transcript, raw CLI output, and scrollback. A job running on its project's models has `model_source`, `project override` or `from agent <name>`; a job on a scheduled task's own model has none.
+One job's state, agent session, checkout directory, structured transcript, raw CLI output, and scrollback. A job running on its project's models has `model_source`, `project override` or `from agent <name>`; a job on a scheduled task's own model has none. `gh_calls` counts the `gh` commands the job's CLI ran itself, rather than through the GitHub read and wait tools, since it was dispatched; each run's count is also written to the Code Loop log beside its MCP reads, so a job that polls GitHub with `gh` is easy to spot.
 
 **Arguments:** `number`, `target`, `lines` (scrollback lines, default 200, negative for all), `events` (transcript events, default 200, negative for all). `raw_output` is capped to the same number of lines as `lines`.
 
