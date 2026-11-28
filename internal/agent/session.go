@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -224,14 +225,18 @@ func (m *SessionManager) List(agentID string) ([]*domain.Session, error) {
 		return nil, fmt.Errorf("listing sessions: %w", err)
 	}
 	var sessions []*domain.Session
+	seen := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
 			continue
 		}
-		if s := listedSession(agentID, filepath.Join(sessDir, e.Name())); s != nil {
+		path := filepath.Join(sessDir, e.Name())
+		seen[path] = true
+		if s := cachedListedSession(agentID, path, e); s != nil {
 			sessions = append(sessions, s)
 		}
 	}
+	sessionListCache.prune(sessDir, seen)
 
 	sort.Slice(sessions, func(i, j int) bool {
 		if sessions[i].Name == "main" {
@@ -245,12 +250,84 @@ func (m *SessionManager) List(agentID string) ([]*domain.Session, error) {
 	return sessions, nil
 }
 
-// listedSession reads the session stored at path for List, or returns nil
-// when the file is unreadable, empty, or has no creation time.
-func listedSession(agentID, path string) *domain.Session {
+// sessionListCache holds the sessions List parsed, keyed by file path and
+// checked against the file's size and modification time, so listing an
+// agent's chats does not reread and parse every message of every session
+// file on each call. Session files only grow by appends or are rewritten,
+// both of which change the size or modification time.
+var sessionListCache = &listedSessionCache{entries: map[string]listedSessionEntry{}}
+
+type listedSessionCache struct {
+	mu      sync.Mutex
+	entries map[string]listedSessionEntry
+}
+
+type listedSessionEntry struct {
+	size    int64
+	modTime time.Time
+	session *domain.Session // nil when the file lists no session
+	// lastMessageAt is the time of the file's last message, which the
+	// session's metadata file can override with a later one.
+	lastMessageAt *time.Time
+}
+
+func (c *listedSessionCache) get(path string, size int64, modTime time.Time) (listedSessionEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[path]
+	if !ok || e.size != size || !e.modTime.Equal(modTime) {
+		return listedSessionEntry{}, false
+	}
+	return e, true
+}
+
+func (c *listedSessionCache) put(path string, e listedSessionEntry) {
+	c.mu.Lock()
+	c.entries[path] = e
+	c.mu.Unlock()
+}
+
+// prune drops the cached sessions of dir whose files are no longer listed.
+func (c *listedSessionCache) prune(dir string, seen map[string]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for path := range c.entries {
+		if filepath.Dir(path) == dir && !seen[path] {
+			delete(c.entries, path)
+		}
+	}
+}
+
+// cachedListedSession returns the session stored at path for List, parsing
+// the file only when it changed since List last read it. The session's
+// title and last message time from its metadata file are read on every call.
+func cachedListedSession(agentID, path string, e os.DirEntry) *domain.Session {
+	info, err := e.Info()
+	if err != nil {
+		return nil
+	}
+	entry, ok := sessionListCache.get(path, info.Size(), info.ModTime())
+	if !ok {
+		entry = listedSessionEntry{size: info.Size(), modTime: info.ModTime()}
+		entry.session, entry.lastMessageAt = parseListedSession(agentID, path)
+		sessionListCache.put(path, entry)
+	}
+	if entry.session == nil {
+		return nil
+	}
+	sess := *entry.session
+	meta, _ := store.ReadSessionMeta(store.SessionMetaPath(agentID, sess.ID))
+	sess.Title = meta.Title
+	sess.LastMessageAt = latest(meta.LastMessageAt, entry.lastMessageAt)
+	return &sess
+}
+
+// parseListedSession parses the session file at path for List, returning the
+// session without its metadata fields and the time of its last message.
+func parseListedSession(agentID, path string) (*domain.Session, *time.Time) {
 	lines, err := store.ReadJSONL[map[string]any](path)
 	if err != nil || len(lines) == 0 {
-		return nil
+		return nil, nil
 	}
 	// A file whose first record is not a header (no created_at) still
 	// holds messages, for example when a message was appended before the
@@ -265,7 +342,7 @@ func listedSession(agentID, path string) *domain.Session {
 		created = firstRecordAt(records)
 	}
 	if created.IsZero() {
-		return nil
+		return nil, nil
 	}
 	fname := strings.TrimSuffix(filepath.Base(path), ".jsonl")
 	name := cmp.Or(headerTrimmed(header, "name"), fname)
@@ -274,17 +351,14 @@ func listedSession(agentID, path string) *domain.Session {
 	if sessType == "" {
 		sessType = string(sessionTypeFor(agentID, name))
 	}
-	meta, _ := store.ReadSessionMeta(store.SessionMetaPath(agentID, id))
 	return &domain.Session{
-		ID:            id,
-		AgentID:       agentID,
-		Name:          name,
-		Type:          domain.SessionType(sessType),
-		Title:         meta.Title,
-		LastMessageAt: latest(meta.LastMessageAt, lastMessageAt(records)),
-		CreatedAt:     created,
-		UpdatedAt:     headerTime(header, "updated_at"),
-	}
+		ID:        id,
+		AgentID:   agentID,
+		Name:      name,
+		Type:      domain.SessionType(sessType),
+		CreatedAt: created,
+		UpdatedAt: headerTime(header, "updated_at"),
+	}, lastMessageAt(records)
 }
 
 // headerTime parses the RFC 3339 time at key in a session header, or returns

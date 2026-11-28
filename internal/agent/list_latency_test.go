@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,7 +25,6 @@ func TestManager_ListDoesNotWaitOnReconcile(t *testing.T) {
 	var block atomic.Bool
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
 	factory := llm.NewFactory(func(string) (string, error) {
 		if block.Load() {
 			select {
@@ -37,6 +37,11 @@ func TestManager_ListDoesNotWaitOnReconcile(t *testing.T) {
 	})
 	mgr := NewManager(factory)
 	t.Cleanup(mgr.WaitRecovery)
+	// Cleanups run last-registered first: release a blocked reconcile
+	// before waiting on recoveries that may queue behind it.
+	var releaseOnce sync.Once
+	releaseAll := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseAll)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "openai/gpt-5"}}})
 
 	block.Store(true)
@@ -67,8 +72,8 @@ func TestManager_ListDoesNotWaitOnReconcile(t *testing.T) {
 		t.Fatal("List waited on a reconcile resolving a provider")
 	}
 
-	release <- struct{}{}
 	block.Store(false)
+	releaseAll()
 	select {
 	case <-reconciled:
 	case <-time.After(5 * time.Second):
