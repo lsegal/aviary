@@ -4427,7 +4427,11 @@ func (w *Engine) Run(ctx context.Context) error {
 				job.Log += result.summary
 			}
 			jobs[key] = job
+			finalLog := job.Log
 			jobMu.Unlock()
+			if run.RecordLog != nil {
+				run.RecordLog(finalLog)
+			}
 			tasks.mu.Lock()
 			if acquired {
 				tasks.running--

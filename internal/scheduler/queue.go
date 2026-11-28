@@ -461,6 +461,15 @@ func (q *JobQueue) UpdateOutput(id, output string) error {
 	})
 }
 
+// SetTranscript records the tail of a project task run's Code Loop output,
+// and whether earlier output was cut off, for the task's run history.
+func (q *JobQueue) SetTranscript(id, transcript string, truncated bool) error {
+	return q.updateJob(id, func(job *domain.Job) bool {
+		job.Transcript, job.TranscriptTruncated = transcript, truncated
+		return true
+	})
+}
+
 // SetScriptError records why a precompiled project task's or workflow's script failed
 // before the model ran the task instead, for the run's logs and status.
 func (q *JobQueue) SetScriptError(id, scriptErr string) error {

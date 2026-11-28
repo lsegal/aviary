@@ -376,6 +376,37 @@ func TestWorkerPool_ExecuteProjectJobUsesTaskConfig(t *testing.T) {
 	assert.EqualError(t, p.executeJob(context.Background(), orphan), `project task "alpha/orphan" names no project`)
 }
 
+// A project task run's Code Loop output stays on its scheduler job, cut to
+// its tail, so the run history keeps it after the board job is cleared or
+// expires (issue #1694).
+func TestWorkerPool_ExecuteProjectJobKeepsTranscript(t *testing.T) {
+	setupSchedulerDataDir(t)
+	p, q := newAlphaPool(t, config.TaskConfig{Name: "triage", Type: "project", Project: "o/r", Prompt: "Triage"})
+	log := "Running: gh issue list\nFiled #12.\n"
+	p.projectRunner = func(_ context.Context, run ProjectRun) (string, error) {
+		require.NotNil(t, run.RecordLog)
+		run.RecordLog(log)
+		return "Filed #12.", nil
+	}
+	job, err := q.EnqueueWithType("alpha/triage", "project", "alpha", "", "", "", 1, "", "")
+	require.NoError(t, err)
+	require.NoError(t, p.executeJob(context.Background(), job))
+	saved := readJob(t, job.ID)
+	assert.Equal(t, log, saved.Transcript)
+	assert.False(t, saved.TranscriptTruncated)
+	assert.Equal(t, "Filed #12.", saved.Output)
+
+	log = strings.Repeat("Running: gh issue view 12\n", 2*transcriptBytes/26) + "Filed #13.\n"
+	again, err := q.EnqueueWithType("alpha/triage", "project", "alpha", "", "", "", 1, "", "")
+	require.NoError(t, err)
+	require.NoError(t, p.executeJob(context.Background(), again))
+	saved = readJob(t, again.ID)
+	assert.True(t, saved.TranscriptTruncated)
+	assert.LessOrEqual(t, len(saved.Transcript), transcriptBytes)
+	assert.True(t, strings.HasPrefix(saved.Transcript, "Running:"), "the tail starts at a line")
+	assert.True(t, strings.HasSuffix(saved.Transcript, "Filed #13.\n"))
+}
+
 func TestWorkerPool_PrecompiledProjectTaskFallsBackWhenCloneFails(t *testing.T) {
 	setupSchedulerDataDir(t)
 	precompile := true

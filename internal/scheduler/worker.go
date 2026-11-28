@@ -71,6 +71,9 @@ type ProjectRun struct {
 	Model  string
 	Prompt string
 	Fire   time.Time
+	// RecordLog, when set, receives the board job's whole output once the
+	// run finishes, so the scheduler job can keep it (issue #1694).
+	RecordLog func(log string)
 	// RunCompiled is set for a task with precompile on. The runner calls it
 	// before starting the agent, with clone, which makes a fresh clone of
 	// Project and returns its path; the runner removes the clone afterwards.
@@ -557,7 +560,10 @@ func (p *WorkerPool) executeProjectJob(ctx context.Context, job *domain.Job, cfg
 			return output, err
 		}
 	}
+	var runLog string
+	run.RecordLog = func(log string) { runLog = log }
 	summary, err := p.projectRunner(ctx, run)
+	p.recordTranscript(job, runLog)
 	if scriptExecuted && ctx.Err() == nil && p.scriptReporter != nil {
 		if reportErr := p.scriptReporter(cfg.Name, run.Name, compiledErr); reportErr != nil {
 			slog.Warn("job: failed to record precompiled script result", "id", job.ID, "task", job.TaskID, "err", reportErr)
@@ -588,6 +594,32 @@ func (p *WorkerPool) executeProjectJob(ctx context.Context, job *domain.Job, cfg
 		}
 	}
 	return err
+}
+
+// transcriptBytes caps the project task run output a scheduler job keeps,
+// keeping the tail, as Code Loop's job store caps its scrollback.
+const transcriptBytes = 32 * 1024
+
+// recordTranscript keeps the tail of a project task run's Code Loop output
+// on its scheduler job, so the task's run history shows it after the board
+// job is cleared or expires (issue #1694). A run with no output keeps the
+// job's earlier transcript, if any.
+func (p *WorkerPool) recordTranscript(job *domain.Job, log string) {
+	if strings.TrimSpace(log) == "" {
+		return
+	}
+	truncated := len(log) > transcriptBytes
+	if truncated {
+		log = log[len(log)-transcriptBytes:]
+		if i := strings.IndexByte(log, '\n'); i >= 0 {
+			log = log[i+1:]
+		}
+	}
+	if err := p.queue.SetTranscript(job.ID, log, truncated); err != nil {
+		slog.Warn("job: failed to persist project task transcript", "id", job.ID, "err", err)
+		return
+	}
+	job.Transcript, job.TranscriptTruncated = log, truncated
 }
 
 // runCompiledPrompt runs a precompiled prompt task's compiled script for
