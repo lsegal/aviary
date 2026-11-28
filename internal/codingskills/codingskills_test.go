@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,12 +39,40 @@ type fakeNpx struct {
 	err   error
 	// onRun inspects the host while npx would run.
 	onRun func(args []string)
+	// env is the host a successful run installs into, as skills.sh does:
+	// the bundled skill lands in SkillsDir of every --agent. Nil installs
+	// nothing.
+	env *Env
+	// skip lists the targets a successful run leaves alone, as skills.sh
+	// may for a target it installs elsewhere.
+	skip map[string]bool
 }
 
 func (f *fakeNpx) run(_ context.Context, args ...string) error {
 	f.calls = append(f.calls, args)
 	if f.onRun != nil {
 		f.onRun(args)
+	}
+	if f.err == nil && f.env != nil {
+		name := path.Base(filepath.ToSlash(args[3]))
+		for i, arg := range args {
+			if arg != "--agent" || f.skip[args[i+1]] {
+				continue
+			}
+			dir := filepath.Join(f.env.SkillsDir(args[i+1]), name)
+			for file, data := range testBundle {
+				rel, ok := strings.CutPrefix(file, ".agents/skills/"+name+"/")
+				if !ok {
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(filepath.Join(dir, rel), data.Data, 0o644); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return f.err
 }
@@ -70,6 +99,7 @@ func newTestManager(t *testing.T, version string, onPath ...string) (*Manager, *
 		CLIs:    func() []CLI { return testCLIs },
 		Run:     npx.run,
 	}
+	npx.env = &m.Env
 	return m, npx, home
 }
 
@@ -87,15 +117,17 @@ func TestSkillsDirFollowsSkillsShLayout(t *testing.T) {
 	assert.Equal(t, filepath.Join("/home/u", ".agents", "skills"), env.SkillsDir("codex"))
 	assert.Equal(t, filepath.Join("/home/u", ".agents", "skills"), env.SkillsDir("cline"))
 	assert.Equal(t, filepath.Join("/home/u", ".agents", "skills"), env.SkillsDir("universal"))
-	assert.Equal(t, filepath.Join("/home/u", ".gemini", "skills"), env.SkillsDir("gemini-cli"))
-	assert.Equal(t, filepath.Join("/home/u", ".gemini", "antigravity-cli", "skills"), env.SkillsDir("antigravity-cli"))
-	assert.Equal(t, filepath.Join("/home/u", ".config", "opencode", "skills"), env.SkillsDir("opencode"))
+	// gemini-cli and opencode read ~/.agents/skills globally, so skills.sh
+	// installs them there and not into their own homes (#1705).
+	assert.Equal(t, filepath.Join("/home/u", ".agents", "skills"), env.SkillsDir("gemini-cli"))
+	assert.Equal(t, filepath.Join("/home/u", ".agents", "skills"), env.SkillsDir("opencode"))
+	assert.Equal(t, filepath.Join("/home/u", ".gemini", "config", "skills"), env.SkillsDir("antigravity-cli"))
 
 	env.Getenv = func(key string) string {
 		return map[string]string{"CLAUDE_CONFIG_DIR": "/cfg/claude", "XDG_CONFIG_HOME": "/xdg"}[key]
 	}
 	assert.Equal(t, filepath.Join("/cfg/claude", "skills"), env.SkillsDir("claude-code"))
-	assert.Equal(t, filepath.Join("/xdg", "opencode", "skills"), env.SkillsDir("opencode"))
+	assert.Equal(t, filepath.Join("/xdg", "opencode", "skills"), env.SkillsDirs("opencode")[1])
 }
 
 func TestSkillsDirsListCLIAlternates(t *testing.T) {
@@ -110,9 +142,18 @@ func TestSkillsDirsListCLIAlternates(t *testing.T) {
 		filepath.Join("/home/u", ".cline", "skills"),
 	}, env.SkillsDirs("cline"))
 	assert.Equal(t, []string{
+		filepath.Join("/home/u", ".agents", "skills"),
 		filepath.Join("/home/u", ".config", "opencode", "skills"),
 		filepath.Join("/home/u", ".config", "opencode", "skill"),
 	}, env.SkillsDirs("opencode"))
+	assert.Equal(t, []string{
+		filepath.Join("/home/u", ".agents", "skills"),
+		filepath.Join("/home/u", ".gemini", "skills"),
+	}, env.SkillsDirs("gemini-cli"))
+	assert.Equal(t, []string{
+		filepath.Join("/home/u", ".gemini", "config", "skills"),
+		filepath.Join("/home/u", ".gemini", "antigravity-cli", "skills"),
+	}, env.SkillsDirs("antigravity-cli"))
 }
 
 func TestStatusReportsVersionPerSkillPerCLI(t *testing.T) {
@@ -210,14 +251,14 @@ func TestInstallFromReleaseTag(t *testing.T) {
 
 	tree := "https://github.com/lsegal/aviary/tree/v2.0.0/.agents/skills/"
 	assert.Equal(t, [][]string{
-		// codex already has the current gh-fix.
-		{"--yes", "skills", "add", tree + "gh-fix", "--global", "--agent", "claude-code", "--agent", "gemini-cli", "-y"},
+		// codex and gemini already read the current gh-fix in ~/.agents/skills.
+		{"--yes", "skills", "add", tree + "gh-fix", "--global", "--agent", "claude-code", "-y"},
 		{"--yes", "skills", "add", tree + "gh-discuss", "--global", "--agent", "claude-code", "--agent", "codex", "--agent", "gemini-cli", "-y"},
 		{"--yes", "skills", "add", tree + "gh-create", "--global", "--agent", "claude-code", "--agent", "codex", "--agent", "gemini-cli", "-y"},
 		{"--yes", "skills", "add", tree + "gh-safe-merge", "--global", "--agent", "claude-code", "--agent", "codex", "--agent", "gemini-cli", "-y"},
 	}, npx.calls)
 	assert.Equal(t, []string{
-		"gh-fix/claude", "gh-fix/gemini",
+		"gh-fix/claude",
 		"gh-discuss/claude", "gh-discuss/codex", "gh-discuss/gemini",
 		"gh-create/claude", "gh-create/codex", "gh-create/gemini",
 		"gh-safe-merge/claude", "gh-safe-merge/codex", "gh-safe-merge/gemini",
@@ -355,7 +396,7 @@ func TestSyncFollowsConfig(t *testing.T) {
 
 	npx.calls = nil
 	m.Sync(context.Background(), &config.Config{})
-	assert.Len(t, npx.calls, 3, "defaults update and install")
+	assert.Empty(t, npx.calls, "every copy was installed and verified")
 }
 
 func TestSyncSkipsDevBuilds(t *testing.T) {
