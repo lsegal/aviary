@@ -2,6 +2,7 @@ package projects
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -258,6 +259,10 @@ func (g GHCLI) graphQLWorkStateBatch(ctx context.Context, repo string, numbers [
 			Data struct {
 				Repository map[string]*graphQLWorkItem `json:"repository"`
 			} `json:"data"`
+			Errors []struct {
+				Path    []any  `json:"path"`
+				Message string `json:"message"`
+			} `json:"errors"`
 		}
 		decodeErr := json.NewDecoder(bytes.NewReader(output)).Decode(&data)
 		if decodeErr != nil || data.Data.Repository == nil {
@@ -266,11 +271,21 @@ func (g GHCLI) graphQLWorkStateBatch(ctx context.Context, repo string, numbers [
 			}
 			return fmt.Errorf("decode GraphQL issue state in %s: %v", repo, decodeErr)
 		}
+		failures := map[string]string{}
+		for _, failure := range data.Errors {
+			if len(failure.Path) > 1 {
+				if alias, ok := failure.Path[1].(string); ok {
+					failures[alias] = failure.Message
+				}
+			}
+		}
 		next := map[int]string{}
 		for number := range cursors {
-			item := data.Data.Repository["i"+strconv.Itoa(number)]
+			alias := "i" + strconv.Itoa(number)
+			item := data.Data.Repository[alias]
 			if item == nil {
-				results[number] = workStateResult{err: fmt.Errorf("read issue #%d state through GraphQL: not found: %s", number, strings.TrimSpace(string(output)))}
+				reason := cmp.Or(failures[alias], "no such issue or pull request")
+				results[number] = workStateResult{err: fmt.Errorf("read issue #%d state through GraphQL: %s", number, reason)}
 				delete(states, number)
 				continue
 			}
