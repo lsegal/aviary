@@ -573,6 +573,7 @@ func (l *queueLoop) run(runCtx context.Context, item queuedJob) {
 			if update.CheckoutDirectory != "" {
 				job.CheckoutDirectory = update.CheckoutDirectory
 			}
+			job.GHCalls += update.GHCalls
 			l.jobs[key] = job
 			l.jobMu.Unlock()
 			l.publish()

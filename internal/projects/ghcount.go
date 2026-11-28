@@ -1,0 +1,201 @@
+package projects
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+// A Code Loop job's CLI may still call gh itself instead of reading through
+// its MCP tools (#1700), and those calls spend the same REST quota. Each run
+// gets a gh shim at the front of its PATH that appends the subcommand of every
+// call to a count file before handing the call to the real gh, so the run's
+// direct gh use is logged and kept on the job (#1712).
+
+// ghShim is one run's gh shim: the directory holding it and the file it
+// counts calls in.
+type ghShim struct {
+	dir, countFile string
+}
+
+// newGHShim writes a gh shim calling real into a new temporary directory. On
+// Windows it writes gh.cmd for cmd and PowerShell, and an extensionless shell
+// script for Git Bash, which is where CLIs such as Claude run their shell
+// commands; elsewhere only the shell script.
+func newGHShim(real string) (*ghShim, error) {
+	dir, err := os.MkdirTemp("", "aviary-gh-shim-")
+	if err != nil {
+		return nil, err
+	}
+	shim := &ghShim{dir: dir, countFile: filepath.Join(dir, "calls")}
+	if err := os.WriteFile(shim.countFile, nil, 0o600); err != nil {
+		shim.remove()
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(ghShimScript(real, shim.countFile)), 0o700); err != nil {
+		shim.remove()
+		return nil, err
+	}
+	if runtime.GOOS == "windows" {
+		if err := os.WriteFile(filepath.Join(dir, "gh.cmd"), []byte(ghShimBatch(real, shim.countFile)), 0o700); err != nil {
+			shim.remove()
+			return nil, err
+		}
+	}
+	return shim, nil
+}
+
+// ghShimScript is the POSIX shell shim: it records its first argument, the
+// gh subcommand, as one line of countFile and execs real with every argument.
+// A short append is a single write, so concurrent calls never interleave.
+func ghShimScript(real, countFile string) string {
+	return "#!/bin/sh\nprintf '%s\\n' \"${1:-}\" >> " + shellQuote(filepath.ToSlash(countFile)) +
+		"\nexec " + shellQuote(filepath.ToSlash(real)) + " \"$@\"\n"
+}
+
+// ghShimBatch is the Windows batch shim, the same as ghShimScript for cmd
+// and PowerShell. It keeps real's exit code.
+func ghShimBatch(real, countFile string) string {
+	return "@echo off\r\n>>\"" + countFile + "\" echo(%1\r\n\"" + real + "\" %*\r\nexit /b %ERRORLEVEL%\r\n"
+}
+
+// shellQuote single-quotes s for a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// env returns environ with the shim's directory at the front of its PATH.
+func (s *ghShim) env(environ []string) []string {
+	key, path := "PATH", ""
+	for _, entry := range environ {
+		name, value, ok := strings.Cut(entry, "=")
+		if ok && pathKey(name) {
+			key, path = name, value
+		}
+	}
+	if path != "" {
+		path = s.dir + string(os.PathListSeparator) + path
+	} else {
+		path = s.dir
+	}
+	return append(slices.Clone(environ), key+"="+path)
+}
+
+// pathKey reports whether name is the PATH variable, which Windows names
+// case-insensitively.
+func pathKey(name string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(name, "PATH")
+	}
+	return name == "PATH"
+}
+
+// calls returns the gh calls made through the shim, by subcommand.
+func (s *ghShim) calls() ghCalls {
+	data, err := os.ReadFile(s.countFile)
+	if err != nil {
+		return ghCalls{}
+	}
+	calls := ghCalls{By: map[string]int{}}
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		line = strings.Trim(strings.TrimSpace(line), `"`)
+		if line == "" {
+			// A bare gh only prints its help, so it requests nothing.
+			continue
+		}
+		calls.Total++
+		calls.By[line]++
+	}
+	return calls
+}
+
+func (s *ghShim) remove() {
+	_ = os.RemoveAll(s.dir)
+}
+
+// ghCalls counts a run's direct gh calls, in total and by subcommand.
+type ghCalls struct {
+	Total int
+	By    map[string]int
+}
+
+// String renders the calls as "N (api 3, pr 2)", subcommands in name order.
+func (c ghCalls) String() string {
+	if c.Total == 0 {
+		return "0"
+	}
+	names := make([]string, 0, len(c.By))
+	for name := range c.By {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	parts := make([]string, len(names))
+	for i, name := range names {
+		parts[i] = fmt.Sprintf("%s %d", name, c.By[name])
+	}
+	return fmt.Sprintf("%d (%s)", c.Total, strings.Join(parts, ", "))
+}
+
+// ghShimFor returns a gh shim for a run launched with environ, or nil when gh
+// is not on its PATH, so the run calls nothing it could not before.
+func ghShimFor(environ []string) *ghShim {
+	real, err := lookPathIn("gh", environ)
+	if err != nil {
+		return nil
+	}
+	shim, err := newGHShim(real)
+	if err != nil {
+		return nil
+	}
+	return shim
+}
+
+// lookPathIn finds file on the PATH in environ, as the run itself would.
+func lookPathIn(file string, environ []string) (string, error) {
+	path := ""
+	for _, entry := range environ {
+		if name, value, ok := strings.Cut(entry, "="); ok && pathKey(name) {
+			path = value
+		}
+	}
+	exts := []string{""}
+	if runtime.GOOS == "windows" {
+		exts = []string{".exe", ".cmd", ".bat"}
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		for _, ext := range exts {
+			candidate := filepath.Join(dir, file+ext)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0) {
+				return candidate, nil
+			}
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
+// reportGHCalls records a finished run's direct gh calls: in the Code Loop
+// log beside its MCP reads, in the job's output, and on the job itself
+// through updateSession, which adds them to the job's total.
+func (r CommandRunner) reportGHCalls(issue Issue, calls ghCalls, jobOutput io.Writer, updateSession func(AgentSession)) {
+	target := issue.Target
+	if target == "" {
+		target = r.Repo
+	}
+	if r.Logf != nil {
+		r.Logf("Code Loop job %s#%d direct gh calls: %s", issueRepository(target, issue), issue.Number, calls)
+	}
+	if jobOutput != nil {
+		_, _ = fmt.Fprintf(jobOutput, "Direct gh calls this run: %s\n", calls)
+	}
+	if updateSession != nil && calls.Total > 0 {
+		updateSession(AgentSession{GHCalls: calls.Total})
+	}
+}

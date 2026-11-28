@@ -969,6 +969,7 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 		Transcripts:       m.transcripts,
 		CloneRoot:         func() (string, error) { return engine.CloneRoot() },
 		Quotas:            m.latestQuotas,
+		Logf:              m.logf,
 	}
 	if aviary := m.aviaryRunner.Load(); aviary != nil {
 		runner.Aviary = *aviary

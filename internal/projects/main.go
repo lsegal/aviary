@@ -1466,6 +1466,9 @@ type CommandRunner struct {
 	// JobTools serves the GitHub read and wait tools a job's CLI is handed
 	// over Aviary's MCP (#1700). Nil hands it none.
 	JobTools JobToolServer
+	// Logf writes to the Code Loop log, such as each run's direct gh calls.
+	// Nil logs nothing.
+	Logf func(format string, args ...any)
 	// Delivery is how the project reads GitHub (browser, webhook or poll),
 	// which a job's prompt names alongside its tools.
 	Delivery string
@@ -2361,8 +2364,12 @@ func (r CommandRunner) runOnce(ctx context.Context, issue Issue, session AgentSe
 	// settings file, as codex records trusted workspaces, at a private
 	// overlay of its settings directory, so the user's file is left alone.
 	cmd.Dir, _ = sessionRunDir(session)
-	if env := append(launchEnv(definition, cmd.Dir), mcpEnv...); len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(os.Environ(), append(launchEnv(definition, cmd.Dir), mcpEnv...)...)
+	// The run's own gh calls go through a shim that counts them (#1712).
+	shim := ghShimFor(cmd.Env)
+	if shim != nil {
+		defer shim.remove()
+		cmd.Env = shim.env(cmd.Env)
 	}
 	// Record the run for the shutdown checkpoint, following the checkout the
 	// agent announces so the checkpoint commits the right directory.
@@ -2477,6 +2484,9 @@ func (r CommandRunner) runOnce(ctx context.Context, issue Issue, session AgentSe
 	}
 	if metadataOutput != nil {
 		metadataOutput.Flush()
+	}
+	if shim != nil {
+		r.reportGHCalls(issue, shim.calls(), jobOutput, updateSession)
 	}
 	if process.CleanupTimedOut(runErr) && turnResult.succeeded() {
 		// The agent finished its turn and exited successfully; only something
