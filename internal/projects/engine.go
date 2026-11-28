@@ -1315,7 +1315,10 @@ func (w *Engine) watchForIssueUpdates(ctx context.Context, issue Issue, watch is
 	var previous OriginatingWorkState
 	var err error
 	if checker != nil {
-		previous, err = checker.OriginatingWorkState(ctx, repo, issue.Number)
+		// Watches read their issues' state from one batched read per
+		// repository (issue #1699), including this first read, so a tick
+		// compares like with like.
+		previous, err = checker.OriginatingWorkState(withSharedWorkState(ctx, false), repo, issue.Number)
 		if err != nil && ctx.Err() == nil {
 			w.logCheckFailure("issue #%d initial closure check failed: %v", issue.Number, err)
 		}
@@ -1356,10 +1359,12 @@ func (w *Engine) watchForIssueUpdates(ctx context.Context, issue Issue, watch is
 	ticker := time.NewTicker(w.activeWorkClosureInterval())
 	defer ticker.Stop()
 	for {
+		nudged := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-watch.nudge:
+			nudged = true
 		case <-ticker.C:
 		}
 		ticker.Reset(w.activeWorkClosureInterval())
@@ -1367,7 +1372,9 @@ func (w *Engine) watchForIssueUpdates(ctx context.Context, issue Issue, watch is
 			return
 		}
 		if checker != nil {
-			current, checkErr := checker.OriginatingWorkState(ctx, repo, issue.Number)
+			// A nudge reports a change GitHub just delivered, which a batch
+			// read before it would miss, so it rereads the batch.
+			current, checkErr := checker.OriginatingWorkState(withSharedWorkState(ctx, nudged), repo, issue.Number)
 			if checkErr != nil {
 				if ctx.Err() == nil {
 					w.logCheckFailure("issue #%d closure check failed: %v", issue.Number, checkErr)

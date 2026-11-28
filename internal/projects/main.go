@@ -232,8 +232,31 @@ func (g GHCLI) ForkFor(ctx context.Context, repo string) (string, error) {
 }
 
 // OriginatingWorkState reads the state of an issue and the pull requests
-// that work on it.
+// that work on it. An issue watch's read is answered from the repository's
+// batched GraphQL read, and any other read falls back to GraphQL while REST is
+// exhausted (issue #1699).
 func (g GHCLI) OriginatingWorkState(ctx context.Context, repo string, number int) (OriginatingWorkState, error) {
+	if g.rest == nil {
+		return g.restWorkState(ctx, repo, number)
+	}
+	if mode := sharedWorkStateRead(ctx); mode != 0 {
+		return g.rest.sharedWorkState(ctx, g, repo, number, mode == workStateSharedFresh)
+	}
+	state, err := g.restWorkState(ctx, repo, number)
+	if !restRateLimited(err) {
+		return state, err
+	}
+	results, graphQLErr := g.graphQLWorkStates(ctx, repo, []int{number})
+	if graphQLErr != nil {
+		return OriginatingWorkState{}, fmt.Errorf("%w; %w", err, graphQLErr)
+	}
+	result := results[number]
+	return result.state, result.err
+}
+
+// restWorkState reads OriginatingWorkState through REST: the issue, its
+// timeline, and each pull request that closes it.
+func (g GHCLI) restWorkState(ctx context.Context, repo string, number int) (OriginatingWorkState, error) {
 	public := g.isPublicRepo(ctx, repo)
 	output, err := g.apiGETObject(ctx, public, "repos/"+repo+"/issues/"+strconv.Itoa(number))
 	if err != nil {
