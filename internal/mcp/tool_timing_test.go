@@ -60,7 +60,7 @@ func TestTimedToolLogsFastCallAtDebug(t *testing.T) {
 	}
 }
 
-func TestToolStepOutsideTimedCallIsNoop(t *testing.T) {
+func TestToolStepOutsideTimedCallIsNoop(_ *testing.T) {
 	toolStep(context.Background(), "noop")()
 	recordGateWait(context.Background(), time.Second)
 }
