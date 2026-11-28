@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,6 +29,7 @@ func addTool[Args any](
 		if subsystem := toolSubsystem(tool.Name); subsystem != "" {
 			handler = startupGated(subsystem, handler)
 		}
+		handler = timedTool(tool.Name, handler)
 	}
 	sdkmcp.AddTool(s, tool, handler)
 }
@@ -85,7 +87,9 @@ func restartGated[Args any](
 	handler func(context.Context, *sdkmcp.CallToolRequest, Args) (*sdkmcp.CallToolResult, struct{}, error),
 ) func(context.Context, *sdkmcp.CallToolRequest, Args) (*sdkmcp.CallToolResult, struct{}, error) {
 	return func(ctx context.Context, req *sdkmcp.CallToolRequest, args Args) (*sdkmcp.CallToolResult, struct{}, error) {
+		start := time.Now()
 		release, err := saferestart.MCPCalls.Acquire(ctx)
+		recordGateWait(ctx, time.Since(start))
 		if err != nil {
 			return nil, struct{}{}, err
 		}

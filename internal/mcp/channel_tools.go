@@ -65,7 +65,7 @@ func registerChannelTools(s *sdkmcp.Server) {
 	addTool(s, &sdkmcp.Tool{
 		Name:        "channel_sessions",
 		Description: "List a channel's chat sessions: its own session first (where messages delivered to the channel by name land), then the conversations it received",
-	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args channelArgs) (*sdkmcp.CallToolResult, struct{}, error) {
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args channelArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		_, a, idx, err := loadChannel(args.Agent, args.Channel)
 		if err != nil {
 			return nil, struct{}{}, err
@@ -73,7 +73,9 @@ func registerChannelTools(s *sdkmcp.Server) {
 		if _, err := sessiontarget.EnsureChannel(a.Name, a.Channels[idx], channelManager()); err != nil {
 			return nil, struct{}{}, err
 		}
+		done := toolStep(ctx, "list")
 		sessions, err := sessiontarget.ChannelSessions(a, idx)
+		done()
 		if err != nil {
 			return nil, struct{}{}, err
 		}

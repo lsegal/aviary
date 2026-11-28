@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,9 +21,6 @@ import (
 // Manager maintains a registry of AgentRunners and reconciles them with config.
 type Manager struct {
 	mu      sync.RWMutex
-	// reconcileMu serializes Reconcile calls, which build runners
-	// without holding mu.
-	reconcileMu sync.Mutex
 	runners map[string]*AgentRunner // keyed by agent name
 	order   []string                // agent names in config entry order
 	session *SessionManager
@@ -45,79 +41,63 @@ func NewManager(factory *llm.Factory) *Manager {
 
 // Reconcile idempotently adds, updates, or removes agents based on cfg.
 // It is safe to call concurrently and from a config watcher goroutine.
-//
-// Building a runner resolves its provider, which reads the credential store
-// and can refresh an OAuth token over the network, so runners are built
-// without holding m.mu: List, Get and every agent_list call keep answering
-// while a reconcile is under way. m.mu is only held to swap the new runners in.
 func (m *Manager) Reconcile(cfg *config.Config) {
-	m.reconcileMu.Lock()
-	defer m.reconcileMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.cfg = cfg
 
 	// The built-in Code Loop agent runs alongside the configured ones.
 	agents := config.EffectiveAgents(cfg)
-	order := make([]string, 0, len(agents))
 	desired := make(map[string]*config.AgentConfig, len(agents))
 	for i := range agents {
 		ac := &agents[i]
 		desired[ac.Name] = ac
-		order = append(order, ac.Name)
 	}
 
-	m.mu.RLock()
-	current := maps.Clone(m.runners)
-	m.mu.RUnlock()
-
-	// Every runner picks up the chat approval mode, including those whose
-	// own config did not change.
-	approval := cfg.ChatApprovalMode()
-	built := make(map[string]*AgentRunner)
-	for name, ac := range desired {
-		if runner := m.buildRunner(name, ac, cfg, current[name]); runner != nil {
-			runner.SetApproval(approval)
-			built[name] = runner
-		}
-	}
-
-	m.mu.Lock()
-	m.cfg = cfg
-	var removed []*AgentRunner
+	// Remove agents no longer in config.
 	for name, runner := range m.runners {
 		if _, ok := desired[name]; !ok {
 			slog.Info("agent removed", "name", name)
-			removed = append(removed, runner)
+			runner.Stop()
 			delete(m.runners, name)
 		}
 	}
-	maps.Copy(m.runners, built)
-	m.order = order
-	runners := slices.Collect(maps.Values(m.runners))
-	m.mu.Unlock()
 
-	for _, runner := range removed {
-		runner.Stop()
+	// Rebuild order to match config entry order, dropping removed agents.
+	newOrder := make([]string, 0, len(agents))
+	for i := range agents {
+		newOrder = append(newOrder, agents[i].Name)
 	}
-	for _, runner := range runners {
-		runner.SetApproval(approval)
-	}
-	for _, runner := range built {
-		m.recovery.Go(func() { m.recoverCheckpoints(runner) })
+	m.order = newOrder
+
+	// Add or update agents. Every runner picks up the chat approval mode,
+	// including those whose own config did not change.
+	approval := cfg.ChatApprovalMode()
+	defer func() {
+		for _, runner := range m.runners {
+			runner.SetApproval(approval)
+		}
+	}()
+	for name, ac := range desired {
+		m.reconcileAgent(name, ac, cfg)
 	}
 }
 
-// buildRunner returns a new runner for the configured agent, succeeding
-// predecessor, or nil when predecessor already runs the agent's current
-// model, fallbacks and config. Called without m.mu held.
-func (m *Manager) buildRunner(name string, ac *config.AgentConfig, cfg *config.Config, predecessor *AgentRunner) *AgentRunner {
+// reconcileAgent starts the runner for the configured agent, or replaces its
+// runner when the agent's model, fallbacks or config changed. Called with
+// m.mu held.
+func (m *Manager) reconcileAgent(name string, ac *config.AgentConfig, cfg *config.Config) {
 	effectiveModel := config.EffectiveAgentModel(*ac, cfg.Models)
 	effectiveFallbacks := config.EffectiveAgentFallbacks(*ac, cfg.Models)
+	predecessor, ok := m.runners[name]
 	switch {
-	case predecessor == nil:
+	case !ok:
 		slog.Info("agent started", "name", name)
 	case predecessor.agent.Model == effectiveModel &&
 		slices.Equal(predecessor.agent.Fallbacks, effectiveFallbacks) &&
 		reflect.DeepEqual(predecessor.cfg, ac):
-		return nil
+		return
 	default:
 		// The old runner finishes its in-flight prompts rather than
 		// being stopped, so a config change does not cut a running turn
@@ -138,7 +118,8 @@ func (m *Manager) buildRunner(name string, ac *config.AgentConfig, cfg *config.C
 	if predecessor != nil {
 		runner.succeed(predecessor)
 	}
-	return runner
+	m.runners[name] = runner
+	m.recovery.Go(func() { m.recoverCheckpoints(runner) })
 }
 
 // providerFor returns the LLM provider for the agent's model, or nil when

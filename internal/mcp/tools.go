@@ -273,12 +273,16 @@ func registerAgentTools(s *sdkmcp.Server) {
 	addTool(s, &sdkmcp.Tool{
 		Name:        "agent_list",
 		Description: "List all configured agents and their current state",
-	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, struct{}, error) {
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, struct{}, error) {
 		d := GetDeps()
 		if d.Agents == nil {
 			return nil, struct{}{}, fmt.Errorf("agent manager not initialized; is the server running?")
 		}
-		return jsonResult(d.Agents.List())
+		done := toolStep(ctx, "list")
+		agents := d.Agents.List()
+		done()
+		defer toolStep(ctx, "encode")()
+		return jsonResult(agents)
 	})
 
 	addTool(s, &sdkmcp.Tool{
@@ -987,7 +991,7 @@ func registerSessionTools(s *sdkmcp.Server) {
 	addTool(s, &sdkmcp.Tool{
 		Name:        "session_list",
 		Description: "List an agent's chats, leaving out hidden sessions such as the Code Loop prompt chat and the sessions of the agent's channels (see channel_sessions)",
-	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args sessionAgentArgs) (*sdkmcp.CallToolResult, struct{}, error) {
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args sessionAgentArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "chat_session", "tool", "session_list", "agent", args.Agent)
 		if args.Agent == "" {
 			return nil, struct{}{}, fmt.Errorf("agent name is required")
@@ -1012,7 +1016,9 @@ func registerSessionTools(s *sdkmcp.Server) {
 			slog.Error("mcp: session_list get/create main failed", "agent", agentID, "err", err)
 			return nil, struct{}{}, err
 		}
+		done := toolStep(ctx, "list")
 		sessions, err := sm.List(agentID)
+		done()
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -1327,13 +1333,16 @@ func registerTaskTools(s *sdkmcp.Server) {
 	addTool(s, &sdkmcp.Tool{
 		Name:        "task_list",
 		Description: "List configured tasks and their trigger definitions",
-	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, struct{}, error) {
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "scheduler", "tool", "task_list")
 		d := GetDeps()
 		if d.Scheduler == nil {
 			return nil, struct{}{}, fmt.Errorf("scheduler not initialized")
 		}
-		return jsonResult(d.Scheduler.ListTasks())
+		done := toolStep(ctx, "list")
+		tasks := d.Scheduler.ListTasks()
+		done()
+		return jsonResult(tasks)
 	})
 
 	addTool(s, &sdkmcp.Tool{
