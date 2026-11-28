@@ -72,8 +72,9 @@ func TestEngineRunsProjectTaskAsBoardJob(t *testing.T) {
 	runner := &scheduledRunner{started: make(chan Issue, 1)}
 	w, ctx := startScheduledEngine(t, runner)
 	fire := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
+	var recorded []string
 
-	summary, err := w.runProjectTask(ctx, scheduler.ProjectRun{TaskID: "bot/triage", JobID: "job_triage", Name: "triage", Project: "o/r", Prompt: "Triage new issues", Fire: fire}, "o/r", AgentSession{})
+	summary, err := w.runProjectTask(ctx, scheduler.ProjectRun{TaskID: "bot/triage", JobID: "job_triage", Name: "triage", Project: "o/r", Prompt: "Triage new issues", Fire: fire, RecordLog: func(log string) { recorded = append(recorded, log) }}, "o/r", AgentSession{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +97,10 @@ func TestEngineRunsProjectTaskAsBoardJob(t *testing.T) {
 	}
 	if job.IssueURL() != "" {
 		t.Fatalf("a scheduled job links an issue: %s", job.IssueURL())
+	}
+	// The finished run's whole log goes back to the scheduler job (#1694).
+	if len(recorded) != 1 || recorded[0] != job.Log {
+		t.Fatalf("recorded logs = %q, board log %q", recorded, job.Log)
 	}
 }
 
@@ -659,5 +664,28 @@ func TestManagerScheduledRunLog(t *testing.T) {
 	log, truncated, found = restarted.ScheduledRunLog("job_qa")
 	if !found || !truncated || len(log) > jobStoreLogBytes || !strings.HasSuffix(log, "Filed #1656, #1657 and #1658.\n") || !strings.HasPrefix(log, "Running:") {
 		t.Fatalf("stored run log after a restart: found %v, truncated %v, %d bytes, starts %q", found, truncated, len(log), log[:min(len(log), 40)])
+	}
+}
+
+// A run from before board jobs recorded their scheduler job is found by its
+// schedule and start time, and a schedule's finished_ttl is its project's
+// (issue #1694).
+func TestManagerUnlinkedScheduledRunLog(t *testing.T) {
+	m := cacheTestManager(t, t.TempDir(), "o/a")
+	started := time.Now().Add(-9 * time.Hour)
+	m.Snapshot(core.Snapshot{Targets: []string{"o/a"}, LastPoll: time.Now(), Jobs: []JobSnapshot{
+		{Target: "o/a", Number: 1, Kind: core.JobKindSchedule, ScheduleID: "bot/codec", Status: "complete", Started: started, Log: "old run\n"},
+		{Target: "o/a", Number: 2, Kind: core.JobKindSchedule, ScheduleID: "bot/codec", RunID: "job_linked", Status: "complete", Started: started.Add(time.Minute), Log: "linked run\n"},
+		{Target: "o/a", Number: 3, Kind: core.JobKindSchedule, ScheduleID: "bot/other", Status: "complete", Started: started, Log: "other schedule\n"},
+	}})
+	log, truncated, found := m.UnlinkedScheduledRunLog("bot/codec", started.Add(-3*time.Minute), started.Add(9*time.Minute))
+	if !found || truncated || log != "old run\n" {
+		t.Fatalf("unlinked run log: found %v, truncated %v, %q", found, truncated, log)
+	}
+	if _, _, found := m.UnlinkedScheduledRunLog("bot/codec", started.Add(time.Hour), started.Add(2*time.Hour)); found {
+		t.Fatal("found a run that started outside the job's window")
+	}
+	if ttl, text := m.ScheduleFinishedTTL("bot/codec"); ttl != config.DefaultProjectsFinishedTTL || text != "2w" {
+		t.Fatalf("schedule finished_ttl = %v (%q)", ttl, text)
 	}
 }
