@@ -131,7 +131,7 @@ export default defineConfig({
 		retry: process.env.CI ? 2 : 0,
 		// One test file at a time, as zvid's headed runs: input commands drive
 		// Playwright's page keyboard and mouse, which test files running side
-		// by side would race for. CI splits the files across shards instead.
+		// by side would race for. CI keeps runs short by selecting changed-only.
 		fileParallelism: false,
 		browser: {
 			enabled: true,

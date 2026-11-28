@@ -362,7 +362,6 @@ jobs:
       since: ${{ steps.since.outputs.since }}
       e2e-since: ${{ steps.e2e.outputs.since }}
       components: ${{ steps.components.outputs.selected }}
-      shards: ${{ steps.components.outputs.shards }}
       e2e: ${{ steps.e2e.outputs.selected }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -415,13 +414,10 @@ jobs:
             --filesOnly --passWithNoTests --json="$RUNNER_TEMP/selected.json"
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
-            import { componentTestShards } from "./scripts/component-tests.mjs";
             const files = JSON.parse(readFileSync(process.argv[1], "utf8"));
             for (const { file } of files) console.error(file);
-            const shards = componentTestShards(files.length);
-            console.error(files.length + " files in " + shards.length + " shards");
+            console.error(files.length + " files selected");
             console.log("selected=" + files.length);
-            console.log("shards=" + JSON.stringify(shards));
           ' "$RUNNER_TEMP/selected.json" >> "$GITHUB_OUTPUT"
       - id: e2e
         name: Select Playwright specs
@@ -446,28 +442,28 @@ jobs:
             echo "selected=${count:-0}"
           } >> "$GITHUB_OUTPUT"
 
-  # Runs the selected component tests, split across parallel shards: each
-  # test file mounts the app in Chromium, several seconds each. When none
-  # are selected, one shard passes without running any.
+  # Runs the selected component tests in one job; the selection keeps a
+  # typical pull request to the few files its changes reach. Reports a real
+  # result for branch rules: a failed selection fails, and no selected test
+  # passes without installing anything.
   component-tests:
-    name: "Test: Web Components (${{ matrix.shard }}/${{ strategy.job-total }})"
+    name: "Test: Web Components"
     needs: web-select
+    if: always()
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.web-select.outputs.shards) }}
+    timeout-minutes: 30
     env:
+      SELECT: ${{ needs.web-select.result }}
       SINCE: ${{ needs.web-select.outputs.since }}
       SELECTED: ${{ needs.web-select.outputs.components }}
-      SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
-      - name: No tests selected
-        if: env.SELECTED == '0'
-        run: echo "No component test is affected by this change."
+      - name: Selection
+        shell: bash
+        run: |
+          [ "$SELECT" = success ] || { echo "Selecting the component tests failed"; exit 1; }
+          if [ "$SELECTED" = 0 ]; then echo "No component test is affected by this change."; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.SELECTED != '0'
         with:
@@ -489,37 +485,19 @@ jobs:
         if: env.SELECTED != '0'
         shell: bash
         run: |
-          echo "Running shard $SHARD of the component tests${SINCE:+ affected since $SINCE}"
+          echo "Running the component tests${SINCE:+ affected since $SINCE}"
           # Without a base commit, --all runs the whole suite.
           select=(--all)
           if [ -n "$SINCE" ]; then select=(--changed "$SINCE"); fi
-          pnpm test:component "${select[@]}" --shard "$SHARD" --passWithNoTests
+          pnpm test:component "${select[@]}" --passWithNoTests
       - name: Upload failure screenshots
         if: failure() && env.SELECTED != '0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: component-test-failures-${{ matrix.shard }}
+          name: component-test-failures
           path: .vitest/attachments/failure-screenshots
           include-hidden-files: true
           if-no-files-found: ignore
-
-  # One stable check for the component-test shards, whose names change with
-  # their count: it fails unless every shard passed, and passes when no test
-  # was selected, so branch rules can require it.
-  component-tests-result:
-    name: "Test: Web Components"
-    needs: [web-select, component-tests]
-    if: always()
-    permissions: {}
-    runs-on: ubuntu-latest
-    steps:
-      - shell: bash
-        env:
-          SELECT: ${{ needs.web-select.result }}
-          TESTS: ${{ needs.component-tests.result }}
-        run: |
-          echo "Select: $SELECT, component tests: $TESTS"
-          [ "$SELECT" = success ] && [ "$TESTS" = success ]
 
   web-e2e:
     name: "Test: Web E2E"
@@ -584,7 +562,7 @@ jobs:
       - release-smoke
       - web-lint
       - web-e2e
-      - component-tests-result
+      - component-tests
     if: needs.changes.outputs.docker == 'true'
     uses: $/.github/workflows/docker.yml
     with:
