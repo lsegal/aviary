@@ -99,6 +99,7 @@ type ghREST struct {
 	cache   map[string]*restCacheEntry
 	budgets map[string]restBudget
 	feeds   map[string]*commentFeed
+	states  map[string]*stateFeed
 
 	rest, notModified, graphql, skipped atomic.Int64
 
@@ -106,7 +107,7 @@ type ghREST struct {
 }
 
 func newGHREST() *ghREST {
-	return &ghREST{cache: map[string]*restCacheEntry{}, budgets: map[string]restBudget{}, feeds: map[string]*commentFeed{}, now: time.Now}
+	return &ghREST{cache: map[string]*restCacheEntry{}, budgets: map[string]restBudget{}, feeds: map[string]*commentFeed{}, states: map[string]*stateFeed{}, now: time.Now}
 }
 
 // takeCounts returns the requests counted since the last call and resets them.
