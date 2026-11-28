@@ -1,31 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
-import { headerSettled } from "./helpers/boardHeader";
 import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 
 // The Code Loop board's agent models and quota show only in the ⓘ Board
-// details popover (or in "…" when the details moved there on a narrow phone),
-// never as an inline row on the board, at every width, on a project board, the
-// all-projects board and an `aviary watch` minimal session (#1580, #1714).
-// The closed ⓘ carries a warning dot while a provider is signed out, out of
-// quota or failing.
+// details popover, or in "…" when the details moved there, never inline on
+// the board (#1580, #1714).
 // Fixtures follow the payloads of project_status and project_job_list.
+// The width sweeps are in
+// web/src/scenarios/codeloop-model-quota-placement.component.test.ts (#1636);
+// the browser font size cases stay here because they set the browser's
+// default font size through CDP, which a component test cannot reach.
 
 const QUOTA = "week 65% left";
 const TARGETS = ["lsegal/aviary", "lsegal/forgo"];
-const WIDTHS = [360, 430, 640, 900, 1280];
 
-type CLI = {
-	name: string;
-	models: string[];
-	quota: string;
-	signedIn?: boolean;
-	error?: string;
-};
-const HEALTHY: CLI[] = [
-	{ name: "claude", models: ["opus"], quota: QUOTA, signedIn: true },
-];
-
-async function setupBoard(page: Page, clis: CLI[]) {
+async function setup(page: Page) {
 	await setAuthToken(page);
 	await mockMCP(page, {
 		agent_list: [{ name: "coder" }],
@@ -47,7 +35,9 @@ async function setupBoard(page: Page, clis: CLI[]) {
 			issue_counts: { "lsegal/aviary": 3, "lsegal/forgo": 0 },
 			delivery: "poll",
 			instanceID: "AB12CD34",
-			clis,
+			clis: [
+				{ name: "claude", models: ["opus"], quota: QUOTA, signedIn: true },
+			],
 			states: { starting: 0, paused: 0, running: 0, done: 0, failed: 0 },
 			recent_logs: "",
 		},
@@ -56,171 +46,53 @@ async function setupBoard(page: Page, clis: CLI[]) {
 	});
 }
 
-// An `aviary watch` session: no token and minimal mode (#991).
-async function setupWatch(page: Page, clis: CLI[]) {
-	await page.addInitScript(() => localStorage.removeItem("aviary_token"));
-	await page.route("/api/health", (route) =>
-		route.fulfill({
-			status: 200,
-			contentType: "application/json",
-			body: JSON.stringify({
-				ok: true,
-				version: "dev",
-				auth_disabled: true,
-				minimal: true,
-			}),
-		}),
-	);
-	await mockMCP(page, {
-		agent_list: [{ name: "watch" }],
-		job_list: [],
-		task_list: [],
-		task_upcoming: [],
-		config_validate: [],
-		config_get: {
-			agents: [{ name: "watch", projects: [{ target: "owner/repo" }] }],
-		},
-		project_status: {
-			running: true,
-			states: { starting: 0, paused: 0, running: 0, done: 0, failed: 0 },
-			targets: ["owner/repo"],
-			delivery: "poll",
-			clis,
-		},
-		project_job_list: { jobs: [], total: 0, offset: 0, limit: 50 },
-	});
-}
+// Where the models and quota are actually visible, opening the details
+// popover and "…" to look inside them.
+async function placesShowingQuota(page: Page) {
+	const places: string[] = [];
+	if (await page.getByTestId("board-body").getByText(QUOTA).isVisible())
+		places.push("inline");
 
-const SURFACES = [
-	{
-		name: "a project board",
-		setup: setupBoard,
-		path: "/agents/coder/projects/lsegal%2Faviary",
-	},
-	{
-		name: "the all-projects board",
-		setup: setupBoard,
-		path: "/agents/coder/projects",
-	},
-	{
-		name: "a watch session's project board",
-		setup: setupWatch,
-		path: "/agents/watch/projects/owner%2Frepo",
-	},
-	{
-		name: "a watch session's all-projects board",
-		setup: setupWatch,
-		path: "/agents/watch/projects",
-	},
-];
-
-// Opens the details (ⓘ, or "…" when the details moved there) and returns
-// where the models and quota were found and the trigger that holds them.
-async function openDetails(page: Page) {
 	const info = page.getByTestId("board-info");
 	if (await info.isVisible()) {
 		await info.click();
 		const details = page.getByRole("dialog", { name: "Board details" });
 		await expect(details).toBeVisible();
-		return details.getByRole("region", { name: "Models and quota" });
+		if (await details.getByText(QUOTA).isVisible()) places.push("popover");
+		await page.keyboard.press("Escape");
+		await expect(details).toBeHidden();
 	}
+
 	await page.getByTestId("board-more-menu").click();
-	const menu = page.getByTestId("board-more-info");
+	const menu = page.getByTestId("board-more-items");
 	await expect(menu).toBeVisible();
-	return menu.getByRole("region", { name: "Models and quota" });
-}
-
-async function closeDetails(page: Page) {
+	if (await menu.getByText(QUOTA).isVisible()) places.push("menu");
 	await page.keyboard.press("Escape");
-	await expect(page.getByRole("dialog", { name: "Board details" })).toHaveCount(
-		0,
-	);
-	await expect(page.getByTestId("board-more-items")).toHaveCount(0);
+	await expect(menu).toBeHidden();
+	return places;
 }
 
-// The warning dot on whichever closed trigger holds the details.
-async function alertDot(page: Page) {
-	return (await page.getByTestId("board-info").isVisible())
-		? page.getByTestId("board-info-alert")
-		: page.getByTestId("board-more-menu-alert");
-}
-
-for (const surface of SURFACES) {
-	test(`${surface.name} shows the models and quota only in the details popover at every width (#1714)`, async ({
+// With a larger or smaller browser font size the models and quota still show
+// only in the details.
+for (const fontSize of [12, 20]) {
+	test(`with a ${fontSize}px browser font the models and quota show only in the details (#1582, #1714)`, async ({
 		page,
+		browserName,
 	}) => {
-		await surface.setup(page, HEALTHY);
-		for (const width of WIDTHS) {
+		test.skip(browserName !== "chromium", "font sizes are set through CDP");
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send("Page.setFontSizes", {
+			fontSizes: { standard: fontSize },
+		});
+		await setup(page);
+		const breakpoint = 40 * fontSize;
+		for (const width of [breakpoint - 1, breakpoint, 639, 640, 1024]) {
 			await page.setViewportSize({ width, height: 900 });
-			await page.goto(surface.path);
+			await page.goto("/agents/coder/projects/lsegal%2Faviary");
 			await expect(page.getByTestId("stats-toggle")).toBeVisible();
-			await headerSettled(page);
-
-			// No inline row anywhere on the board.
-			const body = page.getByTestId("board-body");
-			await expect(body, `${width}px`).not.toContainText("Models & quota");
-			await expect(
-				body.getByRole("region", { name: "Models and quota" }),
-				`${width}px`,
-			).toHaveCount(0);
-
-			// Above a narrow phone the details are the ⓘ popover.
-			if (width >= 430)
-				await expect(
-					page.getByTestId("board-info"),
-					`${width}px`,
-				).toBeVisible();
-			// Every provider is healthy, so the closed trigger has no dot.
-			await expect(page.getByTestId("board-info-alert")).toHaveCount(0);
-			await expect(page.getByTestId("board-more-menu-alert")).toHaveCount(0);
-
-			// The details list each provider's dot, name, model and quota.
-			const clis = await openDetails(page);
-			const row = clis.getByTestId("cli-provider");
-			await expect(row, `${width}px`).toHaveText(
-				new RegExp(`claude\\s*opus\\s*${QUOTA}`),
-			);
-			await expect(row.locator("span").first()).toHaveClass(/bg-green-500/);
-			await closeDetails(page);
+			const places = await placesShowingQuota(page);
+			expect(places, `${width}px`).toHaveLength(1);
+			expect(places[0], `${width}px`).not.toBe("inline");
 		}
 	});
-}
-
-for (const [problem, cli, description] of [
-	[
-		"signed out",
-		{ name: "gemini", models: [], quota: "signed out", signedIn: false },
-		"CLI provider needs attention: gemini signed out",
-	],
-	[
-		"out of quota",
-		{ name: "codex", models: [], quota: "weekly 0% left", signedIn: true },
-		"CLI provider needs attention: codex out of quota",
-	],
-] as const) {
-	for (const surface of SURFACES) {
-		test(`${surface.name} marks the closed details when a provider is ${problem} (#1580, #1714)`, async ({
-			page,
-		}) => {
-			await surface.setup(page, [...HEALTHY, { ...cli, models: [] }]);
-			for (const width of WIDTHS) {
-				await page.setViewportSize({ width, height: 900 });
-				await page.goto(surface.path);
-				await expect(page.getByTestId("stats-toggle")).toBeVisible();
-				await headerSettled(page);
-				const dot = await alertDot(page);
-				await expect(dot, `${width}px`).toBeVisible();
-				const trigger = (await page.getByTestId("board-info").isVisible())
-					? page.getByTestId("board-info")
-					: page.getByTestId("board-more-menu");
-				await expect(trigger, `${width}px`).toHaveAccessibleDescription(
-					description,
-				);
-				const clis = await openDetails(page);
-				await expect(clis.getByTestId("cli-provider")).toHaveCount(2);
-				await expect(clis).toContainText(cli.quota);
-				await closeDetails(page);
-			}
-		});
-	}
 }
