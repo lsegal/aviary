@@ -136,7 +136,10 @@ export default defineConfig({
 		browser: {
 			enabled: true,
 			headless: true,
-			provider: playwright(),
+			// Headed runs (Linux under Xvfb, see scripts/component-tests.mjs)
+			// hide scrollbars as headless Chromium does, so a scroller's width
+			// is the same in both, as it was for the Playwright specs.
+			provider: playwright({ launchOptions: { args: ["--hide-scrollbars"] } }),
 			instances: [{ browser: "chromium" }],
 			commands: {
 				emulateMedia,
