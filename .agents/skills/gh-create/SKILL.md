@@ -168,6 +168,7 @@ Generated wireframes and diagrams, and screenshots, videos, and other files the 
    ```sh
    gh issue view NUMBER --repo OWNER/REPO --json url,title,body,labels,assignees
    ```
+   When the prompt says Aviary's MCP tools are available, read it back with `project_issue_read` instead, and use the `gh` read only when that tool fails, such as for a repository Aviary does not watch.
    - The body has real line breaks, the structured sections, and the quoted original prompt at the bottom.
    - When "Mark issues created by an Aviary agent" required a marker, the last line of the body is that marker, exactly as written, with the run's identity, agent CLI, and model. When it did not, the body has no marker. Apart from uploaded media URLs replacing local paths, the body matches the body file you wrote, marker included.
    - Every referenced file and generated visual appears as a `https://github.com/user-attachments/...` URL or another uploaded GitHub URL, and no local path, `file://` URL, home directory, or placeholder remains. An uploaded URL existing somewhere in the body does not pass this check on its own.

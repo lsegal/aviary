@@ -166,7 +166,6 @@ func (t thread) view(since time.Time) map[string]any {
 	return view
 }
 
-
 // threadCache shares thread reads between the jobs and calls asking for the
 // same thread within threadCacheTTL.
 type threadCache struct {
