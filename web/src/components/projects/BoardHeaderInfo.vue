@@ -118,9 +118,7 @@ const summary = computed(() => {
 });
 
 const editing = ref(false);
-const cliAlert = computed(() =>
-	cliProblemSummary(props.status.clis ?? []),
-);
+const cliAlert = computed(() => cliProblemSummary(props.status.clis ?? []));
 const { status: copyStatus, copy } = useCopyText(
 	"Couldn't copy; select the ID instead",
 );

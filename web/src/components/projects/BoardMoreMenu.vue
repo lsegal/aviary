@@ -293,9 +293,7 @@ const now = computed(() => props.now ?? Date.now());
 
 const cliAlertID = useId();
 const cliAlert = computed(() =>
-	has("board-info")
-		? cliProblemSummary(props.status?.clis ?? [])
-		: "",
+	has("board-info") ? cliProblemSummary(props.status?.clis ?? []) : "",
 );
 
 const editingFilter = ref(false);

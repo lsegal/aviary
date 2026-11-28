@@ -166,7 +166,10 @@ for (const surface of SURFACES) {
 
 			// Above a narrow phone the details are the ⓘ popover.
 			if (width >= 430)
-				await expect(page.getByTestId("board-info"), `${width}px`).toBeVisible();
+				await expect(
+					page.getByTestId("board-info"),
+					`${width}px`,
+				).toBeVisible();
 			// Every provider is healthy, so the closed trigger has no dot.
 			await expect(page.getByTestId("board-info-alert")).toHaveCount(0);
 			await expect(page.getByTestId("board-more-menu-alert")).toHaveCount(0);
