@@ -496,7 +496,9 @@ func TestSyncWarnsOnceAndStopsRetryingAnUndetectableInstall(t *testing.T) {
 	warning := logs.String()
 	assert.Equal(t, 4, strings.Count(warning, "install did not produce a detectable copy"), "one warning per copy")
 	assert.Contains(t, warning, "expected="+filepath.Join(home, ".gemini", "config", "skills", "gh-fix"))
-	assert.Contains(t, warning, filepath.Join(home, ".agents", "skills", "gh-fix"), "names the copy skills.sh did write")
+	// The quoted actual value escapes Windows path separators.
+	unquoted := strings.ReplaceAll(warning, `\\`, `\`)
+	assert.Contains(t, unquoted, filepath.Join(home, ".agents", "skills", "gh-fix"), "names the copy skills.sh did write")
 
 	logs.Reset()
 	npx.calls = nil
