@@ -42,6 +42,9 @@ type ScheduledTask struct {
 	Entry   string `json:"entry,omitempty"`
 	Match   string `json:"match,omitempty"`
 	Prompt  string `json:"prompt"`
+	// Summary is the model-written summary of the task's current prompt;
+	// empty until one is generated.
+	Summary string `json:"summary,omitempty"`
 	Script  string `json:"script,omitempty"`
 	Target  string `json:"target,omitempty"`
 	// Project is a project task's watched project, and Model overrides the

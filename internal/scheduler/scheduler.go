@@ -554,6 +554,9 @@ func (s *Scheduler) ListTasks() []domain.ScheduledTask {
 			Model:     tc.Model,
 			Enabled:   config.BoolOr(tc.Enabled, true),
 		}
+		if config.TaskSummaryCurrent(tc) {
+			task.Summary = strings.TrimSpace(tc.Summary)
+		}
 		if strings.EqualFold(task.Type, "project") || (tc.IsWorkflow() && taskType(tc) == "prompt") {
 			task.Precompile = config.BoolOr(tc.Precompile, false)
 			task.Compiled = task.Precompile && strings.TrimSpace(tc.Compiled) != ""

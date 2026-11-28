@@ -240,6 +240,7 @@ func reloadTaskConfig() error {
 			d.Scheduler.Reconcile(cfg)
 		}
 	}
+	SummarizeTasksInBackground(cfg)
 	return nil
 }
 
