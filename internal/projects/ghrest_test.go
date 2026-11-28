@@ -9,9 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/projects/core"
 )
 
 // fakeGitHub answers `gh api -i` calls the way gh prints them, recording each

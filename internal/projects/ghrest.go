@@ -246,31 +246,31 @@ func restPath(args []string) (string, bool) {
 // do runs a `gh api` call through the shared REST state. handled is false
 // for calls it leaves to the plain runner, such as anything that is not
 // `gh api`.
-func (r *ghREST) do(ctx context.Context, g GHCLI, args []string) (output []byte, err error, handled bool) {
+func (r *ghREST) do(ctx context.Context, g GHCLI, args []string) (output []byte, handled bool, err error) {
 	if len(args) > 1 && args[0] == "api" && args[1] == "graphql" {
 		r.graphql.Add(1)
-		return nil, nil, false
+		return nil, false, nil
 	}
 	path, isREST := restPath(args)
 	if !isREST || path == "rate_limit" {
 		// The rate_limit endpoint is free.
-		return nil, nil, false
+		return nil, false, nil
 	}
 	resource := restResource(path)
 	if err := r.exhausted(resource); err != nil {
 		r.skipped.Add(1)
-		return nil, err, true
+		return nil, true, err
 	}
 	if path, paginate, ok := conditionalGET(args); ok {
 		output, err = r.get(ctx, g, path, paginate)
-		return output, err, true
+		return output, true, err
 	}
 	r.rest.Add(1)
 	output, err = g.rawRun(ctx, args...)
 	if err != nil {
 		err = r.refusal(ctx, g, resource, output, err)
 	}
-	return output, err, true
+	return output, true, err
 }
 
 // refusal turns a failed call's error into a rateLimitError when GitHub

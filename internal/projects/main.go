@@ -152,7 +152,7 @@ func (g GHCLI) Run(ctx context.Context, args ...string) ([]byte, error) {
 
 func (g GHCLI) run(ctx context.Context, args ...string) ([]byte, error) {
 	if g.rest != nil {
-		if output, err, handled := g.rest.do(ctx, g, args); handled {
+		if output, handled, err := g.rest.do(ctx, g, args); handled {
 			return output, err
 		}
 	}
