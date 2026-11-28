@@ -1,8 +1,7 @@
 // The rest of these scenarios are component tests in
-// web/src/scenarios/chat-sidebar.component.test.ts (#1636). These two stay
-// Playwright specs: one needs a touch browser context where (hover: none)
-// matches, which page.emulateMedia cannot emulate, and the other needs two
-// live tabs at once, where a component test mounts one app.
+// web/src/scenarios/chat-sidebar.component.test.ts (#1636). This one stays
+// a Playwright spec: it needs two live tabs at once, where a component test
+// mounts one app.
 import { expect, type Page, test } from "@playwright/test";
 import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 import { chooseOption } from "./helpers/select";
@@ -127,45 +126,6 @@ function twoChats(): Sess[] {
 		},
 	];
 }
-
-/** Opacity of the "+" row action, which hover-capable pointers fade in. */
-function opacity(page: Page, testid: string) {
-	return page
-		.getByTestId(testid)
-		.evaluate((el) => Number(getComputedStyle(el).opacity));
-}
-
-test('on a touch screen the sidebar\'s "+" actions show without hovering', async ({
-	browser,
-}) => {
-	const context = await browser.newContext({
-		viewport: { width: 1280, height: 800 },
-		hasTouch: true,
-		isMobile: true,
-	});
-	const page = await context.newPage();
-	await mockChats(page, [
-		{
-			id: "main",
-			agent_id: "assistant",
-			name: "main",
-			created_at: hoursAgo(2),
-		},
-	]);
-	await page.goto("/agents/assistant/chat");
-	expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(
-		true,
-	);
-
-	await expect(page.getByTestId("sidebar-sole-agent")).toBeVisible();
-	for (const testid of ["sidebar-new-chat", "sidebar-add-project"]) {
-		await expect.poll(() => opacity(page, testid)).toBe(1);
-	}
-
-	await page.getByTestId("sidebar-new-chat").tap();
-	await expect(page).toHaveURL("/agents/assistant/chat/sess_new");
-	await context.close();
-});
 
 test("a chat removed on System → Sessions leaves other tabs, and a send to a gone chat stops thinking", async ({
 	page,

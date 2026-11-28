@@ -1,5 +1,5 @@
-import type {} from "@vitest/browser-playwright";
 import type { CDPSession } from "@playwright/test";
+import type {} from "@vitest/browser-playwright";
 import type { BrowserCommand } from "vitest/node";
 
 // Playwright's page input and emulation, for component tests (#1636) that
@@ -83,8 +83,9 @@ function cdp(context: Context): Promise<CDPSession> {
 }
 
 /** Turns touch emulation on or off: a touch screen with no hovering pointer,
- * as a Playwright context with hasTouch and isMobile. While it is on, mouse
- * input is delivered as touch too. */
+ * as a Playwright context with hasTouch and isMobile. Mouse commands still
+ * send mouse events; touch input goes through tap, longPress, swipe and
+ * touch. */
 export const setTouch: BrowserCommand<[enabled: boolean]> = async (
 	context,
 	enabled,
@@ -94,28 +95,23 @@ export const setTouch: BrowserCommand<[enabled: boolean]> = async (
 		enabled,
 		maxTouchPoints: enabled ? 5 : undefined,
 	});
-	await session.send("Emulation.setEmitTouchEventsForMouse", {
-		enabled,
-		configuration: enabled ? "mobile" : undefined,
-	});
 };
 
 type TouchType = "touchStart" | "touchMove" | "touchEnd" | "touchCancel";
 
 /** Input.dispatchTouchEvent with one touch point at client (x, y) in the
  * test iframe, or none for touchEnd and touchCancel. */
-export const touch: BrowserCommand<[type: TouchType, x?: number, y?: number]> =
-	async (context, type, x, y) => {
-		const session = await cdp(context);
-		const offset = await frameOffset(context);
-		await session.send("Input.dispatchTouchEvent", {
-			type,
-			touchPoints:
-				x === undefined
-					? []
-					: [{ x: offset.x + x, y: offset.y + (y ?? 0) }],
-		});
-	};
+export const touch: BrowserCommand<
+	[type: TouchType, x?: number, y?: number]
+> = async (context, type, x, y) => {
+	const session = await cdp(context);
+	const offset = await frameOffset(context);
+	await session.send("Input.dispatchTouchEvent", {
+		type,
+		touchPoints:
+			x === undefined ? [] : [{ x: offset.x + x, y: offset.y + (y ?? 0) }],
+	});
+};
 
 /** A tap at client (x, y): touch down and up, as page.tap. */
 export const tap: BrowserCommand<[x: number, y: number]> = async (
@@ -140,7 +136,14 @@ export const longPress: BrowserCommand<
 /** Swipes from (x1, y1) to (x2, y2) in `steps` moves. With `started`, the
  * touch is already down (after longPress with `hold`). */
 export const swipe: BrowserCommand<
-	[x1: number, y1: number, x2: number, y2: number, steps?: number, started?: boolean]
+	[
+		x1: number,
+		y1: number,
+		x2: number,
+		y2: number,
+		steps?: number,
+		started?: boolean,
+	]
 > = async (context, x1, y1, x2, y2, steps = 6, started = false) => {
 	if (!started) await touch(context, "touchStart", x1, y1);
 	for (let i = 1; i <= steps; i++) {

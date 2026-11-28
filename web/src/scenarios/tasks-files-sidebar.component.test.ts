@@ -19,10 +19,6 @@ declarePages(
 	() => import("../views/TaskView.vue"),
 );
 
-// The "on a touch screen" scenario stays in web/e2e/tasks-files-sidebar.spec.ts:
-// it needs a touch browser context, where (hover: none) matches, which a
-// component test cannot emulate.
-
 // The sidebar's add/edit dialog state is module state, which outlives a
 // test's app; close it after each test, as a new page starts with it closed.
 afterEach(() => {
@@ -869,4 +865,27 @@ test("a scheduled prompt task can turn on precompile in its editor (#1032)", asy
 	// A script task has no prompt to compile.
 	await goto("/agents/assistant/tasks?task=lua");
 	await expect.poll(count(page.getByLabelText("Try to precompile"))).toBe(0);
+});
+
+describe("on a touch screen", () => {
+	test("+ and … are always visible", async () => {
+		await commands.setTouch(true);
+		await page.viewport(1180, 820);
+		mockAgent([{ name: "daily-briefing" }], FILES);
+		await renderApp("/agents/assistant/files");
+		await expect
+			.element(sidebarRow("files").getByRole("button", { name: "Add file" }))
+			.toHaveCSS("opacity", "1");
+		await expect
+			.element(fileRows().first().getByTestId("file-menu-button"))
+			.toHaveCSS("opacity", "1");
+
+		await goto("/agents/assistant/tasks");
+		await expect
+			.element(sidebarRow("tasks").getByRole("button", { name: "Add task" }))
+			.toHaveCSS("opacity", "1");
+		await expect
+			.element(taskRows().first().getByTestId("task-menu-button"))
+			.toHaveCSS("opacity", "1");
+	});
 });

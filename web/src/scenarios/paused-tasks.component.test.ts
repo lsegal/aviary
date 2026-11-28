@@ -11,9 +11,8 @@ declarePages(
 );
 
 // Paused scheduled tasks: one amber Paused chip, paused sidebar rows, and
-// Pause/Resume in the sidebar's "…" menu (#975). The touch screen case stays
-// in web/e2e/paused-tasks.spec.ts: it needs a touch browser context, where
-// (hover: none) matches.
+// Pause/Resume in the sidebar's "…" menu (#975), on a mouse and on a touch
+// screen.
 
 interface Task {
 	name: string;
@@ -305,4 +304,18 @@ test("a failed toggle rolls back and shows an error toast", async () => {
 	await expect
 		.element(card("nightly").getByTestId("paused-chip"))
 		.toBeVisible();
+});
+
+test("on a touch screen a paused row shows its menu beside the icon", async () => {
+	await commands.setTouch(true);
+	await page.viewport(1280, 800);
+	mockPausable();
+	await renderApp("/agents/assistant/tasks");
+	expect(matchMedia("(hover: none)").matches).toBe(true);
+
+	const row = sidebarRow("nightly");
+	const button = row.getByTestId("task-menu-button");
+	await expect.element(button).toBeVisible();
+	const icon = box(row.getByTestId("task-row-paused"));
+	expect(box(button).x).toBeGreaterThanOrEqual(icon.x + icon.width);
 });

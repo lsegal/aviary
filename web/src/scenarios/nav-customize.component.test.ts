@@ -14,6 +14,7 @@ import {
 	sidebarPages,
 	systemPages,
 } from "./helpers/navCustomize";
+import { tapOn } from "./helpers/touch";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -32,8 +33,8 @@ declarePages(
 // the module loads and from the server's on first use; both outlast a test
 // and reload(). So the scenarios that need that first load have their own
 // files (nav-customize-*.component.test.ts), and here each test starts from
-// the built-in order. Touch dragging stays in web/e2e/nav-customize.spec.ts:
-// it needs real touch input.
+// the built-in order. Touch dragging uses the harness's touch emulation
+// (#1717).
 
 function box(loc: Locator): DOMRect {
 	return loc.element().getBoundingClientRect();
@@ -176,8 +177,8 @@ describe("the top row", () => {
 		await renderApp("/agents/assistant/chat");
 		await expect.poll(mobileRowKeys).toEqual([...DEFAULT_PAGES, "system"]);
 
-		await page.locator("header").getByTestId("gear-menu-button").click();
-		await page.getByTestId("gear-menu-edit-nav").click();
+		await tapOn(page.locator("header").getByTestId("gear-menu-button"));
+		await tapOn(page.getByTestId("gear-menu-edit-nav"));
 		await expect.element(page.getByTestId("nav-edit-agentPages")).toBeVisible();
 		await expect
 			.element(page.getByTestId("nav-edit-top"))
@@ -317,5 +318,53 @@ describe("dragging", () => {
 		await commands.mouseUp();
 		// Chat drops at the end of its own section.
 		await expect.poll(() => rowKeys("agentPages").at(-1)).toBe("chat");
+	});
+});
+
+describe("dragging on touch", () => {
+	test("a long press picks the row up; a swipe does not", async () => {
+		await commands.setTouch(true);
+		await page.viewport(390, 844);
+		mockAgents(["assistant"]);
+		await renderApp("/agents/assistant/chat");
+		await tapOn(page.locator("header").getByTestId("gear-menu-button"));
+		await tapOn(page.getByTestId("gear-menu-edit-nav"));
+		await expect.element(page.getByTestId("nav-edit-agentPages")).toBeVisible();
+		const label = (key: string) => {
+			const b = box(editRow("agentPages", key).locator("span").first());
+			return { x: b.x + 10, y: b.y + b.height / 2 };
+		};
+
+		// A quick swipe over a row moves nothing.
+		let from = label("tasks");
+		let to = label("chat");
+		await commands.swipe(from.x, from.y, to.x, to.y, 6);
+		expect(rowKeys("agentPages")).toEqual(DEFAULT_PAGES);
+
+		// A long press anywhere on the row picks it up. The swipe flung the
+		// page, so let the fling settle, then bring the rows clear of the
+		// autoscrolling edges.
+		const scroller = page.getByTestId("settings-scroll").element();
+		let last = -1;
+		await expect
+			.poll(() => {
+				const settled = scroller.scrollTop === last;
+				last = scroller.scrollTop;
+				return settled;
+			})
+			.toBe(true);
+		editRow("agentPages", "chat").element().scrollIntoView({ block: "center" });
+		from = label("tasks");
+		to = label("chat");
+		await commands.longPress(from.x, from.y, 500, true);
+		const placeholder = page
+			.getByTestId("nav-edit-agentPages")
+			.getByTestId("sortable-placeholder");
+		await expect.element(placeholder).toBeVisible();
+		await commands.swipe(from.x, from.y, to.x, to.y - 4, 8, true);
+		await expect.element(placeholder).not.toBeInTheDocument();
+		await expect
+			.poll(() => rowKeys("agentPages"))
+			.toEqual(["tasks", "chat", "projects", "channels", "files", "settings"]);
 	});
 });

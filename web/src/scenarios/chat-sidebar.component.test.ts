@@ -8,6 +8,7 @@ import {
 	type WebSocketRoute,
 } from "../component-test/server";
 import { chooseOption } from "./helpers/select";
+import { tapOn } from "./helpers/touch";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -545,10 +546,6 @@ test('the Chats "+" shows on hover or keyboard focus and creates a new chat', as
 	await expectTexts(chatRows(), [/Main Chat/, /New chat/]);
 });
 
-// 'on a touch screen the sidebar's "+" actions show without hovering' stays
-// in web/e2e/chat-sidebar.spec.ts: it needs a touch context where
-// (hover: none) matches, which page.emulateMedia cannot give.
-
 /** Main Chat plus `count` titled chats, chat N last messaged N hours ago. */
 function manyChats(count: number): Sess[] {
 	const chats: Sess[] = [
@@ -659,4 +656,27 @@ test("the Chats list follows chats created, renamed and deleted elsewhere", asyn
 	sessions.pop();
 	notify();
 	await expectTexts(chatRows(), [/Main Chat/, /Renamed/]);
+});
+
+test('on a touch screen the sidebar\'s "+" actions show without hovering', async () => {
+	await commands.setTouch(true);
+	await page.viewport(1280, 800);
+	mockChats([
+		{
+			id: "main",
+			agent_id: "assistant",
+			name: "main",
+			created_at: hoursAgo(2),
+		},
+	]);
+	await renderApp("/agents/assistant/chat");
+	expect(matchMedia("(hover: none)").matches).toBe(true);
+
+	await expect.element(page.getByTestId("sidebar-sole-agent")).toBeVisible();
+	for (const testid of ["sidebar-new-chat", "sidebar-add-project"]) {
+		await expect.element(page.getByTestId(testid)).toHaveCSS("opacity", "1");
+	}
+
+	await tapOn(page.getByTestId("sidebar-new-chat"));
+	await expect.poll(currentURL).toBe("/agents/assistant/chat/sess_new");
 });
