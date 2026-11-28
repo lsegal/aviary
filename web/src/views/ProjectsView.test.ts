@@ -47,7 +47,6 @@ const m = vi.hoisted(() => ({
 	config: null as unknown,
 	fetchConfig: null as unknown as () => Promise<void>,
 	boardArgs: [] as unknown[],
-	cliFits: null as unknown as { value: boolean },
 	taken: null as unknown as { value: ReadonlySet<string> },
 	collapse: null as unknown as {
 		items: () => readonly HeaderCollapseItem[];
@@ -80,9 +79,6 @@ vi.mock("../composables/useHeaderCollapse", () => ({
 		m.collapse = { items, options };
 		return m.taken;
 	},
-}));
-vi.mock("../composables/useFitsWidth", () => ({
-	useFitsWidth: () => m.cliFits,
 }));
 vi.mock("../composables/useFilterRowFit", () => ({
 	useFilterRowFit: () => ({ stacked: ref(false), collapsed: ref(false) }),
@@ -211,7 +207,6 @@ let media: Record<string, { matches: boolean; listeners: Set<unknown> }>;
 
 beforeEach(() => {
 	localStorage.clear();
-	m.cliFits = ref(true);
 	m.taken = ref(new Set<string>());
 	board = {
 		status: ref(makeStatus()),
@@ -533,29 +528,17 @@ describe("ProjectsView header", () => {
 		expect(again.w.findComponent(StatChipRow).exists()).toBe(true);
 	});
 
-	it("shows the agent models and quota row when the board has CLIs", async () => {
+	it("never shows the agent models and quota inline on the board (#1714)", async () => {
 		board.status.value = makeStatus({
 			clis: [{ name: "codex" }] as ProjectStatus["clis"],
 		});
-		const { w } = await render("/agents/bot/projects/o%2Fr");
-		// A measured one-line fit puts them inline, not in ⓘ (#1585).
-		const row = testid(w, "board-nav-row");
-		expect(row.findComponent(CLIProviderList).props("clis")).toEqual([
-			{ name: "codex" },
-		]);
-		expect(w.findComponent(BoardHeaderInfo).props("showClis")).toBe(false);
-		expect(w.findComponent(BoardMoreMenu).props("showClis")).toBe(false);
-	});
-
-	it("moves the models and quota into ⓘ when the row does not fit", async () => {
-		m.cliFits.value = false;
-		board.status.value = makeStatus({
-			clis: [{ name: "codex" }] as ProjectStatus["clis"],
-		});
-		const { w } = await render("/agents/bot/projects/o%2Fr");
-		expect(w.find('[data-testid="board-nav-row"]').exists()).toBe(false);
-		expect(w.findComponent(BoardHeaderInfo).props("showClis")).toBe(true);
-		expect(w.findComponent(BoardMoreMenu).props("showClis")).toBe(true);
+		for (const path of ["/agents/bot/projects/o%2Fr", "/agents/bot/projects"]) {
+			const { w } = await render(path);
+			expect(w.findComponent(CLIProviderList).exists()).toBe(false);
+			expect(w.find('[data-testid="board-nav-row"]').exists()).toBe(false);
+			wrapper?.unmount();
+			wrapper = null;
+		}
 	});
 
 	it("fills a board's one-line header by priority", async () => {
