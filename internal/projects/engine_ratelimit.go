@@ -37,10 +37,16 @@ func (w *Engine) skipPollTick(tick int) bool {
 
 // describeRateLimit is a budget as the log reports it.
 func describeRateLimit(status core.GitHubRateLimit) string {
-	if status.Limit <= 0 {
+	var text string
+	switch {
+	case status.Limit > 0:
+		text = fmt.Sprintf("%d/%d left", status.Remaining, status.Limit)
+	case status.Limited:
+		// A refusal whose headers were not read says nothing of the limit.
+		text = "0 left"
+	default:
 		return "budget unknown"
 	}
-	text := fmt.Sprintf("%d/%d left", status.Remaining, status.Limit)
 	if !status.Reset.IsZero() {
 		text += ", resets " + status.Reset.Local().Format("15:04")
 	}
