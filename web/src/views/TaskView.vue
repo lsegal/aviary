@@ -78,6 +78,7 @@
 
 						<router-view v-if="route.params.run" :dashboard="dash" />
 						<template v-else>
+							<TaskPromptSummary :task="task" :edit-to="settingsLink" />
 							<StatChipRow aria-label="Run stats" :cards="statChips" @select="filter = $event as TaskRunFilter" />
 
 							<TaskRunLog v-if="current" :entry="current" title="Current run" :now="dash.now.value"
@@ -158,6 +159,7 @@ import TaskRunHistory, {
 import TaskRunLog from "../components/tasks/dashboard/TaskRunLog.vue";
 import TriggerContextPanel from "../components/tasks/dashboard/TriggerContextPanel.vue";
 import PausedChip from "../components/tasks/PausedChip.vue";
+import TaskPromptSummary from "../components/tasks/TaskPromptSummary.vue";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { useMCP } from "../composables/useMCP";
 import {

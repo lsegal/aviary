@@ -3,10 +3,12 @@ import {
 	type CLIStatus,
 	cliProblem,
 	cliProblemSummary,
+	normalizeSchedule,
 	normalizeUpcoming,
 	UP_NEXT_WINDOW_MS,
 	type UpcomingRun,
 	upNextRuns,
+	withRunSummaries,
 } from "./projects";
 
 const run = (task_id: string, at: string) => ({
@@ -134,5 +136,33 @@ describe("cliProblem (#1580)", () => {
 		).toBe(
 			"CLI provider needs attention: claude out of quota, gemini signed out",
 		);
+	});
+});
+
+describe("withRunSummaries", () => {
+	it("gives each run its task's summary, or the start of its prompt", () => {
+		const schedules = [
+			normalizeSchedule({
+				id: "a/x",
+				type: "project",
+				prompt: "Long prompt",
+				summary: "Does x.",
+			}),
+			normalizeSchedule({
+				id: "a/y",
+				type: "project",
+				prompt: "Triage issues",
+			}),
+		];
+		const runs: UpcomingRun[] = [
+			{ id: "a/x", name: "x", project: "o/r", at: "2026-11-27T10:00:00Z" },
+			{ id: "a/y", name: "y", project: "o/r", at: "2026-11-27T10:01:00Z" },
+			{ id: "a/z", name: "z", project: "o/r", at: "2026-11-27T10:02:00Z" },
+		];
+		expect(withRunSummaries(runs, schedules).map((r) => r.summary)).toEqual([
+			"Does x.",
+			"Triage issues",
+			undefined,
+		]);
 	});
 });

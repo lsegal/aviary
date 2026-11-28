@@ -17,6 +17,7 @@ import {
 	projectSchedules,
 	sortJobs,
 	type UpcomingRun,
+	withRunSummaries,
 } from "../lib/projects";
 import { useSettingsStore } from "../stores/settings";
 import {
@@ -445,8 +446,11 @@ export function useProjectSchedules(
 				return;
 			const tasks = parseToolJSON(taskText);
 			schedules.value = projects.flatMap((t) => projectSchedules(tasks, t));
-			upcoming.value = normalizeUpcoming(parseToolJSON(upcomingText)).filter(
-				(r) => target || projects.includes(r.project),
+			upcoming.value = withRunSummaries(
+				normalizeUpcoming(parseToolJSON(upcomingText)).filter(
+					(r) => target || projects.includes(r.project),
+				),
+				schedules.value,
 			);
 			if (agentText) {
 				const list = parseToolJSON(agentText);

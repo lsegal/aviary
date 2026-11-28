@@ -131,6 +131,10 @@ export interface AgentTask {
 	script_failures?: number;
 	/** The short cause of the compiled script's last failed run, written by Aviary. */
 	script_last_error?: string;
+	/** A model-written summary of the prompt, written by Aviary when the prompt is saved. */
+	summary?: string;
+	/** What prompt the summary was written from, written by Aviary. */
+	summary_key?: string;
 	/** How long a prompt run may go without output before it fails, e.g. "30m"; "0" disables it. */
 	idle_timeout?: string;
 	from_file?: boolean;

@@ -44,8 +44,8 @@
 						<span v-if="lastOf(s)!.result" :class="runResultClass(lastOf(s)!.result)">{{ runResultIcon(lastOf(s)!.result) }}</span>
 						Last run {{ age(lastOf(s)!.at, now) }} ago
 					</p>
-					<p data-testid="kanban-scheduled-prompt" class="truncate text-gray-500 dark:text-gray-400" :title="s.prompt">
-						{{ truncatePrompt(s.prompt, 60) }}
+					<p data-testid="kanban-scheduled-prompt" class="truncate text-gray-500 dark:text-gray-400" :title="summaryOf(s)">
+						{{ summaryOf(s) }}
 					</p>
 				</article>
 				<p v-if="!schedules.length" class="px-1 py-3 text-center text-gray-400">No schedules</p>
@@ -122,10 +122,10 @@ import {
 	scheduleNext,
 	scheduleRunning,
 	stateLabel,
-	truncatePrompt,
 	until,
 	waitText,
 } from "../../lib/projects";
+import { taskSummary } from "../../lib/taskSummary";
 import { taskSessionPath, useSettingsStore } from "../../stores/settings";
 import PausedChip from "../tasks/PausedChip.vue";
 import ProjectChip from "./ProjectChip.vue";
@@ -157,6 +157,11 @@ function entryOf(s: ProjectSchedule) {
 }
 function nextOf(s: ProjectSchedule) {
 	return scheduleNext(s, entryOf(s)?.schedule);
+}
+// What a schedule's task does: its prompt's summary, or the start of its prompt.
+function summaryOf(s: ProjectSchedule): string {
+	return taskSummary({ type: "project", prompt: s.prompt, summary: s.summary })
+		.text;
 }
 function lastOf(s: ProjectSchedule) {
 	return scheduleLastRun(s, entryOf(s)?.schedule);
