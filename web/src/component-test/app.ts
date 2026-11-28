@@ -68,13 +68,20 @@ export async function renderApp(
 	await router.isReady();
 	app.mount(container);
 	await nextTick();
+	// As page.goto waits for the page to load: its first requests answered
+	// and its redirects done.
+	await settle();
 }
 
 /** Navigates the mounted app to `url`, as page.goto would. */
 export async function goto(url: string): Promise<void> {
 	if (!app) return renderApp(url);
+	// A redirect the last page still had coming would otherwise land after
+	// this navigation and take the app back.
+	await settle();
 	await router.push(url).catch(() => {});
 	await nextTick();
+	await settle();
 }
 
 /** Remounts the app at its current URL, as page.reload does. Server state
@@ -111,24 +118,31 @@ export async function goForward(): Promise<void> {
 }
 
 /**
- * Lets the mounted app finish what it started, then unmounts it. A page's
- * answering requests, lazy pages and redirects can still navigate the router
- * every mount shares, as a page.goto or a closed page would have discarded;
- * this runs them on the old app, until no request is in flight and the
- * route has held still for a moment.
+ * Waits for the mounted app to finish what it started: its answering
+ * requests, lazy pages and redirects, until no request is in flight and the
+ * route has held still for a moment. A route a test holds open delays this
+ * by a second at most.
+ */
+async function settle(): Promise<void> {
+	if (!app) return;
+	const deadline = performance.now() + 3_000;
+	let route = router.currentRoute.value.fullPath;
+	while (performance.now() < deadline) {
+		await whenIdle();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		const now = router.currentRoute.value.fullPath;
+		if (now === route) break;
+		route = now;
+	}
+}
+
+/**
+ * Lets the mounted app settle, then unmounts it. Its leftover requests and
+ * redirects would otherwise navigate the router every mount shares, as a
+ * page.goto or a closed page would have discarded.
  */
 export async function settleAndUnmount(): Promise<void> {
-	if (app) {
-		const deadline = performance.now() + 3_000;
-		let route = router.currentRoute.value.fullPath;
-		while (performance.now() < deadline) {
-			await whenIdle();
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			const now = router.currentRoute.value.fullPath;
-			if (now === route) break;
-			route = now;
-		}
-	}
+	await settle();
 	unmountApp();
 }
 
