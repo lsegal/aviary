@@ -290,10 +290,11 @@ func writeFileBackedTasks(agentCfg *config.AgentConfig) error {
 
 // projectRunLog is what job_logs shows for a project task's job: the output
 // of the Code Loop run it ran as, from the board or its job store, ending
-// with the run's summary (issue #1646). A log the store cut down to its tail
-// says so, and a finished run with no log says why. ok is false while the run
-// is still waiting for Code Loop to start it, so the caller shows what the
-// job has.
+// with the run's summary (issue #1646). Once the board job is cleared or
+// expires, the tail the job kept when the run finished stands in (issue
+// #1694). A log cut down to its tail says so, and a finished run with no log
+// says why. ok is false while the run is still waiting for Code Loop to start
+// it, so the caller shows what the job has.
 func projectRunLog(job domain.Job, runs *projects.Manager) (string, bool) {
 	summary := strings.TrimSpace(job.Output)
 	withSummary := func(text string) string {
@@ -305,16 +306,26 @@ func projectRunLog(job domain.Job, runs *projects.Manager) (string, bool) {
 	notCaptured := func(reason string) (string, bool) {
 		return withSummary("No transcript for this run: " + reason + "."), true
 	}
-	if runs == nil {
-		return notCaptured("Code Loop is not running on this server")
-	}
-	log, truncated, found := runs.ScheduledRunLog(job.ID)
 	active := job.Status == domain.JobStatusPending || job.Status == domain.JobStatusInProgress
+	var log string
+	var truncated, found bool
+	if runs != nil {
+		log, truncated, found = runs.ScheduledRunLog(job.ID)
+	}
+	if (!found || strings.TrimSpace(log) == "") && strings.TrimSpace(job.Transcript) != "" {
+		log, truncated, found = job.Transcript, job.TranscriptTruncated, true
+	}
+	if !found && !active && runs != nil {
+		// A run from before board jobs recorded their scheduler job.
+		log, truncated, found = runs.UnlinkedScheduledRunLog(job.TaskID, job.CreatedAt, job.UpdatedAt)
+	}
 	switch {
+	case !found && runs == nil:
+		return notCaptured("Code Loop is not running on this server")
 	case !found && active:
 		return "", false
 	case !found:
-		return notCaptured("Code Loop has no record of its run, which was cleared, expired under the project's finished_ttl, or never started")
+		return notCaptured(missingRunReason(job, runs))
 	case strings.TrimSpace(log) == "" && active:
 		return "", false
 	case strings.TrimSpace(log) == "":
@@ -324,4 +335,18 @@ func projectRunLog(job domain.Job, runs *projects.Manager) (string, bool) {
 		log = "[Earlier output was truncated; showing the most recent output.]\n" + log
 	}
 	return withSummary(log), true
+}
+
+// missingRunReason says why Code Loop has no record of a finished project
+// task job's run: the run never reached Code Loop, it outlived the project's
+// finished_ttl, or, finishing within it, it was cleared (issue #1694).
+func missingRunReason(job domain.Job, runs *projects.Manager) string {
+	if job.Status != domain.JobStatusCompleted && strings.TrimSpace(job.Output) == "" {
+		return "Code Loop never started its run"
+	}
+	ttl, ttlText := runs.ScheduleFinishedTTL(job.TaskID)
+	if ttl > 0 && time.Since(job.UpdatedAt) > ttl {
+		return "its Code Loop run expired under the project's finished_ttl (" + ttlText + ")"
+	}
+	return "its Code Loop run was cleared from the board"
 }

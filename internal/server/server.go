@@ -159,6 +159,7 @@ func New(cfg *config.Config, token string) *Server {
 		manager.SetLogSource(globalHub.since)
 		manager.SetReportDelivery(s.deliverTaskOutput)
 		manager.SetJobObserver(s.observeCodeLoopJob)
+		manager.SetRateLimitObserver(s.observeGitHubRateLimit)
 		manager.SetMentionRouter(s.promptProjectsAgent)
 		manager.SetAviaryAgentRunner(s.runProjectsJobTurn)
 		manager.SetProjectObserver(func(ev projects.ProjectEvent) {
@@ -273,6 +274,7 @@ func (s *Server) applyConfigReload(newCfg *config.Config) {
 	if s.sched != nil {
 		s.sched.Reconcile(newCfg)
 	}
+	mcp.SummarizeTasksInBackground(newCfg)
 	if s.projects != nil {
 		s.projects.SetBrowser(newCfg.Browser)
 		go s.projects.Reconcile(newCfg)
@@ -417,6 +419,10 @@ func updateCodingSkills(ctx context.Context, version string) error {
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	s.runCtx = ctx
 	trace := startup.Current()
+	// Summarize task prompts that have no summary yet, or changed while
+	// Aviary was stopped; later saves summarize through config reloads.
+	mcp.EnableTaskSummaries(true)
+	mcp.SummarizeTasksInBackground(s.cfg)
 
 	// Start config watcher in background.
 	go func() {

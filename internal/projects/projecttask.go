@@ -324,3 +324,49 @@ func (m *Manager) ScheduledRunLog(jobID string) (log string, truncated, found bo
 	}
 	return latest.Log, latest.LogTruncated, true
 }
+
+// UnlinkedScheduledRunLog finds the Code Loop run of schedule taskID that
+// started between from and to without recording the scheduler job it ran as:
+// a run from before board jobs recorded it (issue #1694). It returns the
+// latest such run's output, as ScheduledRunLog does.
+func (m *Manager) UnlinkedScheduledRunLog(taskID string, from, to time.Time) (log string, truncated, found bool) {
+	if m == nil || strings.TrimSpace(taskID) == "" || from.IsZero() || to.Before(from) {
+		return "", false, false
+	}
+	jobs := m.display().Jobs
+	var latest *JobSnapshot
+	for i, job := range jobs {
+		if job.Kind != core.JobKindSchedule || job.RunID != "" || job.ScheduleID != taskID {
+			continue
+		}
+		if job.Started.Before(from) || job.Started.After(to) {
+			continue
+		}
+		if latest == nil || job.Started.After(latest.Started) {
+			latest = &jobs[i]
+		}
+	}
+	if latest == nil {
+		return "", false, false
+	}
+	return latest.Log, latest.LogTruncated, true
+}
+
+// ScheduleFinishedTTL returns how long Code Loop keeps the finished runs of
+// schedule taskID, by the finished_ttl of the project its runs are on, and
+// that value formatted as finished_ttl is written. A schedule with no run on
+// the board gets the shared value. Zero keeps runs until they are cleared.
+func (m *Manager) ScheduleFinishedTTL(taskID string) (time.Duration, string) {
+	if m == nil {
+		return 0, formatFinishedTTL(0)
+	}
+	target := ""
+	for _, job := range m.display().Jobs {
+		if job.Kind == core.JobKindSchedule && job.ScheduleID == taskID {
+			target = job.Target
+			break
+		}
+	}
+	ttl := m.finishedTTL()(target)
+	return ttl, formatFinishedTTL(ttl)
+}

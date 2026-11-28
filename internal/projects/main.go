@@ -110,6 +110,11 @@ type GHCLI struct {
 	// selfLoginCache memoizes the authenticated gh user's login, needed only
 	// to translate the "author:@me" search qualifier for the public API.
 	selfLoginCache *sync.Map
+	// rest, when set, sends authenticated `gh api` reads as conditional
+	// requests, tracks the rate limit and serves comment lists from shared
+	// repository-wide feeds (issue #1693). It is a pointer so copies share
+	// it; nil, as in tests that build GHCLI literals, calls gh directly.
+	rest *ghREST
 }
 
 // ghCommandTimeout bounds a single `gh` invocation. Every read and write aviary
@@ -146,6 +151,16 @@ func (g GHCLI) Run(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (g GHCLI) run(ctx context.Context, args ...string) ([]byte, error) {
+	if g.rest != nil {
+		if output, handled, err := g.rest.do(ctx, g, args); handled {
+			return output, err
+		}
+	}
+	return g.rawRun(ctx, args...)
+}
+
+// rawRun runs one gh command, bypassing the shared REST state.
+func (g GHCLI) rawRun(ctx context.Context, args ...string) ([]byte, error) {
 	// The deadline is the command's own, and is applied before the runner is
 	// chosen so every implementation of the call is bounded by it. For the
 	// real one it is also the child process's: CommandContext kills it when
@@ -1176,6 +1191,18 @@ func (g GHCLI) AddReaction(ctx context.Context, repo string, commentID int64, co
 // ListComments lists the comments on an issue or pull request.
 func (g GHCLI) ListComments(ctx context.Context, repo string, number int) ([]Comment, error) {
 	public := g.isPublicRepo(ctx, repo)
+	if g.rest != nil && !public {
+		comments, err := g.rest.feedComments(ctx, g, repo, number, conversationFeed)
+		if restRateLimited(err) {
+			// GraphQL has its own budget, so comments keep arriving while
+			// REST waits for its reset.
+			return g.graphQLComments(ctx, repo, number)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list comments on #%d: %w", number, err)
+		}
+		return comments, nil
+	}
 	output, err := g.apiGETPaginated(ctx, public, "repos/"+repo+"/issues/"+strconv.Itoa(number)+"/comments")
 	if err != nil {
 		return nil, fmt.Errorf("list comments on #%d: %w: %s", number, err, strings.TrimSpace(string(output)))

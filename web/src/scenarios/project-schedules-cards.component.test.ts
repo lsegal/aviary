@@ -23,6 +23,7 @@ import {
 declarePages(
 	() => import("../components/projects/ProjectJobDetail.vue"),
 	() => import("../views/ProjectsView.vue"),
+	() => import("../views/SettingsView.vue"),
 	() => import("../views/TaskView.vue"),
 );
 
@@ -437,4 +438,49 @@ test("the Board | Schedules toggle and Scheduled Tasks link are gone", async () 
 			.locator('a[href="/agents/assistant/tasks"]'),
 		1,
 	);
+});
+
+test("a scheduled task's settings page, opened from its board, shows Duplicate (#1692)", async () => {
+	setup({
+		extra: () => ({
+			config_get: {
+				agents: [
+					{
+						name: "assistant",
+						model: "cli/codex/gpt-5.5",
+						projects: [{ target: "lsegal/aviary" }],
+						tasks: [
+							{
+								name: "nightly-triage",
+								type: "project",
+								project: "lsegal/aviary",
+								prompt:
+									"Triage issues opened since the last run and label them.",
+								trigger: "daily",
+								at: "02:00",
+							},
+						],
+					},
+				],
+			},
+		}),
+	});
+	await renderApp(BOARD);
+	await page.getByTestId("scheduled-card-link").first().click();
+	await expect
+		.poll(currentURL)
+		.toMatch(/\/agents\/assistant\/tasks\/nightly-triage/);
+	await page.getByTestId("task-settings-link").click();
+	await expect
+		.poll(currentURL)
+		.toMatch(/\/agents\/assistant\/tasks\?task=nightly-triage$/);
+
+	await page.getByTestId("task-settings-duplicate").click();
+	const dialog = page.getByRole("dialog", { name: "Duplicate nightly-triage" });
+	await expect
+		.element(dialog.getByLabelText("Task name"))
+		.toHaveValue("nightly-triage-2");
+	await expect
+		.element(dialog.getByLabelText("Project", { exact: true }))
+		.toHaveValue("lsegal/aviary");
 });

@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { nextTick } from "vue";
 import { currentURL, goto, reload, renderApp } from "../component-test/app";
@@ -12,6 +19,7 @@ import {
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
 	() => import("../components/tasks/dashboard/TaskRunPage.vue"),
+	() => import("../views/SettingsView.vue"),
 	() => import("../views/TaskView.vue"),
 );
 
@@ -680,4 +688,72 @@ test("a task that does not precompile has no Recompile action", async () => {
 	await renderApp("/agents/assistant/tasks/report");
 	await expect.element(page.getByTestId("settings-title")).toHaveText("report");
 	expect(count(page.getByTestId("task-recompile"))).toBe(0);
+});
+
+test("the task page says what the task does, with its full prompt behind an expander (#1691)", async () => {
+	// A clipboard that keeps what it is given, in place of granting the
+	// page clipboard permissions.
+	let clipboard = "";
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: {
+			writeText: async (t: string) => {
+				clipboard = t;
+			},
+			readText: async () => clipboard,
+		},
+	});
+	onTestFinished(() => {
+		Reflect.deleteProperty(navigator, "clipboard");
+	});
+	const prompt =
+		"# Weekly report\n\nCollect **every** merged PR and post a summary.";
+	mockTask([], {
+		task: {
+			prompt,
+			summary: "Posts a weekly summary of merged pull requests.",
+		},
+	});
+	await renderApp("/agents/assistant/tasks/report");
+
+	const summary = page.getByTestId("task-summary");
+	await expect
+		.element(summary.getByTestId("task-summary-text"))
+		.toHaveTextContent("Posts a weekly summary of merged pull requests.");
+	const body = summary.getByTestId("task-full-prompt-body");
+	await expect.element(body).not.toBeVisible();
+	await summary.getByTestId("task-full-prompt-toggle").click();
+	await expect
+		.element(body.getByRole("heading", { name: "Weekly report" }))
+		.toBeVisible();
+	await expect.element(body.getByText("every", { exact: true })).toBeVisible();
+	await summary.getByTestId("task-full-prompt-copy").click();
+	await expect.poll(() => clipboard).toBe(prompt);
+	// Edit opens the existing task editor.
+	await summary.getByTestId("task-full-prompt-edit").click();
+	await expect
+		.poll(currentURL)
+		.toMatch(/\/agents\/assistant\/tasks\?task=report$/);
+});
+
+test("without a summary the task page shows the start of its prompt, and on a phone it wraps collapsed (#1691)", async () => {
+	await page.viewport(390, 844);
+	const prompt = `Check every open issue. ${"Then do more work. ".repeat(20)}`;
+	mockTask([], { task: { prompt } });
+	await renderApp("/agents/assistant/tasks/report");
+
+	const text = page.getByTestId("task-summary-text");
+	await expect.element(text).toHaveAttribute("data-generated", "false");
+	const el = text.element() as HTMLElement;
+	const shown = el.textContent ?? "";
+	expect(shown.startsWith("Check every open issue.")).toBe(true);
+	expect(shown.endsWith("…")).toBe(true);
+	expect(shown.length).toBeLessThanOrEqual(200);
+	// It wraps rather than overflowing the narrow page.
+	const box = el.getBoundingClientRect();
+	expect(box.height).toBeGreaterThan(30);
+	expect(box.right).toBeLessThanOrEqual(390);
+	await expect
+		.element(page.getByTestId("task-full-prompt-body"))
+		.not.toBeVisible();
 });

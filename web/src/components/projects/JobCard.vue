@@ -11,6 +11,10 @@
 				</span>
 				<span v-if="kindBadge" data-testid="job-kind" :class="kindBadge.cls"
 					class="rounded-full px-2 py-0.5 font-medium">{{ kindBadge.label }}</span>
+				<span v-if="rateLimitChip" data-testid="job-rate-limited" :title="rateLimitChip"
+					class="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+					Comments may be delayed
+				</span>
 				<span v-if="queueText" data-testid="job-queue-position" class="text-gray-500 dark:text-gray-400">{{ queueText }}</span>
 				<span v-if="job.startedAt" data-testid="job-time" class="ml-auto whitespace-nowrap text-gray-400"
 					:title="`Started ${new Date(job.startedAt).toLocaleString()}`">{{ age(job.startedAt, now) }}</span>
@@ -122,6 +126,8 @@ const props = defineProps<{
 	busy?: boolean;
 	/** Names the job's project, on a board of several. */
 	showProject?: boolean;
+	/** The board's summary of a spent GitHub rate limit, when it is spent. */
+	rateLimited?: string;
 }>();
 const emit = defineEmits<{
 	retry: [job: ProjectJob];
@@ -129,6 +135,15 @@ const emit = defineEmits<{
 	summarize: [job: ProjectJob];
 	clear: [job: ProjectJob];
 }>();
+
+// A job still watching its issue reads comments through the GitHub budget,
+// so it says when that budget is spent (#1693).
+const rateLimitChip = computed(() =>
+	props.rateLimited &&
+	["active", "waiting", "paused", "stopping"].includes(props.job.status)
+		? `${props.rateLimited}: new comments on this job may be delayed`
+		: "",
+);
 
 // A done or failed job can be cleared from the board and the job store
 // (#1460); a schedule's runs are dismissed instead.

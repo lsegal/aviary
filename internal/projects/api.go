@@ -153,6 +153,14 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 		// in to GitHub in Aviary's browser or to switch to gh polling.
 		status["github"] = m.GitHubSession()
 	}
+	if rate := snapshot.RateLimit; rate.Limit > 0 {
+		// The boards show a spent budget as a banner (issue #1693).
+		limit := map[string]any{"limited": rate.Limited, "remaining": rate.Remaining, "limit": rate.Limit}
+		if !rate.Reset.IsZero() {
+			limit["reset"] = rate.Reset
+		}
+		status["github_rate_limit"] = limit
+	}
 	if !snapshot.LastPoll.IsZero() {
 		status["last_check"] = snapshot.LastPoll
 	}

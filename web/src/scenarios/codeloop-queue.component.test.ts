@@ -53,6 +53,9 @@ test("the header's Queue button looks like its neutral icon neighbors (#1305)", 
 	};
 	for (const colorScheme of ["light", "dark"] as const) {
 		await commands.emulateMedia({ colorScheme });
+		// Rest the pointer off the app: the last pass left it hovering Queue,
+		// where page.goto in the e2e spec dropped the hover.
+		await commands.mouseMove(-1, -1);
 		await renderApp(BOARD);
 		await expect.element(queue).toHaveAttribute("aria-label", "Queue…");
 		await expect.element(queue).toHaveAttribute("title", "Queue…");

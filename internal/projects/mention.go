@@ -606,6 +606,19 @@ func (g GHCLI) RecentReviewComments(ctx context.Context, repo string, since time
 // bodies on pull request repo#number, oldest first.
 func (g GHCLI) ListReviewComments(ctx context.Context, repo string, number int) ([]Comment, error) {
 	public := g.isPublicRepo(ctx, repo)
+	if g.rest != nil && !public {
+		comments, err := g.rest.feedComments(ctx, g, repo, number, reviewFeed)
+		if err == nil {
+			var reviews []pullRequestReview
+			if reviews, err = g.pullRequestReviews(ctx, public, repo, number); err == nil {
+				return withReviewBodies(comments, reviews), nil
+			}
+		}
+		if restRateLimited(err) {
+			return g.graphQLReviewComments(ctx, repo, number)
+		}
+		return nil, fmt.Errorf("list review comments on #%d: %w", number, err)
+	}
 	output, err := g.apiGETPaginated(ctx, public, "repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/comments")
 	if err != nil {
 		return nil, fmt.Errorf("list review comments on #%d: %w: %s", number, err, strings.TrimSpace(string(output)))
@@ -630,11 +643,17 @@ func (g GHCLI) ListReviewComments(ctx context.Context, repo string, number int) 
 	if err != nil {
 		return nil, err
 	}
+	return withReviewBodies(comments, reviews), nil
+}
+
+// withReviewBodies adds the submitted review bodies to a pull request's
+// inline review comments, oldest first.
+func withReviewBodies(comments []Comment, reviews []pullRequestReview) []Comment {
 	for _, review := range reviews {
 		comments = append(comments, Comment{Body: review.Body, Author: review.User.Login, CreatedAt: review.SubmittedAt, ID: review.ID, URL: review.HTMLURL})
 	}
 	slices.SortStableFunc(comments, func(a, b Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	return comments, nil
+	return comments
 }
 
 type pullRequestReview struct {

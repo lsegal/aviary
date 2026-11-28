@@ -45,6 +45,8 @@ type taskFileFrontmatter struct {
 	ScriptFailures  int    `yaml:"script_failures,omitempty"`
 	ScriptLastError string `yaml:"script_last_error,omitempty"`
 	PrecompileNote  string `yaml:"precompile_note,omitempty"`
+	Summary         string `yaml:"summary,omitempty"`
+	SummaryKey      string `yaml:"summary_key,omitempty"`
 	// LegacyRunAgent and LegacyCLI read the old keys of Model (see
 	// LegacyTaskModel). They are never written: saving a task moves the
 	// value to model.
@@ -107,6 +109,8 @@ func ParseMarkdownTask(defaultName string, data []byte) (TaskConfig, error) {
 	task.ScriptFailures = fm.ScriptFailures
 	task.ScriptLastError = fm.ScriptLastError
 	task.PrecompileNote = fm.PrecompileNote
+	task.Summary = fm.Summary
+	task.SummaryKey = fm.SummaryKey
 	if task.Model == "" {
 		task.Model = LegacyTaskModel(fm.LegacyRunAgent, fm.LegacyCLI)
 	}
@@ -165,6 +169,8 @@ func SaveMarkdownTask(dir string, task TaskConfig) (string, error) {
 		ScriptFailures:  task.ScriptFailures,
 		ScriptLastError: task.ScriptLastError,
 		PrecompileNote:  task.PrecompileNote,
+		Summary:         task.Summary,
+		SummaryKey:      task.SummaryKey,
 	}
 	// Only include name in frontmatter when it differs from the filename stem.
 	stem := strings.TrimSuffix(filename, ".md")

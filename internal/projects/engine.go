@@ -347,6 +347,13 @@ type Engine struct {
 	// GitHubSession reports browser delivery's GitHub sign-in, which the
 	// board shows as a signed-out banner. Nil outside browser delivery.
 	GitHubSession func() core.GitHubSession
+	// githubAPI is the gh client's shared REST state, which reports the
+	// rate-limit budget the engine backs off on and the boards show (issue
+	// #1693). Nil, as in tests, never backs off.
+	githubAPI *ghREST
+	// RateLimitNotice is told once when the GitHub REST budget runs out and
+	// once when it is back. Nil notifies nobody.
+	RateLimitNotice func(core.GitHubRateLimit)
 	// Held reports whether a safe restart is holding new jobs. While it is,
 	// polls dispatch nothing and leave waiting jobs as they are; running jobs
 	// carry on. Nil never holds.
@@ -703,10 +710,13 @@ func (w *Engine) staleClaimAfter() time.Duration {
 }
 
 func (w *Engine) activeWorkClosureInterval() time.Duration {
+	interval := workClosureInterval
 	if w.closureInterval > 0 {
-		return w.closureInterval
+		interval = w.closureInterval
 	}
-	return workClosureInterval
+	// Each running job reads GitHub on this tick, so it slows down with the
+	// rest of polling when the budget runs low.
+	return interval * time.Duration(w.pollBackoff())
 }
 
 // negotiatedNudges is the channel a settled background handshake signals the
@@ -1307,7 +1317,7 @@ func (w *Engine) watchForIssueUpdates(ctx context.Context, issue Issue, watch is
 	if checker != nil {
 		previous, err = checker.OriginatingWorkState(ctx, repo, issue.Number)
 		if err != nil && ctx.Err() == nil {
-			w.logf("issue #%d initial closure check failed: %v", issue.Number, err)
+			w.logCheckFailure("issue #%d initial closure check failed: %v", issue.Number, err)
 		}
 		if err == nil && watch.observed != nil {
 			watch.observed(previous)
@@ -1352,6 +1362,7 @@ func (w *Engine) watchForIssueUpdates(ctx context.Context, issue Issue, watch is
 		case <-watch.nudge:
 		case <-ticker.C:
 		}
+		ticker.Reset(w.activeWorkClosureInterval())
 		if watch.canRelay() && w.relayInbox(issue, cancel) {
 			return
 		}
@@ -1359,7 +1370,7 @@ func (w *Engine) watchForIssueUpdates(ctx context.Context, issue Issue, watch is
 			current, checkErr := checker.OriginatingWorkState(ctx, repo, issue.Number)
 			if checkErr != nil {
 				if ctx.Err() == nil {
-					w.logf("issue #%d closure check failed: %v", issue.Number, checkErr)
+					w.logCheckFailure("issue #%d closure check failed: %v", issue.Number, checkErr)
 				}
 			} else {
 				if watch.observed != nil {
@@ -1486,7 +1497,7 @@ func (w *Engine) newComments(ctx context.Context, scope commentScope, watch issu
 	}
 	if comments, err := w.Comments.ListComments(ctx, repo, issue.Number); err != nil {
 		if ctx.Err() == nil {
-			w.logf("issue #%d comment check failed: %v", issue.Number, err)
+			w.logCheckFailure("issue #%d comment check failed: %v", issue.Number, err)
 		}
 	} else {
 		consider(issue.Number, comments)
@@ -1498,7 +1509,7 @@ func (w *Engine) newComments(ctx context.Context, scope commentScope, watch issu
 		pullRepo := pullRequest.RepoOr(repo)
 		if comments, err := w.Comments.ListComments(ctx, pullRepo, pullRequest.Number); err != nil {
 			if ctx.Err() == nil {
-				w.logf("issue #%d pull request #%d comment check failed: %v", issue.Number, pullRequest.Number, err)
+				w.logCheckFailure("issue #%d pull request #%d comment check failed: %v", issue.Number, pullRequest.Number, err)
 			}
 		} else {
 			consider(pullRequest.Number, comments)
@@ -1506,7 +1517,7 @@ func (w *Engine) newComments(ctx context.Context, scope commentScope, watch issu
 		if lister, ok := w.Comments.(ReviewCommentLister); ok {
 			if reviews, err := lister.ListReviewComments(ctx, pullRepo, pullRequest.Number); err != nil {
 				if ctx.Err() == nil {
-					w.logf("issue #%d pull request #%d review check failed: %v", issue.Number, pullRequest.Number, err)
+					w.logCheckFailure("issue #%d pull request #%d review check failed: %v", issue.Number, pullRequest.Number, err)
 				}
 			} else {
 				consider(pullRequest.Number, reviews)
@@ -1529,7 +1540,7 @@ func (w *Engine) commentsSeen(ctx context.Context, repo string, number int) map[
 	comments, err := w.Comments.ListComments(ctx, repo, number)
 	if err != nil {
 		if ctx.Err() == nil {
-			w.logf("issue #%d initial comment check failed: %v", number, err)
+			w.logCheckFailure("issue #%d initial comment check failed: %v", number, err)
 		}
 		return seen
 	}
@@ -1906,10 +1917,11 @@ func (w *Engine) watchForCompetingClaim(ctx context.Context, target ownershipTar
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			ticker.Reset(w.activeWorkClosureInterval())
 			comments, err := w.Comments.ListComments(ctx, target.Repo, target.Number)
 			if err != nil {
 				if ctx.Err() == nil {
-					w.logf("issue #%d competing claim check failed: %v", issueNumber, err)
+					w.logCheckFailure("issue #%d competing claim check failed: %v", issueNumber, err)
 				}
 				continue
 			}
@@ -2445,7 +2457,7 @@ func (w *Engine) Run(ctx context.Context) error {
 		if online && w.WebhookOnline != nil {
 			online = w.WebhookOnline()
 		}
-		snapshot := EngineSnapshot{Identity: string(w.Identity), Targets: watched, IssueCounts: counts, Running: running, Queued: queued, Completed: completed, Merged24h: merges.count(time.Now()), Failed: failed, Paused: paused, Concurrency: w.Concurrency, AllowedCommenters: append([]string(nil), w.AllowedCommenters...), Interval: w.Interval, UseWebhooks: w.UseWebhooks, WebhookOnline: online, WebUIURL: w.WebUIURL, LastPoll: polled, Quotas: quotas, Jobs: list, VisibleJobs: maxVisibleJobs}
+		snapshot := EngineSnapshot{Identity: string(w.Identity), Targets: watched, IssueCounts: counts, Running: running, Queued: queued, Completed: completed, Merged24h: merges.count(time.Now()), Failed: failed, Paused: paused, Concurrency: w.Concurrency, AllowedCommenters: append([]string(nil), w.AllowedCommenters...), Interval: w.Interval, UseWebhooks: w.UseWebhooks, WebhookOnline: online, WebUIURL: w.WebUIURL, LastPoll: polled, Quotas: quotas, Jobs: list, VisibleJobs: maxVisibleJobs, RateLimit: w.rateLimit()}
 		if w.GitHubSession != nil {
 			snapshot.GitHub = w.GitHubSession()
 		}
@@ -3796,6 +3808,11 @@ func (w *Engine) Run(ctx context.Context) error {
 	// from were only reported once.
 	poll := func(sweep map[string]bool) error {
 		err := pollOnce(sweep)
+		if w.reportAPIBudget(pollNumber) && err != nil {
+			// A successful poll publishes below; a failed one would leave
+			// the boards without the rate-limit banner.
+			publish()
+		}
 		if err == nil {
 			// Record and publish the check itself, not just what it dispatched:
 			// a poll that finds nothing new logs nothing, so this timestamp is
@@ -4427,7 +4444,11 @@ func (w *Engine) Run(ctx context.Context) error {
 				job.Log += result.summary
 			}
 			jobs[key] = job
+			finalLog := job.Log
 			jobMu.Unlock()
+			if run.RecordLog != nil {
+				run.RecordLog(finalLog)
+			}
 			tasks.mu.Lock()
 			if acquired {
 				tasks.running--
@@ -4531,6 +4552,9 @@ func (w *Engine) Run(ctx context.Context) error {
 	// changes without a delivery can still be recovered.
 	periodicInterval := w.periodicPollInterval()
 	ticker = time.NewTicker(periodicInterval)
+	// periodicTicks counts the periodic ticks, so a low GitHub budget can
+	// skip all but every few of them.
+	periodicTicks := 0
 	defer ticker.Stop()
 	tick = ticker.C
 	var boardTick <-chan time.Time
@@ -4600,6 +4624,10 @@ func (w *Engine) Run(ctx context.Context) error {
 				reportPollError("handoff", err)
 			}
 		case <-tick:
+			periodicTicks++
+			if w.skipPollTick(periodicTicks) {
+				continue
+			}
 			if w.Webhooks != nil {
 				w.Webhooks(ctx)
 				// The tunnel check can change whether webhooks are online,

@@ -42,6 +42,9 @@ type ScheduledTask struct {
 	Entry   string `json:"entry,omitempty"`
 	Match   string `json:"match,omitempty"`
 	Prompt  string `json:"prompt"`
+	// Summary is the model-written summary of the task's current prompt;
+	// empty until one is generated.
+	Summary string `json:"summary,omitempty"`
 	Script  string `json:"script,omitempty"`
 	Target  string `json:"target,omitempty"`
 	// Project is a project task's watched project, and Model overrides the
@@ -142,6 +145,12 @@ type Job struct {
 	// the model ran the task instead: the script's full error, which the
 	// run's logs show and its summary leaves out.
 	ScriptError string `json:"script_error,omitempty"`
+	// Transcript is the tail of a project task run's Code Loop output,
+	// copied here when the run finishes so the task's run history keeps it
+	// after the board job is cleared or expires under finished_ttl (issue
+	// #1694). TranscriptTruncated says earlier output was cut off.
+	Transcript          string `json:"transcript,omitempty"`
+	TranscriptTruncated bool   `json:"transcript_truncated,omitempty"`
 	// ResumeNote is set when a safe restart interrupted the job. The resumed
 	// run receives it ahead of the original prompt in the same session.
 	ResumeNote string `json:"resume_note,omitempty"`

@@ -3123,6 +3123,7 @@ func scheduleTask(ctx context.Context, _ *sdkmcp.CallToolRequest, args taskSched
 		if deps != nil && deps.Scheduler != nil {
 			deps.Scheduler.Reconcile(reloadedCfg)
 		}
+		SummarizeTasksInBackground(reloadedCfg)
 		action := "created"
 		if updated {
 			action = "updated"
@@ -3300,6 +3301,7 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 		if deps != nil && deps.Scheduler != nil {
 			deps.Scheduler.Reconcile(reloadedCfg)
 		}
+		SummarizeTasksInBackground(reloadedCfg)
 		return text(fmt.Sprintf("task %q renamed to %q (file: %s)", args.Task, args.NewName, filepath.Base(newPath)))
 	}
 
