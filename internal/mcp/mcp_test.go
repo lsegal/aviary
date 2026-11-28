@@ -21,11 +21,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lsegal/aviary"
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/auth"
 	"github.com/lsegal/aviary/internal/browser"
 	"github.com/lsegal/aviary/internal/buildinfo"
 	"github.com/lsegal/aviary/internal/channels"
+	"github.com/lsegal/aviary/internal/codingskills"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/llm"
@@ -1601,6 +1603,29 @@ func TestServerVersionTools_Emulated(t *testing.T) {
 	err := update.ConfigureEmulation("1.2.3:1.3.0")
 	assert.NoError(t, err)
 
+	// The web UI calls server_version_check on every load; it must never
+	// install skills as a side effect (#1705).
+	var skillInstalls [][]string
+	prevSkills := codingSkills
+	skillsManager := &codingskills.Manager{
+		Env: codingskills.Env{
+			Home:     t.TempDir(),
+			Getenv:   func(string) string { return "" },
+			LookPath: func(binary string) (string, error) { return "/usr/bin/" + binary, nil },
+		},
+		Bundle:  aviary.CodingSkills,
+		Version: func() string { return "v1.2.3" },
+		CLIs: func() []codingskills.CLI {
+			return []codingskills.CLI{{ID: "gemini", Name: "Gemini", Target: "gemini-cli", Binary: "gemini"}}
+		},
+		Run: func(_ context.Context, args ...string) error {
+			skillInstalls = append(skillInstalls, args)
+			return nil
+		},
+	}
+	codingSkills = func() *codingskills.Manager { return skillsManager }
+	t.Cleanup(func() { codingSkills = prevSkills })
+
 	var requests []saferestart.Request
 	SetDeps(&Deps{
 		Restart: func(_ context.Context, req saferestart.Request) (saferestart.Status, error) {
@@ -1626,6 +1651,7 @@ func TestServerVersionTools_Emulated(t *testing.T) {
 	exeJSON, err := json.Marshal(exe)
 	require.NoError(t, err)
 	assert.Contains(t, checkText, "\"executable\": "+string(exeJSON), "aviary upgrade swaps the binary the server runs")
+	assert.Empty(t, skillInstalls, "server_version_check does not run skills add")
 
 	upgradeText, err := c.CallToolText(context.Background(), "server_upgrade", map[string]any{"version": "1.3.0", "when": "idle"})
 	assert.NoError(t, err)

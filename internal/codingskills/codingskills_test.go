@@ -1,8 +1,10 @@
 package codingskills
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -297,11 +299,12 @@ func TestUpdateToReinstallsInstalledCopiesFromTheNewRelease(t *testing.T) {
 	tree := "https://github.com/lsegal/aviary/tree/v2.1.0/.agents/skills/"
 	assert.Equal(t, [][]string{
 		// The copy matching the running 2.0.0 bundle is updated too, and
-		// skills a CLI lacks are not installed.
-		{"--yes", "skills", "add", tree + "gh-fix", "--global", "--agent", "codex", "-y"},
+		// skills a CLI lacks are not installed. gemini reads codex's copy
+		// in ~/.agents/skills.
+		{"--yes", "skills", "add", tree + "gh-fix", "--global", "--agent", "codex", "--agent", "gemini-cli", "-y"},
 		{"--yes", "skills", "add", tree + "gh-discuss", "--global", "--agent", "gemini-cli", "-y"},
 	}, npx.calls)
-	assert.Equal(t, []string{"gh-fix/codex", "gh-discuss/gemini"}, result.Installed)
+	assert.Equal(t, []string{"gh-fix/codex", "gh-fix/gemini", "gh-discuss/gemini"}, result.Installed)
 }
 
 func TestUpdateToSkipsNonReleaseVersions(t *testing.T) {
@@ -422,4 +425,87 @@ func TestCLIsFromRegistryUseSkillsTargets(t *testing.T) {
 		_, listed := byID[name]
 		assert.Equal(t, definition.SkillsTarget() != "", listed, name)
 	}
+}
+
+// captureWarnings routes slog to a buffer for the rest of the test.
+func captureWarnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &logs
+}
+
+// TestSyncDetectsCopiesInstalledToTheUniversalDir shows a CLI whose skills.sh
+// target installs into ~/.agents/skills, such as gemini-cli or opencode, is
+// reported installed after one sync, and a second sync installs nothing
+// (#1705).
+func TestSyncDetectsCopiesInstalledToTheUniversalDir(t *testing.T) {
+	m, npx, home := newTestManager(t, "2.0.0", "gemini", "opencode")
+	m.CLIs = func() []CLI {
+		return []CLI{
+			{ID: "gemini", Name: "Gemini", Target: "gemini-cli", Binary: "gemini"},
+			{ID: "opencode", Name: "OpenCode", Target: "opencode", Binary: "opencode"},
+		}
+	}
+	logs := captureWarnings(t)
+
+	m.Sync(context.Background(), &config.Config{})
+	require.Len(t, npx.calls, 4, "one install per skill")
+	assert.Contains(t, npx.calls[0], "gemini-cli")
+	assert.Contains(t, npx.calls[0], "opencode")
+	assert.FileExists(t, filepath.Join(home, ".agents", "skills", "gh-fix", "SKILL.md"))
+
+	status := m.Status()
+	for _, skill := range status.Skills {
+		for _, install := range skill.Installs {
+			assert.True(t, install.Installed && install.Current, "%s/%s", skill.Name, install.CLI)
+			assert.Equal(t, filepath.Join(home, ".agents", "skills", skill.Name), install.Path)
+		}
+	}
+
+	npx.calls = nil
+	m.Sync(context.Background(), &config.Config{})
+	assert.Empty(t, npx.calls, "a second check installs nothing")
+	assert.Empty(t, logs.String())
+}
+
+// TestSyncWarnsOnceAndStopsRetryingAnUndetectableInstall shows that when
+// skills.sh exits successfully without producing a copy where the CLI reads
+// skills, Aviary warns once with the expected and actual paths, reports it
+// as unverified rather than installed, and does not retry until the CLI's
+// binary changes.
+func TestSyncWarnsOnceAndStopsRetryingAnUndetectableInstall(t *testing.T) {
+	m, npx, home := newTestManager(t, "2.0.0", "agy")
+	m.CLIs = func() []CLI {
+		return []CLI{{ID: "agy", Name: "Antigravity", Target: "antigravity-cli", Binary: "agy"}}
+	}
+	// skills.sh writes only the canonical copy and skips the agy target.
+	npx.skip = map[string]bool{"antigravity-cli": true}
+	npx.onRun = func(args []string) {
+		writeSkill(t, filepath.Join(home, ".agents", "skills"), path.Base(args[3]), "x\n")
+	}
+	logs := captureWarnings(t)
+
+	result, err := m.Install(context.Background(), Request{Missing: true, Outdated: true, SkipUnverified: true})
+	require.NoError(t, err)
+	assert.Empty(t, result.Installed, "nothing is reported installed that was not detected")
+	assert.Equal(t, []string{"gh-fix/agy", "gh-discuss/agy", "gh-create/agy", "gh-safe-merge/agy"}, result.Unverified)
+	require.Len(t, npx.calls, 4)
+	warning := logs.String()
+	assert.Equal(t, 4, strings.Count(warning, "install did not produce a detectable copy"), "one warning per copy")
+	assert.Contains(t, warning, "expected="+filepath.Join(home, ".gemini", "config", "skills", "gh-fix"))
+	assert.Contains(t, warning, filepath.Join(home, ".agents", "skills", "gh-fix"), "names the copy skills.sh did write")
+
+	logs.Reset()
+	npx.calls = nil
+	m.Sync(context.Background(), &config.Config{})
+	assert.Empty(t, npx.calls, "the next check does not retry while nothing changed")
+	assert.Empty(t, logs.String(), "and does not warn again")
+
+	// A different agy binary is worth another try.
+	m.Env.LookPath = func(binary string) (string, error) { return "/opt/agy/bin/" + binary, nil }
+	m.Sync(context.Background(), &config.Config{})
+	assert.Len(t, npx.calls, 4)
 }
