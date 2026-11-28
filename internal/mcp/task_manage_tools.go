@@ -59,6 +59,9 @@ type taskUpdateArgs struct {
 	// Precompile turns a prompt or project task's precompiled script on or
 	// off.
 	Precompile *bool `json:"precompile,omitempty"`
+	// NotifyOnFinish overrides whether a project task's finished runs
+	// notify (#1720).
+	NotifyOnFinish *string `json:"notify_on_finish,omitempty" jsonschema:"Project tasks only: always or never overrides the scheduled project task run notification; empty follows it" schema:"enum=always|never|"`
 }
 
 type taskDeleteArgs struct {
@@ -291,6 +294,16 @@ func updateTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskUpdateArg
 	}
 	set(&task.Project, args.Project)
 	set(&task.Model, args.Model)
+	if args.NotifyOnFinish != nil {
+		value := strings.ToLower(strings.TrimSpace(*args.NotifyOnFinish))
+		switch {
+		case value != config.TaskNotifyInherit && value != config.TaskNotifyAlways && value != config.TaskNotifyNever:
+			return nil, struct{}{}, fmt.Errorf("notify_on_finish must be empty, %q or %q", config.TaskNotifyAlways, config.TaskNotifyNever)
+		case value != config.TaskNotifyInherit && !strings.EqualFold(task.Type, "project"):
+			return nil, struct{}{}, fmt.Errorf("notify_on_finish only applies to project tasks")
+		}
+		task.NotifyOnFinish = value
+	}
 	if args.RunOnce != nil {
 		task.RunOnce = *args.RunOnce
 	}

@@ -135,6 +135,7 @@ func TestProjectTaskListGetUpdatePauseRunDelete(t *testing.T) {
 	got := callJSON(t, d, "project_task_get", map[string]any{"name": "triage"})
 	assert.Equal(t, "Triage new issues", got["prompt"])
 	assert.Equal(t, "default routing", got["send_to"])
+	assert.Equal(t, "inherit", got["notify_on_finish"])
 	assert.Equal(t, "queue", got["trigger_fields"].(map[string]any)["overlap"])
 	assert.Len(t, got["next_runs"], 3)
 	assert.Equal(t, []any{}, got["recent_runs"])
@@ -159,6 +160,16 @@ func TestProjectTaskListGetUpdatePauseRunDelete(t *testing.T) {
 	assert.Equal(t, "test/y", task.Model)
 	assert.Equal(t, "silent", task.Target)
 	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "project_task_update", map[string]any{"name": "morning-triage", "at": "25:99"})), "invalid")
+	callJSON(t, d, "project_task_update", map[string]any{"name": "morning-triage", "notify_on_finish": "always"})
+	cfg, err = config.Load("")
+	require.NoError(t, err)
+	for _, tc := range cfg.Agents[0].Tasks {
+		if tc.Name == "morning-triage" {
+			assert.Equal(t, config.TaskNotifyAlways, tc.NotifyOnFinish)
+		}
+	}
+	assert.Equal(t, "always", callJSON(t, d, "project_task_get", map[string]any{"name": "morning-triage"})["notify_on_finish"])
+	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "project_task_update", map[string]any{"name": "morning-triage", "notify_on_finish": "sometimes"})), "notify_on_finish")
 	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "project_task_update", map[string]any{"name": "morning-triage", "new_project": "other/elsewhere"})), "not a project this instance watches")
 
 	paused := callJSON(t, d, "project_task_pause", map[string]any{"name": "morning-triage"})

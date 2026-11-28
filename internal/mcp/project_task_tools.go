@@ -92,6 +92,8 @@ type projectTaskUpdateArgs struct {
 	RunOnce    *bool   `json:"run_once,omitempty"`
 	Overlap    *string `json:"overlap,omitempty" schema:"enum=queue|skip|"`
 	Missed     *string `json:"missed,omitempty" schema:"enum=skip|run_once|"`
+	// NotifyOnFinish overrides whether finished runs notify (#1720).
+	NotifyOnFinish *string `json:"notify_on_finish,omitempty" jsonschema:"always notifies every finished run, never stays quiet; empty follows the scheduled project task run notification. Failed runs notify either way" schema:"enum=always|never|"`
 }
 
 // projectTask is a project scheduled task found for a project_task_* call.
@@ -249,6 +251,7 @@ func projectTaskEntry(t projectTask, full bool) map[string]any {
 	entry["prompt"] = tc.Prompt
 	entry["model"] = tc.Model
 	entry["send_to"] = sendTo
+	entry["notify_on_finish"] = firstNonEmpty(tc.NotifyOnFinish, "inherit")
 	entry["trigger_fields"] = map[string]any{
 		"schedule": tc.Schedule, "trigger": tc.Trigger, "every": tc.Every, "at": tc.At,
 		"days": tc.Days, "timezone": tc.Timezone, "start_at": tc.StartAt, "run_once": tc.RunOnce,
@@ -429,6 +432,7 @@ func updateProjectTask(args projectTaskUpdateArgs, change string) (map[string]an
 		At: args.At, Days: args.Days, Timezone: args.Timezone, StartAt: args.StartAt,
 		RunOnce: args.RunOnce, Overlap: args.Overlap, Missed: args.Missed,
 		Project: args.NewProject, Model: args.Model, Precompile: args.Precompile,
+		NotifyOnFinish: args.NotifyOnFinish,
 	}
 	if _, _, err := updateTask(context.Background(), nil, update); err != nil {
 		return nil, err
