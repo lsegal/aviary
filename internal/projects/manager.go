@@ -387,7 +387,7 @@ func (m *Manager) Shutdown() {
 	run := m.running
 	m.running = nil
 	m.mu.Unlock()
-	m.stopRun(run)
+	m.stopRun(run, exitFinal)
 	m.jobs.close()
 	process.ReapAll()
 }
@@ -796,7 +796,7 @@ func (m *Manager) refresh() error {
 	m.mu.Unlock()
 	if run != nil {
 		m.logf("projects settings changed; restarting the engine (running jobs are checkpointed and resume)")
-		m.stopRun(run)
+		m.stopRun(run, exitFinal)
 	}
 	if len(settings.Targets) == 0 || engineOff {
 		m.setError("")
@@ -817,7 +817,7 @@ func (m *Manager) refresh() error {
 	m.cancelLoginRetryLocked()
 	if m.stopped || m.running != nil {
 		m.mu.Unlock()
-		m.stopRun(next)
+		m.stopRun(next, exitFinal)
 		return nil
 	}
 	m.running = next
@@ -1149,11 +1149,12 @@ func (m *Manager) startBrowser(ctx context.Context, run *engineRun, gh GHCLI) er
 }
 
 // stopRun checkpoints and stops one engine, waiting a bounded time for it.
-func (m *Manager) stopRun(run *engineRun) {
+// kind says whether the process is exiting for good or restarting.
+func (m *Manager) stopRun(run *engineRun, kind exitKind) {
 	if run == nil {
 		return
 	}
-	run.checkpointer.Checkpoint()
+	run.checkpointer.Checkpoint(kind)
 	run.cancel()
 	select {
 	case <-run.done:

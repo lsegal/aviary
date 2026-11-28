@@ -136,3 +136,41 @@ func TestEngineHeldForRestartDispatchesNothingUntilReleased(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A safe restart or upgrade checkpoints running jobs without rescinding
+// their ownership, since the restarted process resumes them, while a final
+// shutdown rescinds every checkpointed job (issue #1701).
+func TestManagerRescindsOnlyOnFinalShutdown(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		stop         func(*Manager)
+		wantRescinds bool
+	}{
+		{"safe restart", func(m *Manager) { _ = m.Checkpoint(context.Background(), saferestart.Marker{Reason: "restart"}) }, false},
+		{"upgrade", func(m *Manager) {
+			_ = m.Checkpoint(context.Background(), saferestart.Marker{Reason: "upgrade", FromVersion: "v1", ToVersion: "v2"})
+		}, false},
+		{"shutdown", func(m *Manager) { m.Shutdown() }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newTestManager(t)
+			agents := &activeAgents{}
+			agents.add(Issue{Target: "o/r", Number: 1}, "")
+			checkpointer := newShutdownCheckpointer(agents, func(string, ...interface{}) {})
+			var rescinded atomic.Int32
+			checkpointer.SetRescind(func(context.Context, Issue) { rescinded.Add(1) })
+			done := make(chan struct{})
+			close(done)
+			m.mu.Lock()
+			m.running = &engineRun{cancel: func() {}, done: done, checkpointer: checkpointer}
+			m.mu.Unlock()
+			c.stop(m)
+			if results := checkpointer.Checkpoint(exitFinal); len(results) != 1 || results[0].Outcome != checkpointNothing {
+				t.Fatalf("checkpoint results = %+v, want the job checkpointed", results)
+			}
+			if got := rescinded.Load() == 1; got != c.wantRescinds {
+				t.Fatalf("rescinds = %d, want rescinded = %v", rescinded.Load(), c.wantRescinds)
+			}
+		})
+	}
+}
