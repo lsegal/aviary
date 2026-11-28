@@ -328,6 +328,20 @@ type Snapshot struct {
 	// GitHub is the browser-delivery GitHub session, which the board shows as
 	// a signed-out banner. It is zero outside browser delivery.
 	GitHub GitHubSession
+	// RateLimit is the GitHub REST budget as the token's last response
+	// reported it, which the boards show as a banner while it is spent
+	// (issue #1693).
+	RateLimit GitHubRateLimit
+}
+
+// GitHubRateLimit is the GitHub REST core rate-limit budget.
+type GitHubRateLimit struct {
+	// Limited reports the budget spent and not reset yet. Reads of REST
+	// stop until Reset, and comments are read through GraphQL meanwhile.
+	Limited          bool
+	Limit, Remaining int
+	// Reset is when the current window ends; zero once it has.
+	Reset time.Time
 }
 
 // GitHubSession is what browser delivery knows about its GitHub sign-in.
