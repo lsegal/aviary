@@ -284,6 +284,7 @@ func retryScheduledJob(taskID string) (map[string]any, error) {
 }
 
 func registerProjectTools(s *sdkmcp.Server) {
+	registerProjectThreadTools(s, "", nil)
 	addTool(s, &sdkmcp.Tool{
 		Name:        "project_status",
 		Description: "Code Loop status: instance identity, watched projects with issue counts, job counts, jobs in each board state (starting, paused, running, done, failed), delivery mode and last check, allowed commenters, quota per CLI provider, and recent log lines",

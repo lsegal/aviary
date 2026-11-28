@@ -162,6 +162,7 @@ func New(cfg *config.Config, token string) *Server {
 		manager.SetRateLimitObserver(s.observeGitHubRateLimit)
 		manager.SetMentionRouter(s.promptProjectsAgent)
 		manager.SetAviaryAgentRunner(s.runProjectsJobTurn)
+		manager.SetJobToolServer(mcp.ServeJobTools)
 		manager.SetProjectObserver(func(ev projects.ProjectEvent) {
 			wsBroadcast(wsEvent{Type: ev.Type, Target: ev.Target, AgentID: ev.Agent})
 		})

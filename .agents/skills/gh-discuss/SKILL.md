@@ -27,7 +27,7 @@ Only the discussion's own title and body are in scope for forming an answer. Do 
 
 ## Research the answer, read-only
 
-1. Use only read operations to investigate: reading files in the current checkout of the repository (clone or fetch a fresh read-only copy if none exists locally; never modify it), `gh` read commands (`gh issue view`, `gh pr view`, `gh api` GET-style queries), and repository documentation.
+1. Use only read operations to investigate: reading files in the current checkout of the repository (clone or fetch a fresh read-only copy if none exists locally; never modify it), `gh` read commands (`gh issue view`, `gh pr view`, `gh api` GET-style queries), and repository documentation. When the prompt says Aviary's MCP tools are available, read linked issues and pull requests with `project_issue_read` and `project_pr_read` instead of `gh issue view` and `gh pr view`.
 2. Never execute application code, build scripts, tests, or any command whose purpose is to change state rather than to read it. Never run `git commit`, `git push`, `git branch`, package installs, or any other mutating command.
 3. Never read outside the repository: do not fetch arbitrary external URLs, other repositories, or unrelated local files. If the discussion cannot be answered from the repository's own content and history, that is a reason to stop, not a reason to look elsewhere.
 4. Form an answer only when the repository's content supports it with reasonable confidence. Do not speculate, and do not answer partially if the confident part does not resolve the asker's actual question.
