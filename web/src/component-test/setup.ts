@@ -120,6 +120,9 @@ beforeEach(async () => {
 	localStorage.clear();
 	sessionStorage.clear();
 	await page.viewport(1280, 720);
+	// Rest the pointer outside the app, as a fresh Playwright page has it:
+	// left over an element from the last test, it would hover it.
+	await commands.mouseMove(-1, -1);
 });
 
 afterEach(async () => {

@@ -35,6 +35,16 @@ const LONG_PROJECT = "lsegal/a-repository-with-a-very-long-name-indeed";
 function mockAviary(sessions: object[] = []) {
 	mockMCP({
 		agent_list: [{ id: "Aviary", name: "Aviary", model: "x/y", state: "idle" }],
+		// The Skills panel's status, with no CLI found: unanswered, the panel
+		// reads the empty default as a status and fails after the test.
+		coding_skills_list: {
+			version: "1.0.0",
+			source: "bundled",
+			release: true,
+			clis: [],
+			skills: [],
+			outdated: 0,
+		},
 		config_get: {
 			agents: [
 				{
