@@ -232,26 +232,16 @@ func (g GHCLI) ForkFor(ctx context.Context, repo string) (string, error) {
 }
 
 // OriginatingWorkState reads the state of an issue and the pull requests
-// that work on it. An issue watch's read is answered from the repository's
-// batched GraphQL read, and any other read falls back to GraphQL while REST is
-// exhausted (issue #1699).
+// that work on it through `gh api` REST. An issue watch's read is answered
+// from the repository's shared state feed (issue #1699); while REST is
+// exhausted, reads wait for the reset.
 func (g GHCLI) OriginatingWorkState(ctx context.Context, repo string, number int) (OriginatingWorkState, error) {
-	if g.rest == nil {
-		return g.restWorkState(ctx, repo, number)
+	if g.rest != nil {
+		if mode := sharedWorkStateRead(ctx); mode != 0 {
+			return g.rest.sharedWorkState(ctx, g, repo, number, mode == workStateSharedFresh)
+		}
 	}
-	if mode := sharedWorkStateRead(ctx); mode != 0 {
-		return g.rest.sharedWorkState(ctx, g, repo, number, mode == workStateSharedFresh)
-	}
-	state, err := g.restWorkState(ctx, repo, number)
-	if !restRateLimited(err) {
-		return state, err
-	}
-	results, graphQLErr := g.graphQLWorkStates(ctx, repo, []int{number})
-	if graphQLErr != nil {
-		return OriginatingWorkState{}, fmt.Errorf("%w; %w", err, graphQLErr)
-	}
-	result := results[number]
-	return result.state, result.err
+	return g.restWorkState(ctx, repo, number)
 }
 
 // restWorkState reads OriginatingWorkState through REST: the issue, its
@@ -1216,11 +1206,6 @@ func (g GHCLI) ListComments(ctx context.Context, repo string, number int) ([]Com
 	public := g.isPublicRepo(ctx, repo)
 	if g.rest != nil && !public {
 		comments, err := g.rest.feedComments(ctx, g, repo, number, conversationFeed)
-		if restRateLimited(err) {
-			// GraphQL has its own budget, so comments keep arriving while
-			// REST waits for its reset.
-			return g.graphQLComments(ctx, repo, number)
-		}
 		if err != nil {
 			return nil, fmt.Errorf("list comments on #%d: %w", number, err)
 		}

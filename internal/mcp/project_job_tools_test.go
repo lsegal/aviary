@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -13,22 +15,25 @@ import (
 	"github.com/lsegal/aviary/internal/projects"
 )
 
-// prFixture is GitHub's GraphQL answer for o/r#7: an open pull request with
-// one finished check run, one queued check run and one pending commit status.
-const prFixture = `{"data":{"repository":{"issueOrPullRequest":{
-"__typename":"PullRequest","number":7,"title":"Fix it","body":"Closes #1","state":"OPEN",
-"url":"https://github.com/o/r/pull/7","isDraft":false,"merged":false,"mergeable":"MERGEABLE",
-"mergeStateStatus":"UNSTABLE","reviewDecision":"","headRefName":"fix/issue-1-x","headRefOid":"bc5762ab",
-"baseRefName":"main","author":{"login":"me"},"labels":{"nodes":[]},"comments":{"nodes":[]},"reviews":{"nodes":[]},
-"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
-{"__typename":"CheckRun","name":"Detect Changes","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/1/job/1"},
-{"__typename":"CheckRun","name":"Go Tests","status":"QUEUED","conclusion":"","detailsUrl":"https://github.com/o/r/actions/runs/1/job/2"},
-{"__typename":"StatusContext","context":"ci/external","state":"PENDING","targetUrl":"https://ci.example/7"}
-]}}}}]}}}}}`
+// prFixture is GitHub's REST answers for o/r#7, by path under repos/o/r/:
+// an open pull request with one finished check run, one queued check run and
+// one pending commit status.
+var prFixture = map[string]string{
+	"issues/7": `{"number":7,"title":"Fix it","body":"Closes #1","state":"open","html_url":"https://github.com/o/r/pull/7",
+"user":{"login":"me"},"labels":[],"pull_request":{}}`,
+	"pulls/7": `{"draft":false,"merged":false,"mergeable":true,"mergeable_state":"unstable",
+"head":{"ref":"fix/issue-1-x","sha":"bc5762ab"},"base":{"ref":"main"}}`,
+	"pulls/7/reviews?per_page=100":   `[]`,
+	"issues/7/comments?per_page=100": `[]`,
+	"commits/bc5762ab/check-runs?per_page=100": `{"check_runs":[
+{"name":"Detect Changes","status":"completed","conclusion":"success","details_url":"https://github.com/o/r/actions/runs/1/job/1"},
+{"name":"Go Tests","status":"queued","conclusion":null,"details_url":"https://github.com/o/r/actions/runs/1/job/2"}]}`,
+	"commits/bc5762ab/status": `{"statuses":[{"context":"ci/external","state":"pending","target_url":"https://ci.example/7"}]}`,
+}
 
 // jobToolSession serves the thread tools the way a job's server does, scoped
-// to o/r, with GitHub answering every GraphQL query with reply.
-func jobToolSession(t *testing.T, delivery string, reply string) (*sdkmcp.ClientSession, *projects.JobToolStats) {
+// to o/r, with GitHub answering each REST read from replies by path.
+func jobToolSession(t *testing.T, delivery string, replies map[string]string) (*sdkmcp.ClientSession, *projects.JobToolStats) {
 	t.Helper()
 	d, m := setupProjects(t)
 	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/claude/opus"}}}))
@@ -37,7 +42,13 @@ func jobToolSession(t *testing.T, delivery string, reply string) (*sdkmcp.Client
 		assert.Equal(t, "poll", callJSON(t, d, "project_github_use_polling", map[string]any{})["delivery"])
 	}
 	m.SetGHRunCommand(func(_ context.Context, args ...string) ([]byte, error) {
-		require.Equal(t, []string{"api", "graphql"}, args[:2], "thread reads are one GraphQL query, never REST")
+		if len(args) < 2 || args[0] != "api" || !strings.HasPrefix(args[1], "repos/o/r/") {
+			return nil, fmt.Errorf("unexpected gh call %v", args)
+		}
+		reply, ok := replies[strings.TrimPrefix(args[1], "repos/o/r/")]
+		if !ok {
+			return nil, fmt.Errorf("gh: Not Found (HTTP 404): %s", args[1])
+		}
 		return []byte(reply), nil
 	})
 
@@ -115,14 +126,14 @@ func TestJobThreadToolsReturnDataNotAnEmptyObject(t *testing.T) {
 
 // A call that cannot answer is an explicit error with its reason, never {}.
 func TestJobThreadToolsSurfaceErrors(t *testing.T) {
-	session, _ := jobToolSession(t, "browser", `{"data":{"repository":{"issueOrPullRequest":null}}}`)
+	session, _ := jobToolSession(t, "browser", map[string]string{})
 	for _, tc := range []struct {
 		tool string
 		args map[string]any
 		want string
 	}{
-		{"project_pr_read", map[string]any{"number": 9}, "o/r#9 was not found"},
-		{"project_pr_checks", map[string]any{"number": 9}, "o/r#9 was not found"},
+		{"project_pr_read", map[string]any{"number": 9}, "read o/r#9: gh: Not Found (HTTP 404)"},
+		{"project_pr_checks", map[string]any{"number": 9}, "read o/r#9: gh: Not Found (HTTP 404)"},
 		{"project_issue_read", map[string]any{"number": 9, "repository": "x/y"}, "x/y is not a watched repository"},
 		{"project_wait_for", map[string]any{"number": 0}, "number is required"},
 	} {

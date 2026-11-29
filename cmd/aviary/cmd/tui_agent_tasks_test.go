@@ -56,7 +56,7 @@ func TestAgentMgrTaskEditing(t *testing.T) {
 	m.mode = agentModeEditMenu
 	m.isNew = true
 	m.draft = config.AgentConfig{Name: "a", Model: "anthropic/claude-sonnet-5-5"}
-	m.editCursor = 15
+	m.editCursor = editItemTasks
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeTasks, m.mode)
 	assert.Equal(t, 0, m.taskIdx)
@@ -82,7 +82,7 @@ func TestAgentMgrTaskEditing(t *testing.T) {
 		Name: "daily", Type: "prompt", Schedule: "0 9 * * *", Prompt: "summarize", Target: "notify",
 	}, m.draft.Tasks[0])
 	assert.Contains(t, m.View(), "cron 0 9 * * *", "task list summarizes the trigger")
-	assert.Equal(t, "1 configured", m.editMenuItems()[15][1])
+	assert.Equal(t, "1 configured", m.editMenuItems()[editItemTasks][1])
 
 	// A script task uses the Script editor and is summarized by its content.
 	m, _ = pressAgent(t, m, "n")

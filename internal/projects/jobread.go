@@ -1,10 +1,13 @@
 package projects
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +17,7 @@ import (
 
 // The read and wait tools a job is handed (#1700): project_issue_read,
 // project_pr_read, project_pr_checks and project_wait_for. Each reads one
-// thread, an issue or pull request, as one GraphQL query plus its comments
+// thread, an issue or pull request, through `gh api` REST, and its comments
 // through the project's delivery source, which reads them in Aviary's browser
 // under browser delivery. Reads are cached briefly and shared, so jobs
 // waiting on the same thread pay for one read between them.
@@ -30,6 +33,8 @@ var (
 	// a pull request's head to get its first check, since CI registers its
 	// checks some seconds after a push.
 	checksRegisterGrace = 3 * time.Minute
+	// threadNow is the cache's clock, replaced in tests.
+	threadNow = time.Now
 	// jobWaitInterval is how often a wait reads its thread again.
 	jobWaitInterval = 30 * time.Second
 )
@@ -245,7 +250,7 @@ func (m *Manager) readThread(ctx context.Context, repo string, number int) (thre
 	if !e.thread.settled() {
 		ttl = min(ttl, unsettledCacheTTL)
 	}
-	if !e.at.IsZero() && time.Since(e.at) < ttl {
+	if !e.at.IsZero() && threadNow().Sub(e.at) < ttl {
 		if stats != nil {
 			stats.Cached.Add(1)
 		}
@@ -255,158 +260,244 @@ func (m *Manager) readThread(ctx context.Context, repo string, number int) (thre
 	if err != nil {
 		return thread{}, err
 	}
-	e.thread, e.at = t, time.Now()
+	e.thread, e.at = t, threadNow()
 	return t, nil
 }
 
-// threadQuery reads an issue or pull request, its latest comments and
-// reviews, and its head's checks in one GraphQL query, which spends none of
-// the REST quota Code Loop reads comments with.
-const threadQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issueOrPullRequest(number:$number){
-__typename
-... on Issue{number title body state stateReason url author{login} labels(first:50){nodes{name}} comments(last:50){nodes{databaseId url author{login} body createdAt}}}
-... on PullRequest{number title body state url isDraft merged mergeable mergeStateStatus reviewDecision headRefName headRefOid baseRefName author{login} labels(first:50){nodes{name}} comments(last:50){nodes{databaseId url author{login} body createdAt}} reviews(last:50){nodes{databaseId url author{login} body state submittedAt}}
-commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}
-}}}`
-
-type graphComment struct {
-	DatabaseID  int64                   `json:"databaseId"`
-	URL         string                  `json:"url"`
-	Author      *struct{ Login string } `json:"author"`
-	Body        string                  `json:"body"`
-	State       string                  `json:"state"`
-	CreatedAt   time.Time               `json:"createdAt"`
-	SubmittedAt time.Time               `json:"submittedAt"`
+// restThreadIssue is the part of GitHub's issue object a thread reports.
+type restThreadIssue struct {
+	Number      int     `json:"number"`
+	Title       string  `json:"title"`
+	Body        string  `json:"body"`
+	State       string  `json:"state"`
+	StateReason string  `json:"state_reason"`
+	HTMLURL     string  `json:"html_url"`
+	User        *ghUser `json:"user"`
+	Labels      []struct {
+		Name string `json:"name"`
+	} `json:"labels"`
+	PullRequest *struct{} `json:"pull_request"`
 }
 
-func (c graphComment) comment() ThreadComment {
-	out := ThreadComment{ID: c.DatabaseID, URL: c.URL, Body: c.Body, State: c.State, CreatedAt: c.CreatedAt}
-	if out.CreatedAt.IsZero() {
-		out.CreatedAt = c.SubmittedAt
-	}
-	if c.Author != nil {
-		out.Author = c.Author.Login
-	}
-	return out
+type ghUser struct {
+	Login string `json:"login"`
 }
 
-type graphThread struct {
-	Data struct {
-		Repository *struct {
-			Item *struct {
-				Typename         string `json:"__typename"`
-				Number           int
-				Title, Body      string
-				State            string
-				StateReason      string
-				URL              string `json:"url"`
-				IsDraft, Merged  bool
-				Mergeable        string
-				MergeStateStatus string
-				ReviewDecision   string
-				HeadRefName      string
-				HeadRefOid       string
-				BaseRefName      string
-				Author           *struct{ Login string }
-				Labels           struct{ Nodes []struct{ Name string } }
-				Comments         struct{ Nodes []graphComment }
-				Reviews          struct{ Nodes []graphComment }
-				Commits          struct {
-					Nodes []struct {
-						Commit struct {
-							StatusCheckRollup *struct {
-								Contexts struct {
-									Nodes []struct {
-										Typename   string `json:"__typename"`
-										Name       string
-										Status     string
-										Conclusion string
-										DetailsURL string `json:"detailsUrl"`
-										Context    string
-										State      string
-										TargetURL  string `json:"targetUrl"`
-									}
-								}
-							}
-						}
-					}
-				}
-			} `json:"issueOrPullRequest"`
+func (u *ghUser) login() string {
+	if u == nil {
+		return ""
+	}
+	return u.Login
+}
+
+// restThreadPull is the part of GitHub's pull request object a thread
+// reports.
+type restThreadPull struct {
+	Draft          bool   `json:"draft"`
+	Merged         bool   `json:"merged"`
+	Mergeable      *bool  `json:"mergeable"`
+	MergeableState string `json:"mergeable_state"`
+	Head           struct {
+		Ref string `json:"ref"`
+		SHA string `json:"sha"`
+	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
+}
+
+type restThreadReview struct {
+	ID          int64     `json:"id"`
+	HTMLURL     string    `json:"html_url"`
+	User        *ghUser   `json:"user"`
+	Body        string    `json:"body"`
+	State       string    `json:"state"`
+	SubmittedAt time.Time `json:"submitted_at"`
+}
+
+type restThreadComment struct {
+	ID        int64     `json:"id"`
+	HTMLURL   string    `json:"html_url"`
+	User      *ghUser   `json:"user"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// mergeableText names REST's tri-state mergeable the way the tools report
+// it: null while GitHub is still computing it.
+func mergeableText(mergeable *bool) string {
+	switch {
+	case mergeable == nil:
+		return "UNKNOWN"
+	case *mergeable:
+		return "MERGEABLE"
+	}
+	return "CONFLICTING"
+}
+
+// reviewDecision sums up reviews the way GitHub's review decision does from
+// each reviewer's latest approving or change-requesting review: changes
+// requested wins, then approved, else none.
+func reviewDecision(reviews []ThreadComment) string {
+	latest := map[string]string{}
+	for _, review := range reviews {
+		switch state := strings.ToUpper(review.State); state {
+		case "APPROVED", "CHANGES_REQUESTED", "DISMISSED":
+			latest[review.Author] = state
 		}
 	}
+	decision := ""
+	for _, state := range latest {
+		switch state {
+		case "CHANGES_REQUESTED":
+			return "CHANGES_REQUESTED"
+		case "APPROVED":
+			decision = "APPROVED"
+		}
+	}
+	return decision
 }
 
-// fetchThread reads repo#number from GitHub: everything but its comments in
-// one GraphQL query, and its comments through the engine's comment source,
-// which follows the project's delivery mode, when one is running.
+// threadGET reads one `gh api` REST path under repo into v, counting it
+// toward the job's stats. A paginated read decodes every page gh prints.
+func (m *Manager) threadGET(ctx context.Context, repo, path string, paginate bool, v any) error {
+	if stats := jobStats(ctx); stats != nil {
+		stats.REST.Add(1)
+	}
+	args := []string{"api", "repos/" + repo + "/" + path}
+	if paginate {
+		args = append(args, "--paginate")
+	}
+	output, err := m.readGH().Run(ctx, args...)
+	if err != nil {
+		return err
+	}
+	if !paginate {
+		return json.Unmarshal(output, v)
+	}
+	// gh prints each page as its own JSON array.
+	out := reflect.ValueOf(v).Elem()
+	decoder := json.NewDecoder(bytes.NewReader(output))
+	for decoder.More() {
+		page := reflect.New(out.Type())
+		if err := decoder.Decode(page.Interface()); err != nil {
+			return err
+		}
+		out.Set(reflect.AppendSlice(out, page.Elem()))
+	}
+	return nil
+}
+
+// fetchThread reads repo#number from GitHub through `gh api` REST: the
+// issue, and for a pull request its mergeability, reviews and its head's
+// check runs and commit statuses. Comments come through the engine's comment
+// source, which follows the project's delivery mode, when one is running,
+// and through REST otherwise.
 func (m *Manager) fetchThread(ctx context.Context, repo string, number int) (thread, error) {
-	owner, name, ok := strings.Cut(repo, "/")
-	if !ok {
+	if !validRepo(repo) {
 		return thread{}, fmt.Errorf("invalid repository %q", repo)
 	}
-	stats := jobStats(ctx)
-	if stats != nil {
-		stats.GraphQL.Add(1)
+	fail := func(err error) (thread, error) { return thread{}, fmt.Errorf("read %s#%d: %w", repo, number, err) }
+	n := strconv.Itoa(number)
+	var issue restThreadIssue
+	if err := m.threadGET(ctx, repo, "issues/"+n, false, &issue); err != nil {
+		return fail(err)
 	}
-	output, err := m.readGH().Run(ctx, "api", "graphql", "-f", "query="+threadQuery,
-		"-F", "owner="+owner, "-F", "name="+name, "-F", "number="+strconv.Itoa(number))
-	if err != nil {
-		return thread{}, fmt.Errorf("read %s#%d: %w", repo, number, err)
-	}
-	var decoded graphThread
-	if err := json.Unmarshal(output, &decoded); err != nil {
-		return thread{}, fmt.Errorf("read %s#%d: %w", repo, number, err)
-	}
-	if decoded.Data.Repository == nil || decoded.Data.Repository.Item == nil {
-		return thread{}, fmt.Errorf("%s#%d was not found", repo, number)
-	}
-	item := decoded.Data.Repository.Item
 	t := thread{
-		Kind: "issue", Number: item.Number, Title: item.Title, Body: item.Body, State: item.State,
-		StateReason: item.StateReason, URL: item.URL, Draft: item.IsDraft, Merged: item.Merged,
-		Mergeable: item.Mergeable, MergeState: item.MergeStateStatus, ReviewDecision: item.ReviewDecision,
-		HeadRef: item.HeadRefName, HeadSHA: item.HeadRefOid, BaseRef: item.BaseRefName,
+		Kind: "issue", Number: issue.Number, Title: issue.Title, Body: issue.Body,
+		State: strings.ToUpper(issue.State), StateReason: strings.ToUpper(issue.StateReason),
+		URL: issue.HTMLURL, Author: issue.User.login(),
 	}
-	if item.Typename == "PullRequest" {
-		t.Kind = "pull_request"
-	}
-	if item.Author != nil {
-		t.Author = item.Author.Login
-	}
-	for _, label := range item.Labels.Nodes {
+	for _, label := range issue.Labels {
 		t.Labels = append(t.Labels, label.Name)
 	}
-	for _, c := range item.Comments.Nodes {
-		t.Comments = append(t.Comments, c.comment())
-	}
-	for _, c := range item.Reviews.Nodes {
-		t.Reviews = append(t.Reviews, c.comment())
-	}
-	for _, node := range item.Commits.Nodes {
-		rollup := node.Commit.StatusCheckRollup
-		if rollup == nil {
-			continue
+	if issue.PullRequest != nil {
+		t.Kind = "pull_request"
+		var pull restThreadPull
+		if err := m.threadGET(ctx, repo, "pulls/"+n, false, &pull); err != nil {
+			return fail(err)
 		}
-		for _, c := range rollup.Contexts.Nodes {
-			if c.Typename == "StatusContext" {
-				t.Checks = append(t.Checks, ThreadCheck{Name: c.Context, Status: c.State, Conclusion: c.State, URL: c.TargetURL})
+		t.Draft, t.Merged = pull.Draft, pull.Merged
+		t.Mergeable, t.MergeState = mergeableText(pull.Mergeable), strings.ToUpper(pull.MergeableState)
+		t.HeadRef, t.HeadSHA, t.BaseRef = pull.Head.Ref, pull.Head.SHA, pull.Base.Ref
+		if t.Merged {
+			t.State = "MERGED"
+		}
+		var reviews []restThreadReview
+		if err := m.threadGET(ctx, repo, "pulls/"+n+"/reviews?per_page=100", true, &reviews); err != nil {
+			return fail(err)
+		}
+		for _, r := range reviews {
+			if strings.EqualFold(r.State, "PENDING") {
 				continue
 			}
-			t.Checks = append(t.Checks, ThreadCheck{Name: c.Name, Status: c.Status, Conclusion: c.Conclusion, URL: c.DetailsURL})
+			t.Reviews = append(t.Reviews, ThreadComment{ID: r.ID, URL: r.HTMLURL, Author: r.User.login(), Body: r.Body, State: r.State, CreatedAt: r.SubmittedAt})
+		}
+		t.ReviewDecision = reviewDecision(t.Reviews)
+		if t.HeadSHA != "" {
+			var runs struct {
+				CheckRuns []struct {
+					Name       string `json:"name"`
+					Status     string `json:"status"`
+					Conclusion string `json:"conclusion"`
+					DetailsURL string `json:"details_url"`
+					HTMLURL    string `json:"html_url"`
+				} `json:"check_runs"`
+			}
+			if err := m.threadGET(ctx, repo, "commits/"+t.HeadSHA+"/check-runs?per_page=100", false, &runs); err != nil {
+				return fail(err)
+			}
+			for _, run := range runs.CheckRuns {
+				t.Checks = append(t.Checks, ThreadCheck{Name: run.Name, Status: strings.ToUpper(run.Status), Conclusion: strings.ToUpper(run.Conclusion), URL: cmp.Or(run.DetailsURL, run.HTMLURL)})
+			}
+			var status struct {
+				Statuses []struct {
+					Context   string `json:"context"`
+					State     string `json:"state"`
+					TargetURL string `json:"target_url"`
+				} `json:"statuses"`
+			}
+			if err := m.threadGET(ctx, repo, "commits/"+t.HeadSHA+"/status", false, &status); err != nil {
+				return fail(err)
+			}
+			for _, s := range status.Statuses {
+				state := strings.ToUpper(s.State)
+				t.Checks = append(t.Checks, ThreadCheck{Name: s.Context, Status: state, Conclusion: state, URL: s.TargetURL})
+			}
 		}
 	}
+	comments, err := m.threadComments(ctx, repo, number)
+	if err != nil {
+		return fail(err)
+	}
+	t.Comments = comments
+	return t, nil
+}
+
+// threadComments reads repo#number's conversation comments through the
+// engine's comment source when one is running, and through `gh api` REST
+// otherwise or when that source fails.
+func (m *Manager) threadComments(ctx context.Context, repo string, number int) ([]ThreadComment, error) {
+	var out []ThreadComment
 	if engine := m.engine(); engine != nil && engine.Comments != nil {
-		if stats != nil {
+		if stats := jobStats(ctx); stats != nil {
 			stats.Comments.Add(1)
 		}
 		if comments, err := engine.Comments.ListComments(ctx, repo, number); err == nil {
-			t.Comments = t.Comments[:0]
 			for _, c := range comments {
-				t.Comments = append(t.Comments, ThreadComment{ID: c.ID, URL: c.URL, Author: c.Author, Body: c.Body, CreatedAt: c.CreatedAt})
+				out = append(out, ThreadComment{ID: c.ID, URL: c.URL, Author: c.Author, Body: c.Body, CreatedAt: c.CreatedAt})
 			}
+			return out, nil
 		}
 	}
-	return t, nil
+	var comments []restThreadComment
+	if err := m.threadGET(ctx, repo, "issues/"+strconv.Itoa(number)+"/comments?per_page=100", true, &comments); err != nil {
+		return nil, err
+	}
+	for _, c := range comments {
+		out = append(out, ThreadComment{ID: c.ID, URL: c.HTMLURL, Author: c.User.login(), Body: c.Body, CreatedAt: c.CreatedAt})
+	}
+	return out, nil
 }
 
 // parseSince reads a cursor a tool returned; empty means the beginning.
