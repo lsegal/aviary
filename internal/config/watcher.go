@@ -54,6 +54,12 @@ func (w *Watcher) Start() error {
 		return err
 	}
 
+	return w.loop(fw.Events, fw.Errors)
+}
+
+// loop dispatches file events until Stop is called or either channel closes.
+// Writes, creates, and renames of the config file are debounced into a single reload.
+func (w *Watcher) loop(events <-chan fsnotify.Event, errs <-chan error) error {
 	var debounceTimer *time.Timer
 
 	for {
@@ -64,7 +70,7 @@ func (w *Watcher) Start() error {
 			}
 			return nil
 
-		case event, ok := <-fw.Events:
+		case event, ok := <-events:
 			if !ok {
 				return nil
 			}
@@ -80,7 +86,7 @@ func (w *Watcher) Start() error {
 				})
 			}
 
-		case err, ok := <-fw.Errors:
+		case err, ok := <-errs:
 			if !ok {
 				return nil
 			}
