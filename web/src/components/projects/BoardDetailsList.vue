@@ -1,5 +1,21 @@
 <template>
 	<dl data-testid="board-subtitle" class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-xs">
+		<template v-for="link in links" :key="link.href">
+			<dt class="text-gray-500 dark:text-gray-400">{{ link.kind }}</dt>
+			<dd data-testid="board-target" class="min-w-0 break-words">
+				<a data-testid="board-target-link" :href="link.href" target="_blank" rel="noopener noreferrer"
+					:title="`Open ${link.label} on GitHub`" :class="LINK_CLS">{{ link.label }}<ArrowTopRightOnSquareIcon
+						aria-hidden="true" class="ml-0.5 inline h-3 w-3 align-[-1px]" /><span class="sr-only"> (opens in a new tab)</span></a>
+				<template v-if="filterTarget && link.issues">
+					<span aria-hidden="true" class="text-gray-400"> · </span>
+					<a data-testid="board-target-issues" :href="link.issues" target="_blank" rel="noopener noreferrer"
+						:class="LINK_CLS">Issues<span class="sr-only"> matching the filter on GitHub (opens in a new tab)</span></a>
+					<span aria-hidden="true" class="text-gray-400"> · </span>
+					<a data-testid="board-target-pulls" :href="link.pulls" target="_blank" rel="noopener noreferrer"
+						:class="LINK_CLS">Pull requests<span class="sr-only"> on GitHub (opens in a new tab)</span></a>
+				</template>
+			</dd>
+		</template>
 		<dt class="text-gray-500 dark:text-gray-400">Issues</dt>
 		<dd class="min-w-0 break-words">
 			<template v-if="manual">Manual: no issue watching</template>
@@ -36,12 +52,19 @@
 // What a Code Loop board watches (#1570): the issue filter and its editor
 // from #1213, the mode from #1375, delivery, the last check and the poll
 // interval. The board header's details popover shows it, and so does its
-// "…" menu once the details icon has moved there on a phone (#1576).
-import { age, type ProjectStatus } from "../../lib/projects";
+// "…" menu once the details icon has moved there on a phone (#1576). Its
+// first rows link each project's repository, project board or Discussions
+// on GitHub, and a single project's issues matching its filter and its pull
+// requests, now that the header no longer shows the project's name (#1724).
+import ArrowTopRightOnSquareIcon from "@heroicons/vue/20/solid/ArrowTopRightOnSquareIcon";
+import { computed } from "vue";
+import { age, type ProjectStatus, targetLink } from "../../lib/projects";
 import IssueFilterEditor from "./IssueFilterEditor.vue";
 
-defineProps<{
+const props = defineProps<{
 	status: ProjectStatus;
+	/** The board's projects, each linked on GitHub (#1724). */
+	targets: string[];
 	manual: boolean;
 	/** The project whose filter the editor changes; empty on aggregate boards. */
 	filterTarget: string;
@@ -53,4 +76,13 @@ const emit = defineEmits<{
 }>();
 /** Whether the issue filter is being edited. */
 const editing = defineModel<boolean>("editing", { default: false });
+
+const LINK_CLS =
+	"rounded font-medium text-blue-700 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300";
+
+const links = computed(() =>
+	(props.filterTarget ? [props.filterTarget] : props.targets).map((t) =>
+		targetLink(t, props.status.issueFilters[t] ?? props.status.issueFilter),
+	),
+);
 </script>

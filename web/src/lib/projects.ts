@@ -1095,6 +1095,64 @@ export function targetURL(target: string): string {
 		: `https://github.com/${target}`;
 }
 
+/** A watch target's GitHub page, as the board header's details link it (#1724). */
+export interface TargetLink {
+	/** What the page is: the target's repository, project board or Discussions. */
+	kind: "Repository" | "Project" | "Discussions";
+	/** The link's text: OWNER/REPO, or the board's path on github.com. */
+	label: string;
+	href: string;
+	/** The repository's issues matching the filter; empty for a board. */
+	issues: string;
+	/** The repository's pull requests; empty for a board. */
+	pulls: string;
+}
+
+/** The OWNER/REPO an OWNER/REPO or repository URL target names, else "". */
+function targetRepo(target: string): string {
+	const path = target.replace(/^https:\/\/github\.com\//, "").replace(/\/+$/, "");
+	return /^[^/\s]+\/[^/\s]+$/.test(path) ? path : "";
+}
+
+/**
+ * The GitHub issue search for a repository and a Code Loop issue filter.
+ * GitHub's issues page replaces its default `is:issue is:open` with q, so
+ * those come back unless the filter picks its own state or type.
+ */
+export function issueSearchURL(repo: string, filter: string): string {
+	const terms = filter.trim() ? filter.trim().split(/\s+/) : [];
+	if (!terms.some((t) => /^-?(is:(open|closed)|state:)/i.test(t)))
+		terms.unshift("is:open");
+	if (!terms.some((t) => /^-?(is:(issue|pr|pull-request)|type:)/i.test(t)))
+		terms.unshift("is:issue");
+	return `https://github.com/${repo}/issues?q=${encodeURIComponent(terms.join(" "))}`;
+}
+
+/**
+ * Where a watch target lives on GitHub (#1724): its repository, with its
+ * issues matching filter and its pull requests, or the project board or
+ * Discussions URL it is written as.
+ */
+export function targetLink(target: string, filter: string): TargetLink {
+	const repo = targetRepo(target);
+	if (repo)
+		return {
+			kind: "Repository",
+			label: repo,
+			href: `https://github.com/${repo}`,
+			issues: issueSearchURL(repo, filter),
+			pulls: `https://github.com/${repo}/pulls`,
+		};
+	const href = targetURL(target);
+	return {
+		kind: /\/discussions(\/|$)/.test(href) ? "Discussions" : "Project",
+		label: href.replace(/^https:\/\/github\.com\//, ""),
+		href,
+		issues: "",
+		pulls: "",
+	};
+}
+
 /**
  * A watch target's short name, for a card with little room (#1647): an
  * OWNER/REPO target's repository name, or the repository or owner a GitHub
