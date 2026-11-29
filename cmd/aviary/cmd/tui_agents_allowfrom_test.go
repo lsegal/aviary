@@ -36,10 +36,10 @@ func fullAllowFromEntries() []config.AllowFromEntry {
 func openAllowFromForChannel(t *testing.T, m agentMgrModel) agentMgrModel {
 	t.Helper()
 	m, _ = pressAgent(t, m, "enter") // edit first agent
-	m.editCursor = 14
+	m.editCursor = editItemChannels
 	m, _ = pressAgent(t, m, "enter") // channels
 	m, _ = pressAgent(t, m, "enter") // first channel
-	m.fieldCursor = 4
+	m.fieldCursor = chItemAllowFrom
 	m, _ = pressAgent(t, m, "enter") // AllowFrom
 	require.Equal(t, agentModeAllowFrom, m.mode)
 	return m
@@ -77,10 +77,10 @@ func TestAgentMgrAllowFromRoundTripIsByteIdentical(t *testing.T) {
 	m, _ = pressAgent(t, m, "esc")
 	require.Equal(t, agentModeChannelEdit, m.mode)
 	assert.Contains(t, m.View(), "2 entries: +15551234567, +15557654321, U123")
-	m.fieldCursor = 11
+	m.fieldCursor = chItemSave
 	m, _ = pressAgent(t, m, "enter") // save channel
 	m, _ = pressAgent(t, m, "esc")   // back to agent menu
-	m.editCursor = 16
+	m.editCursor = editItemSave
 	_, cmd := pressAgent(t, m, "enter") // save agent
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
@@ -167,7 +167,7 @@ func TestAgentMgrAllowFromListAddDeleteNavigate(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.mode = agentModeChannelEdit
 	m.channel = config.ChannelConfig{Type: "signal"}
-	m.fieldCursor = 4
+	m.fieldCursor = chItemAllowFrom
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeAllowFrom, m.mode)
 	assert.Contains(t, m.View(), "No allow-from entries")
