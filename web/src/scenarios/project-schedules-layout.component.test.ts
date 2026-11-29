@@ -61,10 +61,9 @@ for (const viewport of [
 			expect(Math.abs(s.y - j.y)).toBeLessThan(1);
 			expect(Math.abs(s.height - j.height)).toBeLessThan(1);
 		} else {
-			// Stacked on a phone, the scheduled card sizes its output panel to
-			// its one line, so it is shorter than the job card (#1823).
+			// Stacked on a phone, each card is as tall as a job card's layout.
 			expect(Math.abs(s.x - j.x)).toBeLessThan(1);
-			expect(s.height).toBeLessThan(j.height);
+			expect(s.height).toBeGreaterThan(200);
 		}
 		// The footer action rows line up at each card's bottom.
 		const footerBottom = async (
@@ -83,12 +82,10 @@ for (const viewport of [
 	});
 }
 
-// A run changes a scheduled card's contents, never its column or footer:
-// the running state sits in the status chip, the output toggle in the
-// output's corner, and the footer stays one row (#1157). Between runs the
-// output panel fits its one line, so an idle and a finished card share one
-// layout, and the live output may make a running card taller (#1823).
-describe("a running scheduled card keeps its layout (#1157)", () => {
+// A run changes a scheduled card's contents, never its size: the running
+// state sits in the status chip, the output toggle in the output's corner,
+// and the footer stays one row (#1157).
+describe("a running scheduled card keeps its size (#1157)", () => {
 	// The neighbors run either side of the release's next run, in 3m, so it
 	// stays the middle card.
 	const neighbor = (name: string, minutes: number) =>
@@ -163,17 +160,6 @@ describe("a running scheduled card keeps its layout (#1157)", () => {
 		);
 		return { cards: boxes, footerTops, gridHeight: grid.height };
 	}
-	// Same columns and one footer row, whatever the cards' heights.
-	function expectSameColumns(actual: Layout, expected: Layout) {
-		expect(actual.cards).toHaveLength(expected.cards.length);
-		actual.cards.forEach((box, i) => {
-			for (const key of ["x", "width"] as const)
-				expect(Math.abs(box[key] - expected.cards[i][key])).toBeLessThan(1);
-			expect(box.height).toBeGreaterThanOrEqual(expected.cards[i].height - 1);
-		});
-		expect(actual.footerTops.length).toBeGreaterThan(2);
-		expect(new Set(actual.footerTops).size).toBe(1);
-	}
 	function expectSameLayout(actual: Layout, expected: Layout) {
 		expect(actual.cards).toHaveLength(expected.cards.length);
 		actual.cards.forEach((box, i) => {
@@ -191,7 +177,7 @@ describe("a running scheduled card keeps its layout (#1157)", () => {
 		{ name: "desktop", width: 1280, height: 900 },
 		{ name: "narrow", width: 390, height: 844 },
 	]) {
-		test(`idle and finished cards share one layout, and running keeps its column, on ${viewport.name}`, async () => {
+		test(`idle, running and finished cards share one layout on ${viewport.name}`, async () => {
 			await page.viewport(viewport.width, viewport.height);
 			const entries: unknown[] = [releaseEntry()];
 			setup({
@@ -219,7 +205,7 @@ describe("a running scheduled card keeps its layout (#1157)", () => {
 			expectSameLayout(idle, idle);
 
 			// The run starts: the chip says so, the output shows with its
-			// toggle, and the card keeps its column and one-row footer.
+			// toggle, and nothing moves.
 			entries.splice(0, 1, runningEntry);
 			await expect
 				.element(release.getByTestId("scheduled-running"))
@@ -228,7 +214,7 @@ describe("a running scheduled card keeps its layout (#1157)", () => {
 				.element(release.getByTestId("scheduled-output-rich"))
 				.toMatchTextContent("scheduled run started on claude/opus");
 			await expect.element(release.getByTestId("output-mode")).toBeVisible();
-			expectSameColumns(await layout(), idle);
+			expectSameLayout(await layout(), idle);
 
 			// It finishes: the card is back to Scheduled, the same size.
 			entries.splice(0, 1, doneEntry);

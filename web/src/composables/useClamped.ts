@@ -38,7 +38,9 @@ export function useClamped(
 			observer?.disconnect();
 			observer = null;
 			if (el && typeof ResizeObserver !== "undefined") {
-				observer = new ResizeObserver(measure);
+				// Measure on the next frame: showing "more" from inside the
+				// observer's callback would change layout mid-delivery.
+				observer = new ResizeObserver(() => requestAnimationFrame(measure));
 				observer.observe(el);
 			}
 			measure();

@@ -67,26 +67,28 @@
 			</p>
 		</div>
 		<!-- The output area a job card has: the run's live output while it
-			runs, kept the height a job card's output has, and the output toggle
-			in its corner rather than in the footer (#1157). Between runs it
-			sizes to what the schedule last did: the last run's summary wrapped
-			and clamped to a few lines, with "more" opening the run when it is
-			cut off, or one muted line before any output (#1823). -->
+			runs, or what the schedule last did or does next between runs. Both
+			keep the same height, and the output toggle sits in the output's
+			corner rather than in the footer (#1157). Between runs the text sits
+			at the top: the last run's summary wrapped and clamped, with "more"
+			opening the run when it is cut off, or one muted line before any
+			output (#1823). -->
 		<div v-if="running && job" class="relative z-10 flex min-h-0 flex-[1_1_7rem] flex-col">
 			<JobOutputPane :job="job" testid="scheduled-output" />
 			<JobOutputToggle class="absolute right-2 top-2 bg-white shadow-sm dark:bg-gray-900" />
 		</div>
-		<div v-else data-testid="scheduled-empty" class="shrink-0 bg-slate-950 px-3 py-2 text-xs text-slate-300">
+		<div v-else data-testid="scheduled-empty"
+			class="relative flex min-h-0 flex-[1_1_7rem] flex-col overflow-hidden bg-slate-950 px-3 py-2 text-xs text-slate-300">
 			<div v-if="last && !running" data-testid="scheduled-last" class="flex min-w-0 items-start gap-1.5">
 				<span class="shrink-0 font-semibold leading-5" :class="runResultClass(last.result)">{{ runResultIcon(last.result) }}</span>
 				<div class="min-w-0 flex-1">
 					<component :is="lastTo ? 'router-link' : 'p'" ref="summaryEl" :to="lastTo"
 						data-testid="scheduled-last-summary" :data-clamped="clamped || undefined"
-						class="line-clamp-5 whitespace-pre-line leading-5 [overflow-wrap:anywhere]"
-						:class="[lastTo ? 'relative z-10 block' : '', clamped ? '[mask-image:linear-gradient(to_bottom,black_70%,transparent)]' : '']"
+						class="line-clamp-4 whitespace-pre-line leading-5 [overflow-wrap:anywhere]"
+						:class="[lastTo ? 'relative z-10' : '', clamped ? '[mask-image:linear-gradient(to_bottom,black_70%,transparent)]' : '']"
 						:title="lastTo ? 'Open this run' : undefined">{{ lastSummary }}</component>
 					<router-link v-if="clamped && lastTo" :to="lastTo" data-testid="scheduled-last-more"
-						class="relative z-10 font-medium text-slate-400 hover:text-slate-200 hover:underline">more</router-link>
+						class="absolute bottom-2 right-3 z-10 rounded bg-slate-950 pl-1.5 font-medium leading-5 text-slate-400 hover:text-slate-200 hover:underline">more</router-link>
 				</div>
 			</div>
 			<p v-else data-testid="scheduled-last" class="truncate text-slate-400">
@@ -100,7 +102,7 @@
 			(#1157), and its compact buttons fit a phone-width card without a
 			menu (#1486). -->
 		<div data-testid="scheduled-footer"
-			class="relative z-10 mt-auto flex min-w-0 shrink-0 cursor-auto flex-nowrap items-center gap-2 border-t border-gray-100 bg-white px-3 py-2.5 dark:border-gray-800 dark:bg-gray-900">
+			class="relative z-10 flex min-w-0 shrink-0 cursor-auto flex-nowrap items-center gap-2 border-t border-gray-100 bg-white px-3 py-2.5 dark:border-gray-800 dark:bg-gray-900">
 			<button v-if="failed && job" type="button" :disabled="busy" data-testid="scheduled-dismiss"
 				title="Dismiss this failed run; the card still shows it until the next run"
 				class="shrink-0 rounded-lg border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
