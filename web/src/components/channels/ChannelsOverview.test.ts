@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import type { WorkflowStatus } from "../../composables/useWorkflowStatus";
 import type { AgentChannel, AgentTask } from "../../stores/settings";
-import type { ChannelActivity, ChannelMessage } from "./channelActivity";
 import ChannelsOverview from "./ChannelsOverview.vue";
+import type { ChannelActivity, ChannelMessage } from "./channelActivity";
 
-const callTool = vi.fn<(name: string, args: Record<string, unknown>) => Promise<string>>();
+const callTool =
+	vi.fn<(name: string, args: Record<string, unknown>) => Promise<string>>();
 const open = vi.fn();
 
 vi.mock("../../composables/useMCP", () => ({
@@ -61,7 +62,10 @@ const WorkflowCard = defineComponent({
 const AddWorkflowMenu = defineComponent({
 	props: { agent: String, channels: Array, primary: Boolean },
 	setup: (p) => () =>
-		h("div", { "data-testid": "add-workflow", "data-primary": String(Boolean(p.primary)) }),
+		h("div", {
+			"data-testid": "add-workflow",
+			"data-primary": String(Boolean(p.primary)),
+		}),
 });
 
 const wrappers: VueWrapper[] = [];
@@ -77,10 +81,17 @@ function mountOverview(props: {
 			agent: props.agent ?? "bot",
 			channels: props.channels,
 			workflows: props.workflows ?? [],
-			statusOf: props.statusOf ?? (() => ({ activity: "idle" }) as WorkflowStatus),
+			statusOf:
+				props.statusOf ?? (() => ({ activity: "idle" }) as WorkflowStatus),
 		},
 		global: {
-			stubs: { StatCard, ChannelCard, ChannelMessagesCard, WorkflowCard, AddWorkflowMenu },
+			stubs: {
+				StatCard,
+				ChannelCard,
+				ChannelMessagesCard,
+				WorkflowCard,
+				AddWorkflowMenu,
+			},
 		},
 	});
 	wrappers.push(w);
@@ -119,10 +130,20 @@ describe("ChannelsOverview", () => {
 		expect(w.text()).toContain("Channels connect bot to Slack");
 		expect(w.find('[data-testid="channels-empty"]').exists()).toBe(true);
 		expect(w.find('[data-testid="workflows-empty"]').exists()).toBe(true);
-		expect(w.find('[data-testid="add-workflow"]').attributes("data-primary")).toBe("true");
-		expect(w.find('[data-testid="channels-overview-recent"]').exists()).toBe(false);
-		expect(stat(w, "stat-channels")).toEqual({ value: "0", caption: "0 enabled" });
-		expect(stat(w, "stat-messages")).toEqual({ value: "0", caption: "no messages yet" });
+		expect(
+			w.find('[data-testid="add-workflow"]').attributes("data-primary"),
+		).toBe("true");
+		expect(w.find('[data-testid="channels-overview-recent"]').exists()).toBe(
+			false,
+		);
+		expect(stat(w, "stat-channels")).toEqual({
+			value: "0",
+			caption: "0 enabled",
+		});
+		expect(stat(w, "stat-messages")).toEqual({
+			value: "0",
+			caption: "no messages yet",
+		});
 
 		await w.find('[data-testid="channels-empty-add"]').trigger("click");
 		expect(open).toHaveBeenCalledWith({ mode: "create", agent: "bot" });
@@ -154,14 +175,28 @@ describe("ChannelsOverview", () => {
 			["channel_activity", { agent: "bot", channel: "slack-main", limit: 5 }],
 			["channel_activity", { agent: "bot", channel: "disc", limit: 5 }],
 		]);
-		expect(stat(w, "stat-channels")).toEqual({ value: "2", caption: "1 enabled" });
-		expect(stat(w, "stat-messages")).toEqual({ value: "5", caption: "last 5m ago" });
+		expect(stat(w, "stat-channels")).toEqual({
+			value: "2",
+			caption: "1 enabled",
+		});
+		expect(stat(w, "stat-messages")).toEqual({
+			value: "5",
+			caption: "last 5m ago",
+		});
 		const cards = w.findAll('[data-testid="channel-card"]');
-		expect(cards.map((c) => c.attributes("data-workflows"))).toEqual(["1", "0"]);
-		expect(cards.every((c) => c.attributes("data-loaded") === "true")).toBe(true);
+		expect(cards.map((c) => c.attributes("data-workflows"))).toEqual([
+			"1",
+			"0",
+		]);
+		expect(cards.every((c) => c.attributes("data-loaded") === "true")).toBe(
+			true,
+		);
 		const lists = w.findAll('[data-testid="messages-card"]');
 		// Newest first.
-		expect(lists[0].findAll("p").map((p) => p.text())).toEqual(["second", "first"]);
+		expect(lists[0].findAll("p").map((p) => p.text())).toEqual([
+			"second",
+			"first",
+		]);
 		expect(lists[0].attributes("data-loading")).toBe("false");
 
 		await w.find('[data-testid="channel-card-add"]').trigger("click");
@@ -180,7 +215,10 @@ describe("ChannelsOverview", () => {
 		});
 		await flushPromises();
 
-		expect(stat(w, "stat-messages")).toEqual({ value: "0", caption: "no messages yet" });
+		expect(stat(w, "stat-messages")).toEqual({
+			value: "0",
+			caption: "no messages yet",
+		});
 		const lists = w.findAll('[data-testid="messages-card"]');
 		expect(lists).toHaveLength(2);
 		for (const l of lists) {
@@ -202,7 +240,10 @@ describe("ChannelsOverview", () => {
 		const w = mountOverview({ channels: [{ type: "slack", name: "s" }] });
 		await flushPromises();
 		const list = () => w.find('[data-testid="messages-card"]');
-		const texts = () => list().findAll("p").map((p) => p.text());
+		const texts = () =>
+			list()
+				.findAll("p")
+				.map((p) => p.text());
 		const input = w.find('[data-testid="channels-overview-search"]');
 
 		expect(texts()).toEqual(["ping", "hello", "Deploy done"]);
@@ -233,28 +274,42 @@ describe("ChannelsOverview", () => {
 				{ name: "beta" },
 				{ name: "alpha" },
 			],
-			statusOf: (n) => ({ activity: running.has(n) ? "running" : "idle" }) as WorkflowStatus,
+			statusOf: (n) =>
+				({ activity: running.has(n) ? "running" : "idle" }) as WorkflowStatus,
 		});
 		await flushPromises();
 
-		expect(w.findAll('[data-testid="workflow-card"]').map((c) => c.text())).toEqual([
-			"alpha",
-			"beta",
-			"gamma",
-		]);
+		expect(
+			w.findAll('[data-testid="workflow-card"]').map((c) => c.text()),
+		).toEqual(["alpha", "beta", "gamma"]);
 		expect(w.find('[data-testid="workflows-empty"]').exists()).toBe(false);
-		expect(w.find('[data-testid="add-workflow"]').attributes("data-primary")).toBe("false");
-		expect(stat(w, "stat-workflows")).toEqual({ value: "3", caption: "2 active" });
-		expect(stat(w, "stat-running")).toEqual({ value: "2", caption: "workflows running" });
-		expect(w.find('[data-testid="stat-running"]').attributes("data-pulse")).toBe("true");
+		expect(
+			w.find('[data-testid="add-workflow"]').attributes("data-primary"),
+		).toBe("false");
+		expect(stat(w, "stat-workflows")).toEqual({
+			value: "3",
+			caption: "2 active",
+		});
+		expect(stat(w, "stat-running")).toEqual({
+			value: "2",
+			caption: "workflows running",
+		});
+		expect(
+			w.find('[data-testid="stat-running"]').attributes("data-pulse"),
+		).toBe("true");
 
 		running.delete("beta");
 		await w.setProps({ workflows: [{ name: "alpha" }] });
-		expect(stat(w, "stat-running")).toEqual({ value: "1", caption: "workflow running" });
+		expect(stat(w, "stat-running")).toEqual({
+			value: "1",
+			caption: "workflow running",
+		});
 		running.clear();
 		await w.setProps({ workflows: [{ name: "alpha" }, { name: "beta" }] });
 		expect(stat(w, "stat-running").value).toBe("0");
-		expect(w.find('[data-testid="stat-running"]').attributes("data-pulse")).toBe("false");
+		expect(
+			w.find('[data-testid="stat-running"]').attributes("data-pulse"),
+		).toBe("false");
 	});
 
 	it("reloads activity when the agent or channel list changes", async () => {
@@ -282,18 +337,25 @@ describe("ChannelsOverview", () => {
 		});
 		// Old activity is cleared while the new channel loads.
 		expect(stat(w, "stat-messages").value).toBe("…");
-		expect(w.find('[data-testid="messages-card"]').attributes("data-loading")).toBe("true");
-		expect(w.find('[data-testid="channel-card"]').attributes("data-loaded")).toBe("false");
+		expect(
+			w.find('[data-testid="messages-card"]').attributes("data-loading"),
+		).toBe("true");
+		expect(
+			w.find('[data-testid="channel-card"]').attributes("data-loaded"),
+		).toBe("false");
 	});
 
 	it("ticks the relative-time clock every 30 seconds and stops on unmount", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-11-29T12:00:00Z"));
-		callTool.mockResolvedValue(activity({ last_activity: "2026-11-29T11:59:00Z" }));
+		callTool.mockResolvedValue(
+			activity({ last_activity: "2026-11-29T11:59:00Z" }),
+		);
 		const clear = vi.spyOn(globalThis, "clearInterval");
 		const w = mountOverview({ channels: [{ type: "slack", name: "a" }] });
 		await flushPromises();
-		const now = () => Number(w.find('[data-testid="channel-card"]').attributes("data-now"));
+		const now = () =>
+			Number(w.find('[data-testid="channel-card"]').attributes("data-now"));
 		const start = now();
 		expect(stat(w, "stat-messages").caption).toBe("last 1m ago");
 
