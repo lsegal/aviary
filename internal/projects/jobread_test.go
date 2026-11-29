@@ -221,3 +221,113 @@ func TestWaitForStopsWhenTheCallIsCancelled(t *testing.T) {
 	_, err := m.WaitFor(ctx, "o/r", 7, nil, "", 60)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
+
+// unknownMergeable is pr with GitHub still computing its mergeability.
+func unknownMergeable(pr map[string]any) map[string]any {
+	pr["mergeable"], pr["mergeStateStatus"] = "UNKNOWN", "UNKNOWN"
+	return pr
+}
+
+// GitHub answers UNKNOWN mergeability until the first query has it computed,
+// so a read asks once more shortly after rather than reporting UNKNOWN (#1742).
+func TestThreadReadRereadsUnknownMergeability(t *testing.T) {
+	delay := mergeableRetryDelay
+	mergeableRetryDelay = time.Millisecond
+	t.Cleanup(func() { mergeableRetryDelay = delay })
+	fake := &threadGH{replies: []map[string]any{
+		unknownMergeable(pullRequest("abc", nil, checkRun("QUEUED", ""))),
+		pullRequest("abc", nil, checkRun("QUEUED", "")),
+	}}
+	m := threadTestManager(t, fake)
+
+	view, err := m.ThreadRead(context.Background(), "o/r", 7, "", true)
+	require.NoError(t, err)
+	assert.Equal(t, "MERGEABLE", view["mergeable"])
+	assert.Equal(t, "CLEAN", view["merge_state"])
+	assert.Equal(t, 2, fake.count())
+}
+
+// UNKNOWN mergeability that GitHub keeps reporting is passed on as UNKNOWN.
+func TestThreadReadReportsUnknownWhenGitHubDoes(t *testing.T) {
+	delay := mergeableRetryDelay
+	mergeableRetryDelay = time.Millisecond
+	t.Cleanup(func() { mergeableRetryDelay = delay })
+	fake := &threadGH{replies: []map[string]any{unknownMergeable(pullRequest("abc", nil, checkRun("QUEUED", "")))}}
+	m := threadTestManager(t, fake)
+
+	view, err := m.ThreadRead(context.Background(), "o/r", 7, "", true)
+	require.NoError(t, err)
+	assert.Equal(t, "UNKNOWN", view["mergeable"])
+	assert.Equal(t, 2, fake.count(), "one re-read, not a loop")
+}
+
+// A read taken just after a push, with no checks or unknown mergeability, is
+// not cached as final: the next read after unsettledCacheTTL asks again,
+// while a settled read answers for the whole threadCacheTTL (#1742).
+func TestUnsettledThreadReadsAreNotCachedAsFinal(t *testing.T) {
+	unsettled := unsettledCacheTTL
+	unsettledCacheTTL = 20 * time.Millisecond
+	t.Cleanup(func() { unsettledCacheTTL = unsettled })
+	fake := &threadGH{replies: []map[string]any{
+		pullRequest("abc", nil),
+		pullRequest("abc", nil, checkRun("QUEUED", "")),
+	}}
+	m := threadTestManager(t, fake)
+	ctx := context.Background()
+
+	view, err := m.ThreadRead(ctx, "o/r", 7, "", true)
+	require.NoError(t, err)
+	assert.Equal(t, "none", view["checks_state"])
+	view, err = m.ThreadRead(ctx, "o/r", 7, "", true)
+	require.NoError(t, err)
+	assert.Equal(t, "none", view["checks_state"], "an immediate read still shares the query")
+	assert.Equal(t, 1, fake.count())
+
+	time.Sleep(30 * time.Millisecond)
+	view, err = m.ThreadRead(ctx, "o/r", 7, "", true)
+	require.NoError(t, err)
+	assert.Equal(t, "pending", view["checks_state"])
+	assert.Equal(t, 2, fake.count())
+
+	time.Sleep(30 * time.Millisecond)
+	_, err = m.ThreadRead(ctx, "o/r", 7, "", true)
+	require.NoError(t, err)
+	assert.Equal(t, 2, fake.count(), "a settled read stays cached")
+}
+
+// Just after a push the head has no checks yet; a wait waits for CI to
+// register them instead of answering "none" at once (#1742).
+func TestPRChecksWaitWaitsForChecksToRegister(t *testing.T) {
+	fastWaits(t)
+	fake := &threadGH{replies: []map[string]any{
+		pullRequest("abc", nil),
+		pullRequest("abc", nil),
+		pullRequest("abc", nil, checkRun("QUEUED", "")),
+		pullRequest("abc", nil, checkRun("COMPLETED", "SUCCESS")),
+	}}
+	m := threadTestManager(t, fake)
+
+	result, err := m.PRChecks(context.Background(), "o/r", 7, true, 60)
+	require.NoError(t, err)
+	assert.Equal(t, "success", result["state"])
+	assert.Equal(t, false, result["timed_out"])
+	assert.Equal(t, 4, fake.count())
+}
+
+// A pull request whose repository runs no CI gets "none" once the grace for
+// checks to register has passed, not a wait for the whole timeout.
+func TestPRChecksWaitGivesUpOnChecksAfterTheGrace(t *testing.T) {
+	fastWaits(t)
+	grace := checksRegisterGrace
+	checksRegisterGrace = 20 * time.Millisecond
+	t.Cleanup(func() { checksRegisterGrace = grace })
+	fake := &threadGH{replies: []map[string]any{pullRequest("abc", nil)}}
+	m := threadTestManager(t, fake)
+
+	start := time.Now()
+	result, err := m.PRChecks(context.Background(), "o/r", 7, true, 60)
+	require.NoError(t, err)
+	assert.Equal(t, "none", result["state"])
+	assert.Equal(t, false, result["timed_out"])
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
