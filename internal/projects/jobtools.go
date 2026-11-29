@@ -31,9 +31,9 @@ type JobScope struct {
 type JobToolStats struct {
 	// Calls is the tool calls the job made.
 	Calls atomic.Int64
-	// GraphQL is the GraphQL queries its reads made, and Comments the
+	// REST is the `gh api` REST calls its reads made, and Comments the
 	// comment lists read through the project's delivery source.
-	GraphQL, Comments atomic.Int64
+	REST, Comments atomic.Int64
 	// Cached is the reads answered from the shared cache.
 	Cached atomic.Int64
 }
@@ -60,8 +60,8 @@ func (m *Manager) LogJobTools(scope JobScope) {
 	if scope.Stats == nil || scope.Stats.Calls.Load() == 0 {
 		return
 	}
-	m.logf("Code Loop job %s#%d GitHub reads over MCP: %d tool calls, %d GraphQL queries, %d comment reads, %d answered from cache",
-		scope.Repository, scope.Number, scope.Stats.Calls.Load(), scope.Stats.GraphQL.Load(), scope.Stats.Comments.Load(), scope.Stats.Cached.Load())
+	m.logf("Code Loop job %s#%d GitHub reads over MCP: %d tool calls, %d gh REST calls, %d comment reads, %d answered from cache",
+		scope.Repository, scope.Number, scope.Stats.Calls.Load(), scope.Stats.REST.Load(), scope.Stats.Comments.Load(), scope.Stats.Cached.Load())
 }
 
 // jobTools serves issue's job its MCP tools and renders how definition's CLI

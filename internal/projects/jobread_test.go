@@ -3,7 +3,8 @@ package projects
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,23 +16,33 @@ import (
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
-// threadGH answers the thread GraphQL query with the next of its replies,
-// repeating the last, and counts the queries.
+// threadGH answers a thread's `gh api` REST reads from the next of its
+// replies, repeating the last, and counts thread reads. A reply maps a path
+// under repos/o/r/ to its response. Anything but a REST read fails.
 type threadGH struct {
 	mu      sync.Mutex
 	replies []map[string]any
 	calls   int
+	paths   []string
 }
 
 func (f *threadGH) run(_ context.Context, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(args) < 2 || args[0] != "api" || args[1] != "graphql" {
-		return nil, errors.New("unexpected gh call")
+	if len(args) < 2 || args[0] != "api" || !strings.HasPrefix(args[1], "repos/o/r/") {
+		return nil, fmt.Errorf("unexpected gh call %v", args)
 	}
-	reply := f.replies[min(f.calls, len(f.replies)-1)]
-	f.calls++
-	return json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"issueOrPullRequest": reply}}})
+	path := strings.TrimPrefix(args[1], "repos/o/r/")
+	f.paths = append(f.paths, path)
+	if path == "issues/7" {
+		f.calls++
+	}
+	reply := f.replies[max(0, min(f.calls, len(f.replies))-1)]
+	body, ok := reply[path]
+	if !ok {
+		return nil, fmt.Errorf("HTTP 404: %s", path)
+	}
+	return json.Marshal(body)
 }
 
 func (f *threadGH) count() int {
@@ -59,28 +70,37 @@ func fastWaits(t *testing.T) {
 }
 
 func pullRequest(head string, comments []map[string]any, checks ...map[string]any) map[string]any {
+	if comments == nil {
+		comments = []map[string]any{}
+	}
+	if checks == nil {
+		checks = []map[string]any{}
+	}
 	return map[string]any{
-		"__typename": "PullRequest", "number": 7, "title": "Fix it", "body": "Closes #1", "state": "OPEN",
-		"url": "https://github.com/o/r/pull/7", "isDraft": false, "merged": false, "mergeable": "MERGEABLE",
-		"mergeStateStatus": "CLEAN", "reviewDecision": "", "headRefName": "fix/issue-1-x", "headRefOid": head,
-		"baseRefName": "main", "author": map[string]any{"login": "me"},
-		"labels":   map[string]any{"nodes": []any{map[string]any{"name": "bug"}}},
-		"comments": map[string]any{"nodes": comments},
-		"reviews": map[string]any{"nodes": []any{map[string]any{
-			"databaseId": 9, "author": map[string]any{"login": "owner"}, "body": "lgtm", "state": "APPROVED", "submittedAt": "2026-11-28T10:00:00Z",
-		}}},
-		"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{
-			"statusCheckRollup": map[string]any{"contexts": map[string]any{"nodes": checks}},
-		}}}},
+		"issues/7": map[string]any{
+			"number": 7, "title": "Fix it", "body": "Closes #1", "state": "open",
+			"html_url": "https://github.com/o/r/pull/7", "user": map[string]any{"login": "me"},
+			"labels": []any{map[string]any{"name": "bug"}}, "pull_request": map[string]any{},
+		},
+		"pulls/7": map[string]any{
+			"draft": false, "merged": false, "mergeable": true, "mergeable_state": "clean",
+			"head": map[string]any{"ref": "fix/issue-1-x", "sha": head}, "base": map[string]any{"ref": "main"},
+		},
+		"pulls/7/reviews?per_page=100": []any{map[string]any{
+			"id": 9, "user": map[string]any{"login": "owner"}, "body": "lgtm", "state": "APPROVED", "submitted_at": "2026-11-28T10:00:00Z",
+		}},
+		"issues/7/comments?per_page=100":               comments,
+		"commits/" + head + "/check-runs?per_page=100": map[string]any{"check_runs": checks},
+		"commits/" + head + "/status":                  map[string]any{"statuses": []any{}},
 	}
 }
 
 func comment(id int, at, body string) map[string]any {
-	return map[string]any{"databaseId": id, "author": map[string]any{"login": "owner"}, "body": body, "createdAt": at}
+	return map[string]any{"id": id, "user": map[string]any{"login": "owner"}, "body": body, "created_at": at}
 }
 
 func checkRun(status, conclusion string) map[string]any {
-	return map[string]any{"__typename": "CheckRun", "name": "test", "status": status, "conclusion": conclusion}
+	return map[string]any{"name": "test", "status": status, "conclusion": conclusion}
 }
 
 func TestThreadReadReturnsPullRequestAndNewerComments(t *testing.T) {
@@ -98,6 +118,10 @@ func TestThreadReadReturnsPullRequestAndNewerComments(t *testing.T) {
 	assert.Len(t, view["comments"], 2)
 	assert.Len(t, view["reviews"], 1)
 	assert.Equal(t, "2026-11-28T11:00:00Z", view["cursor"])
+	assert.Equal(t, "MERGEABLE", view["mergeable"], "mergeability is reported (#1742)")
+	assert.Equal(t, "CLEAN", view["merge_state"])
+	assert.Equal(t, "APPROVED", view["review_decision"])
+	assert.Equal(t, "OPEN", view["state"])
 
 	view, err = m.ThreadRead(context.Background(), "o/r", 7, "2026-11-28T10:00:00Z", false)
 	require.NoError(t, err)
@@ -120,13 +144,13 @@ func TestThreadReadsShareTheCache(t *testing.T) {
 		_, err := m.ThreadRead(ctx, "o/r", 7, "", false)
 		require.NoError(t, err)
 	}
-	assert.Equal(t, 1, fake.count(), "reads within the cache window share one query")
-	assert.Equal(t, int64(1), stats.GraphQL.Load())
+	assert.Equal(t, 1, fake.count(), "reads within the cache window share one read")
+	assert.Equal(t, int64(6), stats.REST.Load(), "a pull request read is six gh REST calls")
 	assert.Equal(t, int64(2), stats.Cached.Load())
 
 	stats.Calls.Store(3)
 	m.LogJobTools(JobScope{Repository: "o/r", Number: 7, Stats: stats})
-	assert.Contains(t, logLines(m), "Code Loop job o/r#7 GitHub reads over MCP: 3 tool calls, 1 GraphQL queries, 0 comment reads, 2 answered from cache")
+	assert.Contains(t, logLines(m), "Code Loop job o/r#7 GitHub reads over MCP: 3 tool calls, 6 gh REST calls, 0 comment reads, 2 answered from cache")
 }
 
 func TestPRChecksWaitsOnTheServerUntilChecksFinish(t *testing.T) {
@@ -220,4 +244,36 @@ func TestWaitForStopsWhenTheCallIsCancelled(t *testing.T) {
 	defer cancel()
 	_, err := m.WaitFor(ctx, "o/r", 7, nil, "", 60)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestThreadReadReadsIssuesAndCommitStatusesThroughREST(t *testing.T) {
+	pr := pullRequest("abc", nil, checkRun("completed", "success"))
+	pr["pulls/7"].(map[string]any)["mergeable"] = nil
+	pr["commits/abc/status"] = map[string]any{"statuses": []any{map[string]any{"context": "ci/legacy", "state": "pending", "target_url": "https://ci"}}}
+	fake := &threadGH{replies: []map[string]any{pr}}
+	m := threadTestManager(t, fake)
+
+	result, err := m.PRChecks(context.Background(), "o/r", 7, false, 0)
+	require.NoError(t, err)
+	assert.Equal(t, "pending", result["state"], "a pending commit status keeps the checks pending")
+	assert.Equal(t, "UNKNOWN", result["mergeable"], "GitHub's null mergeable reads as UNKNOWN")
+	checks := result["checks"].([]ThreadCheck)
+	require.Len(t, checks, 2)
+	assert.Equal(t, ThreadCheck{Name: "test", Status: "COMPLETED", Conclusion: "SUCCESS"}, checks[0])
+	assert.Equal(t, ThreadCheck{Name: "ci/legacy", Status: "PENDING", Conclusion: "PENDING", URL: "https://ci"}, checks[1])
+
+	issue := &threadGH{replies: []map[string]any{{
+		"issues/7": map[string]any{"number": 7, "title": "Bug", "state": "closed", "state_reason": "completed", "user": map[string]any{"login": "me"}, "labels": []any{}},
+		"issues/7/comments?per_page=100": []any{comment(1, "2026-11-28T09:00:00Z", "hi")},
+	}}}
+	m = threadTestManager(t, issue)
+	view, err := m.ThreadRead(context.Background(), "o/r", 7, "", false)
+	require.NoError(t, err)
+	assert.Equal(t, "issue", view["kind"])
+	assert.Equal(t, "CLOSED", view["state"])
+	assert.Equal(t, "COMPLETED", view["state_reason"])
+	assert.Len(t, view["comments"], 1)
+	assert.Equal(t, []string{"issues/7", "issues/7/comments?per_page=100"}, issue.paths, "an issue read is gh REST only")
+	_, err = m.ThreadRead(context.Background(), "o/r", 7, "", true)
+	assert.ErrorContains(t, err, "not a pull request")
 }
