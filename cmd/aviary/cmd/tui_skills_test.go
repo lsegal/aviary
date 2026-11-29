@@ -187,9 +187,12 @@ func TestSkillMgrListEnterOpensEdit(t *testing.T) {
 }
 
 func TestSkillMgrEditNavigationAndBack(t *testing.T) {
-	m, _ := newSkillMgrTestModel(t, nil)
+	// A skill without a settings schema keeps the Enabled and Save rows only.
+	m, _ := newSkillMgrTestModel(t, map[string]string{"alpha": "Body\n"})
 	m.refreshInstalled()
+	m.cursor = skillMgrIndex(t, m, "alpha")
 	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.Empty(t, m.fields)
 	require.Equal(t, skillModeEdit, m.mode)
 
 	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
@@ -335,7 +338,8 @@ func TestSkillMgrViewList(t *testing.T) {
 
 	view := m.View()
 	assert.Contains(t, view, "Skills")
-	assert.Contains(t, view, "Enable installed skills.")
+	assert.Contains(t, view, "Enable installed skills and edit their settings.")
+	assert.NotContains(t, view, "web settings page")
 	assert.Contains(t, view, "No installed skills found.")
 	assert.Contains(t, view, "Enter edit/select · Tab/↑/↓ navigate · Esc/q quit")
 

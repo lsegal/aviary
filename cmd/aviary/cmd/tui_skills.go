@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -24,8 +25,11 @@ type skillMgrModel struct {
 	cursor     int
 	editCursor int
 	installed  []skills.Definition
-	message    string
-	err        string
+	// fields are the open skill's schema-driven settings, edited between the
+	// Enabled and Save rows. They are written to the config only on Save.
+	fields  []skillSettingField
+	message string
+	err     string
 }
 
 func newSkillMgrModel(cfg *config.Config, cfgPath string) skillMgrModel {
@@ -134,41 +138,67 @@ func (m skillMgrModel) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.toggleCodingSkill(m.cursor - len(m.installed))
 		}
 		m.editCursor = 0
+		m.loadSettingFields()
 		m.mode = skillModeEdit
 	}
 	return m, nil
 }
 
+// saveRow is the edit cursor position of the Save row, after Enabled and
+// one row per settings field.
+func (m skillMgrModel) saveRow() int {
+	return len(m.fields) + 1
+}
+
 func (m skillMgrModel) updateEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	field := m.settingFieldIndex()
+	key := msg.String()
+	// On a settings field, letters and spaces are typed into the input
+	// rather than used as navigation or toggle keys.
+	if field >= 0 && (key == "k" || key == "j" || key == " ") {
+		key = ""
+	}
+	switch key {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "esc":
+		// Back discards unsaved settings edits.
+		m.fields = nil
 		m.mode = skillModeList
 		return m, nil
 	case "up", "k", "shift+tab":
 		if m.editCursor > 0 {
 			m.editCursor--
 		}
-		return m.syncFocus()
+		m.focusSettingField()
+		return m, nil
 	case "down", "j", "tab":
-		if m.editCursor < 1 {
+		if m.editCursor < m.saveRow() {
 			m.editCursor++
 		}
-		return m.syncFocus()
+		m.focusSettingField()
+		return m, nil
 	case "enter", " ":
-		switch m.editCursor {
-		case 0:
+		switch {
+		case m.editCursor == 0:
 			return m.toggleEnabled()
-		case 1:
+		case field >= 0:
+			// Enter on a field moves to the next row, as in a form.
+			m.editCursor++
+			m.focusSettingField()
+			return m, nil
+		default:
+			m.applySettings()
 			return m.saveCurrent()
 		}
 	}
-	return m, nil
-}
-
-func (m skillMgrModel) syncFocus() (tea.Model, tea.Cmd) {
-	return m, nil
+	if field < 0 {
+		return m, nil
+	}
+	m.fields = slices.Clone(m.fields)
+	var cmd tea.Cmd
+	m.fields[field].input, cmd = m.fields[field].input.Update(msg)
+	return m, cmd
 }
 
 func (m skillMgrModel) currentSkillName() string {
@@ -216,7 +246,7 @@ func (m skillMgrModel) View() string {
 	var b strings.Builder
 	b.WriteString(tuiTitleStyle.Render("Skills"))
 	b.WriteString("\n")
-	b.WriteString(tuiDimStyle.Render("Enable installed skills. Use the web settings page for schema-driven skill settings."))
+	b.WriteString(tuiDimStyle.Render("Enable installed skills and edit their settings."))
 	b.WriteString("\n\n")
 	switch m.mode {
 	case skillModeList:
@@ -233,6 +263,9 @@ func (m skillMgrModel) View() string {
 	help := "Enter edit/select · Tab/↑/↓ navigate · Esc/q quit"
 	if m.mode == skillModeEdit {
 		help = "Enter toggle/save · Tab/↑/↓ navigate · Esc back"
+		if len(m.fields) > 0 {
+			help = "Enter on Enabled toggles · type to edit settings · Enter on Save saves · Tab/↑/↓ navigate · Esc back (discards unsaved edits)"
+		}
 	}
 	b.WriteString("\n\n" + tuiHelpStyle.Render(help))
 	return b.String()
@@ -276,20 +309,25 @@ func (m skillMgrModel) viewEdit() string {
 		return tuiDimStyle.Render("No installed skills found.")
 	}
 	sk := m.cfg.Skills[name]
-	rows := []string{
-		fmt.Sprintf("Enabled          %s", skillBoolLabel(sk.Enabled)),
-		"Save",
-	}
 	var b strings.Builder
 	b.WriteString(tuiLabelStyle.Render("Edit Skill: " + name))
 	b.WriteString("\n\n")
-	for i, row := range rows {
-		line := fmt.Sprintf("%s %s", tuiCursor(i == m.editCursor), row)
+	row := func(i int, text string) {
+		line := fmt.Sprintf("%s %s", tuiCursor(i == m.editCursor), text)
 		if i == m.editCursor {
 			line = tuiSelectedStyle.Render(line)
 		}
 		b.WriteString(line + "\n")
 	}
+	row(0, fmt.Sprintf("Enabled          %s", skillBoolLabel(sk.Enabled)))
+	for i, f := range m.fields {
+		row(i+1, f.label)
+		b.WriteString("    " + f.input.View() + "\n")
+		if f.help != "" {
+			b.WriteString("    " + tuiDimStyle.Render(f.help) + "\n")
+		}
+	}
+	row(m.saveRow(), "Save")
 	return strings.TrimRight(b.String(), "\n")
 }
 
