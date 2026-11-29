@@ -143,3 +143,199 @@ func TestChannelRemoveDeletesItsWorkflows(t *testing.T) {
 	assert.Empty(t, cfg.Agents[0].Tasks)
 	assert.Empty(t, s.ListTasks())
 }
+
+func TestSessionEntry(t *testing.T) {
+	cc := config.ChannelConfig{Type: "slack", ID: "team", Name: "Team"}
+	tests := []struct {
+		name, session, want string
+	}{
+		{"channel's own session", cc.SessionName(), ""},
+		{"another channel type's session", "signal:+15550100", ""},
+		{"conversation", "slack:C1", "C1"},
+		{"thread in a conversation", "slack:C1:1700000000.0001", "C1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, sessionEntry(cc, tt.session))
+		})
+	}
+}
+
+func TestRecentChannelMessages(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+
+	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "slack:C1")
+	require.NoError(t, err)
+	for _, msg := range []string{"one", "two", "three"} {
+		require.NoError(t, agent.AppendMessageToSessionWithSender("bot", sess.ID, domain.MessageRoleUser, msg, domain.NewMessageSender("U1", "Alice", true)))
+	}
+	_, a, idx, err := loadChannel("bot", "Team")
+	require.NoError(t, err)
+
+	t.Run("keeps the latest limit messages, oldest first", func(t *testing.T) {
+		msgs, err := recentChannelMessages(a, idx, "C1", 2)
+		require.NoError(t, err)
+		require.Len(t, msgs, 2)
+		assert.Equal(t, "two", msgs[0].Text)
+		assert.Equal(t, "three", msgs[1].Text)
+		assert.Equal(t, "C1", msgs[1].Entry)
+		assert.Equal(t, "Alice", msgs[1].Sender)
+		assert.NotEmpty(t, msgs[1].Timestamp)
+	})
+
+	t.Run("returns every message under the limit", func(t *testing.T) {
+		msgs, err := recentChannelMessages(a, idx, "", 10)
+		require.NoError(t, err)
+		assert.Len(t, msgs, 3)
+	})
+
+	t.Run("propagates history read errors", func(t *testing.T) {
+		msgs, err := recentChannelMessages(a, len(a.Channels), "", 10)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "out of range")
+		assert.Nil(t, msgs)
+	})
+}
+
+func TestWorkflowToolsRejectUnknownChannel(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	ctx := context.Background()
+
+	for _, tool := range []string{"workflow_preview", "workflow_entries"} {
+		assert.Contains(t, toolErrorText(d.CallTool(ctx, tool, map[string]any{"agent": "bot", "channel": "nope"})), `no channel named "nope"`, tool)
+	}
+}
+
+func TestWorkflowEntriesListsEachConversationOnce(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	sm := agent.NewSessionManager()
+	for _, name := range []string{"slack:C1", "slack:C1:1700000000.0001", "slack:C2"} {
+		_, err := sm.GetOrCreateNamed("bot", name)
+		require.NoError(t, err)
+	}
+
+	raw, err := d.CallTool(context.Background(), "workflow_entries", map[string]any{"agent": "bot", "channel": "Team"})
+	require.NoError(t, err)
+	var entries []workflowEntry
+	require.NoError(t, json.Unmarshal([]byte(raw), &entries))
+	got := make([]string, 0, len(entries))
+	for _, e := range entries {
+		got = append(got, e.Entry)
+	}
+	assert.ElementsMatch(t, []string{"C1", "C2"}, got, "a thread does not repeat its conversation")
+}
+
+// workflowArgs is task_schedule's arguments for a workflow on bot's Team
+// channel.
+func workflowArgs(name, content string) taskScheduleArgs {
+	args := taskScheduleArgs{Agent: "bot", Name: name, Content: content}
+	args.Trigger = config.TriggerMessage
+	args.Channel = "Team"
+	return args
+}
+
+func TestCreateWorkflowRejections(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	tests := []struct {
+		name   string
+		modify func(*taskScheduleArgs)
+		want   string
+	}{
+		{"in", func(a *taskScheduleArgs) { a.In = "5m" }, "take no schedule"},
+		{"start_at", func(a *taskScheduleArgs) { a.StartAt = "2030-01-01T00:00:00Z" }, "take no schedule"},
+		{"every", func(a *taskScheduleArgs) { a.Every = "1h" }, "take no schedule"},
+		{"days", func(a *taskScheduleArgs) { a.Days = "mon" }, "take no schedule"},
+		{"run_once", func(a *taskScheduleArgs) { a.RunOnce = true }, "take no schedule"},
+		{"missed", func(a *taskScheduleArgs) { a.Missed = "skip" }, "take no schedule"},
+		{"project type", func(a *taskScheduleArgs) { a.Type = "project" }, "run prompt or script content"},
+		{"project set", func(a *taskScheduleArgs) { a.Project = "o/r" }, "only supported for project tasks"},
+		{"empty content", func(a *taskScheduleArgs) { a.Content = "   " }, "content is required"},
+		{"invalid Lua", func(a *taskScheduleArgs) { a.Type = "script"; a.Content = "this is not ( lua" }, "valid Aviary Lua"},
+		{"unknown agent", func(a *taskScheduleArgs) { a.Agent = "ghost" }, "ghost"},
+		{"bad target", func(a *taskScheduleArgs) { a.Target = "bogus" }, `invalid target "bogus"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := workflowArgs("", "Triage it.")
+			tt.modify(&args)
+			res, _, err := createWorkflow(args)
+			require.Error(t, err)
+			assert.Nil(t, res)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Agents[0].Tasks, "no rejected workflow is saved")
+}
+
+func TestCreateWorkflowNameClashesWithScheduledTask(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	_, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
+		"agent": "bot", "name": "daily", "content": "Say hi.", "every": "1h", "precompile": false,
+	})
+	require.NoError(t, err)
+
+	_, _, err = createWorkflow(workflowArgs("daily", "Triage it."))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `already has a scheduled task named "daily"`)
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	require.Len(t, cfg.Agents[0].Tasks, 1)
+	assert.False(t, cfg.Agents[0].Tasks[0].IsWorkflow(), "the scheduled task is untouched")
+}
+
+func TestCreateWorkflowUpdatesExistingWorkflow(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	off := false
+
+	args := workflowArgs("triage", "Triage it.")
+	args.Precompile = &off
+	res, _, err := createWorkflow(args)
+	require.NoError(t, err)
+	assert.Contains(t, resultText(res), `Workflow "triage" created`)
+
+	args = workflowArgs("triage", "Triage it again.")
+	args.Precompile = &off
+	args.Entry, args.Match = "C1", "*crash*"
+	res, _, err = createWorkflow(args)
+	require.NoError(t, err)
+	out := resultText(res)
+	assert.Contains(t, out, `Workflow "triage" updated`)
+	assert.Contains(t, out, "messages matching *crash* on channel Team (C1)")
+	assert.NotContains(t, out, "Precompiling")
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	require.Len(t, cfg.Agents[0].Tasks, 1)
+	assert.Equal(t, "Triage it again.", cfg.Agents[0].Tasks[0].Prompt)
+	assert.Equal(t, "C1", cfg.Agents[0].Tasks[0].Entry)
+}
+
+func TestCreateWorkflowGeneratesNameAndSavesScript(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+
+	args := workflowArgs("", `print("hi")`)
+	args.Type = "Script"
+	res, _, err := createWorkflow(args)
+	require.NoError(t, err)
+	assert.Contains(t, resultText(res), "every message on channel Team")
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	require.Len(t, cfg.Agents[0].Tasks, 1)
+	task := cfg.Agents[0].Tasks[0]
+	assert.NotEmpty(t, task.Name, "a name is generated from the content")
+	assert.Equal(t, "script", task.Type)
+	assert.True(t, task.IsWorkflow())
+}
+
