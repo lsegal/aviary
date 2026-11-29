@@ -496,3 +496,219 @@ func TestSkillMgrCodingSkillToggleSaveError(t *testing.T) {
 	assert.NotEmpty(t, m.err)
 	assert.Empty(t, m.message)
 }
+
+// openHimalayaSettings opens the editor for the bundled himalaya skill, whose
+// schema has allowed_commands (array) and binary (string) properties.
+func openHimalayaSettings(t *testing.T, m skillMgrModel) skillMgrModel {
+	t.Helper()
+	m.refreshInstalled()
+	m.cursor = skillMgrIndex(t, m, "himalaya")
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	require.Equal(t, skillModeEdit, m.mode)
+	return m
+}
+
+func TestSkillMgrSettingsEditorOpensForSchemaSkill(t *testing.T) {
+	m, _ := newSkillMgrTestModel(t, nil)
+	m = openHimalayaSettings(t, m)
+
+	require.Len(t, m.fields, 2)
+	assert.Equal(t, "allowed_commands", m.fields[0].key)
+	assert.Equal(t, "Allowed commands", m.fields[0].label)
+	assert.True(t, m.fields[0].array)
+	assert.Equal(t, "account, folder, envelope", m.fields[0].input.Placeholder)
+	assert.Equal(t, "binary", m.fields[1].key)
+	assert.Equal(t, "Binary override", m.fields[1].label)
+	assert.False(t, m.fields[1].array)
+	assert.Equal(t, "himalaya", m.fields[1].input.Placeholder)
+	assert.Equal(t, 3, m.saveRow())
+
+	view := m.View()
+	assert.Contains(t, view, "Edit Skill: himalaya")
+	assert.Contains(t, view, "Allowed commands")
+	assert.Contains(t, view, "Top-level Himalaya commands that Aviary may invoke.")
+	assert.Contains(t, view, "Binary override")
+	assert.Contains(t, view, "Optional path or command name for the Himalaya binary.")
+	assert.Contains(t, view, "  Save")
+	assert.Contains(t, view, "Enter on Enabled toggles · type to edit settings · Enter on Save saves")
+	assert.Contains(t, view, "Esc back (discards unsaved edits)")
+
+	// The cursor walks Enabled, both fields, then Save, and stops there.
+	for want := 1; want <= 3; want++ {
+		m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+		assert.Equal(t, want, m.editCursor)
+	}
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	assert.Equal(t, 3, m.editCursor)
+	assert.Contains(t, m.View(), "> Save")
+}
+
+func TestSkillMgrSettingsStringAndArrayRoundTrip(t *testing.T) {
+	m, cfgPath := newSkillMgrTestModel(t, nil)
+	m.cfg.Skills = map[string]config.SkillConfig{"himalaya": {
+		Enabled: true,
+		Settings: map[string]any{
+			"binary":           "/opt/himalaya",
+			"allowed_commands": []any{"account"},
+			"extra":            "keep",
+		},
+	}}
+	m = openHimalayaSettings(t, m)
+
+	// Saved values are pre-filled.
+	assert.Equal(t, "account", m.fields[0].input.Value())
+	assert.Equal(t, "/opt/himalaya", m.fields[1].input.Value())
+
+	// Extend the list; j, k, and space are typed, not used as keys.
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, skillMgrRunes(", folder,,"))
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}})
+	m, _ = skillMgrKey(t, m, skillMgrRunes("j"))
+	m, _ = skillMgrKey(t, m, skillMgrRunes("k ,"))
+	assert.Equal(t, 1, m.editCursor)
+	assert.Equal(t, "account, folder,, jk ,", m.fields[0].input.Value())
+
+	// Enter on a field moves to the next one; replace the binary.
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.Equal(t, 2, m.editCursor)
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
+	m, _ = skillMgrKey(t, m, skillMgrRunes("  /usr/bin/himalaya "))
+
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.Nil(t, cmd)
+	assert.Equal(t, "Saved himalaya.", m.message)
+	assert.Empty(t, m.err)
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	got := loaded.Skills["himalaya"]
+	assert.True(t, got.Enabled)
+	assert.Equal(t, map[string]any{
+		"allowed_commands": []any{"account", "folder", "jk"},
+		"binary":           "/usr/bin/himalaya",
+		"extra":            "keep",
+	}, got.Settings)
+
+	// Reopening shows the saved values the way the web tab does.
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	m.cfg = loaded
+	m = openHimalayaSettings(t, m)
+	assert.Equal(t, "account, folder, jk", m.fields[0].input.Value())
+	assert.Equal(t, "/usr/bin/himalaya", m.fields[1].input.Value())
+}
+
+func TestSkillMgrSettingsClearKeys(t *testing.T) {
+	m, cfgPath := newSkillMgrTestModel(t, nil)
+	m.cfg.Skills = map[string]config.SkillConfig{"himalaya": {
+		Settings: map[string]any{"binary": "/opt/himalaya", "allowed_commands": []any{"account"}, "extra": "keep"},
+	}}
+	m = openHimalayaSettings(t, m)
+
+	// Clearing the binary removes only that key.
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.False(t, loaded.Skills["himalaya"].Enabled)
+	assert.Equal(t, map[string]any{"allowed_commands": []any{"account"}, "extra": "keep"}, loaded.Skills["himalaya"].Settings)
+
+	// A list of only separators counts as empty. With the other key gone
+	// too, settings is omitted entirely.
+	delete(m.cfg.Skills["himalaya"].Settings, "extra")
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
+	m, _ = skillMgrKey(t, m, skillMgrRunes(" , ,"))
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.Nil(t, m.cfg.Skills["himalaya"].Settings)
+	raw, err := os.ReadFile(cfgPath)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "settings")
+	assert.NotContains(t, string(raw), "allowed_commands")
+}
+
+func TestSkillMgrSettingsToggleKeepsSettingsAndPendingEdits(t *testing.T) {
+	m, cfgPath := newSkillMgrTestModel(t, nil)
+	m.cfg.Skills = map[string]config.SkillConfig{"himalaya": {Settings: map[string]any{"binary": "/opt/himalaya"}}}
+	m = openHimalayaSettings(t, m)
+
+	// Type an edit, then toggle Enabled: only enabled is saved.
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, skillMgrRunes("account"))
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeySpace})
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.True(t, loaded.Skills["himalaya"].Enabled)
+	assert.Equal(t, map[string]any{"binary": "/opt/himalaya"}, loaded.Skills["himalaya"].Settings)
+	assert.Equal(t, "account", m.fields[0].input.Value())
+}
+
+func TestSkillMgrSettingsBackDiscardsEdits(t *testing.T) {
+	m, cfgPath := newSkillMgrTestModel(t, nil)
+	m.cfg.Skills = map[string]config.SkillConfig{"himalaya": {Enabled: true, Settings: map[string]any{"binary": "/opt/himalaya"}}}
+	m = openHimalayaSettings(t, m)
+	before := m
+
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
+	m, _ = skillMgrKey(t, m, skillMgrRunes("other"))
+	// Edits copy the fields, so the earlier model is untouched.
+	assert.Equal(t, "/opt/himalaya", before.fields[1].input.Value())
+
+	m, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	assert.Nil(t, cmd)
+	assert.Equal(t, skillModeList, m.mode)
+	assert.Nil(t, m.fields)
+	assert.Equal(t, map[string]any{"binary": "/opt/himalaya"}, m.cfg.Skills["himalaya"].Settings)
+	assert.NoFileExists(t, cfgPath)
+
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.Equal(t, "/opt/himalaya", m.fields[1].input.Value())
+}
+
+func TestSkillMgrSkillWithoutSchemaHasNoEditor(t *testing.T) {
+	m, _ := newSkillMgrTestModel(t, map[string]string{"alpha": "Body\n"})
+	m.refreshInstalled()
+	m.cursor = skillMgrIndex(t, m, "alpha")
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.Empty(t, m.fields)
+	assert.Equal(t, 1, m.saveRow())
+	view := m.View()
+	assert.Contains(t, view, "Enter toggle/save · Tab/↑/↓ navigate · Esc back")
+	assert.NotContains(t, view, "type to edit settings")
+
+	// applySettings has nothing to write.
+	m.applySettings()
+	assert.Nil(t, m.cfg.Skills["alpha"].Settings)
+}
+
+func TestNewSkillSettingFields(t *testing.T) {
+	schema := map[string]any{"properties": map[string]any{
+		"z_key":   map[string]any{"type": "string"},
+		"a_list":  map[string]any{"type": "array", "title": "List"},
+		"ignored": "not a schema",
+	}}
+	fields := newSkillSettingFields(schema, map[string]any{
+		"z_key":  42,
+		"a_list": []string{"x", "y"},
+	})
+	require.Len(t, fields, 2)
+	assert.Equal(t, "List", fields[0].label)
+	assert.Equal(t, "x, y", fields[0].input.Value())
+	// Without a title the key is the label, and values of other types are
+	// shown empty.
+	assert.Equal(t, "z key", fields[1].label)
+	assert.Empty(t, fields[1].input.Value())
+
+	assert.Empty(t, newSkillSettingFields(nil, nil))
+	assert.Equal(t, "a", skillSettingText([]any{"a", 1}, true))
+	assert.Empty(t, skillSettingText("a", true))
+}
