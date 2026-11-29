@@ -26,10 +26,6 @@ var (
 	// an open pull request whose mergeability GitHub is still computing or
 	// whose head has no checks yet, as just after a push (#1742).
 	unsettledCacheTTL = 3 * time.Second
-	// mergeableRetryDelay is how long a read waits before reading an open
-	// pull request again when GitHub answered UNKNOWN mergeability, which
-	// the first query only starts computing.
-	mergeableRetryDelay = 2 * time.Second
 	// checksRegisterGrace is how long project_pr_checks with wait waits for
 	// a pull request's head to get its first check, since CI registers its
 	// checks some seconds after a push.
@@ -259,27 +255,8 @@ func (m *Manager) readThread(ctx context.Context, repo string, number int) (thre
 	if err != nil {
 		return thread{}, err
 	}
-	if t.mergeableUnknown() && sleepCtx(ctx, mergeableRetryDelay) {
-		// GitHub computes mergeability once asked, so a second read shortly
-		// after usually has it.
-		if next, err := m.fetchThread(ctx, repo, number); err == nil {
-			t = next
-		}
-	}
 	e.thread, e.at = t, time.Now()
 	return t, nil
-}
-
-// sleepCtx waits d and reports false when ctx ended first.
-func sleepCtx(ctx context.Context, d time.Duration) bool {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
 }
 
 // threadQuery reads an issue or pull request, its latest comments and

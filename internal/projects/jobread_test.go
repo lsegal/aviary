@@ -228,12 +228,13 @@ func unknownMergeable(pr map[string]any) map[string]any {
 	return pr
 }
 
-// GitHub answers UNKNOWN mergeability until the first query has it computed,
-// so a read asks once more shortly after rather than reporting UNKNOWN (#1742).
-func TestThreadReadRereadsUnknownMergeability(t *testing.T) {
-	delay := mergeableRetryDelay
-	mergeableRetryDelay = time.Millisecond
-	t.Cleanup(func() { mergeableRetryDelay = delay })
+// UNKNOWN mergeability, which GitHub answers while it computes it, is
+// passed on as UNKNOWN and not cached as final: the next read after
+// unsettledCacheTTL asks again, with no extra query in between (#1742).
+func TestUnknownMergeabilityIsReadAgainSoon(t *testing.T) {
+	unsettled := unsettledCacheTTL
+	unsettledCacheTTL = 20 * time.Millisecond
+	t.Cleanup(func() { unsettledCacheTTL = unsettled })
 	fake := &threadGH{replies: []map[string]any{
 		unknownMergeable(pullRequest("abc", nil, checkRun("QUEUED", ""))),
 		pullRequest("abc", nil, checkRun("QUEUED", "")),
@@ -242,23 +243,15 @@ func TestThreadReadRereadsUnknownMergeability(t *testing.T) {
 
 	view, err := m.ThreadRead(context.Background(), "o/r", 7, "", true)
 	require.NoError(t, err)
+	assert.Equal(t, "UNKNOWN", view["mergeable"])
+	assert.Equal(t, 1, fake.count(), "one query per read")
+
+	time.Sleep(30 * time.Millisecond)
+	view, err = m.ThreadRead(context.Background(), "o/r", 7, "", true)
+	require.NoError(t, err)
 	assert.Equal(t, "MERGEABLE", view["mergeable"])
 	assert.Equal(t, "CLEAN", view["merge_state"])
 	assert.Equal(t, 2, fake.count())
-}
-
-// UNKNOWN mergeability that GitHub keeps reporting is passed on as UNKNOWN.
-func TestThreadReadReportsUnknownWhenGitHubDoes(t *testing.T) {
-	delay := mergeableRetryDelay
-	mergeableRetryDelay = time.Millisecond
-	t.Cleanup(func() { mergeableRetryDelay = delay })
-	fake := &threadGH{replies: []map[string]any{unknownMergeable(pullRequest("abc", nil, checkRun("QUEUED", "")))}}
-	m := threadTestManager(t, fake)
-
-	view, err := m.ThreadRead(context.Background(), "o/r", 7, "", true)
-	require.NoError(t, err)
-	assert.Equal(t, "UNKNOWN", view["mergeable"])
-	assert.Equal(t, 2, fake.count(), "one re-read, not a loop")
 }
 
 // A read taken just after a push, with no checks or unknown mergeability, is
