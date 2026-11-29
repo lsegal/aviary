@@ -20,6 +20,29 @@ type simpleFormField struct {
 	isBool bool
 	value  bool
 	path   string // dot-path used for save/load
+	// choices, when set, makes the field a fixed list cycled with
+	// Space/←/→; choice indexes the selected value. An empty value renders
+	// as "default".
+	choices []string
+	choice  int
+}
+
+// isText reports whether the field takes typed text.
+func (f simpleFormField) isText() bool { return !f.isBool && len(f.choices) == 0 }
+
+// selected returns a choice field's selected value.
+func (f simpleFormField) selected() string {
+	if f.choice < 0 || f.choice >= len(f.choices) {
+		return ""
+	}
+	return f.choices[f.choice]
+}
+
+// cycle moves a choice field's selection by delta, wrapping around.
+func (f *simpleFormField) cycle(delta int) {
+	if n := len(f.choices); n > 0 {
+		f.choice = ((f.choice+delta)%n + n) % n
+	}
 }
 
 // sectionFormModel is a generic TUI form driven by config.SectionFields.
@@ -102,6 +125,10 @@ func renderSimpleFields(fields []simpleFormField, cursor int) string {
 		}
 		if f.isBool {
 			b.WriteString(prefix + label + "  " + simpleBoolValue(f.value) + desc + "\n")
+			continue
+		}
+		if len(f.choices) > 0 {
+			b.WriteString(prefix + label + "  " + tuiLabelStyle.Render("‹ "+fallback(f.selected(), "default")+" ›") + desc + "\n")
 			continue
 		}
 		b.WriteString(prefix + label + desc + "\n    " + f.input.View() + "\n")
