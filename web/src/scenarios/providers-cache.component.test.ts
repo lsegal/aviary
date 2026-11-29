@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { type Locator, page } from "vitest/browser";
 import { goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
-import { mockMCP, type ToolFixtures } from "../component-test/server";
+import { CLIS, setupProviders } from "./providers.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/SettingsView.vue"));
@@ -11,102 +11,11 @@ declarePages(() => import("../views/SettingsView.vue"));
 // from localStorage once, when the module loads, so the cached list must be
 // in place before any test of the page loads it.
 
-const CLI_DEFINITIONS = { acme: { binary: "acme-cli" } };
-
-const CLIS = {
-	clis: [
-		{
-			name: "acme",
-			installed: false,
-			binary: "acme-cli",
-			auth: "unknown",
-			status: "missing",
-		},
-		{
-			name: "codex",
-			installed: true,
-			binary: "codex",
-			path: "/usr/local/bin/codex",
-			version: "codex-cli 0.130.0",
-			auth: "signed in",
-			quota: "72% of weekly quota left",
-			tracksQuota: true,
-			models: ["codex/gpt-5.5", "codex/gpt-5.5-mini"],
-			defaultModel: "gpt-5.5",
-			skillsNote:
-				"gh-fix stale for this aviary dev build; update them under System > Skills",
-			status: "ok",
-		},
-		{
-			name: "gemini",
-			installed: true,
-			binary: "gemini",
-			path: "/opt/homebrew/bin/gemini",
-			version: "0.40.1",
-			auth: "signed out",
-			status: "warn",
-			statusNote: "signed out",
-		},
-		{
-			name: "agy",
-			installed: true,
-			binary: "agy",
-			path: "/usr/local/bin/agy",
-			version: "1.0.0",
-			auth: "unknown",
-			status: "unknown",
-			statusNote: "sign-in state unknown",
-		},
-		{
-			name: "muse",
-			installed: false,
-			binary: "muse",
-			auth: "unknown",
-			modelNote: "any model the CLI accepts",
-			status: "missing",
-		},
-	],
-};
-
-function setup(
-	onSave?: (config: Record<string, unknown>) => void,
-	extra: ToolFixtures = {},
-) {
-	const calls: string[] = [];
-	mockMCP({
-		config_get: {
-			server: { tls: { cert: "", key: "" } },
-			agents: [],
-			models: {
-				providers: { anthropic: { auth: "auth:anthropic:default" } },
-				defaults: { model: "", fallbacks: [] },
-				cli_definitions: CLI_DEFINITIONS,
-			},
-			browser: { binary: "", reuse_tabs: true },
-			scheduler: { concurrency: "" },
-			skills: {},
-		},
-		config_save: (args?: { config?: unknown }) => {
-			onSave?.(JSON.parse(String(args?.config ?? "{}")));
-			return {};
-		},
-		auth_list: ["anthropic:default"],
-		skills_list: [],
-		tool_list: [],
-		provider_cli_list: () => {
-			calls.push("provider_cli_list");
-			return CLIS;
-		},
-		...extra,
-	});
-	return calls;
-}
-
 const dot = (row: Locator) => row.locator('[data-field="status-dot"]');
 const count = (loc: Locator) => loc.elements().length;
 
 test("one providers list holds the API providers and every CLI provider with its doctor status", async () => {
-	const calls = setup();
+	const calls = setupProviders();
 	// With a cached CLI list, the General tab reuses it instead of probing.
 	localStorage.setItem("aviary.providers.clis", JSON.stringify(CLIS.clis));
 	await renderApp("/system/settings");

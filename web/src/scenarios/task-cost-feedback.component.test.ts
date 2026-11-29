@@ -1,9 +1,15 @@
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
-import { mockMCP } from "../component-test/server";
-import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
+import {
+	type Analysis,
+	closeAddTaskAfterEach,
+	DETERMINISTIC,
+	mockAnalyzer,
+	openAddTask,
+	sleep,
+} from "./task-cost-feedback.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/SettingsView.vue"));
@@ -17,20 +23,7 @@ declarePages(() => import("../views/SettingsView.vue"));
 // cached-analysis scenario, which needs a real page reload to drop that
 // cache, stays in web/e2e/task-cost-feedback.spec.ts.
 
-// The Add task dialog's open state is module state, which outlives a test's
-// app; close it after each test, as a new page would start with it closed.
-afterEach(() => {
-	useAgentItemDialogs().close();
-});
-
-type Analysis = Record<string, unknown>;
-
-const DETERMINISTIC: Analysis = {
-	verdict: "deterministic",
-	will_precompile: true,
-	reason: "fixed URL check",
-	estimate: { available: true, min_tokens: 0, max_tokens: 0 },
-};
+closeAddTaskAfterEach();
 
 const PARTIAL: Analysis = {
 	verdict: "partial",
@@ -64,77 +57,6 @@ const UNAVAILABLE: Analysis = {
 		max_tokens: 0,
 	},
 };
-
-interface Task {
-	name: string;
-	type?: string;
-	prompt?: string;
-	[key: string]: unknown;
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/**
- * Mocks one agent with `tasks` and an analyzer answering through `analyze`,
- * recording every task_analyze call that analyzes. Cache lookups
- * (cached_only) are a miss.
- */
-function mockAnalyzer(
-	analyze: (args: Record<string, unknown>) => Analysis | Promise<Analysis>,
-	tasks: Task[] = [],
-) {
-	const config = {
-		agents: [{ name: "assistant", model: "x/y", tasks }],
-	};
-	const calls: Record<string, unknown>[] = [];
-	mockMCP({
-		agent_list: [
-			{ id: "assistant", name: "assistant", model: "x/y", state: "idle" },
-		],
-		config_get: () => config,
-		config_save: () => "ok",
-		config_validate: [],
-		config_task_convert_to_script: () => "task_compile_1",
-		task_preview: (args?: Record<string, unknown>) => taskPreview(args ?? {}),
-		task_analyze: (args?: Record<string, unknown>) => {
-			if (args?.cached_only) return { miss: true };
-			calls.push(args ?? {});
-			return analyze(args ?? {});
-		},
-		job_list: [],
-		session_list: [],
-		auth_list: [],
-		tool_list: [],
-		agent_file_list: [],
-	});
-	return calls;
-}
-
-/**
- * task_preview's answer for args, with runs_per_30_days as the server gives
- * it: hourly interval and cron triggers fire 720 times, daily ones 30 times,
- * and one-time triggers have no rate.
- */
-function taskPreview(args: Record<string, unknown>) {
-	const out = { description: "preview", next: [] as string[] };
-	if (args.every === "1h" || args.schedule === "0 * * * *")
-		return { ...out, runs_per_30_days: 720 };
-	if (args.trigger === "daily" && args.at)
-		return { ...out, runs_per_30_days: 30 };
-	return out;
-}
-
-async function openAddTask(): Promise<Locator> {
-	await renderApp("/agents/assistant/tasks");
-	const row = page
-		.getByTestId("sidebar-sole-agent")
-		.getByTestId("sidebar-row-tasks");
-	await row.hover();
-	await row.getByRole("button", { name: "Add task" }).click();
-	const dialog = page.getByRole("dialog", { name: "Add task" });
-	await expect.element(dialog).toBeVisible();
-	return dialog;
-}
 
 function taskType(): Locator {
 	return page
