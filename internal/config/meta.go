@@ -18,14 +18,24 @@ type FieldMeta struct {
 	Placeholder string // x-placeholder — input hint / example value
 	Description string // description — shown as help text
 	Default     string // schema default rendered as a string for form hydration
-	Type        string // "string" | "int" | "bool"
+	Type        string // "string" | "int" | "bool" | "list" | "choice"
 	Section     string // top-level config key: "server", "browser", etc.
 	Order       int    // x-order within section; lower = first
+	// Choices lists the values a "choice" field accepts, in display order.
+	// When the schema gives x-empty-label, the first choice is the empty
+	// value, which leaves the field unset.
+	Choices []Choice
+}
+
+// Choice is one selectable value of a "choice" field.
+type Choice struct {
+	Value string // stored value; "" leaves the field unset
+	Label string // display text, from x-enum-labels or x-empty-label
 }
 
 // SectionFields returns the ordered FieldMeta slice for a config section.
 // Use one of the top-level keys ("server", "browser", "scheduler", "search",
-// "models") to get section-specific fields, or "general" to get all fields
+// "models", "approval") to get section-specific fields, or "general" to get all fields
 // from every section in a stable section+order sequence.
 func SectionFields(section string) []FieldMeta {
 	ensureMeta()
@@ -59,6 +69,8 @@ func sectionOrder(section string) int {
 		return 3
 	case "models":
 		return 4
+	case "approval":
+		return 5
 	}
 	return 99
 }
@@ -71,11 +83,46 @@ func GetField(cfg *Config, path string) string {
 }
 
 // SetField writes a dot-path field in cfg from the string value.
-// Pointer fields are auto-initialized when non-empty values are set.
-// Returns an error when the type conversion fails.
+// Pointer fields are auto-initialized when non-empty values are set, and
+// list fields take a comma-separated value.
+// Returns an error when the type conversion fails or a choice field gets a
+// value it does not offer.
 func SetField(cfg *Config, path, value string) error {
+	value = strings.TrimSpace(value)
+	if err := checkChoice(path, value); err != nil {
+		return err
+	}
 	v := reflect.ValueOf(cfg).Elem()
-	return setReflectField(v, strings.Split(path, "."), 0, strings.TrimSpace(value))
+	return setReflectField(v, strings.Split(path, "."), 0, value)
+}
+
+// checkChoice rejects a value a schema choice field does not offer.
+func checkChoice(path, value string) error {
+	f, ok := fieldByPath(path)
+	if !ok || len(f.Choices) == 0 || value == "" {
+		return nil
+	}
+	values := make([]string, 0, len(f.Choices))
+	for _, c := range f.Choices {
+		if c.Value == value {
+			return nil
+		}
+		if c.Value != "" {
+			values = append(values, c.Value)
+		}
+	}
+	return fmt.Errorf("expected one of %s, got %q", strings.Join(values, ", "), value)
+}
+
+func fieldByPath(path string) (FieldMeta, bool) {
+	ensureMeta()
+	section, _, _ := strings.Cut(path, ".")
+	for _, f := range cachedSectionFields[section] {
+		if f.Path == path {
+			return f, true
+		}
+	}
+	return FieldMeta{}, false
 }
 
 // ── reflection helpers ────────────────────────────────────────────────────────
@@ -118,6 +165,15 @@ func reflectToString(v reflect.Value) string {
 		return strconv.FormatInt(v.Int(), 10)
 	case reflect.Bool:
 		return strconv.FormatBool(v.Bool())
+	case reflect.Slice:
+		if v.Type().Elem().Kind() != reflect.String {
+			return ""
+		}
+		items := make([]string, v.Len())
+		for i := range items {
+			items[i] = v.Index(i).String()
+		}
+		return strings.Join(items, ", ")
 	case reflect.Pointer:
 		if v.IsNil() {
 			return ""
@@ -178,6 +234,26 @@ func setReflectValue(v reflect.Value, value string) error {
 		default:
 			return fmt.Errorf("expected boolean, got %q", value)
 		}
+	case reflect.Slice:
+		if v.Type().Elem().Kind() != reflect.String {
+			return fmt.Errorf("unsupported field kind %s", v.Kind())
+		}
+		// List fields such as models.defaults.fallbacks: comma-separated,
+		// blank items dropped, and an empty value clears the list.
+		var items []string
+		for item := range strings.SplitSeq(value, ",") {
+			if item = strings.TrimSpace(item); item != "" {
+				items = append(items, item)
+			}
+		}
+		list := reflect.MakeSlice(v.Type(), len(items), len(items))
+		for i, item := range items {
+			list.Index(i).SetString(item)
+		}
+		if len(items) == 0 {
+			list = reflect.Zero(v.Type())
+		}
+		v.Set(list)
 	case reflect.Pointer:
 		// Optional fields such as server.auto_update (*bool): an empty value
 		// leaves the field unset so its default applies.
@@ -229,6 +305,10 @@ type schemaNode struct {
 	XLabel       string                 `json:"x-label"`
 	XPlaceholder string                 `json:"x-placeholder"`
 	XOrder       int                    `json:"x-order"`
+	Items        *schemaNode            `json:"items"`
+	Enum         []string               `json:"enum"`
+	XEnumLabels  []string               `json:"x-enum-labels"`
+	XEmptyLabel  string                 `json:"x-empty-label"`
 }
 
 func parseSchemaFields(data []byte) map[string][]FieldMeta {
@@ -236,7 +316,7 @@ func parseSchemaFields(data []byte) map[string][]FieldMeta {
 	if err := json.Unmarshal(data, &root); err != nil {
 		return nil
 	}
-	sections := []string{"server", "browser", "scheduler", "search", "models"}
+	sections := []string{"server", "browser", "scheduler", "search", "models", "approval"}
 	result := make(map[string][]FieldMeta, len(sections))
 	for _, section := range sections {
 		node := root.Properties[section]
@@ -268,6 +348,7 @@ func extractFields(node *schemaNode, path, section string) []FieldMeta {
 				Type:        ft,
 				Section:     section,
 				Order:       node.XOrder,
+				Choices:     schemaChoices(node),
 			}}
 		}
 	}
@@ -290,7 +371,14 @@ func schemaType(node *schemaNode) string {
 	case string:
 		switch t {
 		case "string":
+			if len(node.Enum) > 0 {
+				return "choice"
+			}
 			return "string"
+		case "array":
+			if node.Items != nil && node.Items.Type == "string" {
+				return "list"
+			}
 		case "integer":
 			return "int"
 		case "boolean":
@@ -302,6 +390,26 @@ func schemaType(node *schemaNode) string {
 		return "string"
 	}
 	return ""
+}
+
+// schemaChoices lists an enum field's choices, labelled by x-enum-labels and
+// led by the empty choice when the schema gives x-empty-label.
+func schemaChoices(node *schemaNode) []Choice {
+	if len(node.Enum) == 0 {
+		return nil
+	}
+	var choices []Choice
+	if node.XEmptyLabel != "" {
+		choices = append(choices, Choice{Label: node.XEmptyLabel})
+	}
+	for i, value := range node.Enum {
+		label := value
+		if i < len(node.XEnumLabels) {
+			label = node.XEnumLabels[i]
+		}
+		choices = append(choices, Choice{Value: value, Label: label})
+	}
+	return choices
 }
 
 func schemaDefault(v any) string {
