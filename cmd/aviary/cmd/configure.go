@@ -52,7 +52,7 @@ var configureBrowserCmd = &cobra.Command{
 
 var configureSchedulerCmd = &cobra.Command{
 	Use:   "scheduler",
-	Short: "Configure task concurrency",
+	Short: "Configure task concurrency and precompute tasks",
 	RunE:  runConfigureScheduler,
 }
 

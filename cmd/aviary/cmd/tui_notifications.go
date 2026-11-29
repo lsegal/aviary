@@ -79,7 +79,7 @@ func capitalizeFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func choiceIndex(choices []notificationChoice, value string) int {
+func notificationChoiceIndex(choices []notificationChoice, value string) int {
 	for i, c := range choices {
 		if c.value == value {
 			return i
@@ -97,7 +97,7 @@ func boolField(heading, label string, value bool, set func(*store.NotificationPr
 }
 
 func choiceField(label string, choices []notificationChoice, value string, set func(*store.NotificationPreferences, string)) notificationField {
-	return notificationField{label: label, kind: notificationFieldChoice, choices: choices, choice: choiceIndex(choices, value),
+	return notificationField{label: label, kind: notificationFieldChoice, choices: choices, choice: notificationChoiceIndex(choices, value),
 		apply: func(p *store.NotificationPreferences, f notificationField) error {
 			set(p, f.choices[f.choice].value)
 			return nil

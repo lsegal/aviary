@@ -14,35 +14,34 @@ type errMsg string
 
 // simpleFormField holds display state for one form field.
 type simpleFormField struct {
-	label  string
-	desc   string
-	input  textinput.Model
-	isBool bool
-	value  bool
-	path   string // dot-path used for save/load
-	// choices, when set, makes the field a fixed list cycled with
-	// Space/←/→; choice indexes the selected value. An empty value renders
-	// as "default".
-	choices []string
-	choice  int
+	label   string
+	desc    string
+	input   textinput.Model
+	isBool  bool
+	value   bool
+	choices []config.Choice // non-empty for a choice field
+	choice  int             // index of the selected choice
+	path    string          // dot-path used for save/load
 }
 
-// isText reports whether the field takes typed text.
-func (f simpleFormField) isText() bool { return !f.isBool && len(f.choices) == 0 }
+// isInput reports whether the field is edited as text.
+func (f simpleFormField) isInput() bool { return !f.isBool && len(f.choices) == 0 }
 
-// selected returns a choice field's selected value.
-func (f simpleFormField) selected() string {
-	if f.choice < 0 || f.choice >= len(f.choices) {
-		return ""
-	}
-	return f.choices[f.choice]
+// cycleChoice moves a choice field's selection by delta, wrapping around.
+func (f *simpleFormField) cycleChoice(delta int) {
+	n := len(f.choices)
+	f.choice = ((f.choice+delta)%n + n) % n
 }
 
-// cycle moves a choice field's selection by delta, wrapping around.
-func (f *simpleFormField) cycle(delta int) {
-	if n := len(f.choices); n > 0 {
-		f.choice = ((f.choice+delta)%n + n) % n
+// choiceIndex finds value among choices, appending it when a config file
+// holds a value the schema does not offer so saving keeps it unchanged.
+func choiceIndex(choices []config.Choice, value string) ([]config.Choice, int) {
+	for i, c := range choices {
+		if c.Value == value {
+			return choices, i
+		}
 	}
+	return append(choices, config.Choice{Value: value, Label: value}), len(choices)
 }
 
 // sectionFormModel is a generic TUI form driven by config.SectionFields.
@@ -64,20 +63,25 @@ func newSectionFormModel(title, section string, cfg *config.Config, cfgPath stri
 	fields := make([]simpleFormField, 0, len(metas))
 	for _, m := range metas {
 		current := config.GetField(cfg, m.Path)
-		if current == "" && m.Default != "" {
+		// A choice field with an empty choice shows the unset value as that
+		// choice rather than as the schema default.
+		emptyChoice := len(m.Choices) > 0 && m.Choices[0].Value == ""
+		if current == "" && m.Default != "" && !emptyChoice {
 			current = m.Default
 		}
 		f := simpleFormField{label: m.Label, desc: m.Description, path: m.Path}
-		switch m.Type {
-		case "bool":
+		switch {
+		case m.Type == "bool":
 			f.isBool = true
 			f.value = current == "true"
+		case len(m.Choices) > 0:
+			f.choices, f.choice = choiceIndex(m.Choices, current)
 		default:
 			f.input = newInput(m.Placeholder, current)
 		}
 		fields = append(fields, f)
 	}
-	if len(fields) > 0 && !fields[0].isBool {
+	if len(fields) > 0 && fields[0].isInput() {
 		fields[0].input.Focus()
 	}
 	return sectionFormModel{
@@ -128,7 +132,7 @@ func renderSimpleFields(fields []simpleFormField, cursor int) string {
 			continue
 		}
 		if len(f.choices) > 0 {
-			b.WriteString(prefix + label + "  " + tuiLabelStyle.Render("‹ "+fallback(f.selected(), "default")+" ›") + desc + "\n")
+			b.WriteString(prefix + label + desc + "\n    ‹ " + f.choices[f.choice].Label + " ›\n")
 			continue
 		}
 		b.WriteString(prefix + label + desc + "\n    " + f.input.View() + "\n")
@@ -151,7 +155,7 @@ func (m sectionFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		for i := range m.fields {
-			if !m.fields[i].isBool {
+			if m.fields[i].isInput() {
 				m.fields[i].input.Width = clampInputWidth(m.width)
 			}
 		}
@@ -165,7 +169,7 @@ func (m sectionFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m.updateKey(msg)
 	}
-	if m.cursor < len(m.fields) && !m.fields[m.cursor].isBool {
+	if m.cursor < len(m.fields) && m.fields[m.cursor].isInput() {
 		var cmd tea.Cmd
 		m.fields[m.cursor].input, cmd = m.fields[m.cursor].input.Update(msg)
 		return m, cmd
@@ -185,18 +189,26 @@ func (m sectionFormModel) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.cursor < len(m.fields)-1 {
 			m.moveFieldCursor(1)
 		}
-	case " ":
-		if m.fields[m.cursor].isBool {
-			m.fields[m.cursor].value = !m.fields[m.cursor].value
+	case " ", "right", "l":
+		f := &m.fields[m.cursor]
+		switch {
+		case f.isBool && msg.String() == " ":
+			f.value = !f.value
+		case len(f.choices) > 0:
+			f.cycleChoice(1)
+		}
+	case "left", "h":
+		if f := &m.fields[m.cursor]; len(f.choices) > 0 {
+			f.cycleChoice(-1)
 		}
 	case "enter":
-		if !m.fields[m.cursor].isBool && m.cursor == len(m.fields)-1 {
+		if m.fields[m.cursor].isInput() && m.cursor == len(m.fields)-1 {
 			return m, m.saveCmd()
 		}
 	case "ctrl+s":
 		return m, m.saveCmd()
 	}
-	if m.cursor < len(m.fields) && !m.fields[m.cursor].isBool {
+	if m.cursor < len(m.fields) && m.fields[m.cursor].isInput() {
 		var cmd tea.Cmd
 		m.fields[m.cursor].input, cmd = m.fields[m.cursor].input.Update(msg)
 		return m, cmd
@@ -206,11 +218,11 @@ func (m sectionFormModel) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // moveFieldCursor moves the cursor by delta, moving the input focus with it.
 func (m *sectionFormModel) moveFieldCursor(delta int) {
-	if !m.fields[m.cursor].isBool {
+	if m.fields[m.cursor].isInput() {
 		m.fields[m.cursor].input.Blur()
 	}
 	m.cursor += delta
-	if !m.fields[m.cursor].isBool {
+	if m.fields[m.cursor].isInput() {
 		m.fields[m.cursor].input.Focus()
 	}
 }
@@ -223,12 +235,15 @@ func (m sectionFormModel) saveCmd() tea.Cmd {
 	vals := make([]kv, len(m.fields))
 	for i, f := range m.fields {
 		v := f.input.Value()
-		if f.isBool {
+		switch {
+		case f.isBool:
 			if f.value {
 				v = "true"
 			} else {
 				v = "false"
 			}
+		case len(f.choices) > 0:
+			v = f.choices[f.choice].Value
 		}
 		vals[i] = kv{f.path, v}
 	}
@@ -261,7 +276,7 @@ func (m sectionFormModel) View() string {
 	if m.err != "" {
 		b.WriteString("\n" + tuiErrorStyle.Render(m.err))
 	}
-	b.WriteString("\n\n" + tuiHelpStyle.Render("Tab/↑/↓ navigate · Space toggle · Ctrl+S save · Esc/q quit"))
+	b.WriteString("\n\n" + tuiHelpStyle.Render("Tab/↑/↓ navigate · Space toggle · ←/→ choose · Ctrl+S save · Esc/q quit"))
 	return b.String()
 }
 

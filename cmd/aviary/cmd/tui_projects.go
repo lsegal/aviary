@@ -37,9 +37,21 @@ const (
 )
 
 var (
-	projectsDeliveryChoices = []string{config.DefaultProjectsDelivery, "poll", "webhook"}
-	projectsModeChoices     = []string{config.ProjectModeWatch, config.ProjectModeManual}
-	projectsApprovalChoices = []string{"", string(clidefs.ApprovalReadOnly), string(clidefs.ApprovalAuto), string(clidefs.ApprovalFull)}
+	projectsDeliveryChoices = []config.Choice{
+		{Value: config.DefaultProjectsDelivery, Label: "browser (Aviary's browser, signed in as you)"},
+		{Value: "poll", Label: "poll (gh)"},
+		{Value: "webhook", Label: "webhook (ngrok tunnel)"},
+	}
+	projectsModeChoices = []config.Choice{
+		{Value: config.ProjectModeWatch, Label: "watch"},
+		{Value: config.ProjectModeManual, Label: "manual"},
+	}
+	projectsApprovalChoices = []config.Choice{
+		{Value: "", Label: "same as the general approval mode"},
+		{Value: string(clidefs.ApprovalReadOnly), Label: string(clidefs.ApprovalReadOnly)},
+		{Value: string(clidefs.ApprovalAuto), Label: string(clidefs.ApprovalAuto)},
+		{Value: string(clidefs.ApprovalFull), Label: string(clidefs.ApprovalFull)},
+	}
 )
 
 // projectsFormModel edits the shared top-level projects: section, the Code
@@ -67,8 +79,9 @@ func newProjectsFormModel(cfg *config.Config, cfgPath string) projectsFormModel 
 	toggle := func(key, label, desc string, on bool) simpleFormField {
 		return simpleFormField{path: key, label: label, desc: desc, isBool: true, value: on}
 	}
-	choice := func(key, label, desc string, choices []string, value string) simpleFormField {
-		return simpleFormField{path: key, label: label, desc: desc, choices: choices, choice: max(0, slices.Index(choices, value))}
+	choice := func(key, label, desc string, choices []config.Choice, value string) simpleFormField {
+		index := max(0, slices.IndexFunc(choices, func(c config.Choice) bool { return c.Value == value }))
+		return simpleFormField{path: key, label: label, desc: desc, choices: choices, choice: index}
 	}
 	fields := []simpleFormField{
 		text(projKeyConcurrency, "Concurrency", "Jobs that run at once across every project", strconv.Itoa(config.DefaultProjectsConcurrency), intString(p.Concurrency)),
@@ -80,7 +93,7 @@ func newProjectsFormModel(cfg *config.Config, cfgPath string) projectsFormModel 
 		toggle(projKeyBrowserVisible, "Browser visible", "Browser delivery only: show the browser, for debugging", p.BrowserVisible),
 		toggle(projKeyMerge, "Merge PRs", "Merge pull requests when CI passes", !p.NoMerge),
 		toggle(projKeyChangelog, "Changelog", "Add a changelog entry to each pull request", !p.NoChangelog),
-		choice(projKeyApprovalMode, "Approval mode", "Default follows the general approval mode", projectsApprovalChoices, approval),
+		choice(projKeyApprovalMode, "Approval mode", "Approval-mode override for the CLI runs Code Loop launches", projectsApprovalChoices, approval),
 		text(projKeyModel, "Job model", "CLI provider model jobs run on in place of the owning agent's", "Each project's agent's model", p.Model),
 		text(projKeyFallbacks, "Job fallbacks", "Comma-separated; applies only with a job model", "model-a, model-b", strings.Join(p.Fallbacks, ", ")),
 		text(projKeyFilter, "Issue filter", "GitHub issue search filter", config.DefaultProjectsFilter, config.JoinFilter(p.Filter)),
@@ -120,7 +133,7 @@ func (m projectsFormModel) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	field := &m.fields[m.cursor]
 	key := msg.String()
 	// Letters navigate and quit only outside text fields, where they type.
-	if !field.isText() {
+	if !field.isInput() {
 		switch key {
 		case "q":
 			key = "esc"
@@ -153,17 +166,17 @@ func (m projectsFormModel) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		field.value = !field.value
 		return m, nil
 	case len(field.choices) > 0 && (key == " " || key == "right" || key == "l"):
-		field.cycle(1)
+		field.cycleChoice(1)
 		return m, nil
 	case len(field.choices) > 0 && (key == "left" || key == "h"):
-		field.cycle(-1)
+		field.cycleChoice(-1)
 		return m, nil
 	}
 	return m.updateInput(msg)
 }
 
 func (m projectsFormModel) updateInput(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if !m.fields[m.cursor].isText() {
+	if !m.fields[m.cursor].isInput() {
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -180,7 +193,7 @@ func (m *projectsFormModel) moveCursor(delta int) {
 	}
 	m.fields[m.cursor].input.Blur()
 	m.cursor = next
-	if m.fields[m.cursor].isText() {
+	if m.fields[m.cursor].isInput() {
 		m.fields[m.cursor].input.Focus()
 	}
 }
@@ -194,7 +207,7 @@ func (m projectsFormModel) values() map[string]string {
 		case f.isBool:
 			out[f.path] = strconv.FormatBool(f.value)
 		case len(f.choices) > 0:
-			out[f.path] = f.selected()
+			out[f.path] = f.choices[f.choice].Value
 		default:
 			out[f.path] = strings.TrimSpace(f.input.Value())
 		}

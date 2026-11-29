@@ -219,7 +219,7 @@ aviary configure providers
 
 ### aviary configure general
 
-Configure shared runtime settings.
+Configure shared runtime settings: server, browser, scheduler (concurrency and precompute tasks), web search, the default model and its fallbacks, and the approval and chat approval modes. Enter fallbacks as a comma-separated list; pick an approval mode with ←/→ or Space.
 
 ```
 aviary configure general
@@ -259,7 +259,7 @@ aviary configure browser
 
 ### aviary configure scheduler
 
-Configure task concurrency.
+Configure task concurrency and whether new recurring prompt tasks are precomputed.
 
 ```
 aviary configure scheduler
