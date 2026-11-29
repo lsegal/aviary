@@ -4,8 +4,13 @@ import { goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import {
 	type Analysis,
-	closeAddTaskAfterEach,
 	DETERMINISTIC,
+	NONDETERMINISTIC,
+	PARTIAL,
+	UNAVAILABLE,
+} from "./data/task-cost-feedback";
+import {
+	closeAddTaskAfterEach,
 	mockAnalyzer,
 	openAddTask,
 	sleep,
@@ -24,39 +29,6 @@ declarePages(() => import("../views/SettingsView.vue"));
 // cache, stays in web/e2e/task-cost-feedback.spec.ts.
 
 closeAddTaskAfterEach();
-
-const PARTIAL: Analysis = {
-	verdict: "partial",
-	will_precompile: false,
-	reason: "summarizing needs judgment",
-	model_steps: ["summarizing the results"],
-	estimate: {
-		available: true,
-		min_tokens: 4600,
-		max_tokens: 12400,
-		min_cost_usd: 0.014,
-		max_cost_usd: 0.05,
-	},
-};
-
-const NONDETERMINISTIC: Analysis = {
-	verdict: "nondeterministic",
-	will_precompile: false,
-	reason: "open-ended search",
-	estimate: { available: true, min_tokens: 2300, max_tokens: 2300 },
-};
-
-const UNAVAILABLE: Analysis = {
-	verdict: "nondeterministic",
-	will_precompile: false,
-	reason: "summaries need judgment",
-	estimate: {
-		available: false,
-		reason: "depends on the size of fetched data",
-		min_tokens: 0,
-		max_tokens: 0,
-	},
-};
 
 function taskType(): Locator {
 	return page

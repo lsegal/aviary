@@ -1,4 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
+import {
+	boardTools,
+	HEALTHY,
+	QUOTA,
+} from "../src/scenarios/data/codeloop-model-quota-placement";
 import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 
 // The Code Loop board's agent models and quota show only in the ⓘ Board
@@ -10,40 +15,9 @@ import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 // the browser font size cases stay here because they set the browser's
 // default font size through CDP, which a component test cannot reach.
 
-const QUOTA = "week 65% left";
-const TARGETS = ["lsegal/aviary", "lsegal/forgo"];
-
 async function setup(page: Page) {
 	await setAuthToken(page);
-	await mockMCP(page, {
-		agent_list: [{ name: "coder" }],
-		job_list: [],
-		task_upcoming: [],
-		config_validate: [],
-		config_get: {
-			agents: [
-				{
-					name: "coder",
-					model: "cli/claude/opus",
-					projects: TARGETS.map((target) => ({ target })),
-				},
-			],
-		},
-		project_status: {
-			running: true,
-			targets: TARGETS,
-			issue_counts: { "lsegal/aviary": 3, "lsegal/forgo": 0 },
-			delivery: "poll",
-			instanceID: "AB12CD34",
-			clis: [
-				{ name: "claude", models: ["opus"], quota: QUOTA, signedIn: true },
-			],
-			states: { starting: 0, paused: 0, running: 0, done: 0, failed: 0 },
-			recent_logs: "",
-		},
-		project_job_list: { jobs: [], total: 0, offset: 0, limit: 50 },
-		task_list: [],
-	});
+	await mockMCP(page, boardTools(HEALTHY));
 }
 
 // Where the models and quota are actually visible, opening the details

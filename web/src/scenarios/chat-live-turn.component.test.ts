@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP, routeWebSocket } from "../component-test/server";
+import { LiveTurnServer, toolRecord } from "./data/chat-live-turn";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -18,81 +19,14 @@ declarePages(
  * at once.
  */
 
-interface TurnTool {
-	id: string;
-	name: string;
-	args?: Record<string, unknown>;
-	result?: string;
-	done?: boolean;
-}
-
-interface Turn {
-	agent_id: string;
-	session_id: string;
-	processing: boolean;
-	items: Array<{ text?: string; tool?: TurnTool }>;
-}
-
 /** The mock server's state. */
-class Server {
-	messages: object[] = [
-		{
-			id: "m1",
-			session_id: "s1",
-			role: "user",
-			content: "Check the build",
-			timestamp: new Date().toISOString(),
-		},
-	];
-	turn: Turn = {
-		agent_id: "assistant",
-		session_id: "s1",
-		processing: true,
-		items: [
-			{ tool: { id: "call_1", name: "exec", args: { cmd: "ls" }, done: true } },
-			{ text: "Looking at the logs" },
-			{ tool: { id: "call_2", name: "web_search", args: { q: "ci" } } },
-		],
-	};
-	sockets: Array<{ send: (m: string) => void }> = [];
-
+class Server extends LiveTurnServer {
 	attach() {
 		routeWebSocket(/\/api\/ws/, (ws) => {
 			this.sockets.push(ws);
 		});
-		mockMCP({
-			agent_list: [
-				{
-					id: "assistant",
-					name: "assistant",
-					model: "anthropic/claude-sonnet-4-5",
-					state: "idle",
-				},
-			],
-			session_list: () => [
-				{
-					id: "s1",
-					agent_id: "assistant",
-					name: "main",
-					created_at: new Date().toISOString(),
-					is_processing: this.turn.processing,
-				},
-			],
-			session_messages: () => this.messages,
-			session_turn: () => this.turn,
-			config_validate: [],
-		});
+		mockMCP(this.tools());
 	}
-}
-
-function toolRecord(id: string, name: string, timestamp: string) {
-	return {
-		id: `rec_${id}`,
-		session_id: "s1",
-		role: "tool",
-		content: JSON.stringify({ id, name, args: {}, result: "ok" }),
-		timestamp,
-	};
 }
 
 const toolCalls = () => page.getByTestId("chat-tool-call");

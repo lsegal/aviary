@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import {
+	CHAT_AGENT,
+	chatMessage,
+	MAIN_SESSION,
+} from "../src/scenarios/data/chat";
 import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 
 // The rest of the chat scenarios are component tests in
@@ -8,40 +13,22 @@ import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 test("links in chat messages open in a new tab", async ({ page, context }) => {
 	await setAuthToken(page);
 	await mockMCP(page, {
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		config_validate: [],
 		session_messages: [
-			{
-				id: "m1",
-				session_id: "s1",
-				role: "user",
-				content: "read https://example.com/user please",
-				timestamp: "2026-03-12T12:00:00Z",
-			},
-			{
-				id: "m2",
-				session_id: "s1",
-				role: "assistant",
-				content:
-					"See [the docs](https://example.com/docs) or https://example.com/bare",
-				timestamp: "2026-03-12T12:00:01Z",
-			},
+			chatMessage(
+				"m1",
+				"user",
+				"read https://example.com/user please",
+				"2026-03-12T12:00:00Z",
+			),
+			chatMessage(
+				"m2",
+				"assistant",
+				"See [the docs](https://example.com/docs) or https://example.com/bare",
+				"2026-03-12T12:00:01Z",
+			),
 		],
 	});
 	await context.route("https://example.com/**", (route) =>

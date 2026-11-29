@@ -1,10 +1,9 @@
 import { expect, test } from "vitest";
 import { page } from "vitest/browser";
 import { declarePages } from "../component-test/routes";
+import { type Analysis, DETERMINISTIC } from "./data/task-cost-feedback";
 import {
-	type Analysis,
 	closeAddTaskAfterEach,
-	DETERMINISTIC,
 	mockAnalyzer,
 	openAddTask,
 	sleep,
