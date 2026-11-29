@@ -50,7 +50,7 @@ func TestToggleBoolPtr(t *testing.T) {
 
 }
 
-// ── joinAllowFrom / parseAllowFrom ────────────────────────────────────────────
+// ── joinAllowFrom ────────────────────────────────────────────────────────────
 
 func TestJoinAllowFrom(t *testing.T) {
 	cases := []struct {
@@ -67,15 +67,6 @@ func TestJoinAllowFrom(t *testing.T) {
 		assert.Equal(t, c.want, got)
 
 	}
-}
-
-func TestParseAllowFrom(t *testing.T) {
-	got := parseAllowFrom("+1, +2, +3")
-	assert.Equal(t, 3, len(got))
-	assert.Equal(t, "+2", got[1].From)
-	assert.Nil(t, // empty string → nil
-		parseAllowFrom(""))
-
 }
 
 // ── intString ─────────────────────────────────────────────────────────────────
