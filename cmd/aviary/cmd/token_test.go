@@ -21,9 +21,9 @@ func setTokenDataDir(t *testing.T, dir string) {
 func runTokenCommand(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	tokenNewFlag = false
-	var out bytes.Buffer
+	var out, errOut bytes.Buffer
 	rootCmd.SetOut(&out)
-	rootCmd.SetErr(&out)
+	rootCmd.SetErr(&errOut)
 	rootCmd.SetArgs(append([]string{"token"}, args...))
 	t.Cleanup(func() {
 		tokenNewFlag = false
@@ -105,5 +105,27 @@ func TestTokenCommandNewReportsWriteError(t *testing.T) {
 	}
 	if strings.Contains(out, "New token generated:") {
 		t.Fatalf("unexpected success output: %q", out)
+	}
+}
+
+func TestTokenCommandRejectsExtraArgs(t *testing.T) {
+	setTokenDataDir(t, t.TempDir())
+
+	_, err := runTokenCommand(t, "extra-arg")
+	if err == nil || !strings.Contains(err.Error(), "unknown command") && !strings.Contains(err.Error(), "accepts 0 arg") {
+		t.Fatalf("expected an argument error, got %v", err)
+	}
+}
+
+func TestTokenCommandReportsEmptyTokenFile(t *testing.T) {
+	dir := t.TempDir()
+	setTokenDataDir(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "token"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := runTokenCommand(t)
+	if err == nil || !strings.Contains(err.Error(), "is empty") {
+		t.Fatalf("expected empty token error, got %v", err)
 	}
 }

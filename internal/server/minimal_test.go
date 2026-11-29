@@ -120,7 +120,7 @@ func TestMinimalModeRoutes(t *testing.T) {
 		SetMinimalMode(false)
 		SetWebUIEnabled(true)
 	})
-	s := &Server{cfg: &config.Config{}, token: "tok", mux: http.NewServeMux()}
+	s := &Server{cfg: &config.Config{}, token: &liveToken{tok: "tok"}, mux: http.NewServeMux()}
 	s.authDisabled.Store(true)
 	s.registerRoutes()
 

@@ -493,6 +493,9 @@ func serveWatch(ctx context.Context, srv *server.Server, tok, configPath string)
 		if loadErr != nil {
 			return fmt.Errorf("reloading the watch session config: %w", loadErr)
 		}
+		if current, err := server.LoadToken(); err == nil {
+			tok = current // follow a token rotated since the last start
+		}
 		srv = server.New(cfg, tok)
 	}
 }
