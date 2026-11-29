@@ -338,7 +338,7 @@ describe("dragging on touch", () => {
 		// A quick swipe over a row moves nothing.
 		let from = label("tasks");
 		let to = label("chat");
-		await commands.swipe(from.x, from.y, to.x, to.y, 6);
+		await commands.swipe(from, to, { steps: 6 });
 		expect(rowKeys("agentPages")).toEqual(DEFAULT_PAGES);
 
 		// A long press anywhere on the row picks it up. The swipe flung the
@@ -361,7 +361,7 @@ describe("dragging on touch", () => {
 			.getByTestId("nav-edit-agentPages")
 			.getByTestId("sortable-placeholder");
 		await expect.element(placeholder).toBeVisible();
-		await commands.swipe(from.x, from.y, to.x, to.y - 4, 8, true);
+		await commands.swipe(from, { x: to.x, y: to.y - 4 }, { steps: 8, started: true });
 		await expect.element(placeholder).not.toBeInTheDocument();
 		await expect
 			.poll(() => rowKeys("agentPages"))

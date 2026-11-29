@@ -36,7 +36,7 @@ test("taps, long presses and swipes arrive as touch events", async () => {
 	expect(events).toEqual(["touchstart@20,20", "touchend@20,20"]);
 
 	events.length = 0;
-	await commands.swipe(10, 10, 10, 110, 2);
+	await commands.swipe({ x: 10, y: 10 }, { x: 10, y: 110 }, { steps: 2 });
 	expect(events).toEqual([
 		"touchstart@10,10",
 		"touchmove@10,60",

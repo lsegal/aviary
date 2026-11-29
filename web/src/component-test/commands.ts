@@ -133,25 +133,30 @@ export const longPress: BrowserCommand<
 	if (!hold) await touch(context, "touchEnd");
 };
 
-/** Swipes from (x1, y1) to (x2, y2) in `steps` moves. With `started`, the
- * touch is already down (after longPress with `hold`). */
+/** A point on the page, in CSS pixels. */
+export interface Point {
+	x: number;
+	y: number;
+}
+
+/** How swipe moves: in `steps` moves, and with `started` from a touch that
+ * is already down (after longPress with `hold`). */
+export interface SwipeOptions {
+	steps?: number;
+	started?: boolean;
+}
+
+/** Swipes from `from` to `to`. */
 export const swipe: BrowserCommand<
-	[
-		x1: number,
-		y1: number,
-		x2: number,
-		y2: number,
-		steps?: number,
-		started?: boolean,
-	]
-> = async (context, x1, y1, x2, y2, steps = 6, started = false) => {
-	if (!started) await touch(context, "touchStart", x1, y1);
+	[from: Point, to: Point, options?: SwipeOptions]
+> = async (context, from, to, { steps = 6, started = false } = {}) => {
+	if (!started) await touch(context, "touchStart", from.x, from.y);
 	for (let i = 1; i <= steps; i++) {
 		await touch(
 			context,
 			"touchMove",
-			x1 + ((x2 - x1) * i) / steps,
-			y1 + ((y2 - y1) * i) / steps,
+			from.x + ((to.x - from.x) * i) / steps,
+			from.y + ((to.y - from.y) * i) / steps,
 		);
 	}
 	await touch(context, "touchEnd");
@@ -170,13 +175,6 @@ declare module "vitest/browser" {
 		touch(type: TouchType, x?: number, y?: number): Promise<void>;
 		tap(x: number, y: number): Promise<void>;
 		longPress(x: number, y: number, ms?: number, hold?: boolean): Promise<void>;
-		swipe(
-			x1: number,
-			y1: number,
-			x2: number,
-			y2: number,
-			steps?: number,
-			started?: boolean,
-		): Promise<void>;
+		swipe(from: Point, to: Point, options?: SwipeOptions): Promise<void>;
 	}
 }

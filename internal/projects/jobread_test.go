@@ -196,7 +196,7 @@ func TestWaitForSeesACommentPostedWhileWaiting(t *testing.T) {
 	}}
 	m := threadTestManager(t, fake)
 
-	result, err := m.WaitFor(context.Background(), "o/r", 7, []string{WaitComment, WaitPush}, "", 60)
+	result, err := m.WaitFor(context.Background(), "o/r", 7, WaitOptions{Events: []string{WaitComment, WaitPush}, TimeoutSeconds: 60})
 	require.NoError(t, err)
 	assert.Equal(t, []string{WaitComment}, result["events"])
 	view := result["thread"].(map[string]any)
@@ -212,7 +212,7 @@ func TestWaitForSinceReportsACommentPostedBetweenCalls(t *testing.T) {
 	fake := &threadGH{replies: []map[string]any{pullRequest("abc", []map[string]any{comment(2, "2026-11-28T12:00:00Z", "new")})}}
 	m := threadTestManager(t, fake)
 
-	result, err := m.WaitFor(context.Background(), "o/r", 7, nil, "2026-11-28T11:00:00Z", 60)
+	result, err := m.WaitFor(context.Background(), "o/r", 7, WaitOptions{Since: "2026-11-28T11:00:00Z", TimeoutSeconds: 60})
 	require.NoError(t, err)
 	assert.Equal(t, []string{WaitComment}, result["events"])
 }
@@ -221,18 +221,18 @@ func TestWaitForPushAndTimeout(t *testing.T) {
 	fastWaits(t)
 	fake := &threadGH{replies: []map[string]any{pullRequest("abc", nil), pullRequest("def", nil)}}
 	m := threadTestManager(t, fake)
-	result, err := m.WaitFor(context.Background(), "o/r", 7, []string{WaitPush}, "", 60)
+	result, err := m.WaitFor(context.Background(), "o/r", 7, WaitOptions{Events: []string{WaitPush}, TimeoutSeconds: 60})
 	require.NoError(t, err)
 	assert.Equal(t, []string{WaitPush}, result["events"])
 
 	fake = &threadGH{replies: []map[string]any{pullRequest("abc", nil)}}
 	m = threadTestManager(t, fake)
-	result, err = m.WaitFor(context.Background(), "o/r", 7, []string{WaitMerge}, "", 1)
+	result, err = m.WaitFor(context.Background(), "o/r", 7, WaitOptions{Events: []string{WaitMerge}, TimeoutSeconds: 1})
 	require.NoError(t, err)
 	assert.Equal(t, true, result["timed_out"])
 	assert.Empty(t, result["events"])
 
-	_, err = m.WaitFor(context.Background(), "o/r", 7, []string{"deploy"}, "", 1)
+	_, err = m.WaitFor(context.Background(), "o/r", 7, WaitOptions{Events: []string{"deploy"}, TimeoutSeconds: 1})
 	assert.ErrorContains(t, err, "unknown event")
 }
 
@@ -242,7 +242,7 @@ func TestWaitForStopsWhenTheCallIsCancelled(t *testing.T) {
 	m := threadTestManager(t, fake)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err := m.WaitFor(ctx, "o/r", 7, nil, "", 60)
+	_, err := m.WaitFor(ctx, "o/r", 7, WaitOptions{TimeoutSeconds: 60})
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 

@@ -82,7 +82,7 @@ func registerProjectThreadTools(s *sdkmcp.Server, defaultRepository string, stat
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args projectWaitForArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		ctx, repository := scoped(ctx, args.Repository)
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
-			return m.WaitFor(ctx, repository, args.Number, args.Events, args.Since, args.TimeoutSeconds)
+			return m.WaitFor(ctx, repository, args.Number, projects.WaitOptions{Events: args.Events, Since: args.Since, TimeoutSeconds: args.TimeoutSeconds})
 		})
 	})
 }

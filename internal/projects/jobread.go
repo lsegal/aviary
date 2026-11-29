@@ -631,13 +631,23 @@ func sleepUntilNext(ctx context.Context, deadline time.Time) bool {
 	}
 }
 
-// WaitFor is project_wait_for: block, on the server, until one of events
-// happens on an issue or pull request or timeout passes. A comment or review
-// counts when it is newer than since, or than the thread's newest one when
-// since is empty; checks when their summary changes; push when the head
-// moves; merge when the state changes, as by a merge or close. It returns
-// the events that happened and the thread as of then.
-func (m *Manager) WaitFor(ctx context.Context, repository string, number int, events []string, since string, timeoutSeconds int) (map[string]any, error) {
+// WaitOptions are what WaitFor waits for: Events (all of waitEvents when
+// empty), comments and reviews newer than Since, and at most TimeoutSeconds.
+type WaitOptions struct {
+	Events         []string
+	Since          string
+	TimeoutSeconds int
+}
+
+// WaitFor is project_wait_for: block, on the server, until one of the
+// options' events happens on an issue or pull request or the timeout passes.
+// A comment or review counts when it is newer than Since, or than the
+// thread's newest one when Since is empty; checks when their summary
+// changes; push when the head moves; merge when the state changes, as by a
+// merge or close. It returns the events that happened and the thread as of
+// then.
+func (m *Manager) WaitFor(ctx context.Context, repository string, number int, opts WaitOptions) (map[string]any, error) {
+	events, since, timeoutSeconds := opts.Events, opts.Since, opts.TimeoutSeconds
 	repo, after, err := m.threadArgs(repository, number, since)
 	if err != nil {
 		return nil, err
