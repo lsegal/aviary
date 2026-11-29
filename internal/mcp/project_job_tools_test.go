@@ -31,9 +31,9 @@ var prFixture = map[string]string{
 	"commits/bc5762ab/status": `{"statuses":[{"context":"ci/external","state":"pending","target_url":"https://ci.example/7"}]}`,
 }
 
-// jobToolSession serves the thread tools the way a job's server does, scoped
-// to o/r, with GitHub answering each REST read from replies by path.
-func jobToolSession(t *testing.T, delivery string, replies map[string]string) (*sdkmcp.ClientSession, *projects.JobToolStats) {
+// setupJobToolProjects watches o/r under delivery, with GitHub answering each
+// REST read from replies by path under repos/o/r/.
+func setupJobToolProjects(t *testing.T, delivery string, replies map[string]string) {
 	t.Helper()
 	d, m := setupProjects(t)
 	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/claude/opus"}}}))
@@ -42,16 +42,29 @@ func jobToolSession(t *testing.T, delivery string, replies map[string]string) (*
 		assert.Equal(t, "poll", callJSON(t, d, "project_github_use_polling", map[string]any{})["delivery"])
 	}
 	m.SetGHRunCommand(func(_ context.Context, args ...string) ([]byte, error) {
-		if len(args) < 2 || args[0] != "api" || !strings.HasPrefix(args[1], "repos/o/r/") {
+		if len(args) < 2 || args[0] != "api" {
 			return nil, fmt.Errorf("unexpected gh call %v", args)
 		}
-		reply, ok := replies[strings.TrimPrefix(args[1], "repos/o/r/")]
+		endpoint := args[1]
+		if endpoint == "--method" && len(args) >= 4 {
+			endpoint = args[3]
+		}
+		if !strings.HasPrefix(endpoint, "repos/o/r/") {
+			return nil, fmt.Errorf("unexpected gh call %v", args)
+		}
+		reply, ok := replies[strings.TrimPrefix(endpoint, "repos/o/r/")]
 		if !ok {
-			return nil, fmt.Errorf("gh: Not Found (HTTP 404): %s", args[1])
+			return nil, fmt.Errorf("gh: Not Found (HTTP 404): %s", endpoint)
 		}
 		return []byte(reply), nil
 	})
+}
 
+// jobToolSession serves the thread tools the way a job's server does, scoped
+// to o/r, with GitHub answering each REST read from replies by path.
+func jobToolSession(t *testing.T, delivery string, replies map[string]string) (*sdkmcp.ClientSession, *projects.JobToolStats) {
+	t.Helper()
+	setupJobToolProjects(t, delivery, replies)
 	stats := &projects.JobToolStats{}
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "aviary"}, nil)
 	registerProjectThreadTools(server, "o/r", stats)

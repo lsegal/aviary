@@ -87,6 +87,10 @@ func registerProjectThreadTools(s *sdkmcp.Server, defaultRepository string, stat
 	})
 }
 
+// serveScopedMCP serves a job's MCP server on the CLI endpoint; tests replace
+// it to simulate an unavailable endpoint.
+var serveScopedMCP = agent.ServeScopedMCP
+
 // ServeJobTools serves one Code Loop job the GitHub read and wait tools, plus
 // project_github_read for diffs and logs, on a token scoped to it. Releasing
 // it revokes the token and logs what the job read.
@@ -109,7 +113,7 @@ func ServeJobTools(scope projects.JobScope) (projects.JobMCP, error) {
 			return m.GitHubRead(ctx, repository, args.Path, args.URL, args.Media)
 		})
 	})
-	url, token, release, err := agent.ServeScopedMCP(server)
+	url, token, release, err := serveScopedMCP(server)
 	if err != nil {
 		return projects.JobMCP{}, err
 	}
