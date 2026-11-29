@@ -395,7 +395,8 @@ export function setup(
 				(j) =>
 					inTargets(args, j.target) &&
 					(!args?.status || j.status === args.status) &&
-					(!args?.states || (args.states as string[]).includes(j.state)),
+					(!args?.states || (args.states as string[]).includes(j.state)) &&
+					(!args?.kinds || (args.kinds as string[]).includes(j.kind)),
 			).map((j) => withCardOutput(j, args));
 			return { jobs, total: jobs.length, offset: 0, limit: args?.limit ?? 50 };
 		},
