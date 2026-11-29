@@ -1,4 +1,8 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import {
+	LiveTurnServer,
+	type TurnTool,
+} from "../src/scenarios/data/chat-live-turn";
 import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 
 /*
@@ -12,123 +16,15 @@ import { mockMCP, setAuthToken } from "./helpers/mockMCP";
  * mounts one app per page.
  */
 
-interface TurnTool {
-	id: string;
-	name: string;
-	args?: Record<string, unknown>;
-	result?: string;
-	done?: boolean;
-}
-
-interface Turn {
-	agent_id: string;
-	session_id: string;
-	processing: boolean;
-	items: Array<{ text?: string; tool?: TurnTool }>;
-}
-
 /** The mock server's state, shared by every page of a test. */
-class Server {
-	messages: object[] = [
-		{
-			id: "m1",
-			session_id: "s1",
-			role: "user",
-			content: "Check the build",
-			timestamp: new Date().toISOString(),
-		},
-	];
-	turn: Turn = {
-		agent_id: "assistant",
-		session_id: "s1",
-		processing: true,
-		items: [
-			{ tool: { id: "call_1", name: "exec", args: { cmd: "ls" }, done: true } },
-			{ text: "Looking at the logs" },
-			{ tool: { id: "call_2", name: "web_search", args: { q: "ci" } } },
-		],
-	};
-	sockets: Array<{ send: (m: string) => void }> = [];
-
-	/** Pushes the current turn to every connected client. */
-	broadcast() {
-		const frame = JSON.stringify({
-			type: "session_turn",
-			agent_id: this.turn.agent_id,
-			session_id: this.turn.session_id,
-			turn: this.turn,
-		});
-		for (const ws of this.sockets) ws.send(frame);
-	}
-
-	/** Ends the turn as the server does: the reply and finished calls are
-	 * stored, then every client hears the turn is over. */
-	finish() {
-		const ts = new Date().toISOString();
-		this.messages.push(
-			toolRecord("call_1", "exec", ts),
-			toolRecord("call_2", "web_search", ts),
-			toolRecord("call_3", "file_read", ts),
-			{
-				id: "m9",
-				session_id: "s1",
-				role: "assistant",
-				content: "The build is green.",
-				timestamp: ts,
-			},
-		);
-		this.turn = { ...this.turn, processing: false, items: [] };
-		this.broadcast();
-		for (const ws of this.sockets) {
-			ws.send(
-				JSON.stringify({
-					type: "session_processing",
-					agent_id: "assistant",
-					session_id: "s1",
-					is_processing: false,
-				}),
-			);
-		}
-	}
-
+class Server extends LiveTurnServer {
 	async attach(page: Page) {
 		await setAuthToken(page);
 		await page.routeWebSocket(/\/api\/ws/, (ws) => {
 			this.sockets.push(ws);
 		});
-		await mockMCP(page, {
-			agent_list: [
-				{
-					id: "assistant",
-					name: "assistant",
-					model: "anthropic/claude-sonnet-4-5",
-					state: "idle",
-				},
-			],
-			session_list: () => [
-				{
-					id: "s1",
-					agent_id: "assistant",
-					name: "main",
-					created_at: new Date().toISOString(),
-					is_processing: this.turn.processing,
-				},
-			],
-			session_messages: () => this.messages,
-			session_turn: () => this.turn,
-			config_validate: [],
-		});
+		await mockMCP(page, this.tools());
 	}
-}
-
-function toolRecord(id: string, name: string, timestamp: string) {
-	return {
-		id: `rec_${id}`,
-		session_id: "s1",
-		role: "tool",
-		content: JSON.stringify({ id, name, args: {}, result: "ok" }),
-		timestamp,
-	};
 }
 
 const toolCalls = (page: Page) => page.getByTestId("chat-tool-call");
