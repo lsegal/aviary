@@ -263,7 +263,7 @@ func TestThreadReadReadsIssuesAndCommitStatusesThroughREST(t *testing.T) {
 	assert.Equal(t, ThreadCheck{Name: "ci/legacy", Status: "PENDING", Conclusion: "PENDING", URL: "https://ci"}, checks[1])
 
 	issue := &threadGH{replies: []map[string]any{{
-		"issues/7": map[string]any{"number": 7, "title": "Bug", "state": "closed", "state_reason": "completed", "user": map[string]any{"login": "me"}, "labels": []any{}},
+		"issues/7":                       map[string]any{"number": 7, "title": "Bug", "state": "closed", "state_reason": "completed", "user": map[string]any{"login": "me"}, "labels": []any{}},
 		"issues/7/comments?per_page=100": []any{comment(1, "2026-11-28T09:00:00Z", "hi")},
 	}}}
 	m = threadTestManager(t, issue)
