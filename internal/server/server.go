@@ -47,7 +47,7 @@ var ErrRestartRequired = errors.New("server restart required")
 // Server wraps an HTTPS server with token auth, MCP routing, and agent management.
 type Server struct {
 	cfg               *config.Config
-	token             string
+	token             *liveToken
 	authDisabled      atomic.Bool
 	mux               *http.ServeMux
 	httpSrv           *http.Server
@@ -82,7 +82,7 @@ func New(cfg *config.Config, token string) *Server {
 	s := &Server{
 		cfg:               cfg,
 		channelsCfg:       cfg,
-		token:             token,
+		token:             newLiveToken(tokenPath(), token),
 		mux:               http.NewServeMux(),
 		listenerRestartCh: make(chan struct{}, 1),
 		hardRestartCh:     make(chan struct{}, 1),
@@ -338,43 +338,43 @@ func (s *Server) registerRoutes() {
 	}
 
 	// Login does not require auth.
-	s.mux.HandleFunc("/api/login", LoginHandler(s.token, s.authDisabled.Load))
+	s.mux.HandleFunc("/api/login", LoginHandler(s.token.Get, s.authDisabled.Load))
 
 	// Health check (public) and WebSocket keepalive (auth via session cookie / ?token=).
 	s.mux.HandleFunc("/api/health", healthHandler(s.authDisabled.Load, minimal))
 	s.mux.HandleFunc("/healthz", healthzHandler)
 	s.mux.HandleFunc("/readyz", readyzHandler)
-	s.mux.HandleFunc("/api/ws", wsHandler(s.token, s.authDisabled.Load))
+	s.mux.HandleFunc("/api/ws", wsHandler(s.token.Get, s.authDisabled.Load))
 
 	// MCP endpoint: wrapped in bearer middleware.
-	s.mux.Handle("/mcp", BearerMiddleware(s.token, s.authDisabled.Load, mcpHandler))
-	s.mux.Handle("/mcp/", BearerMiddleware(s.token, s.authDisabled.Load, mcpHandler))
+	s.mux.Handle("/mcp", BearerMiddleware(s.token.Get, s.authDisabled.Load, mcpHandler))
+	s.mux.Handle("/mcp/", BearerMiddleware(s.token.Get, s.authDisabled.Load, mcpHandler))
 
 	// Log stream SSE endpoint + history REST endpoint.
-	s.mux.Handle("/api/logs", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(logsHandler)))
-	s.mux.Handle("/api/logs/history", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(logsHistoryHandler)))
+	s.mux.Handle("/api/logs", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(logsHandler)))
+	s.mux.Handle("/api/logs/history", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(logsHistoryHandler)))
 
 	// Daemons status + log-stream endpoints.
-	s.mux.Handle("/api/daemons", guard(BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(s.daemonsHandler))))
-	s.mux.Handle("/api/daemons/logs", guard(BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(s.daemonLogsHandler))))
-	s.mux.Handle("/api/daemons/restart", guard(BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(s.daemonRestartHandler))))
+	s.mux.Handle("/api/daemons", guard(BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(s.daemonsHandler))))
+	s.mux.Handle("/api/daemons/logs", guard(BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(s.daemonLogsHandler))))
+	s.mux.Handle("/api/daemons/restart", guard(BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(s.daemonRestartHandler))))
 
 	// Speech-to-text for the composer mic, its dependency status and
 	// install, and playback of saved voice messages.
-	s.mux.Handle("/api/transcribe", guard(BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(s.transcribeHandler))))
-	s.mux.Handle("/api/transcription", guard(BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(s.transcriptionHandler))))
-	s.mux.Handle("/api/media", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(mediaHandler)))
+	s.mux.Handle("/api/transcribe", guard(BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(s.transcribeHandler))))
+	s.mux.Handle("/api/transcription", guard(BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(s.transcriptionHandler))))
+	s.mux.Handle("/api/media", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(mediaHandler)))
 
 	// The web UI's navigation order and visibility, kept per user.
-	s.mux.Handle("/api/preferences/navigation", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(navPreferencesHandler)))
-	s.mux.Handle("/api/preferences/display", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(displayPreferencesHandler)))
-	s.mux.Handle("/api/preferences/notifications", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(notificationPreferencesHandler)))
+	s.mux.Handle("/api/preferences/navigation", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(navPreferencesHandler)))
+	s.mux.Handle("/api/preferences/display", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(displayPreferencesHandler)))
+	s.mux.Handle("/api/preferences/notifications", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(notificationPreferencesHandler)))
 
 	// Notifications: the bell's history, the notify endpoint, and the
 	// settings page's test.
-	s.mux.Handle("/api/notifications", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(s.notificationsHandler)))
-	s.mux.Handle("/api/notifications/read", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(s.notificationsReadHandler)))
-	s.mux.Handle("/api/notifications/test", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(s.notificationsTestHandler)))
+	s.mux.Handle("/api/notifications", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(s.notificationsHandler)))
+	s.mux.Handle("/api/notifications/read", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(s.notificationsReadHandler)))
+	s.mux.Handle("/api/notifications/test", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(s.notificationsTestHandler)))
 
 	// Web UI: SPA served from embedded web/dist.
 	defer trace.Phase("web/static handler")()

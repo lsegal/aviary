@@ -181,7 +181,7 @@ func TestBearerMiddleware(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	h := BearerMiddleware(token, nil, next)
+	h := BearerMiddleware(staticToken(token), nil, next)
 
 	t.Run("valid bearer", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -224,7 +224,7 @@ func TestBearerMiddleware_DisableTokenAuth(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	disabled := false
-	h := BearerMiddleware(token, func() bool { return disabled }, next)
+	h := BearerMiddleware(staticToken(token), func() bool { return disabled }, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	rr := httptest.NewRecorder()
@@ -258,9 +258,9 @@ func TestServerRoutes_DisableTokenAuth(t *testing.T) {
 		{"token auth off", true, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &Server{token: "aviary_tok_routes", mux: http.NewServeMux()}
+			s := &Server{token: &liveToken{tok: "aviary_tok_routes"}, mux: http.NewServeMux()}
 			s.authDisabled.Store(tc.disabled)
-			s.mux.Handle("/api/logs/history", BearerMiddleware(s.token, s.authDisabled.Load, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			s.mux.Handle("/api/logs/history", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			})))
 			s.mux.HandleFunc("/api/health", healthHandler(s.authDisabled.Load, false))
@@ -279,7 +279,7 @@ func TestServerRoutes_DisableTokenAuth(t *testing.T) {
 }
 
 func TestLoginHandler_DisableTokenAuth(t *testing.T) {
-	h := LoginHandler("aviary_tok_secret", func() bool { return true })
+	h := LoginHandler(staticToken("aviary_tok_secret"), func() bool { return true })
 	body, _ := json.Marshal(map[string]string{"token": ""})
 	req := httptest.NewRequest(http.MethodPost, "/api/login", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -290,7 +290,7 @@ func TestLoginHandler_DisableTokenAuth(t *testing.T) {
 }
 
 func TestWsHandler_DisableTokenAuth(t *testing.T) {
-	h := wsHandler("secret-token", func() bool { return true })
+	h := wsHandler(staticToken("secret-token"), func() bool { return true })
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/api/ws", nil))
 	assert.NotEqual(t, http.StatusUnauthorized, rr.Code)
@@ -298,7 +298,7 @@ func TestWsHandler_DisableTokenAuth(t *testing.T) {
 
 func TestLoginHandler(t *testing.T) {
 	token := "aviary_tok_secret"
-	h := LoginHandler(token, nil)
+	h := LoginHandler(staticToken(token), nil)
 
 	t.Run("method not allowed", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/login", nil)
@@ -496,7 +496,7 @@ func TestIntegration_TokenAndBearer(t *testing.T) {
 	assert.NoError(t, err)
 
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	h := BearerMiddleware(tok, nil, next)
+	h := BearerMiddleware(staticToken(tok), nil, next)
 
 	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
@@ -1286,7 +1286,7 @@ func (fi *memFileInfo) Sys() any           { return nil }
 // ── Additional coverage tests ─────────────────────────────────────────────────
 
 func TestWsHandler_Unauthorized(t *testing.T) {
-	h := wsHandler("secret-token", nil)
+	h := wsHandler(staticToken("secret-token"), nil)
 
 	// No auth at all → 401.
 	req := httptest.NewRequest(http.MethodGet, "/api/ws", nil)
@@ -1307,7 +1307,7 @@ func TestWsHandler_ValidCookieAuthUpgradeFails(_ *testing.T) {
 	// httptest.ResponseRecorder does not implement http.Hijacker.
 	// The handler should not panic and should return (upgrade error is silently swallowed).
 	token := "aviary_tok_wstest"
-	h := wsHandler(token, nil)
+	h := wsHandler(staticToken(token), nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/ws", nil)
 	req.AddCookie(&http.Cookie{Name: "aviary_session", Value: token})
@@ -1325,7 +1325,7 @@ func TestWsHandler_ValidCookieAuthUpgradeFails(_ *testing.T) {
 
 func TestWsHandler_ValidQueryTokenUpgradeFails(_ *testing.T) {
 	token := "aviary_tok_wstest2"
-	h := wsHandler(token, nil)
+	h := wsHandler(staticToken(token), nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/ws?token="+token, nil)
 	req.Header.Set("Upgrade", "websocket")
@@ -2142,7 +2142,7 @@ func TestBearerMiddleware_EmptyToken(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	h := BearerMiddleware("valid-tok", nil, next)
+	h := BearerMiddleware(staticToken("valid-tok"), nil, next)
 
 	// Request with empty bearer header.
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

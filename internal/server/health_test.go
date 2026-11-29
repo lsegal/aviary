@@ -35,7 +35,7 @@ func resetWSClients(t *testing.T) {
 func startWSServer(t *testing.T, token string, authDisabled func() bool) *httptest.Server {
 	t.Helper()
 	resetWSClients(t)
-	srv := httptest.NewServer(wsHandler(token, authDisabled))
+	srv := httptest.NewServer(wsHandler(staticToken(token), authDisabled))
 	t.Cleanup(func() {
 		waitForWSClients(t, 0)
 		srv.Close()

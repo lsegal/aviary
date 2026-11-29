@@ -152,12 +152,13 @@ func healthHandler(authDisabled func() bool, minimal bool) http.HandlerFunc {
 // On connect it immediately sends a healthPayload message, then repeats every
 // 30 s so the client can confirm the server is still alive. The connection is
 // closed when the client disconnects.
-func wsHandler(token string, authDisabled func() bool) http.HandlerFunc {
+func wsHandler(currentToken func() string, authDisabled func() bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Auth: session cookie (preferred) or explicit query param, unless
 		// token authentication is disabled.
 		authed := tokenAuthDisabled(authDisabled)
-		if c, err := r.Cookie("aviary_session"); err == nil && c.Value == token {
+		token := currentToken()
+		if c, err := r.Cookie("aviary_session"); err == nil && c.Value == token && token != "" {
 			authed = true
 		}
 		if !authed {
