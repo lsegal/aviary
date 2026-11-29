@@ -12,7 +12,11 @@ const ROW = 40;
 // happy-dom lays nothing out, so give elements the sizes a browser would.
 function size(
 	el: Element,
-	sizes: { offsetHeight?: number; clientHeight?: number; scrollHeight?: number },
+	sizes: {
+		offsetHeight?: number;
+		clientHeight?: number;
+		scrollHeight?: number;
+	},
 ) {
 	for (const [key, value] of Object.entries(sizes))
 		Object.defineProperty(el, key, { configurable: true, value });
@@ -38,11 +42,9 @@ function mountHost(
 							h("div", { "data-testid": "settings-title-row" }, [
 								h("button", { "data-testid": "title-action" }, "Act"),
 							]),
-							h(
-								"div",
-								{ "data-testid": "area", style: "overflow-y: auto" },
-								[h("p", { "data-testid": "line" }, "content")],
-							),
+							h("div", { "data-testid": "area", style: "overflow-y: auto" }, [
+								h("p", { "data-testid": "line" }, "content"),
+							]),
 							h("div", { "data-testid": "plain" }, "no scroll"),
 						])
 					: h("div", "no main");
@@ -79,6 +81,9 @@ function wheel(
 		cancelable: true,
 		...init,
 	});
+	// happy-dom's WheelEvent drops modifier keys from its init.
+	for (const key of ["ctrlKey", "shiftKey"] as const)
+		if (init[key]) Object.defineProperty(e, key, { value: true });
 	target.dispatchEvent(e);
 	return e;
 }
@@ -320,8 +325,12 @@ describe("useScrollAwayHeader (#1437)", () => {
 		const m = main as HTMLElement;
 		const remove = vi.spyOn(m, "removeEventListener");
 		wrapper.unmount();
-		const types = remove.mock.calls.map(([type]) => type);
-		expect(types).toEqual([
+		// happy-dom also removes its own listeners as the element leaves;
+		// the composable's calls are the ones passing a capture option.
+		const ours = remove.mock.calls.filter(
+			([, , opts]) => typeof opts === "object" && opts && "capture" in opts,
+		);
+		expect(ours.map(([type]) => type)).toEqual([
 			"scroll",
 			"wheel",
 			"touchstart",
@@ -331,7 +340,8 @@ describe("useScrollAwayHeader (#1437)", () => {
 			"focusin",
 		]);
 		// The capturing scroll listener is removed with its capture flag.
-		expect(remove.mock.calls[0][2]).toEqual({ capture: true });
+		expect(ours[0][2]).toEqual({ capture: true });
+		expect(ours[1][2]).toEqual({ capture: undefined });
 		wheel(m, 30);
 		expect(api.offset.value).toBe(0);
 	});
