@@ -25,7 +25,7 @@ List all configured task definitions across all agents.
 
 **Arguments:** none
 
-**Returns:** JSON array of tasks, disabled ones included with `enabled: false`, with their trigger fields, `project` and `model` for project tasks, a `description` of the trigger, `next_run`, `last_fire`, and `history` (the last 20 fires, each with `fire_time`, `reason`, `status`, `summary` and `duration_ms`).
+**Returns:** JSON array of tasks, disabled ones included with `enabled: false`, with their trigger fields, `project` and `model` for project tasks, a `description` of the trigger, the prompt's [`summary`](/guide/scheduled-tasks#task-summaries) when one has been generated for the current prompt, `next_run`, `last_fire`, and `history` (the last 20 fires, each with `fire_time`, `reason`, `status`, `summary` and `duration_ms`).
 
 ```json
 [
@@ -35,6 +35,7 @@ List all configured task definitions across all agents.
     "type": "prompt",
     "schedule": "0 9 * * 1-5",
     "prompt": "Summarize open issues...",
+    "summary": "Summarizes open issues every weekday morning.",
     "enabled": true
   }
 ]
