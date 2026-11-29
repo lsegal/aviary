@@ -2,15 +2,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
+import { AGO, LOG_ALL, NOW, TRIAGE } from "./data/workflows";
 import { chooseOption } from "./helpers/select";
-import {
-	AGO,
-	LOG_ALL,
-	mockWorkflows,
-	NOW,
-	nativeDialogs,
-	TRIAGE,
-} from "./workflows-fixtures";
+import { mockWorkflows, nativeDialogs } from "./workflows-fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/SettingsView.vue"));

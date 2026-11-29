@@ -6,11 +6,11 @@ import {
 	AGO,
 	ARCHIVE,
 	LOG_ALL,
-	mockWorkflows,
 	NOW,
 	TRIAGE,
 	TRIGGER_CONTEXT,
-} from "./workflows-fixtures";
+} from "./data/workflows";
+import { mockWorkflows } from "./workflows-fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
