@@ -2283,8 +2283,8 @@ func registerAuthTools(s *sdkmcp.Server) {
 		Name:        "auth_set",
 		Description: "Store a credential by name (e.g. name=anthropic:default, value=sk-ant-...)",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args authSetArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		if args.Name == "" {
-			return nil, struct{}{}, fmt.Errorf("name is required")
+		if err := auth.ValidateCredential(args.Name, args.Value); err != nil {
+			return nil, struct{}{}, err
 		}
 		st, err := authStore()
 		if err != nil {
@@ -2307,6 +2307,9 @@ func registerAuthTools(s *sdkmcp.Server) {
 		val, err := st.Get(args.Name)
 		if err != nil {
 			return nil, struct{}{}, err
+		}
+		if val == "" {
+			return jsonResult(map[string]any{"name": args.Name, "set": true, "empty": true, "preview": ""})
 		}
 		masked := "****"
 		if len(val) > 4 {

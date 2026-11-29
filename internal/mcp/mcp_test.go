@@ -1025,6 +1025,9 @@ func TestAuthTools(t *testing.T) {
 
 	// auth_set with empty name → MCP error result (not a Go error)
 	toolCallContains(t, d, "auth_set", map[string]any{"name": "", "value": "x"}, "required")
+	toolCallContains(t, d, "auth_set", map[string]any{"name": "  ", "value": "x"}, "name is required")
+	toolCallContains(t, d, "auth_set", map[string]any{"name": "z", "value": ""}, "value is required")
+	toolCallContains(t, d, "auth_set", map[string]any{"name": "z", "value": " "}, "value is required")
 
 	// auth_set stores a credential
 	out, err := d.CallTool(context.Background(), "auth_set", map[string]any{"name": "openai:default", "value": "sk-test123"})
@@ -1052,6 +1055,20 @@ func TestAuthTools(t *testing.T) {
 	assert.NoError(t, err)
 	assert.False(t, strings.Contains(out, "openai:default"))
 
+}
+
+func TestAuthGetToolReportsEmptyStoredValue(t *testing.T) {
+	base := useTempStore(t)
+	st, err := auth.NewFileStore(base + "/aviary/auth/credentials.json")
+	require.NoError(t, err)
+	require.NoError(t, st.Set("legacy:empty", ""))
+	useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil), Auth: st})
+	d := NewDispatcher("https://localhost:16677", "")
+
+	out, err := d.CallTool(context.Background(), "auth_get", map[string]any{"name": "legacy:empty"})
+	require.NoError(t, err)
+	assert.Contains(t, out, `"empty": true`)
+	assert.NotContains(t, out, "****")
 }
 
 func TestSlackChannelsListTool(t *testing.T) {
