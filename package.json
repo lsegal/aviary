@@ -38,7 +38,7 @@
 		"docs:build": "pnpm --dir docs build",
 		"docs:preview": "pnpm --dir docs preview",
 		"build": "pnpm run build:web && pnpm run build:go",
-		"build:web": "vue-tsc --noEmit && vite build && pnpm run build:copy",
+		"build:web": "tsc --runExternalCode --noEmit && vite build && pnpm run build:copy",
 		"build:go": "node scripts/build-go.mjs",
 		"build:copy": "node scripts/build-webdist.mjs",
 		"build:release": "pnpm run build:web && node scripts/build-release.mjs",
@@ -48,7 +48,7 @@
 		"preview": "vite preview",
 		"lint": "concurrently -n go,web \"pnpm lint:go\" \"pnpm lint:web\"",
 		"lint:go": "go tool golangci-lint run ./...",
-		"lint:web": "concurrently -n biome,tsc \"biome check .\" \"vue-tsc --noEmit\"",
+		"lint:web": "concurrently -n biome,tsc \"biome check .\" \"tsc --runExternalCode --noEmit\"",
 		"lint:fix": "concurrently -n biome,go \"biome check --write .\" \"gofmt -w . && go tool golangci-lint run --fix ./...\"",
 		"format": "biome format --write .",
 		"test": "concurrently -n go,scripts,unit,component,web \"pnpm test:go\" \"pnpm test:scripts\" \"pnpm test:web\" \"pnpm test:component --all\" \"pnpm test:e2e\"",
@@ -85,6 +85,7 @@
 		"@vitejs/plugin-vue": "^6.0.11",
 		"@vitest/browser-playwright": "5.1.2",
 		"@vitest/coverage-v8": "^5.1.2",
+		"@vue/content-mapper": "4.0.0-alpha.4",
 		"@vue/test-utils": "^2.6.0",
 		"autoprefixer": "^10.6.2",
 		"concurrently": "^10.0.7",
@@ -93,11 +94,10 @@
 		"happy-dom": "^21.0.4",
 		"postcss": "^8.5.32",
 		"tailwindcss": "^4.3.5",
-		"typescript": "^6.0.3",
+		"typescript": "^7.1.0-beta",
 		"vite": "^8.3.8",
 		"vitest": "^5.1.2",
 		"vitest-browser-vue": "^3.1.0",
-		"vpr": "^1.4.6",
-		"vue-tsc": "^3.3.14"
+		"vpr": "^1.4.6"
 	}
 }

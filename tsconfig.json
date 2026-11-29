@@ -3,7 +3,11 @@
 		"target": "ES2020",
 		"useDefineForClassFields": true,
 		"module": "ESNext",
-		"lib": ["ES2023", "DOM", "DOM.Iterable"],
+		"lib": [
+			"ES2023",
+			"DOM",
+			"DOM.Iterable"
+		],
 		"skipLibCheck": true,
 		"moduleResolution": "bundler",
 		"allowImportingTsExtensions": true,
@@ -16,6 +20,20 @@
 		"noUnusedParameters": true,
 		"noFallthroughCasesInSwitch": true
 	},
+	"contentMappers": [
+		{
+			"package": "@vue/content-mapper",
+			"extensions": [
+				".vue"
+			],
+			"options": {
+				"dataAttributes": [
+					"data-*",
+					"aria-*"
+				]
+			}
+		}
+	],
 	"include": [
 		"web/src/**/*.ts",
 		"web/src/**/*.d.ts",

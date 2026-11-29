@@ -14,9 +14,11 @@
 				<p v-if="error" role="alert" :data-testid="testId && `${testId}-error`"
 					class="mt-3 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
 				<div class="mt-6 flex flex-wrap justify-end gap-3">
-					<AlertDialogCancel :disabled="busy" :data-testid="testId && `${testId}-cancel`"
-						class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800">
-						{{ cancelLabel }}
+					<AlertDialogCancel as-child>
+						<button type="button" :disabled="busy" :data-testid="testId && `${testId}-cancel`"
+							class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800">
+							{{ cancelLabel }}
+						</button>
 					</AlertDialogCancel>
 					<button type="button" :disabled="busy" :aria-busy="busy" :data-testid="testId && `${testId}-confirm`"
 						class="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
