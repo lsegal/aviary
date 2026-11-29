@@ -338,4 +338,3 @@ func TestCreateWorkflowGeneratesNameAndSavesScript(t *testing.T) {
 	assert.Equal(t, "script", task.Type)
 	assert.True(t, task.IsWorkflow())
 }
-
