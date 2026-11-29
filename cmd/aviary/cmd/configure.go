@@ -34,7 +34,7 @@ var configureAgentsCmd = &cobra.Command{
 
 var configureSkillsCmd = &cobra.Command{
 	Use:   "skills",
-	Short: "Enable installed skills and set coding skill upkeep",
+	Short: "Enable installed skills, edit their settings, and set coding skill upkeep",
 	RunE:  runConfigureSkills,
 }
 

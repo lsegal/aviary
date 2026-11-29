@@ -246,6 +246,8 @@ aviary configure agents
 
 Enable installed skills, and choose whether Aviary keeps its coding skills current when it updates and installs them for CLI providers set up later (`coding_skills.auto_update` and `coding_skills.install_new_clis`).
 
+Press Enter on a skill to enable or disable it. Skills whose `aviary-skill.json` defines a `settings` schema, such as `himalaya` and `gogcli`, also show one field per setting (for example **Binary override** and **Allowed commands**), saved to `skills.<name>.settings` when you choose **Save**. List settings take comma-separated values, an empty field removes the setting, and Esc discards unsaved edits.
+
 ```
 aviary configure skills
 ```
