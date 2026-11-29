@@ -20,6 +20,7 @@ const (
 	configureMenuServer
 	configureMenuBrowser
 	configureMenuScheduler
+	configureMenuNotifications
 	configureMenuQuit
 )
 
@@ -48,6 +49,7 @@ func newConfigureMenuModel(cfg *config.Config, st authpkg.Store) configureMenuMo
 			{configureMenuServer, "Server", configureServerSummary(cfg), "Port, TLS, and external access."},
 			{configureMenuBrowser, "Browser", configureBrowserSummary(cfg), "Browser binary, CDP port, profile, headless mode, and tab reuse."},
 			{configureMenuScheduler, "Scheduler", configureSchedulerSummary(cfg), "Background task concurrency."},
+			{configureMenuNotifications, "Notifications", configureNotificationsSummary(), "Server-stored notification preferences shared with the web UI: delivery, events, repeats, sound, and quiet hours."},
 			{configureMenuQuit, "Done", "Exit configure", "Return to the shell."},
 		},
 		selection: configureMenuQuit,
@@ -139,13 +141,14 @@ var configureMenuRunner = runConfigureMenu
 // Section editors opened by the configure wizard. Tests replace them to avoid
 // launching interactive programs.
 var (
-	configureGeneralForm   = runGeneralForm
-	configureProviderMgr   = runProviderMgr
-	configureAgentMgr      = runAgentMgr
-	configureSkillMgr      = runSkillMgr
-	configureServerForm    = runServerForm
-	configureBrowserForm   = runBrowserForm
-	configureSchedulerForm = runSchedulerForm
+	configureGeneralForm       = runGeneralForm
+	configureProviderMgr       = runProviderMgr
+	configureAgentMgr          = runAgentMgr
+	configureSkillMgr          = runSkillMgr
+	configureServerForm        = runServerForm
+	configureBrowserForm       = runBrowserForm
+	configureSchedulerForm     = runSchedulerForm
+	configureNotificationsForm = runNotificationsForm
 )
 
 func runWizard(cfg *config.Config, cfgPath string, st authpkg.Store) error {
@@ -180,6 +183,8 @@ func runConfigureSection(selection configureMenuSelection, cfg *config.Config, c
 		return configureBrowserForm(cfg, cfgPath)
 	case configureMenuScheduler:
 		return configureSchedulerForm(cfg, cfgPath)
+	case configureMenuNotifications:
+		return configureNotificationsForm()
 	}
 	return nil
 }

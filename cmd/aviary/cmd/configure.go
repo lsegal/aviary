@@ -56,6 +56,12 @@ var configureSchedulerCmd = &cobra.Command{
 	RunE:  runConfigureScheduler,
 }
 
+var configureNotificationsCmd = &cobra.Command{
+	Use:   "notifications",
+	Short: "Configure notification preferences shared with the web UI",
+	RunE:  runConfigureNotifications,
+}
+
 // configureWizard runs the full configure wizard. Tests replace it to avoid
 // launching interactive programs.
 var configureWizard = runWizard
@@ -69,6 +75,7 @@ func init() {
 		configureServerCmd,
 		configureBrowserCmd,
 		configureSchedulerCmd,
+		configureNotificationsCmd,
 	)
 	rootCmd.AddCommand(configureCmd)
 }
@@ -133,4 +140,8 @@ func runConfigureScheduler(_ *cobra.Command, _ []string) error {
 		return err
 	}
 	return configureSchedulerForm(cfg, cfgFile)
+}
+
+func runConfigureNotifications(_ *cobra.Command, _ []string) error {
+	return configureNotificationsForm()
 }
