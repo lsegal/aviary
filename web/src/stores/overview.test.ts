@@ -4,9 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const callTool = vi.fn<(name: string) => Promise<string>>();
 vi.mock("../composables/useMCP", () => ({ useMCP: () => ({ callTool }) }));
 
+import type { Agent } from "./agents";
 import { type DoctorIssue, type Job, useOverviewStore } from "./overview";
 
-const agent = { name: "Aviary", model: "claude/opus" };
+const agent: Agent = {
+	id: "a1",
+	name: "Aviary",
+	model: "claude/opus",
+	fallbacks: [],
+	state: "idle",
+};
 const job: Job = {
 	id: "j1",
 	task_id: "t1",
