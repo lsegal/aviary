@@ -55,14 +55,7 @@ const (
 	afTextRestrictTools
 	afTextModel
 	afTextFallbacks
-	taskFieldName
-	taskFieldType
-	taskFieldSchedule
-	taskFieldStartAt
-	taskFieldWatch
-	taskFieldPrompt
-	taskFieldScript
-	taskFieldTarget
+	taskFieldText
 )
 
 type agentMgrModel struct {
@@ -81,6 +74,7 @@ type agentMgrModel struct {
 	draft       config.AgentConfig
 	channel     config.ChannelConfig
 	task        config.TaskConfig
+	taskKey     string
 	allowEntry  config.AllowFromEntry
 	textInput   textinput.Model
 	width       int
@@ -301,6 +295,7 @@ func (m agentMgrModel) activatePermissionsItem() (tea.Model, tea.Cmd) {
 func (m agentMgrModel) openTextEditor(target agentTextTarget, value, placeholder string) (tea.Model, tea.Cmd) {
 	m.textTarget = target
 	m.textInput.SetValue(value)
+	m.textInput.CursorEnd()
 	m.textInput.Placeholder = placeholder
 	m.textInput.Focus()
 	m.mode = agentModeTextEdit
@@ -330,7 +325,7 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 	switch m.textTarget {
 	case chFieldType, chFieldToken, chFieldID, chFieldURL, chFieldModel, chFieldFallbacks:
 		return agentModeChannelEdit
-	case taskFieldName, taskFieldType, taskFieldSchedule, taskFieldStartAt, taskFieldWatch, taskFieldPrompt, taskFieldScript, taskFieldTarget:
+	case taskFieldText:
 		return agentModeTaskEdit
 	default:
 		return agentModeEditMenu
@@ -470,31 +465,6 @@ func (m *agentMgrModel) applyChannelTextEdit(value string) bool {
 	return true
 }
 
-// applyTaskTextEdit stores value into the task draft field targeted by the
-// text editor.
-func (m *agentMgrModel) applyTaskTextEdit(value string) {
-	switch m.textTarget {
-	case taskFieldName:
-		m.task.Name = value
-	case taskFieldType:
-		if value == "script" {
-			m.task.Type = "script"
-		} else {
-			m.task.Type = "prompt"
-		}
-	case taskFieldSchedule:
-		m.task.Schedule = value
-	case taskFieldStartAt:
-		m.task.StartAt = value
-	case taskFieldWatch:
-		m.task.Watch = value
-	case taskFieldPrompt, taskFieldScript:
-		m.task.Prompt = value
-	case taskFieldTarget:
-		m.task.Target = value
-	}
-}
-
 func (m agentMgrModel) saveEditedAgent() (tea.Model, tea.Cmd) {
 	name := strings.TrimSpace(m.draft.Name)
 	model := strings.TrimSpace(m.draft.Model)
@@ -624,83 +594,6 @@ func (m agentMgrModel) activateChannelField() (tea.Model, tea.Cmd) {
 		m.mode = agentModeChannels
 	case 12:
 		m.mode = agentModeChannels
-	}
-	return m, nil
-}
-
-func (m agentMgrModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c":
-		return m, tea.Quit
-	case "esc":
-		m.mode = agentModeEditMenu
-	case "up", "k":
-		if m.taskIdx > 0 {
-			m.taskIdx--
-		}
-	case "down", "j":
-		if m.taskIdx < len(m.draft.Tasks)-1 {
-			m.taskIdx++
-		}
-	case "n":
-		m.task = config.TaskConfig{Type: "prompt"}
-		m.fieldCursor = 0
-		m.taskIdx = len(m.draft.Tasks)
-		m.mode = agentModeTaskEdit
-	case "d", "delete":
-		if len(m.draft.Tasks) == 0 {
-			return m, nil
-		}
-		m.draft.Tasks = append(m.draft.Tasks[:m.taskIdx], m.draft.Tasks[m.taskIdx+1:]...)
-		if m.taskIdx > 0 && m.taskIdx >= len(m.draft.Tasks) {
-			m.taskIdx--
-		}
-	case "enter", " ":
-		if len(m.draft.Tasks) == 0 {
-			return m, nil
-		}
-		m.task = m.draft.Tasks[m.taskIdx]
-		m.fieldCursor = 0
-		m.mode = agentModeTaskEdit
-	}
-	return m, nil
-}
-
-func (m agentMgrModel) updateTaskEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	return m.updateFieldEditor(msg, agentModeTasks, len(m.taskFieldLabels()), agentMgrModel.activateTaskField)
-}
-
-func (m agentMgrModel) activateTaskField() (tea.Model, tea.Cmd) {
-	switch m.fieldCursor {
-	case 0:
-		return m.openTextEditor(taskFieldName, m.task.Name, "daily-report")
-	case 1:
-		return m.openTextEditor(taskFieldType, taskTypeValue(m.task), "prompt or script")
-	case 2:
-		return m.openTextEditor(taskFieldSchedule, m.task.Schedule, "0 9 * * *")
-	case 3:
-		return m.openTextEditor(taskFieldStartAt, m.task.StartAt, "RFC3339")
-	case 4:
-		m.task.RunOnce = !m.task.RunOnce
-	case 5:
-		return m.openTextEditor(taskFieldWatch, m.task.Watch, "*.md")
-	case 6:
-		if taskTypeValue(m.task) == "script" {
-			return m.openTextEditor(taskFieldScript, m.task.Prompt, "print('hello from lua')")
-		}
-		return m.openTextEditor(taskFieldPrompt, m.task.Prompt, "task prompt")
-	case 7:
-		return m.openTextEditor(taskFieldTarget, m.task.Target, "route:signal:+15551234567:+15557654321")
-	case 8:
-		if m.taskIdx >= 0 && m.taskIdx < len(m.draft.Tasks) {
-			m.draft.Tasks[m.taskIdx] = m.task
-		} else {
-			m.draft.Tasks = append(m.draft.Tasks, m.task)
-			m.taskIdx = len(m.draft.Tasks) - 1
-		}
-		m.mode = agentModeTasks
-	case 9:
-		m.mode = agentModeTasks
 	}
 	return m, nil
 }
@@ -848,55 +741,6 @@ func (m agentMgrModel) viewChannelEditor() string {
 	return b.String()
 }
 
-func (m agentMgrModel) viewTasks() string {
-	var b strings.Builder
-	b.WriteString(tuiLabelStyle.Render("Tasks") + "\n\n")
-	if len(m.draft.Tasks) == 0 {
-		b.WriteString(tuiDimStyle.Render("No tasks configured.") + "\n")
-	} else {
-		for i, task := range m.draft.Tasks {
-			label := fmtPadRight(task.Name, 18)
-			desc := firstNonEmpty(task.Schedule, task.Watch, taskContentValue(task), "(empty)")
-			if i == m.taskIdx {
-				label = tuiSelectedStyle.Render(label)
-				desc = tuiSelectedStyle.Render(desc)
-			}
-			b.WriteString(tuiCursor(i == m.taskIdx) + " " + label + "  " + desc + "\n")
-		}
-	}
-	b.WriteString("\n" + tuiHelpStyle.Render("Enter edit · n new · d delete · Esc back"))
-	return b.String()
-}
-
-func (m agentMgrModel) viewTaskEditor() string {
-	values := []string{
-		m.task.Name,
-		taskTypeValue(m.task),
-		m.task.Schedule,
-		m.task.StartAt,
-		boolLabel(m.task.RunOnce),
-		m.task.Watch,
-		taskContentValue(m.task),
-		m.task.Target,
-		"save",
-		"back",
-	}
-	labels := m.taskFieldLabels()
-	var b strings.Builder
-	b.WriteString(tuiLabelStyle.Render("Task") + "\n\n")
-	for i := range labels {
-		label := fmtPadRight(labels[i], 18)
-		value := values[i]
-		if i == m.fieldCursor {
-			label = tuiSelectedStyle.Render(label)
-			value = tuiSelectedStyle.Render(value)
-		}
-		b.WriteString(tuiCursor(i == m.fieldCursor) + " " + label + "  " + value + "\n")
-	}
-	b.WriteString("\n" + tuiHelpStyle.Render("Enter edit/toggle · ↑/↓ navigate · Esc back"))
-	return b.String()
-}
-
 func (m agentMgrModel) editMenuItems() [][2]string {
 	preset := string(config.PermissionsPresetStandard)
 	perms := ""
@@ -997,28 +841,6 @@ func (m agentMgrModel) channelFieldLabels() []string {
 		"Type", "Token", "ID", "URL", "AllowFrom", "Model", "Fallbacks",
 		"Show typing", "React emoji", "Reply replies", "Read receipts", "Save", "Back",
 	}
-}
-
-func (m agentMgrModel) taskFieldLabels() []string {
-	contentLabel := "Prompt"
-	if taskTypeValue(m.task) == "script" {
-		contentLabel = "Script"
-	}
-	return []string{"Name", "Type", "Schedule", "Start at", "Run once", "Watch", contentLabel, "Target", "Save", "Back"}
-}
-
-func taskTypeValue(task config.TaskConfig) string {
-	if strings.TrimSpace(task.Type) == "script" {
-		return "script"
-	}
-	return "prompt"
-}
-
-func taskContentValue(task config.TaskConfig) string {
-	if taskTypeValue(task) == "script" {
-		return task.Prompt
-	}
-	return task.Prompt
 }
 
 func splitCSV(value string) []string {
