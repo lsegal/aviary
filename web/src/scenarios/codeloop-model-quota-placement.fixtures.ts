@@ -6,6 +6,8 @@ import { commands, type Locator, page } from "vitest/browser";
 import { renderApp } from "../component-test/app";
 import { mockMCP, route } from "../component-test/server";
 import { headerSettled } from "./helpers/boardHeader";
+import { isVisible } from "../component-test/assertions";
+export { isVisible } from "../component-test/assertions";
 
 export const QUOTA = "week 65% left";
 export const WIDTHS = [360, 430, 640, 900, 1280];
@@ -78,18 +80,6 @@ export function setup(clis: CLI[], health?: object) {
 				body: JSON.stringify(health),
 			}),
 		);
-}
-
-/** Whether any match is visible, as Playwright's isVisible. */
-export function isVisible(loc: Locator): boolean {
-	return loc.elements().some((el) => {
-		const box = el.getBoundingClientRect();
-		return (
-			box.width > 0 &&
-			box.height > 0 &&
-			el.checkVisibility({ visibilityProperty: true })
-		);
-	});
 }
 
 /** Renders the board at a width and waits for its header to settle. */

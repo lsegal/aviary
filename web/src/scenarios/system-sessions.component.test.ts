@@ -10,6 +10,7 @@ import {
 } from "../component-test/server";
 import { chooseValue, expectValue } from "./helpers/select";
 import { systemList } from "./helpers/sidebar";
+import { expectCount } from "../component-test/assertions";
 
 // System → Sessions (/system/sessions, SettingsSessionsTab.vue) (#1673).
 
@@ -151,11 +152,6 @@ function row(name: string) {
 	return rows().filter({
 		has: page.getByRole("cell", { name, exact: true }),
 	});
-}
-
-/** Waits until locator matches n elements, as Playwright's toHaveCount. */
-async function expectCount(locator: Locator, n: number) {
-	await expect.poll(() => locator.elements().length).toBe(n);
 }
 
 /** Waits until the rows' first cells read `expected`, in order, as

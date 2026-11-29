@@ -4,6 +4,7 @@ import { goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { openBoardInfo } from "./helpers/boardHeader";
+import { expectCount } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ProjectsView.vue"));
@@ -84,10 +85,6 @@ function setup(
 
 const boardURL = (project: string) =>
 	`/agents/coder/projects/${encodeURIComponent(project)}`;
-
-async function expectCount(loc: Locator, n: number) {
-	await expect.poll(() => loc.elements().length).toBe(n);
-}
 
 test("a manual project's header says so and hides the filter editor", async () => {
 	setup(["lsegal/aviary"]);

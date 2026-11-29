@@ -11,6 +11,7 @@ import {
 	fillTrigger,
 	TRIGGER_CASES,
 } from "./helpers/triggerEditor";
+import { expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -171,18 +172,6 @@ function fileRows() {
 }
 
 const count = (loc: Locator) => () => loc.elements().length;
-
-/** Each matched element's text, whitespace collapsed, equals texts, as
- * Playwright's toHaveText with an array. */
-async function expectTexts(loc: Locator, texts: string[]) {
-	await expect
-		.poll(() =>
-			loc
-				.elements()
-				.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()),
-		)
-		.toEqual(texts);
-}
 
 /** Checks a checkbox, as Playwright's check. */
 async function check(loc: Locator) {

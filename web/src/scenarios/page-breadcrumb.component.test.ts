@@ -5,6 +5,7 @@ import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useSidebarLayout } from "../composables/useSidebarLayout";
 import { expectSettingsHeader } from "./helpers/settingsHeader";
+import { expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -83,10 +84,6 @@ function texts(loc: Locator): string[] {
 	return loc
 		.elements()
 		.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-}
-
-async function expectTexts(loc: Locator, expected: string[]) {
-	await expect.poll(() => texts(loc)).toEqual(expected);
 }
 
 beforeEach(() => {

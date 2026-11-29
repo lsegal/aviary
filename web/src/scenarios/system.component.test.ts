@@ -6,6 +6,7 @@ import { mockMCP, route } from "../component-test/server";
 import { boundingBoxOf } from "./helpers/box";
 import { chooseValue, expectValue } from "./helpers/select";
 import { systemList } from "./helpers/sidebar";
+import { expectCount } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -17,11 +18,6 @@ declarePages(
 	() => import("../views/SystemToolsView.vue"),
 	() => import("../views/UsageView.vue"),
 );
-
-/** Waits until locator matches n elements, as Playwright's toHaveCount. */
-async function expectCount(locator: Locator, n: number) {
-	await expect.poll(() => locator.elements().length).toBe(n);
-}
 
 beforeEach(() => {
 	mockMCP({

@@ -3,6 +3,7 @@
 import { expect } from "vitest";
 import type { Locator } from "vitest/browser";
 import { mockMCP } from "../component-test/server";
+export { expectHidden } from "../component-test/assertions";
 
 export type Args = Record<string, unknown>;
 
@@ -116,11 +117,4 @@ export function texts(loc: Locator): string[] {
 
 export function count(loc: Locator): number {
 	return loc.elements().length;
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-export async function expectHidden(loc: Locator) {
-	await expect
-		.poll(() => loc.elements().filter((el) => el.checkVisibility()).length)
-		.toBe(0);
 }

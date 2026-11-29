@@ -5,27 +5,13 @@ import { currentURL, goto, reload, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { boundingBoxOf } from "./helpers/box";
 import { CLONES, JOBS, STATUS, setup } from "./projects-fixtures";
+import { expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
 	() => import("../components/projects/ProjectJobDetail.vue"),
 	() => import("../views/ProjectsView.vue"),
 );
-
-/** Playwright's toHaveText with a list: one entry per element, in order. */
-async function expectTexts(locator: Locator, expected: (string | RegExp)[]) {
-	const texts = () =>
-		locator
-			.elements()
-			.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-	await expect
-		.poll(texts)
-		.toEqual(
-			expected.map((e) =>
-				typeof e === "string" ? e : expect.stringMatching(e),
-			),
-		);
-}
 
 test("job count stat boxes reflow without wrapping mid-value", async () => {
 	setup(() => ({

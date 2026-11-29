@@ -13,24 +13,10 @@ import {
 	setup,
 	stateChip,
 } from "./projects-fixtures";
+import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ProjectsView.vue"));
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(locator: Locator) {
-	await expect.poll(() => isVisible(locator)).toBe(false);
-}
 
 test("board shows status, ordered job cards and live output", async () => {
 	const calls = setup();

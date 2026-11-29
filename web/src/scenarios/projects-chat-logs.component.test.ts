@@ -19,27 +19,13 @@ import {
 	setup,
 	stateChip,
 } from "./projects-fixtures";
+import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
 	() => import("../components/projects/ProjectJobDetail.vue"),
 	() => import("../views/ProjectsView.vue"),
 );
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(locator: Locator) {
-	await expect.poll(() => isVisible(locator)).toBe(false);
-}
 
 test("prompt chat opens beside the board and remembers it is open", async () => {
 	const calls: Calls = {};

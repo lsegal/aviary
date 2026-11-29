@@ -9,6 +9,7 @@ import {
 } from "../component-test/server";
 import { chooseOption } from "./helpers/select";
 import { tapOn } from "./helpers/touch";
+import { expectHidden, expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -122,32 +123,6 @@ function texts(loc: Locator): string[] {
 	return loc
 		.elements()
 		.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-}
-
-/** As Playwright's toHaveText with an array: as many elements as
- * `expected`, each equal to its string or matching its RegExp. */
-async function expectTexts(loc: Locator, expected: (string | RegExp)[]) {
-	await expect
-		.poll(() => {
-			const actual = texts(loc);
-			return (
-				actual.length === expected.length &&
-				expected.every((e, i) =>
-					typeof e === "string" ? actual[i] === e : e.test(actual[i]),
-				)
-			);
-		})
-		.toBe(true);
-}
-
-/** As Playwright's toBeHidden: absent, or present without a box. */
-async function expectHidden(loc: Locator) {
-	await expect
-		.poll(() => {
-			const el = loc.query();
-			return !el || el.getClientRects().length === 0;
-		})
-		.toBe(true);
 }
 
 /** Focuses `loc` and presses `key`, as Playwright's locator.press. */

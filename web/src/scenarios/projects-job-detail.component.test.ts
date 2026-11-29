@@ -5,27 +5,13 @@ import { currentURL, goto, reload, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { boundingBoxOf } from "./helpers/box";
 import { at, EVENTS, JOBS, RAW_OUTPUT, setup } from "./projects-fixtures";
+import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
 	() => import("../components/projects/ProjectJobDetail.vue"),
 	() => import("../views/ProjectsView.vue"),
 );
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(locator: Locator) {
-	await expect.poll(() => isVisible(locator)).toBe(false);
-}
 
 for (const width of [390, 1600]) {
 	test(`job detail's rich transcript wraps instead of scrolling sideways at ${width}px (#835)`, async () => {

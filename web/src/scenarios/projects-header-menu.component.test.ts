@@ -13,6 +13,7 @@ import {
 } from "./helpers/boardHeader";
 import { boundingBoxOf } from "./helpers/box";
 import { setup } from "./projects-fixtures";
+import { expectHidden, expectTexts, isVisible } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ProjectsView.vue"));
@@ -45,21 +46,6 @@ afterEach(() => {
 	document.documentElement.style.fontSize = "";
 });
 
-/** Playwright's toHaveText with a list: one entry per element, in order. */
-async function expectTexts(locator: Locator, expected: (string | RegExp)[]) {
-	const texts = () =>
-		locator
-			.elements()
-			.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-	await expect
-		.poll(texts)
-		.toEqual(
-			expected.map((e) =>
-				typeof e === "string" ? e : expect.stringMatching(e),
-			),
-		);
-}
-
 /**
  * Waits for the header's overflow to stop moving items: under load its
  * resize observer can run a frame or more after headerSettled returns.
@@ -83,21 +69,6 @@ async function headerStable() {
 			return stable;
 		})
 		.toBe(true);
-}
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(locator: Locator) {
-	await expect.poll(() => isVisible(locator)).toBe(false);
 }
 
 test("the board header's … menu holds Refresh, Clear and Settings (#1488)", async () => {

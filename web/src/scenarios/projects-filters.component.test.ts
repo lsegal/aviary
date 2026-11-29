@@ -11,27 +11,13 @@ import {
 	setup,
 	stateChip,
 } from "./projects-fixtures";
+import { expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
 	() => import("../components/projects/ProjectJobDetail.vue"),
 	() => import("../views/ProjectsView.vue"),
 );
-
-/** Playwright's toHaveText with a list: one entry per element, in order. */
-async function expectTexts(locator: Locator, expected: (string | RegExp)[]) {
-	const texts = () =>
-		locator
-			.elements()
-			.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-	await expect
-		.poll(texts)
-		.toEqual(
-			expected.map((e) =>
-				typeof e === "string" ? e : expect.stringMatching(e),
-			),
-		);
-}
 
 test("search filters the whole job list across every field", async () => {
 	// 30 jobs span three pages. The search must find matches on any page, in

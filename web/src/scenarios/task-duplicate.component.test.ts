@@ -4,6 +4,7 @@ import { renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { chooseOption } from "./helpers/select";
+import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -16,13 +17,6 @@ declarePages(
 // and the tools the shared Add task dialog calls.
 
 type Args = Record<string, unknown>;
-
-/** As Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(loc: Locator) {
-	await expect
-		.poll(() => loc.elements().every((el) => !el.checkVisibility()))
-		.toBe(true);
-}
 
 const SOURCE = {
 	name: "aviary-release",

@@ -5,6 +5,7 @@ import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { chooseOption, expectValue, optionLabels } from "./helpers/select";
+import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/SettingsView.vue"));
@@ -14,13 +15,6 @@ declarePages(() => import("../views/SettingsView.vue"));
 beforeEach(() => {
 	useAgentItemDialogs().close();
 });
-
-/** As Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(loc: Locator) {
-	await expect
-		.poll(() => loc.elements().every((el) => !el.checkVisibility()))
-		.toBe(true);
-}
 
 type Task = Record<string, unknown> & { name: string };
 
