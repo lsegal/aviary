@@ -394,7 +394,7 @@ describe("ChannelView channel", () => {
 		setConfig([]);
 		await flushPromises();
 		expect(w.find('[data-testid="channel-chat"]').exists()).toBe(false);
-		expect(w.get('[data-testid="channel-missing"]').exists()).toBe(true);
+		expect(w.find('[data-testid="channel-missing"]').exists()).toBe(true);
 		expect(m.callTool).toHaveBeenCalledTimes(1);
 	});
 });
