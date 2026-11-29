@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -121,4 +122,72 @@ func TestDataDirFlagGetsTheLogFile(t *testing.T) {
 	assert.Equal(t, filepath.Join(customDir, "logs", "aviary.log"), logging.LogFilePath())
 	assert.FileExists(t, filepath.Join(customDir, "logs", "aviary.log"))
 	assert.NoDirExists(t, filepath.Join(defaultDir, "aviary", "logs"))
+}
+
+// runRoot runs executeRoot with args and returns what it printed to stdout
+// and stderr.
+func runRoot(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	t.Cleanup(func() {
+		rootCmd.SetArgs(nil)
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+	})
+	var out, errOut bytes.Buffer
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&errOut)
+	rootCmd.SetArgs(args)
+	err = executeRoot()
+	return out.String(), errOut.String(), err
+}
+
+// A runtime error prints once, without the usage block.
+func TestExecuteRootRuntimeErrorPrintsOnce(t *testing.T) {
+	setTokenDataDir(t, t.TempDir())
+	t.Cleanup(func() { tokenNewFlag = false })
+
+	stdout, stderr, err := runRoot(t, "token")
+
+	require.ErrorContains(t, err, "no token found")
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: "+err.Error()+"\n", stderr)
+}
+
+// Argument, flag, and unknown-command errors print once, followed by usage.
+func TestExecuteRootMisuseShowsUsage(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		args  []string
+		want  string
+		usage string
+	}{
+		{"wrong arg count", []string{"auth", "get"}, "Error: accepts 1 arg(s), received 0\n", "aviary auth get <name>"},
+		{"unknown flag", []string{"auth", "get", "x", "--nope"}, "Error: unknown flag: --nope\n", "aviary auth get <name>"},
+		{"unknown command", []string{"nosuch"}, `Error: unknown command "nosuch" for "aviary"`, "aviary [command]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stdout, stderr, err := runRoot(t, tt.args...)
+
+			require.Error(t, err)
+			assert.Empty(t, stdout)
+			assert.True(t, strings.HasPrefix(stderr, tt.want), stderr)
+			assert.Equal(t, 1, strings.Count(stderr, err.Error()), stderr)
+			assert.Contains(t, stderr, "\nUsage:\n  "+tt.usage)
+		})
+	}
+}
+
+// Subcommand help shows the root command's version, not an empty one.
+func TestSubcommandHelpShowsVersion(t *testing.T) {
+	prev := rootCmd.Version
+	rootCmd.Version = "9.8.7"
+	t.Cleanup(func() {
+		rootCmd.Version = prev
+		require.NoError(t, authGetCmd.Flags().Set("help", "false"))
+	})
+
+	stdout, _, err := runRoot(t, "auth", "get", "--help")
+
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "Version: 9.8.7\n")
 }

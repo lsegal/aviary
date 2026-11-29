@@ -57,11 +57,9 @@ var serveCmd = &cobra.Command{
 	Use:   "serve [start|stop]",
 	Short: "Manage the Aviary server (start/stop)",
 	Long:  `Start or stop the Aviary server. Running 'aviary serve' with no subcommand starts the server.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(_ *cobra.Command, args []string) error {
 		// Default to start when no subcommand provided.
 		if len(args) == 0 || args[0] == "start" {
-			// Errors from here on are runtime failures, not usage errors.
-			cmd.SilenceUsage = true
 			if serveDaemon {
 				return startDaemon()
 			}
@@ -70,7 +68,7 @@ var serveCmd = &cobra.Command{
 		if args[0] == "stop" {
 			return stopCmd.RunE(stopCmd, []string{})
 		}
-		return fmt.Errorf("unknown subcommand %q", args[0])
+		return usageError{fmt.Errorf("unknown subcommand %q", args[0])}
 	},
 }
 

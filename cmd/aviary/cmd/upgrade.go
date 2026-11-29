@@ -86,12 +86,7 @@ func upgradeMode() update.InstallType {
 	return ""
 }
 
-func runUpgrade(cmd *cobra.Command, _ []string) error {
-	if cmd != nil {
-		// Flags are already parsed, so failures from here on are runtime
-		// errors and the usage block after them is noise.
-		cmd.SilenceUsage = true
-	}
+func runUpgrade(_ *cobra.Command, _ []string) error {
 	mode := upgradeMode()
 	if mode == update.InstallSource && upgradeVersion != "" {
 		return errors.New("--version picks a release, so it cannot be combined with --source")

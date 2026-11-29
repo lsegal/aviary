@@ -20,6 +20,7 @@ var browserCmd = &cobra.Command{
 	Use:   "browser",
 	Short: "Control a Chromium browser via CDP",
 	PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
+		markCommandStarted()
 		if internalmcp.GetDeps().Browser == nil {
 			internalmcp.GetDeps().Browser = browser.NewManager(browserBinary, browserCDPPort, browserProfileDir, false, true)
 		}

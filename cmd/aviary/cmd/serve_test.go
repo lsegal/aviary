@@ -17,7 +17,6 @@ func TestServeRuntimeErrorPrintsNoUsage(t *testing.T) {
 	prev := startServer
 	t.Cleanup(func() {
 		startServer = prev
-		serveCmd.SilenceUsage = false
 		rootCmd.SetArgs(nil)
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
