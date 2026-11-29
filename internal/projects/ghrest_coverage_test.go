@@ -247,7 +247,7 @@ func TestDoRoutesCallsThroughTheSharedState(t *testing.T) {
 
 	t.Run("turns a rate-limited write into a refusal", func(t *testing.T) {
 		rest := fixedREST(now)
-		g, _ := scriptedGH(rest, func(args []string) ([]byte, error) {
+		g, _ := scriptedGH(rest, func([]string) ([]byte, error) {
 			return []byte("gh: secondary rate limit (HTTP 403)"), errors.New("exit status 1")
 		})
 		_, handled, err := rest.do(ctx, g, []string{"api", "search/issues?q=x", "--jq", ".items"})
