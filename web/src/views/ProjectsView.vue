@@ -83,7 +83,7 @@
 							@import="onGitHub(() => importProfile($event))" />
 						<p v-if="rateLimitText" data-testid="github-rate-limit-banner" role="status"
 							class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-							{{ rateLimitText }} — comments may be delayed. Code Loop reads them through GraphQL until the REST limit resets.
+							{{ rateLimitText }} — comments may be delayed until the REST limit resets, unless browser delivery reads them.
 						</p>
 						<p v-if="status && !status.running" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
 							The watch isn't running{{ status.error ? `: ${status.error}` : "." }}

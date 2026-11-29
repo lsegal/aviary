@@ -614,9 +614,6 @@ func (g GHCLI) ListReviewComments(ctx context.Context, repo string, number int) 
 				return withReviewBodies(comments, reviews), nil
 			}
 		}
-		if restRateLimited(err) {
-			return g.graphQLReviewComments(ctx, repo, number)
-		}
 		return nil, fmt.Errorf("list review comments on #%d: %w", number, err)
 	}
 	output, err := g.apiGETPaginated(ctx, public, "repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/comments")
