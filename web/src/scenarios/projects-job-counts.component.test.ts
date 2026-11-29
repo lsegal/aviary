@@ -1,7 +1,8 @@
 // Ported from web/e2e/projects.spec.ts (#1636): job count stat boxes and the job detail header.
 import { expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { currentURL, goto, reload, renderApp } from "../component-test/app";
+import { expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { boundingBoxOf } from "./helpers/box";
 import { CLONES, JOBS, STATUS, setup } from "./projects-fixtures";
@@ -11,21 +12,6 @@ declarePages(
 	() => import("../components/projects/ProjectJobDetail.vue"),
 	() => import("../views/ProjectsView.vue"),
 );
-
-/** Playwright's toHaveText with a list: one entry per element, in order. */
-async function expectTexts(locator: Locator, expected: (string | RegExp)[]) {
-	const texts = () =>
-		locator
-			.elements()
-			.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-	await expect
-		.poll(texts)
-		.toEqual(
-			expected.map((e) =>
-				typeof e === "string" ? e : expect.stringMatching(e),
-			),
-		);
-}
 
 test("job count stat boxes reflow without wrapping mid-value", async () => {
 	setup(() => ({

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { goto, renderApp } from "../component-test/app";
+import { expectCount } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { openBoardInfo } from "./helpers/boardHeader";
@@ -84,10 +85,6 @@ function setup(
 
 const boardURL = (project: string) =>
 	`/agents/coder/projects/${encodeURIComponent(project)}`;
-
-async function expectCount(loc: Locator, n: number) {
-	await expect.poll(() => loc.elements().length).toBe(n);
-}
 
 test("a manual project's header says so and hides the filter editor", async () => {
 	setup(["lsegal/aviary"]);

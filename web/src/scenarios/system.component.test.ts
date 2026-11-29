@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
+import { expectCount } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { mockMCP, route } from "../component-test/server";
 import { boundingBoxOf } from "./helpers/box";
@@ -17,11 +18,6 @@ declarePages(
 	() => import("../views/SystemToolsView.vue"),
 	() => import("../views/UsageView.vue"),
 );
-
-/** Waits until locator matches n elements, as Playwright's toHaveCount. */
-async function expectCount(locator: Locator, n: number) {
-	await expect.poll(() => locator.elements().length).toBe(n);
-}
 
 beforeEach(() => {
 	mockMCP({

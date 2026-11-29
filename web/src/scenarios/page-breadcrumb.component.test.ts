@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
+import { expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { useSidebarLayout } from "../composables/useSidebarLayout";
 import { expectSettingsHeader } from "./helpers/settingsHeader";
@@ -32,18 +33,6 @@ declarePages(
 // screens; the collapsed rail lists each page's items in a flyout (#1036).
 // Every one shows them in the same shared page header (#1064): the
 // Scheduled Tasks task page's header from before #1067 (#1147).
-
-/** Each matched element's whitespace-normalized text, as Playwright's
- * toHaveText with an array compares them. */
-function texts(loc: Locator): string[] {
-	return loc
-		.elements()
-		.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-}
-
-async function expectTexts(loc: Locator, expected: string[]) {
-	await expect.poll(() => texts(loc)).toEqual(expected);
-}
 
 beforeEach(() => {
 	mockAviary();

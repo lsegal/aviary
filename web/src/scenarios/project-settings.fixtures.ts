@@ -4,6 +4,8 @@ import { expect } from "vitest";
 import { type Locator, page } from "vitest/browser";
 import { mockMCP } from "../component-test/server";
 
+export { expectHidden } from "../component-test/assertions";
+
 export const STATUS = {
 	identity: "7F3CA91B",
 	issue_filter: "assignee:@me",
@@ -270,13 +272,6 @@ export const REPORTS_CONFIG = {
 
 export function count(loc: Locator): number {
 	return loc.elements().length;
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-export async function expectHidden(loc: Locator) {
-	await expect
-		.poll(() => loc.elements().filter((el) => el.checkVisibility()).length)
-		.toBe(0);
 }
 
 /** Playwright's check()/uncheck(): clicks a checkbox or radio into state. */

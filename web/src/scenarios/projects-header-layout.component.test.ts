@@ -2,6 +2,11 @@
 import { beforeEach, expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, goto, reload, renderApp } from "../component-test/app";
+import {
+	expectHidden,
+	expectTexts,
+	isVisible,
+} from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { expectHeaderOneLine, headerSettled } from "./helpers/boardHeader";
 import { boundingBoxOf } from "./helpers/box";
@@ -17,36 +22,6 @@ declarePages(
 beforeEach(() => {
 	window.scrollTo(0, 0);
 });
-
-/** Playwright's toHaveText with a list: one entry per element, in order. */
-async function expectTexts(locator: Locator, expected: (string | RegExp)[]) {
-	const texts = () =>
-		locator
-			.elements()
-			.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-	await expect
-		.poll(texts)
-		.toEqual(
-			expected.map((e) =>
-				typeof e === "string" ? e : expect.stringMatching(e),
-			),
-		);
-}
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(locator: Locator) {
-	await expect.poll(() => isVisible(locator)).toBe(false);
-}
 
 // Long unbroken tokens: a clone path, a URL and minified JSON.
 const LONG_PATH =
