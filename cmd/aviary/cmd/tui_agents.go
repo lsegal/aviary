@@ -281,6 +281,7 @@ func (m agentMgrModel) activatePermissionsItem() (tea.Model, tea.Cmd) {
 func (m agentMgrModel) openTextEditor(target agentTextTarget, value, placeholder string) (tea.Model, tea.Cmd) {
 	m.textTarget = target
 	m.textInput.SetValue(value)
+	m.textInput.CursorEnd()
 	m.textInput.Placeholder = placeholder
 	m.textInput.Focus()
 	m.mode = agentModeTextEdit
