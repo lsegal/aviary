@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computed, defineComponent, h, reactive, ref } from "vue";
+import {
+	type ComputedRef,
+	computed,
+	defineComponent,
+	h,
+	reactive,
+	ref,
+} from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { useCompiledPanelOpen } from "../composables/useTaskCompiles";
 import type { TaskRunEntry, TaskRunStats } from "../lib/taskRuns";
@@ -114,7 +121,7 @@ let chat: {
 	open: ReturnType<typeof ref<boolean>>;
 	desktop: ReturnType<typeof ref<boolean>>;
 	height: ReturnType<typeof ref<number>>;
-	maxHeight: ReturnType<typeof computed<number>>;
+	maxHeight: ComputedRef<number>;
 	startResize: ReturnType<typeof vi.fn>;
 	resizeByKey: ReturnType<typeof vi.fn>;
 };
@@ -327,7 +334,11 @@ async function render(path = "/agents/bot/tasks/daily") {
 	return wrapper;
 }
 
-const find = (id: string) => wrapper!.find(`[data-testid="${id}"]`);
+function view(): VueWrapper {
+	if (!wrapper) throw new Error("render() first");
+	return wrapper;
+}
+const find = (id: string) => view().find(`[data-testid="${id}"]`);
 const chip = (label: string) => find(`chip-${label}`).text();
 
 describe("TaskView", () => {
@@ -452,7 +463,7 @@ describe("TaskView", () => {
 		const onError = (e: unknown) => errors.push(e);
 		dash.runNow.mockRejectedValue(new Error("boom"));
 		await render();
-		wrapper!.vm.$.appContext.config.errorHandler = onError;
+		view().vm.$.appContext.config.errorHandler = onError;
 		await find("task-run-now").trigger("click");
 		await flushPromises();
 		expect(errors).toHaveLength(1);
@@ -600,7 +611,7 @@ describe("TaskView", () => {
 			});
 			expect(find("compiled-chip").attributes("data-attempts")).toBe("3");
 			expect(find("chip-Compile attempts").text()).toBe("Compile attempts: 3");
-			const vm = wrapper!.findComponent(StatChipRowStub);
+			const vm = view().findComponent(StatChipRowStub);
 			const cards = vm.props("cards") as {
 				label: string;
 				chipLabel: string;
@@ -618,7 +629,7 @@ describe("TaskView", () => {
 			m.tools.task_compile_query = () => "null";
 			setTasks(makeTask({ precompile: true }));
 			await render();
-			const cards = wrapper!.findComponent(StatChipRowStub).props("cards") as {
+			const cards = view().findComponent(StatChipRowStub).props("cards") as {
 				label: string;
 				chipLabel: string;
 				cls: string;
@@ -758,7 +769,7 @@ describe("TaskView", () => {
 			await render();
 			await find("task-recompile").trigger("click");
 			await flushPromises();
-			wrapper!.unmount();
+			view().unmount();
 			wrapper = null;
 			await vi.advanceTimersByTimeAsync(10_000);
 			expect(m.settings.fetchConfig).toHaveBeenCalledTimes(1);
