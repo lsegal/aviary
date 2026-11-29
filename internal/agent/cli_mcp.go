@@ -64,22 +64,50 @@ var cliMCP = struct {
 // first use.
 func cliMCPURL() (string, error) {
 	cliMCP.once.Do(func() {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			cliMCP.err = fmt.Errorf("starting CLI MCP listener: %w", err)
-			return
-		}
-		mux := http.NewServeMux()
-		mux.Handle("/mcp", http.HandlerFunc(serveCLIMCP))
-		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-		go func() {
-			if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				slog.Warn("agent: CLI MCP listener stopped", "err", err)
-			}
-		}()
-		cliMCP.url = "http://" + ln.Addr().String() + "/mcp"
+		cliMCP.url, cliMCP.err = startCLIMCP(net.Listen)
 	})
 	return cliMCP.url, cliMCP.err
+}
+
+// startCLIMCP starts serving the scoped MCP endpoint on a loopback listener
+// from listen and returns its URL.
+func startCLIMCP(listen func(network, address string) (net.Listener, error)) (string, error) {
+	ln, err := listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", fmt.Errorf("starting CLI MCP listener: %w", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", http.HandlerFunc(serveCLIMCP))
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Warn("agent: CLI MCP listener stopped", "err", err)
+		}
+	}()
+	return "http://" + ln.Addr().String() + "/mcp", nil
+}
+
+// cliScopeRandRead fills scope tokens with random bytes; tests replace it.
+var cliScopeRandRead = rand.Read
+
+// newCLIScope registers a scope serving handler under a new random token
+// starting with prefix.
+func newCLIScope(prefix string, handler func(*cliToolScope) http.Handler) (*cliToolScope, error) {
+	buf := make([]byte, 32)
+	if _, err := cliScopeRandRead(buf); err != nil {
+		return nil, err
+	}
+	scope := &cliToolScope{token: prefix + hex.EncodeToString(buf)}
+	scope.handler = handler(scope)
+	cliMCP.mu.Lock()
+	cliMCP.scopes[scope.token] = scope
+	cliMCP.mu.Unlock()
+	return scope, nil
+}
+
+func statelessMCPHandler(server *sdkmcp.Server) http.Handler {
+	return sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server },
+		&sdkmcp.StreamableHTTPOptions{Stateless: true})
 }
 
 func serveCLIMCP(w http.ResponseWriter, r *http.Request) {
@@ -100,31 +128,21 @@ func serveCLIMCP(w http.ResponseWriter, r *http.Request) {
 
 // newCLIToolScope registers a scope exposing exactly tools.
 func newCLIToolScope(tools []ToolInfo) (*cliToolScope, error) {
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return nil, err
-	}
-	scope := &cliToolScope{token: "aviary_cli_" + hex.EncodeToString(buf)}
-
-	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "aviary", Version: buildinfo.Version}, nil)
-	for _, t := range tools {
-		schema := t.InputSchema
-		if schema == nil {
-			schema = map[string]any{"type": "object"}
+	return newCLIScope("aviary_cli_", func(scope *cliToolScope) http.Handler {
+		server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "aviary", Version: buildinfo.Version}, nil)
+		for _, t := range tools {
+			schema := t.InputSchema
+			if schema == nil {
+				schema = map[string]any{"type": "object"}
+			}
+			name := t.Name
+			server.AddTool(&sdkmcp.Tool{Name: name, Description: t.Description, InputSchema: schema},
+				func(_ context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+					return scope.call(name, req)
+				})
 		}
-		name := t.Name
-		server.AddTool(&sdkmcp.Tool{Name: name, Description: t.Description, InputSchema: schema},
-			func(_ context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-				return scope.call(name, req)
-			})
-	}
-	scope.handler = sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server },
-		&sdkmcp.StreamableHTTPOptions{Stateless: true})
-
-	cliMCP.mu.Lock()
-	cliMCP.scopes[scope.token] = scope
-	cliMCP.mu.Unlock()
-	return scope, nil
+		return statelessMCPHandler(server)
+	})
 }
 
 // release revokes the scope's token.
@@ -182,15 +200,9 @@ func ServeScopedMCP(server *sdkmcp.Server) (url, token string, release func(), e
 	if err != nil {
 		return "", "", nil, err
 	}
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
+	scope, err := newCLIScope("aviary_job_", func(*cliToolScope) http.Handler { return statelessMCPHandler(server) })
+	if err != nil {
 		return "", "", nil, err
 	}
-	scope := &cliToolScope{token: "aviary_job_" + hex.EncodeToString(buf)}
-	scope.handler = sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server },
-		&sdkmcp.StreamableHTTPOptions{Stateless: true})
-	cliMCP.mu.Lock()
-	cliMCP.scopes[scope.token] = scope
-	cliMCP.mu.Unlock()
 	return url, scope.token, scope.release, nil
 }
