@@ -5,14 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -61,15 +59,6 @@ func newCLIEnv(t *testing.T) *cliEnv {
 	cfg := fmt.Sprintf("server:\n  port: %d\n  no_tls: true\n  auto_update: false\n", e.port)
 	require.NoError(t, os.WriteFile(filepath.Join(e.dataDir(), "aviary.yaml"), []byte(cfg), 0o600))
 	return e
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
-	return port
 }
 
 // command returns an aviary process with only this env's config home: every
@@ -126,24 +115,6 @@ func (e *cliEnv) mustRun(t *testing.T, args ...string) cliResult {
 	res := e.run(t, args...)
 	require.Zero(t, res.code, "aviary %v\n%s", args, res)
 	return res
-}
-
-// lockedBuffer collects a server's output while it runs.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
 
 // startServer runs `aviary serve` in the env and waits until its MCP
