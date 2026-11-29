@@ -102,6 +102,22 @@ const (
 	JobKindDiscuss = "discuss"
 )
 
+// InferJobKind returns job's kind, inferring an empty one from the rest of
+// the job: a run with a schedule ID is a scheduled run, and anything else
+// is an issue's job. Work paused or restored without its kind keeps a kind,
+// so a board filtering by kind never drops it while still counting it
+// (issue #1722).
+func InferJobKind(job JobSnapshot) string {
+	switch {
+	case job.Kind != "":
+		return job.Kind
+	case job.ScheduleID != "":
+		return JobKindSchedule
+	default:
+		return JobKindIssue
+	}
+}
+
 // Queued returns whether kind is one of the job kinds queued on demand.
 func Queued(kind string) bool {
 	return kind == JobKindMerge || kind == JobKindDiscuss

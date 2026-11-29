@@ -218,6 +218,39 @@ test("the Scheduled and five state filters and kanban toggle sit beside the sear
 	}
 });
 
+// Every state chip's count is the number of cards it lists, on a project's
+// board and on the agent's board of every project, and a paused card says
+// why it waits and offers Retry (#1722).
+test("each state chip lists as many cards as it counts", async () => {
+	setup();
+	for (const path of [
+		"/agents/coder/projects/lsegal%2Faviary",
+		"/agents/coder/projects",
+	]) {
+		await renderApp(path);
+		const cards = page.getByTestId("job-card");
+		await expect.poll(() => cards.elements().length).toBe(5);
+		for (const label of ["Starting", "Paused", "Running", "Done", "Failed"]) {
+			const chip = stateChip(label);
+			await expect.element(chip).toBeVisible();
+			const count = Number(
+				(chip.element().textContent ?? "").replace(/\D/g, ""),
+			);
+			await chip.click();
+			await expect.poll(() => cards.elements().length).toBe(count);
+			if (label === "Paused") {
+				await expect
+					.element(cards.getByTestId("job-waiting"))
+					.toMatchTextContent("Stacked on PR #226");
+				await expect
+					.element(cards.getByRole("button", { name: "Retry" }))
+					.toBeEnabled();
+			}
+			await chip.click();
+		}
+	}
+});
+
 test("the state chips multi-select and each board remembers its own", async () => {
 	setup();
 	await renderApp("/agents/coder/projects/lsegal%2Faviary");
