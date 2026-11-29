@@ -356,8 +356,8 @@ type Snapshot struct {
 
 // GitHubRateLimit is the GitHub REST core rate-limit budget.
 type GitHubRateLimit struct {
-	// Limited reports the budget spent and not reset yet. Reads of REST
-	// stop until Reset, and comments are read through GraphQL meanwhile.
+	// Limited reports the budget spent and not reset yet. REST reads
+	// wait until Reset; browser delivery keeps reading comments meanwhile.
 	Limited          bool
 	Limit, Remaining int
 	// Reset is when the current window ends; zero once it has.

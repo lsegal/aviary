@@ -211,7 +211,7 @@ Running `aviary configure` with no subcommand runs the full onboarding wizard.
 
 ### aviary configure providers
 
-Authenticate with AI providers via OAuth or API key. Alias: `auth`.
+Authenticate with AI providers via OAuth or API key, and list, add, or remove the extra secrets that tools and agents refer to as `auth:<name>` (such as a Brave Search API key). Secret values are stored in the same auth store the web UI uses and are never shown. Alias: `auth`.
 
 ```
 aviary configure providers
@@ -219,7 +219,7 @@ aviary configure providers
 
 ### aviary configure general
 
-Configure shared runtime settings.
+Configure shared runtime settings: server, browser, scheduler (concurrency and precompute tasks), web search, the default model and its fallbacks, and the approval and chat approval modes. Enter fallbacks as a comma-separated list; pick an approval mode with ←/→ or Space.
 
 ```
 aviary configure general
@@ -235,7 +235,7 @@ aviary configure agents
 
 ### aviary configure skills
 
-Enable and configure installed skills.
+Enable installed skills, and choose whether Aviary keeps its coding skills current when it updates and installs them for CLI providers set up later (`coding_skills.auto_update` and `coding_skills.install_new_clis`).
 
 ```
 aviary configure skills
@@ -259,10 +259,18 @@ aviary configure browser
 
 ### aviary configure scheduler
 
-Configure task concurrency.
+Configure task concurrency and whether new recurring prompt tasks are precomputed.
 
 ```
 aviary configure scheduler
+```
+
+### aviary configure notifications
+
+Edit the notification preferences shared with the web UI's **System → Notifications** page: the master switch, delivery methods (in-app, system, and macOS Notification Center), each event type's on/off, style, and sound, repeated-failure handling, sound, and quiet hours. Changes are saved on the server, so the web page shows them the next time it loads, and changes made there show up here.
+
+```
+aviary configure notifications
 ```
 
 ---

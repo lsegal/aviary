@@ -104,9 +104,11 @@
 				<p v-if="error" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
 
 				<div class="mt-5 flex justify-end gap-3">
-					<DialogClose :disabled="queueing"
-						class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800">
-						{{ results.length ? "Close" : "Cancel" }}
+					<DialogClose as-child>
+						<button type="button" :disabled="queueing"
+							class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800">
+							{{ results.length ? "Close" : "Cancel" }}
+						</button>
 					</DialogClose>
 					<button type="button" data-testid="queue-submit" :disabled="queueing || !chosen.length || mergeOff"
 						class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"

@@ -2,8 +2,11 @@ package projects
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,104 +16,152 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// graphQLQueryArg returns the query a `gh api graphql` call sends.
-func graphQLQueryArg(args []string) string {
-	for _, arg := range args {
-		if query, ok := strings.CutPrefix(arg, "query="); ok {
-			return query
-		}
-	}
-	return ""
+// stateRepo is a repository's issues and pull requests as the REST API
+// serves them to the state feed, with ETags so unchanged reads answer 304.
+type stateRepo struct {
+	issues map[int]*stateIssue
+	pulls  map[int]*statePull
 }
 
-var graphQLAliasPattern = regexp.MustCompile(`i(\d+):issueOrPullRequest\(number:\d+\)\{... on Issue\{[^{]*\{totalCount\} timelineItems\(itemTypes:\[CROSS_REFERENCED_EVENT\],first:100(?:,after:"([^"]*)")?\)`)
+type stateIssue struct {
+	state, body string
+	comments    int
+	updated     time.Time
+	// crossRefs are the pull requests its timeline shows cross-referencing
+	// it, as OWNER/REPO#N.
+	crossRefs []string
+}
 
-// graphQLStateResponder answers batched state queries from items, keyed by
-// issue number and then by the timeline cursor asked for ("" for the first
-// page). A number missing from items resolves to null, as GitHub answers an
-// issue that does not exist.
-func graphQLStateResponder(items map[int]map[string]string) func([]string) (string, error) {
-	return func(args []string) (string, error) {
-		var aliases []string
-		failed := false
-		for _, match := range graphQLAliasPattern.FindAllStringSubmatch(graphQLQueryArg(args), -1) {
-			number, _ := strconv.Atoi(match[1])
-			item, ok := items[number][match[2]]
-			if !ok {
-				failed = true
-				item = "null"
+type statePull struct {
+	repo, state, body, base string
+	merged                  bool
+	updated                 time.Time
+}
+
+func (s *stateRepo) respond(path, etag string) (int, map[string]string, string) {
+	body, ok := s.body(path)
+	if !ok {
+		return 404, nil, `{"message":"Not Found"}`
+	}
+	sum := sha256.Sum256([]byte(body))
+	tag := fmt.Sprintf(`"%x"`, sum[:8])
+	if etag == tag {
+		return 304, map[string]string{"Etag": tag}, ""
+	}
+	return 200, map[string]string{"Etag": tag}, body
+}
+
+func (s *stateRepo) body(path string) (string, bool) {
+	mustJSON := func(v any) string {
+		out, _ := json.Marshal(v)
+		return string(out)
+	}
+	if strings.HasPrefix(path, "repos/o/r/issues?") {
+		var items []map[string]any
+		for number, issue := range s.issues {
+			items = append(items, map[string]any{"number": number, "body": issue.body, "updated_at": issue.updated})
+		}
+		for key, pull := range s.pulls {
+			if pull.repo == "o/r" {
+				items = append(items, map[string]any{"number": key, "body": pull.body, "updated_at": pull.updated, "pull_request": map[string]any{}})
 			}
-			aliases = append(aliases, fmt.Sprintf(`"i%d":%s`, number, item))
 		}
-		body := `{"data":{"repository":{` + strings.Join(aliases, ",") + `}}`
-		if failed {
-			body += `,"errors":[{"type":"NOT_FOUND","path":["repository","i404"],"message":"Could not resolve to an issue or pull request with the number of 404."}]`
+		slices.SortFunc(items, func(a, b map[string]any) int {
+			if order := b["updated_at"].(time.Time).Compare(a["updated_at"].(time.Time)); order != 0 {
+				return order
+			}
+			return a["number"].(int) - b["number"].(int)
+		})
+		return mustJSON(items[:min(len(items), stateFeedPage)]), true
+	}
+	if rest, ok := strings.CutPrefix(path, "repos/o/r/issues/"); ok {
+		number, suffix, _ := strings.Cut(rest, "/")
+		n, _ := strconv.Atoi(number)
+		issue := s.issues[n]
+		if issue == nil {
+			return "", false
 		}
-		body += `}`
-		if failed {
-			return body + "\ngh: Could not resolve to an issue or pull request.", fmt.Errorf("exit status 1")
+		if suffix == "" {
+			return mustJSON(map[string]any{"state": issue.state, "body": issue.body, "comments": issue.comments}), true
 		}
-		return body, nil
+		var events []map[string]any
+		for _, ref := range issue.crossRefs {
+			repo, num, _ := strings.Cut(ref, "#")
+			pn, _ := strconv.Atoi(num)
+			pull := s.pulls[pn]
+			events = append(events, map[string]any{"event": "cross-referenced", "source": map[string]any{"issue": map[string]any{
+				"number": pn, "state": pull.state, "body": pull.body, "repository": map[string]any{"full_name": repo}, "pull_request": map[string]any{},
+			}}})
+		}
+		return mustJSON(events), true
+	}
+	for _, repo := range []string{"o/r", "fork/r"} {
+		if num, ok := strings.CutPrefix(path, "repos/"+repo+"/pulls/"); ok {
+			n, _ := strconv.Atoi(num)
+			pull := s.pulls[n]
+			if pull == nil || pull.repo != repo {
+				return "", false
+			}
+			object := map[string]any{"state": pull.state, "body": pull.body, "draft": false, "additions": 3, "deletions": 1,
+				"comments": 2, "review_comments": 0, "head": map[string]any{"sha": "h" + num},
+				"base": map[string]any{"ref": pull.base, "repo": map[string]any{"default_branch": "main"}}}
+			if pull.merged {
+				object["merged_at"] = "2026-11-28T18:00:00Z"
+				object["merge_commit_sha"] = "m" + num
+			}
+			return mustJSON(object), true
+		}
+	}
+	return "", false
+}
+
+// assertOnlyREST fails when any recorded call was not a gh REST read.
+func assertOnlyREST(t *testing.T, fake *fakeGitHub) {
+	t.Helper()
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	for _, call := range fake.calls {
+		rest := len(call) > 2 && call[0] == "api" && call[1] == "-i" && strings.HasPrefix(call[2], "repos/")
+		rateLimit := len(call) == 2 && call[0] == "api" && call[1] == "rate_limit"
+		assert.True(t, rest || rateLimit, "every state read is gh REST, got %v", call)
 	}
 }
 
-func stateItemJSON(state, body string, comments int, pulls string, next string) string {
-	page := `"hasNextPage":false,"endCursor":""`
-	if next != "" {
-		page = fmt.Sprintf(`"hasNextPage":true,"endCursor":%q`, next)
-	}
-	return fmt.Sprintf(`{"state":%q,"body":%q,"comments":{"totalCount":%d},"timelineItems":{"nodes":[%s],"pageInfo":{%s}}}`, state, body, comments, pulls, page)
-}
-
-func pullNodeJSON(repo string, number int, state, body, base string, merged bool) string {
-	mergedAt, mergeCommit := "null", "null"
-	if merged {
-		mergedAt, mergeCommit = `"2026-11-28T18:00:00Z"`, `{"oid":"m`+strconv.Itoa(number)+`"}`
-	}
-	return fmt.Sprintf(`{"source":{"number":%d,"state":%q,"body":%q,"isDraft":false,"mergedAt":%s,"additions":3,"deletions":1,"headRefOid":"h%d","baseRefName":%q,"totalCommentsCount":2,"mergeCommit":%s,"repository":{"nameWithOwner":%q},"baseRepository":{"defaultBranchRef":{"name":"main"}}}}`, number, state, body, mergedAt, number, base, mergeCommit, repo)
-}
-
-func (f *fakeGitHub) graphQLCalls() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	count := 0
-	for _, call := range f.calls {
-		if len(call) > 1 && call[1] == "graphql" {
-			count++
+func readPaths(fake *fakeGitHub) (listings int, others []string) {
+	for _, path := range fake.paths() {
+		if strings.HasPrefix(path, "repos/o/r/issues?") {
+			listings++
+			continue
 		}
+		others = append(others, path)
 	}
-	return count
+	return listings, others
 }
 
-func TestSharedWorkStateFansOutOneReadToEveryJob(t *testing.T) {
+func TestSharedWorkStateFansOutOneListingToEveryJob(t *testing.T) {
 	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
-	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour)}
-	fake.respond = func(string, string) (int, map[string]string, string) {
-		return 500, nil, `{"message":"REST must not be called"}`
+	repo := &stateRepo{
+		issues: map[int]*stateIssue{
+			1: {state: "open", body: "fix one", comments: 1, updated: now.Add(-time.Hour), crossRefs: []string{"o/r#10", "o/r#11"}},
+			2: {state: "closed", body: "fix two", updated: now.Add(-time.Hour), crossRefs: []string{"o/r#20"}},
+			3: {state: "open", body: "fix three", comments: 4, updated: now.Add(-time.Hour), crossRefs: []string{"fork/r#30"}},
+		},
+		pulls: map[int]*statePull{
+			10: {repo: "o/r", state: "open", body: "Closes #1\n- [x] a\n- [ ] b", base: "main", updated: now.Add(-time.Hour)},
+			11: {repo: "o/r", state: "open", body: "mentions #1", base: "main", updated: now.Add(-time.Hour)},
+			20: {repo: "o/r", state: "closed", body: "Fixes #2", base: "main", merged: true, updated: now.Add(-time.Hour)},
+			30: {repo: "fork/r", state: "open", body: "Closes o/r#3", base: "issue-2-branch", updated: now.Add(-time.Hour)},
+		},
 	}
-	items := map[int]map[string]string{
-		1: {"": stateItemJSON("OPEN", "fix one", 1, pullNodeJSON("o/r", 10, "OPEN", "Closes #1\n- [x] a\n- [ ] b", "main", false)+","+pullNodeJSON("o/r", 11, "OPEN", "mentions #1", "main", false), "")},
-		2: {"": stateItemJSON("CLOSED", "fix two", 0, pullNodeJSON("o/r", 20, "MERGED", "Fixes #2", "main", true), "")},
-		3: {"": stateItemJSON("OPEN", "fix three", 4, pullNodeJSON("fork/r", 30, "OPEN", "Closes o/r#3", "issue-2-branch", false), "")},
-	}
-	fake.graphql = graphQLStateResponder(items)
+	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: repo.respond}
 	g := newRESTClient(fake, &now)
 	shared := withSharedWorkState(context.Background(), false)
-	for _, number := range []int{1, 2, 3} {
-		_, err := g.OriginatingWorkState(shared, "o/r", number)
-		require.NoError(t, err)
-	}
-
-	fake.clearCalls()
-	now = now.Add(30 * time.Second)
 	states := map[int]OriginatingWorkState{}
 	for _, number := range []int{1, 2, 3} {
 		state, err := g.OriginatingWorkState(shared, "o/r", number)
 		require.NoError(t, err)
 		states[number] = state
 	}
-	assert.Equal(t, 1, fake.graphQLCalls(), "three jobs' ticks share one state read")
-	assert.Empty(t, fake.paths())
 
 	one := states[1]
 	assert.Equal(t, "open", one.IssueState)
@@ -118,72 +169,117 @@ func TestSharedWorkStateFansOutOneReadToEveryJob(t *testing.T) {
 	assert.Equal(t, 1, one.IssueComments)
 	require.Len(t, one.PullRequests, 1, "a pull request that only mentions the issue is not its work")
 	assert.Equal(t, PullRequestWorkState{Repository: "o/r", Number: 10, State: "open", Additions: 3, Deletions: 1, HeadSHA: "h10", Comments: 2, TasksDone: 1, TasksTotal: 2}, one.PullRequests[0])
+	require.Len(t, states[2].PullRequests, 1)
+	assert.True(t, states[2].PullRequests[0].Merged)
+	assert.Equal(t, "m20", states[2].PullRequests[0].MergeCommitSHA)
+	require.Len(t, states[3].PullRequests, 1, "a fork's pull request closing the issue by its full reference counts")
+	assert.Equal(t, "fork/r", states[3].PullRequests[0].Repository)
+	assert.True(t, states[3].PullRequests[0].Stacked)
 
-	two := states[2]
-	assert.Equal(t, "closed", two.IssueState)
-	require.Len(t, two.PullRequests, 1)
-	merged := two.PullRequests[0]
-	assert.Equal(t, "closed", merged.State, "a merged pull request reads as closed, as REST reports it")
-	assert.True(t, merged.Merged)
-	assert.Equal(t, "m20", merged.MergeCommitSHA)
-	assert.Equal(t, time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC), merged.MergedAt)
-
-	three := states[3]
-	require.Len(t, three.PullRequests, 1, "a fork's pull request closing the issue by its full reference counts")
-	assert.Equal(t, "fork/r", three.PullRequests[0].Repository)
-	assert.True(t, three.PullRequests[0].Stacked)
-
-	// Within the refresh window the batch is reused; a nudged read rereads
-	// it at once and sees the closure.
+	// Nothing changed: the three jobs' ticks share one listing, answered 304.
 	fake.clearCalls()
-	items[1][""] = stateItemJSON("CLOSED", "fix one", 1, "", "")
+	g.rest.takeCounts()
+	now = now.Add(30 * time.Second)
+	for _, number := range []int{1, 2, 3} {
+		_, err := g.OriginatingWorkState(shared, "o/r", number)
+		require.NoError(t, err)
+	}
+	listings, others := readPaths(fake)
+	assert.Equal(t, 1, listings, "three jobs' ticks share one listing")
+	assert.Empty(t, others, "an unchanged repository rereads no issue")
+	assert.Equal(t, apiCounts{NotModified: 1}, g.rest.takeCounts())
+
+	// Pull request #10 merges: only its issue is read again.
+	fake.clearCalls()
+	now = now.Add(30 * time.Second)
+	repo.pulls[10].state, repo.pulls[10].merged, repo.pulls[10].updated = "closed", true, now
+	for _, number := range []int{1, 2, 3} {
+		state, err := g.OriginatingWorkState(shared, "o/r", number)
+		require.NoError(t, err)
+		states[number] = state
+	}
+	listings, others = readPaths(fake)
+	assert.Equal(t, 1, listings)
+	for _, path := range others {
+		assert.True(t, strings.HasPrefix(path, "repos/o/r/issues/1") || strings.HasPrefix(path, "repos/o/r/pulls/10"), "only issue #1's state is reread, got %s", path)
+	}
+	require.Len(t, states[1].PullRequests, 1)
+	assert.True(t, states[1].PullRequests[0].Merged)
+
+	// A new pull request that closes issue #2 rereads issue #2.
+	fake.clearCalls()
+	now = now.Add(30 * time.Second)
+	repo.pulls[21] = &statePull{repo: "o/r", state: "open", body: "Closes #2", base: "main", updated: now}
+	repo.issues[2].crossRefs = append(repo.issues[2].crossRefs, "o/r#21")
+	state, err := g.OriginatingWorkState(shared, "o/r", 2)
+	require.NoError(t, err)
+	assert.Len(t, state.PullRequests, 2)
+	_, others = readPaths(fake)
+	assert.Contains(t, others, "repos/o/r/issues/2")
+	assert.NotContains(t, others, "repos/o/r/issues/1")
+	assert.NotContains(t, others, "repos/o/r/issues/3")
+	assertOnlyREST(t, fake)
+}
+
+func TestSharedWorkStateNudgeRereadsTheIssueAtOnce(t *testing.T) {
+	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
+	repo := &stateRepo{
+		issues: map[int]*stateIssue{1: {state: "open", body: "b", updated: now.Add(-time.Hour)}},
+		pulls:  map[int]*statePull{},
+	}
+	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: repo.respond}
+	g := newRESTClient(fake, &now)
+	shared := withSharedWorkState(context.Background(), false)
+	_, err := g.OriginatingWorkState(shared, "o/r", 1)
+	require.NoError(t, err)
+
+	repo.issues[1].state, repo.issues[1].updated = "closed", now
+	fake.clearCalls()
 	state, err := g.OriginatingWorkState(shared, "o/r", 1)
 	require.NoError(t, err)
-	assert.Equal(t, "open", state.IssueState)
-	assert.Zero(t, fake.graphQLCalls())
+	assert.Equal(t, "open", state.IssueState, "within the refresh window the shared read is reused")
+	assert.Empty(t, fake.paths())
+
 	state, err = g.OriginatingWorkState(withSharedWorkState(context.Background(), true), "o/r", 1)
 	require.NoError(t, err)
 	assert.Equal(t, "closed", state.IssueState)
-	assert.Equal(t, 1, fake.graphQLCalls())
+	assert.Contains(t, fake.paths(), "repos/o/r/issues/1")
+	assertOnlyREST(t, fake)
 }
 
-func TestSharedWorkStateFollowsTimelinePagesAndIsolatesMissingIssues(t *testing.T) {
+func TestSharedWorkStateRereadsEveryIssueWhenTheListingMaySkipUpdates(t *testing.T) {
 	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
-	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour)}
-	fake.graphql = graphQLStateResponder(map[int]map[string]string{
-		1: {
-			"":   stateItemJSON("OPEN", "body", 0, pullNodeJSON("o/r", 5, "CLOSED", "Closes #1", "main", false), "c1"),
-			"c1": stateItemJSON("OPEN", "body", 0, pullNodeJSON("o/r", 9, "OPEN", "Closes #1", "main", false), ""),
-		},
-	})
+	repo := &stateRepo{issues: map[int]*stateIssue{1: {state: "open", body: "b", updated: now.Add(-time.Hour)}}, pulls: map[int]*statePull{}}
+	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: repo.respond}
 	g := newRESTClient(fake, &now)
-	results, err := g.graphQLWorkStates(context.Background(), "o/r", []int{1, 404})
-	require.NoError(t, err, "one missing issue does not fail the others")
-	require.NoError(t, results[1].err)
-	var numbers []int
-	for _, pullRequest := range results[1].state.PullRequests {
-		numbers = append(numbers, pullRequest.Number)
+	shared := withSharedWorkState(context.Background(), false)
+	_, err := g.OriginatingWorkState(shared, "o/r", 1)
+	require.NoError(t, err)
+
+	// A full page of newer updates hides whether issue #1 changed.
+	now = now.Add(30 * time.Second)
+	for i := range stateFeedPage {
+		repo.issues[1000+i] = &stateIssue{state: "open", updated: now}
 	}
-	assert.Equal(t, []int{5, 9}, numbers, "a pull request past the first timeline page is still found")
-	require.Error(t, results[404].err)
-	assert.Equal(t, "read issue #404 state through GraphQL: Could not resolve to an issue or pull request with the number of 404.", results[404].err.Error())
-	assert.Equal(t, 2, fake.graphQLCalls(), "the second round reads only the issue with more pages")
+	repo.issues[1].state = "closed"
+	fake.clearCalls()
+	state, err := g.OriginatingWorkState(shared, "o/r", 1)
+	require.NoError(t, err)
+	assert.Equal(t, "closed", state.IssueState)
+	assertOnlyREST(t, fake)
 }
 
-func TestOriginatingWorkStateFallsBackToGraphQLWhenRESTIsExhausted(t *testing.T) {
+func TestOriginatingWorkStateWaitsForTheResetWhenRESTIsExhausted(t *testing.T) {
 	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
 	fake := &fakeGitHub{remaining: 0, reset: now.Add(12 * time.Minute)}
 	fake.respond = func(string, string) (int, map[string]string, string) {
 		return 403, nil, `{"message":"API rate limit exceeded for user ID 1."}` + "\ngh: API rate limit exceeded for user ID 1. (HTTP 403)"
 	}
-	fake.graphql = graphQLStateResponder(map[int]map[string]string{
-		7: {"": stateItemJSON("CLOSED", "body", 0, pullNodeJSON("o/r", 8, "MERGED", "Closes #7", "main", true), "")},
-	})
 	g := newRESTClient(fake, &now)
-	state, err := g.OriginatingWorkState(context.Background(), "o/r", 7)
-	require.NoError(t, err, "the closure check keeps working while REST is exhausted")
-	assert.Equal(t, "closed", state.IssueState)
-	require.Len(t, state.PullRequests, 1)
-	assert.True(t, state.PullRequests[0].Merged)
-	assert.Equal(t, 1, fake.graphQLCalls())
+	for _, ctx := range []context.Context{context.Background(), withSharedWorkState(context.Background(), false)} {
+		_, err := g.OriginatingWorkState(ctx, "o/r", 7)
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, errGitHubRateLimited), "%v", err)
+	}
+	assertOnlyREST(t, fake)
 }

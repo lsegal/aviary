@@ -315,7 +315,8 @@ func TestObserveGitHubRateLimit_NotifiesWhenTheBudgetRunsOut(t *testing.T) {
 	assert.Equal(t, notify.TypeCodeLoopBlocked, (*published)[0].Type)
 	assert.Equal(t, notify.SeverityWarning, (*published)[0].Severity)
 	assert.Equal(t, "GitHub rate-limited until "+reset.Local().Format("15:04"), (*published)[0].Title)
-	assert.Contains(t, (*published)[0].Body, "GraphQL")
+	assert.Contains(t, (*published)[0].Body, "REST reads wait for the reset")
+	assert.NotContains(t, (*published)[0].Body, "GraphQL")
 }
 
 func TestObserveCodeLoopJob_ScheduledRunsHaveTheirOwnType(t *testing.T) {

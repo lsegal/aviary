@@ -24,17 +24,12 @@ type fakeGitHub struct {
 	remaining int
 	reset     time.Time
 	respond   func(path, etag string) (int, map[string]string, string)
-	graphql   func(args []string) (string, error)
 }
 
 func (f *fakeGitHub) run(_ context.Context, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, append([]string(nil), args...))
 	f.mu.Unlock()
-	if len(args) > 1 && args[1] == "graphql" {
-		body, err := f.graphql(args)
-		return []byte(body), err
-	}
 	if len(args) > 1 && args[1] == "rate_limit" {
 		return fmt.Appendf(nil, `{"resources":{"core":{"limit":5000,"remaining":%d,"reset":%d}}}`, f.remaining, f.reset.Unix()), nil
 	}
@@ -165,31 +160,32 @@ func TestPaginatedReadFollowsLinksAndMergesPages(t *testing.T) {
 	assert.Equal(t, []string{"repos/o/r/issues/1/timeline?per_page=100", "repositories/1/issues/1/timeline?per_page=100&page=2"}, fake.paths())
 }
 
-func TestListCommentsFallsBackToGraphQLWhenRESTIsExhausted(t *testing.T) {
+func TestListCommentsWaitsForTheResetWhenRESTIsExhausted(t *testing.T) {
 	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
 	fake := &fakeGitHub{remaining: 0, reset: now.Add(12 * time.Minute)}
 	fake.respond = func(string, string) (int, map[string]string, string) {
 		return 403, nil, `{"message":"API rate limit exceeded for user ID 1."}` + "\ngh: API rate limit exceeded for user ID 1. (HTTP 403)"
 	}
-	fake.graphql = func([]string) (string, error) {
-		return `{"data":{"repository":{"issueOrPullRequest":{"comments":{"nodes":[{"databaseId":5,"url":"https://github.com/o/r/issues/1#issuecomment-5","body":"please also fix X","createdAt":"2026-11-28T18:00:00Z","author":{"login":"lsegal"}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}}`, nil
-	}
 	g := newRESTClient(fake, &now)
-	comments, err := g.ListComments(context.Background(), "o/r", 1)
-	require.NoError(t, err)
-	require.Len(t, comments, 1)
-	assert.Equal(t, "please also fix X", comments[0].Body)
-	assert.Equal(t, "issuecomment-5", commentKey(comments[0]), "GraphQL comments key the same as REST ones")
+	_, err := g.ListComments(context.Background(), "o/r", 1)
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, errGitHubRateLimited))
+	_, err = g.ListReviewComments(context.Background(), "o/r", 1)
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, errGitHubRateLimited))
+	for _, call := range fake.calls {
+		assert.True(t, len(call) > 2 && call[0] == "api" && call[1] == "-i", "every read is gh REST, got %v", call)
+	}
 
 	status := g.rest.status()
 	assert.True(t, status.Limited)
 	assert.Equal(t, now.Add(12*time.Minute).Unix(), status.Reset.Unix())
 
-	// Until the reset, REST is not called at all.
+	// Until the reset, GitHub is not called at all.
 	fake.clearCalls()
 	_, err = g.ListComments(context.Background(), "o/r", 1)
-	require.NoError(t, err)
-	assert.Empty(t, fake.paths())
+	assert.True(t, errors.Is(err, errGitHubRateLimited))
+	assert.Empty(t, fake.calls)
 	_, err = g.run(context.Background(), "api", "repos/o/r/issues/1")
 	assert.True(t, errors.Is(err, errGitHubRateLimited))
 	assert.Contains(t, err.Error(), "until")
@@ -219,7 +215,6 @@ func TestCommentsPostedWhileRateLimitedArriveAfterTheReset(t *testing.T) {
 		}
 		return 200, nil, "[]"
 	}
-	fake.graphql = func([]string) (string, error) { return "", fmt.Errorf("GraphQL unavailable too") }
 	g := newRESTClient(fake, &now)
 	ctx := context.Background()
 	_, err := g.ListComments(ctx, "o/r", 1)

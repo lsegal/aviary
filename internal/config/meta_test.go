@@ -67,6 +67,65 @@ func TestSectionFieldsSchedulerOneOfIsString(t *testing.T) {
 	assert.Equal(t, "auto", concurrency.Placeholder)
 }
 
+func TestSectionFieldsGeneralSettingsPageFields(t *testing.T) {
+	all := SectionFields("general")
+
+	fallbacks := findField(t, all, "models.defaults.fallbacks")
+	assert.Equal(t, "Default fallbacks", fallbacks.Label)
+	assert.Equal(t, "list", fallbacks.Type)
+
+	precompute := findField(t, all, "scheduler.precompute_tasks")
+	assert.Equal(t, "Precompute tasks", precompute.Label)
+	assert.Equal(t, "bool", precompute.Type)
+	assert.Equal(t, "true", precompute.Default)
+
+	modes := []Choice{
+		{Value: "read-only", Label: "Read-only: inspect, change nothing"},
+		{Value: "auto", Label: "Auto: work in the workspace, CLI sandbox on"},
+		{Value: "full", Label: "Full: no sandbox or permission checks"},
+	}
+	mode := findField(t, all, "approval.mode")
+	assert.Equal(t, "choice", mode.Type)
+	assert.Equal(t, append([]Choice{{Label: "Auto (default)"}}, modes...), mode.Choices)
+	chat := findField(t, all, "approval.chat")
+	assert.Equal(t, "choice", chat.Type)
+	assert.Equal(t, append([]Choice{{Label: "Same as approval mode"}}, modes...), chat.Choices)
+
+	assert.Equal(t, []string{"approval.mode", "approval.chat"}, fieldPaths(SectionFields("approval")))
+}
+
+func TestSetFieldList(t *testing.T) {
+	cfg := &Config{}
+	require.NoError(t, SetField(cfg, "models.defaults.fallbacks", " claude-sonnet-5-5 ,, gpt-5 , "))
+	assert.Equal(t, []string{"claude-sonnet-5-5", "gpt-5"}, cfg.Models.Defaults.Fallbacks)
+	assert.Equal(t, "claude-sonnet-5-5, gpt-5", GetField(cfg, "models.defaults.fallbacks"))
+
+	require.NoError(t, SetField(cfg, "models.defaults.fallbacks", " , "))
+	assert.Nil(t, cfg.Models.Defaults.Fallbacks, "an empty list clears the field")
+	assert.Empty(t, GetField(cfg, "models.defaults.fallbacks"))
+}
+
+func TestSetFieldChoice(t *testing.T) {
+	cfg := &Config{}
+	require.NoError(t, SetField(cfg, "approval.mode", "full"))
+	assert.Equal(t, "full", string(cfg.Approval.Mode))
+	assert.Equal(t, "full", GetField(cfg, "approval.mode"))
+
+	require.EqualError(t, SetField(cfg, "approval.chat", "yolo"), `expected one of read-only, auto, full, got "yolo"`)
+	assert.Empty(t, cfg.Approval.Chat, "a rejected choice leaves the field unchanged")
+
+	require.NoError(t, SetField(cfg, "approval.mode", ""))
+	assert.Empty(t, cfg.Approval.Mode, "the empty choice leaves the field unset")
+}
+
+func TestSetFieldPrecomputeTasks(t *testing.T) {
+	cfg := &Config{}
+	require.NoError(t, SetField(cfg, "scheduler.precompute_tasks", "false"))
+	require.NotNil(t, cfg.Scheduler.PrecomputeTasks)
+	assert.False(t, *cfg.Scheduler.PrecomputeTasks)
+	assert.Equal(t, "false", GetField(cfg, "scheduler.precompute_tasks"))
+}
+
 func TestSectionFieldsUnknownSection(t *testing.T) {
 	assert.Empty(t, SectionFields("nope"))
 	assert.Empty(t, SectionFields("skills"))
@@ -76,7 +135,7 @@ func TestSectionFieldsGeneralOrdersBySectionThenOrder(t *testing.T) {
 	all := SectionFields("general")
 
 	total := 0
-	for _, section := range []string{"server", "browser", "scheduler", "search", "models"} {
+	for _, section := range []string{"server", "browser", "scheduler", "search", "models", "approval"} {
 		total += len(SectionFields(section))
 	}
 	require.Len(t, all, total)
@@ -92,19 +151,24 @@ func TestSectionFieldsGeneralOrdersBySectionThenOrder(t *testing.T) {
 
 func TestSectionOrder(t *testing.T) {
 	for section, want := range map[string]int{
-		"server": 0, "browser": 1, "scheduler": 2, "search": 3, "models": 4, "other": 99,
+		"server": 0, "browser": 1, "scheduler": 2, "search": 3, "models": 4, "approval": 5, "other": 99,
 	} {
 		assert.Equal(t, want, sectionOrder(section), section)
 	}
 }
 
 func TestEveryFieldRoundTrips(t *testing.T) {
-	samples := map[string]string{"string": "sample", "int": "42", "bool": "true"}
+	samples := map[string]string{"string": "sample", "int": "42", "bool": "true", "list": "a, b"}
 	for _, f := range SectionFields("general") {
 		t.Run(f.Path, func(t *testing.T) {
 			cfg := &Config{}
-			require.NoError(t, SetField(cfg, f.Path, samples[f.Type]))
-			want := samples[f.Type]
+			sample := samples[f.Type]
+			if f.Type == "choice" {
+				sample = f.Choices[len(f.Choices)-1].Value
+			}
+			require.NotEmpty(t, sample, "no sample for type %q", f.Type)
+			require.NoError(t, SetField(cfg, f.Path, sample))
+			want := sample
 			if f.Path == "scheduler.concurrency" {
 				// Non-numeric concurrency is stored as the raw string.
 				want = "sample"
@@ -172,6 +236,7 @@ func TestReflectToString(t *testing.T) {
 	assert.Empty(t, reflectToString(reflect.ValueOf(1.5)), "unsupported kinds render empty")
 	assert.Empty(t, reflectToString(reflect.ValueOf(int8(0))))
 	assert.Equal(t, "-3", reflectToString(reflect.ValueOf(int64(-3))))
+	assert.Empty(t, reflectToString(reflect.ValueOf([]int{1})), "non-string lists render empty")
 }
 
 func TestSetFieldScalars(t *testing.T) {
@@ -244,6 +309,7 @@ func TestSetFieldErrors(t *testing.T) {
 		{"bogus", "x", `field "bogus" not found in config.Config`},
 		{"server.port.extra", "1", `cannot traverse int for "extra"`},
 		{"agents", "x", "unsupported field kind slice"},
+		{"models.defaults.fallbacks.x", "x", `cannot traverse slice for "x"`},
 		{"models.providers.openai", "x", `cannot traverse map for "openai"`},
 	}
 	for _, tc := range cases {
@@ -267,6 +333,8 @@ func TestParseSchemaFields(t *testing.T) {
 					"a": {"type": "integer", "x-label": "A", "x-order": 2, "default": 3},
 					"s": {"type": "string", "x-label": "S", "x-order": 1, "default": "hi"},
 					"arr": {"type": "array", "x-label": "Ignored"},
+					"e": {"type": "string", "enum": ["x", "y"], "x-enum-labels": ["X"], "x-label": "E", "x-order": 3},
+					"nums": {"type": "array", "items": {"type": "integer"}, "x-label": "Ignored as well"},
 					"multi": {"type": ["string", "null"], "x-label": "Ignored too"},
 					"nolabel": {"type": "string"},
 					"nested": {"properties": {"o": {"oneOf": [{"type": "string"}], "x-label": "O", "x-order": 0, "default": 1.5}}}
@@ -284,7 +352,9 @@ func TestParseSchemaFields(t *testing.T) {
 	assert.NotContains(t, got, "scheduler", "missing sections are skipped")
 
 	server := got["server"]
-	assert.Equal(t, []string{"server.nested.o", "server.s", "server.a", "server.b"}, fieldPaths(server))
+	assert.Equal(t, []string{"server.nested.o", "server.s", "server.a", "server.b", "server.e"}, fieldPaths(server))
+	assert.Equal(t, "choice", server[4].Type)
+	assert.Equal(t, []Choice{{Value: "x", Label: "X"}, {Value: "y", Label: "y"}}, server[4].Choices, "unlabelled values label themselves; no empty choice without x-empty-label")
 	assert.Equal(t, "1", server[0].Default)
 	assert.Equal(t, "string", server[0].Type)
 	assert.Equal(t, "hi", server[1].Default)

@@ -69,9 +69,6 @@ func (w *Engine) reportAPIBudget(pollNumber int) bool {
 	if counts.NotModified > 0 {
 		parts = append(parts, fmt.Sprintf("%d not modified", counts.NotModified))
 	}
-	if counts.GraphQL > 0 {
-		parts = append(parts, fmt.Sprintf("%d GraphQL", counts.GraphQL))
-	}
 	if counts.Skipped > 0 {
 		parts = append(parts, fmt.Sprintf("%d skipped while rate-limited", counts.Skipped))
 	}
@@ -94,7 +91,7 @@ func (w *Engine) reportRateLimitEpisode(status core.GitHubRateLimit) bool {
 	}
 	// One episode is one reset time; a later exhaustion is a new episode.
 	episode := status.Reset.UTC().Format(time.RFC3339)
-	if !w.logChanged("github-rate-limited", episode, "%s; comments are read through GraphQL and may be delayed, and REST calls wait for the reset", rateLimitMessage(status)) {
+	if !w.logChanged("github-rate-limited", episode, "%s; REST reads wait for the reset, so comments may be delayed unless browser delivery reads them", rateLimitMessage(status)) {
 		return false
 	}
 	if w.RateLimitNotice != nil {
