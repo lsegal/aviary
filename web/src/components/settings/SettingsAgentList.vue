@@ -66,9 +66,11 @@
 						{{ renameError }}
 					</p>
 					<div class="mt-6 flex justify-end gap-3">
-						<DialogClose type="button" :disabled="busy"
-							class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800">
-							Cancel
+						<DialogClose as-child>
+							<button type="button" :disabled="busy"
+								class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800">
+								Cancel
+							</button>
 						</DialogClose>
 						<button type="submit" :disabled="busy" data-testid="rename-agent-confirm"
 							class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50">

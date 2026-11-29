@@ -87,7 +87,7 @@ devDependencies:
     specifier: ^4.3.5
     version: 4.3.5
   typescript:
-    specifier: 7.1.0-beta
+    specifier: ^7.1.0-beta
     version: 7.1.0-beta
   vite:
     specifier: ^8.3.8

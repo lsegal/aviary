@@ -30,8 +30,7 @@
 				"dataAttributes": [
 					"data-*",
 					"aria-*"
-				],
-				"fallthroughAttributes": true
+				]
 			}
 		}
 	],

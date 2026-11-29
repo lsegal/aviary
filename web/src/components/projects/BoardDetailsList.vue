@@ -3,7 +3,7 @@
 		<dt class="text-gray-500 dark:text-gray-400">Issues</dt>
 		<dd class="min-w-0 break-words">
 			<template v-if="manual">Manual: no issue watching</template>
-			<IssueFilterEditor v-else-if="filterTarget" v-model:editing="editing" :target="filterTarget"
+			<IssueFilterEditor v-else-if="filterTarget" @update:editing="editing = $event" :target="filterTarget"
 				:filter="status.issueFilters[filterTarget] ?? status.issueFilter"
 				:custom="status.customFilters.includes(filterTarget)" @saved="emit('saved')" />
 			<template v-else-if="status.issueFilter">Issues matching <code data-testid="issue-filter" class="font-mono">{{ status.issueFilter }}</code></template>

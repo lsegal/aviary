@@ -76,7 +76,9 @@
 							</button>
 						</div>
 
-						<router-view v-if="route.params.run" :dashboard="dash" />
+						<router-view v-if="route.params.run" v-slot="{ Component }">
+							<component :is="Component" :dashboard="dash" />
+						</router-view>
 						<template v-else>
 							<TaskPromptSummary :task="task" :edit-to="settingsLink" />
 							<StatChipRow aria-label="Run stats" :cards="statChips" @select="filter = $event as TaskRunFilter" />
