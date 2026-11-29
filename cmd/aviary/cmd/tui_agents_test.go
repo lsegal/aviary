@@ -822,3 +822,52 @@ func TestSplitCSV(t *testing.T) {
 		assert.Equal(t, tc.want, splitCSV(tc.in), "input %q", tc.in)
 	}
 }
+
+func TestAgentMgrChannelSettingsSaveUnderWebUIKeys(t *testing.T) {
+	cfgPath, _ := agentMgrTestPaths(t)
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "a", Model: "p/a"}}}
+	m := newAgentMgrModel(cfg, cfgPath)
+	m, _ = pressAgent(t, m, "enter")
+	m.editCursor = editItemChannels
+	m, _ = pressAgent(t, m, "enter", "n")
+
+	for _, tx := range []struct {
+		cursor int
+		input  string
+	}{
+		{chItemType, "slack"},
+		{chItemDeliverTo, "C123"},
+		{chItemPrimary, "U9"},
+		{chItemDisabledTools, "browser_open"},
+		{chItemGroupChatHistory, "20"},
+	} {
+		m.fieldCursor = tx.cursor
+		m, _ = pressAgent(t, m, "enter")
+		m = typeAgentText(t, m, tx.input)
+	}
+	assert.Contains(t, m.View(), "Group history       20")
+	for _, cursor := range []int{chItemEnabled, chItemSeparateSessions, chItemSave} {
+		m.fieldCursor = cursor
+		m, _ = pressAgent(t, m, "enter")
+	}
+	m, _ = pressAgent(t, m, "esc")
+	m.editCursor = editItemSave
+	m, cmd := pressAgent(t, m, "enter")
+	require.NotNil(t, cmd)
+	assert.Equal(t, savedMsg{}, cmd())
+
+	raw, err := os.ReadFile(cfgPath)
+	require.NoError(t, err)
+	for _, want := range []string{
+		"enabled: false", "deliver_to: C123", "primary: U9", "disabled_tools:\n",
+		"- browser_open", "separate_top_level_sessions: true", "group_chat_history: 20",
+	} {
+		assert.Contains(t, string(raw), want)
+	}
+}
+
+func TestGroupChatHistoryLabel(t *testing.T) {
+	assert.Equal(t, "default (50)", groupChatHistoryLabel(0))
+	assert.Equal(t, "off", groupChatHistoryLabel(-1))
+	assert.Equal(t, "12", groupChatHistoryLabel(12))
+}
