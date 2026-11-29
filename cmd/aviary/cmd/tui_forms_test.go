@@ -37,6 +37,10 @@ func formKey(s string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyCtrlU}
 	case " ":
 		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
+	case "left":
+		return tea.KeyMsg{Type: tea.KeyLeft}
+	case "right":
+		return tea.KeyMsg{Type: tea.KeyRight}
 	}
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
 }
@@ -287,18 +291,22 @@ func TestSectionFormEditAndSaveWritesConfig(t *testing.T) {
 func TestSectionFormEnterOnLastTextFieldSaves(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "nested", "aviary.yaml")
 	cfg := config.Default()
-	m := newSectionFormModel("Scheduler Settings", "scheduler", &cfg, cfgPath)
-	require.Len(t, m.fields, 1)
+	m := newSectionFormModel("Model Settings", "models", &cfg, cfgPath)
+	require.Len(t, m.fields, 2)
 	require.True(t, m.fields[0].input.Focused())
 
-	m, _ = sendForm(t, m, formKey("4"))
-	_, cmd := sendForm(t, m, formKey("enter"))
+	m, cmd := sendForm(t, m, formKey("enter"))
+	assert.Nil(t, cmd, "enter saves only on the last field")
+	m = moveFormCursor(t, m, formFieldIndex(t, m, "models.defaults.fallbacks"))
+	require.Equal(t, len(m.fields)-1, m.cursor)
+	m, _ = sendForm(t, m, formKey("claude-sonnet-5-5, gpt-5"))
+	_, cmd = sendForm(t, m, formKey("enter"))
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
 
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
-	assert.Equal(t, "4", config.GetField(loaded, "scheduler.concurrency"))
+	assert.Equal(t, []string{"claude-sonnet-5-5", "gpt-5"}, loaded.Models.Defaults.Fallbacks)
 }
 
 func TestSectionFormSaveInvalidFieldReportsError(t *testing.T) {
@@ -425,4 +433,78 @@ func TestRunSectionForms(t *testing.T) {
 	boom := errors.New("boom")
 	runFormProgram = func(tea.Model) error { return boom }
 	assert.ErrorIs(t, runServerForm(&cfg, cfgPath), boom)
+}
+
+func TestGeneralFormHasSettingsPageFields(t *testing.T) {
+	cfg := config.Default()
+	cfg.Models.Defaults = &config.ModelDefaults{Fallbacks: []string{"claude-sonnet-5-5", "gpt-5"}}
+	cfg.Approval.Chat = "read-only"
+	m := newSectionFormModel("General Settings", "general", &cfg, "unused.yaml")
+
+	fallbacks := m.fields[formFieldIndex(t, m, "models.defaults.fallbacks")]
+	assert.Equal(t, "Default fallbacks", fallbacks.label)
+	assert.True(t, fallbacks.isInput())
+	assert.Equal(t, "claude-sonnet-5-5, gpt-5", fallbacks.input.Value())
+
+	precompute := m.fields[formFieldIndex(t, m, "scheduler.precompute_tasks")]
+	assert.True(t, precompute.isBool)
+	assert.True(t, precompute.value, "precompute tasks defaults to on")
+
+	mode := m.fields[formFieldIndex(t, m, "approval.mode")]
+	require.Len(t, mode.choices, 4)
+	assert.Equal(t, "Auto (default)", mode.choices[mode.choice].Label, "unset mode shows the empty choice, not the schema default")
+	chat := m.fields[formFieldIndex(t, m, "approval.chat")]
+	assert.Equal(t, "read-only", chat.choices[chat.choice].Value)
+	assert.Equal(t, []string{"", "read-only", "auto", "full"}, choiceValues(chat.choices))
+	assert.Equal(t, "Same as approval mode", chat.choices[0].Label)
+
+	view := m.View()
+	assert.Contains(t, view, "Chat approval mode")
+	assert.Contains(t, view, "‹ Read-only: inspect, change nothing ›")
+}
+
+func choiceValues(choices []config.Choice) []string {
+	values := make([]string, len(choices))
+	for i, c := range choices {
+		values[i] = c.Value
+	}
+	return values
+}
+
+func TestSectionFormChoiceCyclesAndSaves(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := config.Default()
+	m := newSectionFormModel("Approval Settings", "approval", &cfg, cfgPath)
+	require.Len(t, m.fields, 2)
+	assert.False(t, m.fields[0].input.Focused(), "a choice field takes no text focus")
+
+	m, _ = sendForm(t, m, formKey("left"))
+	assert.Equal(t, "full", m.fields[0].choices[m.fields[0].choice].Value, "left wraps to the last choice")
+	m, _ = sendForm(t, m, formKey("right"))
+	m, _ = sendForm(t, m, formKey(" "))
+	assert.Equal(t, "read-only", m.fields[0].choices[m.fields[0].choice].Value)
+
+	m = moveFormCursor(t, m, 1)
+	m, _ = sendForm(t, m, formKey("l"))
+	m, _ = sendForm(t, m, formKey("l"))
+	m, _ = sendForm(t, m, formKey("h"))
+	assert.Equal(t, "read-only", m.fields[1].choices[m.fields[1].choice].Value)
+	m, _ = sendForm(t, m, formKey("enter"))
+
+	_, cmd := sendForm(t, m, formKey("ctrl+s"))
+	require.NotNil(t, cmd)
+	assert.Equal(t, savedMsg{}, cmd())
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, "read-only", string(loaded.Approval.Mode))
+	assert.Equal(t, "read-only", string(loaded.Approval.Chat))
+}
+
+func TestSectionFormKeepsUnofferedChoice(t *testing.T) {
+	cfg := config.Default()
+	cfg.Approval.Mode = "custom"
+	m := newSectionFormModel("Approval Settings", "approval", &cfg, "unused.yaml")
+	mode := m.fields[formFieldIndex(t, m, "approval.mode")]
+	require.Len(t, mode.choices, 5)
+	assert.Equal(t, config.Choice{Value: "custom", Label: "custom"}, mode.choices[mode.choice])
 }
