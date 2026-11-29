@@ -2666,6 +2666,9 @@ func (w *Engine) Run(ctx context.Context) error {
 		// A paused job whose own state was read shows its pull request
 		//.
 		pauseJob := func(issue Issue, key, reason string, own *OriginatingWorkState) {
+			workMu.Lock()
+			session := work[key].Agent
+			workMu.Unlock()
 			jobMu.Lock()
 			job, ok := jobs[key]
 			if !ok {
@@ -2673,6 +2676,16 @@ func (w *Engine) Run(ctx context.Context) error {
 			}
 			if job.Title == "" {
 				job.Title = issue.Title
+			}
+			// Paused work keeps its kind and the agent and model its session
+			// ran with, so the board lists it under Paused (issue #1722).
+			if job.Kind == "" {
+				job.Kind = core.JobKindIssue
+			}
+			if job.Agent == "" {
+				if spec, err := parseAgentSpec(session); err == nil {
+					job.Agent, job.Model, job.Effort = spec.Name, spec.Model, spec.Level
+				}
 			}
 			changed := job.Status != "paused" || job.WaitReason != reason
 			if own != nil && job.SetPullRequest(*own, issueRepository(issue.Target, issue)) {

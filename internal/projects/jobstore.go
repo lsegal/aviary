@@ -113,6 +113,12 @@ func newJobStore(path string) *jobStore {
 		if saved.Jobs != nil {
 			s.jobs = saved.Jobs
 		}
+		// A job saved without its kind, such as work the engine paused
+		// before it recorded one, is backfilled (issue #1722).
+		for key, stored := range s.jobs {
+			stored.Job.Kind = core.InferJobKind(stored.Job)
+			s.jobs[key] = stored
+		}
 		if saved.Cleared != nil {
 			s.cleared = saved.Cleared
 		}
@@ -186,7 +192,17 @@ func mergeStoredJob(stored storedJob, job JobSnapshot, now time.Time) storedJob 
 		if job.Log == "" {
 			job.Log, job.LogTruncated = stored.Job.Log, stored.Job.LogTruncated
 		}
+		// Work the engine recovered only from its work state, such as a
+		// paused job after a restart, keeps the kind, agent and model the
+		// stored copy recorded (issue #1722).
+		if job.Kind == "" {
+			job.Kind = stored.Job.Kind
+		}
+		if job.Agent == "" {
+			job.Agent, job.Model, job.Effort = stored.Job.Agent, stored.Job.Model, stored.Job.Effort
+		}
 	}
+	job.Kind = core.InferJobKind(job)
 	if len(job.Log) > jobStoreLogBytes {
 		job.Log, job.LogTruncated = tailBytes(job.Log, jobStoreLogBytes), true
 	}
@@ -544,7 +560,10 @@ func mergeStored(live *core.Snapshot, stored storeView, configured []string) dis
 	}
 	display.Jobs = jobs
 	display.Paused = 0
-	for _, job := range jobs {
+	for i, job := range jobs {
+		// No job shows without a kind, so the board's kind filter lists
+		// every job its state counts (issue #1722).
+		jobs[i].Kind = core.InferJobKind(job)
 		if job.Status == "paused" {
 			display.Paused++
 		}
