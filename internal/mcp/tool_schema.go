@@ -31,7 +31,21 @@ func addTool[Args any](
 		}
 		handler = timedTool(tool.Name, handler)
 	}
-	sdkmcp.AddTool(s, tool, handler)
+	sdkmcp.AddTool(s, tool, textOnly(handler))
+}
+
+// textOnly registers handler with no output schema and no structured
+// content. Aviary's tools answer in their text content; registered with a
+// struct{} output, the SDK would advertise an empty object output schema and
+// send structuredContent {} beside every result, which clients such as
+// Claude Code show in place of the text (#1742).
+func textOnly[Args any](
+	handler func(context.Context, *sdkmcp.CallToolRequest, Args) (*sdkmcp.CallToolResult, struct{}, error),
+) func(context.Context, *sdkmcp.CallToolRequest, Args) (*sdkmcp.CallToolResult, any, error) {
+	return func(ctx context.Context, req *sdkmcp.CallToolRequest, args Args) (*sdkmcp.CallToolResult, any, error) {
+		res, _, err := handler(ctx, req, args)
+		return res, nil, err
+	}
 }
 
 // toolSubsystem names the background-initialized subsystem a tool needs, or

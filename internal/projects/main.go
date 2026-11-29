@@ -2486,7 +2486,7 @@ func (r CommandRunner) runOnce(ctx context.Context, issue Issue, session AgentSe
 		metadataOutput.Flush()
 	}
 	if shim != nil {
-		r.reportGHCalls(issue, shim.calls(), updateSession)
+		r.reportGHCalls(issue, shim.calls(), session.JobTools, updateSession)
 	}
 	if process.CleanupTimedOut(runErr) && turnResult.succeeded() {
 		// The agent finished its turn and exited successfully; only something
