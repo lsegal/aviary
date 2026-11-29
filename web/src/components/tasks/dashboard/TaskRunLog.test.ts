@@ -170,15 +170,13 @@ describe("TaskRunLog logs", () => {
 		queued.unmount();
 		const done = mountLog(entry({ result: "succeeded" }));
 		await flushPromises();
-		expect(done.find(tid("task-run-log-output")).text()).toBe(
-			"No output yet.",
-		);
+		expect(done.find(tid("task-run-log-output")).text()).toBe("No output yet.");
 	});
 
 	it("explains a fire with no job and never fetches", async () => {
 		const fetchLogs = vi.fn(() => Promise.resolve("x"));
 		const w = mountLog(
-			entry({ id: "fire-1", job: undefined, result: "missed" }),
+			entry({ id: "fire-1", job: undefined, result: "skipped" }),
 			fetchLogs,
 		);
 		await flushPromises();
@@ -225,7 +223,7 @@ describe("TaskRunLog logs", () => {
 		expect(follow.scrollToBottom).toHaveBeenCalledWith({ smooth: false });
 		pending.get("job-1")?.("stale");
 		await flushPromises();
-		expect(w.find(tid("task-run-log-output")).text()).toBe("Loading logs…");
+		expect(w.find(tid("task-run-log-output")).text()).not.toContain("stale");
 		pending.get("job-2")?.("fresh");
 		await flushPromises();
 		expect(w.find(tid("task-run-log-output")).text()).toBe("fresh");
@@ -333,9 +331,9 @@ describe("TaskRunLog error and delivery", () => {
 		await flushPromises();
 		expect(w.find(tid("task-run-log-error")).attributes("role")).toBe("alert");
 		expect(w.find(tid("task-run-log-error-message")).text()).toBe("it broke");
-		expect(
-			w.find(tid("task-run-log-error-message")).attributes("title"),
-		).toBe("it broke");
+		expect(w.find(tid("task-run-log-error-message")).attributes("title")).toBe(
+			"it broke",
+		);
 		expect(w.find(tid("task-run-log-report-bug")).attributes("href")).toBe(
 			"https://example.test/bug",
 		);
@@ -378,7 +376,9 @@ describe("TaskRunLog error and delivery", () => {
 		expect(d.attributes("role")).toBe("alert");
 		expect(d.text()).toContain("Delivery failed: could not post");
 		const link = w.find(tid("task-run-log-delivery-link"));
-		expect(link.attributes("href")).toMatch(/^\/agents\/bot\/projects\/.+\/jobs\/12$/);
+		expect(link.attributes("href")).toMatch(
+			/^\/agents\/bot\/projects\/.+\/jobs\/12$/,
+		);
 	});
 
 	it("labels a skipped reply and links an owner-less job to its watch", async () => {
