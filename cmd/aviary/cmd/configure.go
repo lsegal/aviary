@@ -56,6 +56,13 @@ var configureSchedulerCmd = &cobra.Command{
 	RunE:  runConfigureScheduler,
 }
 
+var configureProjectsCmd = &cobra.Command{
+	Use:     "projects",
+	Aliases: []string{"code-loop"},
+	Short:   "Configure Code Loop settings shared by every project",
+	RunE:    runConfigureProjects,
+}
+
 var configureNotificationsCmd = &cobra.Command{
 	Use:   "notifications",
 	Short: "Configure notification preferences shared with the web UI",
@@ -75,6 +82,7 @@ func init() {
 		configureServerCmd,
 		configureBrowserCmd,
 		configureSchedulerCmd,
+		configureProjectsCmd,
 		configureNotificationsCmd,
 	)
 	rootCmd.AddCommand(configureCmd)
@@ -140,6 +148,14 @@ func runConfigureScheduler(_ *cobra.Command, _ []string) error {
 		return err
 	}
 	return configureSchedulerForm(cfg, cfgFile)
+}
+
+func runConfigureProjects(_ *cobra.Command, _ []string) error {
+	cfg, err := config.Load(cfgFile)
+	if err != nil {
+		return err
+	}
+	return configureProjectsForm(cfg, cfgFile)
 }
 
 func runConfigureNotifications(_ *cobra.Command, _ []string) error {

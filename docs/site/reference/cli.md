@@ -227,7 +227,7 @@ aviary configure general
 
 ### aviary configure agents
 
-Add, view, or remove agents interactively.
+Add, view, or remove agents interactively. The agent editor's **Projects** list adds, edits, and removes the projects the agent owns (`agents[].projects`): each project's target, issue filter, mode, how long finished jobs are kept, and job reports through the agent's channels.
 
 ```
 aviary configure agents
@@ -263,6 +263,14 @@ Configure task concurrency and whether new recurring prompt tasks are precompute
 
 ```
 aviary configure scheduler
+```
+
+### aviary configure projects
+
+Configure the Code Loop settings shared by every project of every agent (the top-level `projects:` section), the same settings as **System → Projects** in the web UI. Only values that differ from the defaults are saved. Also available as **Code Loop** in the `aviary configure` menu, and as `aviary configure code-loop`.
+
+```
+aviary configure projects
 ```
 
 ### aviary configure notifications

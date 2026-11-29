@@ -24,6 +24,8 @@ const (
 	agentModeAllowFromEdit
 	agentModeTasks
 	agentModeTaskEdit
+	agentModeProjects
+	agentModeProjectEdit
 )
 
 type agentTextTarget int
@@ -61,6 +63,12 @@ const (
 	afTextModel
 	afTextFallbacks
 	taskFieldText
+	projFieldTarget
+	projFieldFilter
+	projFieldFinishedTTL
+	projFieldReportsAgent
+	projFieldReportsTargets
+	projFieldReportsEvents
 )
 
 // Agent edit menu item indices.
@@ -83,6 +91,7 @@ const (
 	editItemExecShell
 	editItemChannels
 	editItemTasks
+	editItemProjects
 	editItemSave
 	editItemBack
 )
@@ -121,11 +130,13 @@ type agentMgrModel struct {
 	editIdx     int
 	channelIdx  int
 	taskIdx     int
+	projectIdx  int
 	allowIdx    int
 	isNew       bool
 	draft       config.AgentConfig
 	channel     config.ChannelConfig
 	task        config.TaskConfig
+	project     config.ProjectConfig
 	taskKey     string
 	allowEntry  config.AllowFromEntry
 	textInput   textinput.Model
@@ -142,6 +153,7 @@ func newAgentMgrModel(cfg *config.Config, cfgPath string) agentMgrModel {
 		editIdx:    -1,
 		channelIdx: -1,
 		taskIdx:    -1,
+		projectIdx: -1,
 		textInput:  newInput("", ""),
 	}
 }
@@ -174,6 +186,10 @@ func (m agentMgrModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateTasks(msg)
 		case agentModeTaskEdit:
 			return m.updateTaskEdit(msg)
+		case agentModeProjects:
+			return m.updateProjects(msg)
+		case agentModeProjectEdit:
+			return m.updateProjectEdit(msg)
 		}
 	}
 	return m, nil
@@ -216,6 +232,7 @@ func (m *agentMgrModel) beginEdit(index int, isNew bool) {
 	m.isNew = isNew
 	m.editIdx = index
 	m.editCursor = 0
+	m.projectIdx = 0
 	m.err = ""
 	m.message = ""
 	if isNew {
@@ -264,6 +281,11 @@ func (m agentMgrModel) activateEditMenuItem() (tea.Model, tea.Cmd) {
 		m.mode = agentModeTasks
 		if m.taskIdx < 0 {
 			m.taskIdx = 0
+		}
+	case editItemProjects:
+		m.mode = agentModeProjects
+		if m.projectIdx < 0 {
+			m.projectIdx = 0
 		}
 	case editItemSave:
 		return m.saveEditedAgent()
@@ -384,6 +406,8 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 		return agentModeChannelEdit
 	case taskFieldText:
 		return agentModeTaskEdit
+	case projFieldTarget, projFieldFilter, projFieldFinishedTTL, projFieldReportsAgent, projFieldReportsTargets, projFieldReportsEvents:
+		return agentModeProjectEdit
 	default:
 		return agentModeEditMenu
 	}
@@ -391,7 +415,7 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 
 func (m agentMgrModel) applyTextEdit() (tea.Model, tea.Cmd) {
 	value := strings.TrimSpace(m.textInput.Value())
-	if !m.applyAgentTextEdit(value) && !m.applyPermissionsTextEdit(value) && !m.applyChannelTextEdit(value) && !m.applyAllowFromTextEdit(value) {
+	if !m.applyAgentTextEdit(value) && !m.applyPermissionsTextEdit(value) && !m.applyChannelTextEdit(value) && !m.applyAllowFromTextEdit(value) && !m.applyProjectTextEdit(value) {
 		m.applyTaskTextEdit(value)
 	}
 	m.textInput.Blur()
@@ -733,6 +757,10 @@ func (m agentMgrModel) View() string {
 		b.WriteString(m.viewTasks())
 	case agentModeTaskEdit:
 		b.WriteString(m.viewTaskEditor())
+	case agentModeProjects:
+		b.WriteString(m.viewProjects())
+	case agentModeProjectEdit:
+		b.WriteString(m.viewProjectEditor())
 	}
 	if m.message != "" {
 		b.WriteString("\n" + tuiSuccessStyle.Render(m.message))
@@ -880,6 +908,7 @@ func (m agentMgrModel) editMenuItems() [][2]string {
 		{"Exec shell", execShell},
 		{"Channels", fmt.Sprintf("%d configured", len(m.draft.Channels))},
 		{"Tasks", fmt.Sprintf("%d configured", len(m.draft.Tasks))},
+		{"Projects", fmt.Sprintf("%d configured", len(m.draft.Projects))},
 		{"Save", "write config"},
 		{"Back", "discard editor"},
 	}

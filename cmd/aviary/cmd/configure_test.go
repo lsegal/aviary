@@ -44,10 +44,11 @@ func TestConfigureCommandsRegistered(t *testing.T) {
 	for _, c := range configureCmd.Commands() {
 		names[c.Name()] = c
 	}
-	for _, name := range []string{"general", "providers", "agents", "skills", "server", "browser", "scheduler"} {
+	for _, name := range []string{"general", "providers", "agents", "skills", "server", "browser", "scheduler", "projects"} {
 		assert.Contains(t, names, name)
 	}
 	assert.Contains(t, names["providers"].Aliases, "auth")
+	assert.Contains(t, names["projects"].Aliases, "code-loop")
 
 	found, _, err := rootCmd.Find([]string{"configure"})
 	require.NoError(t, err)
@@ -121,6 +122,7 @@ func TestRunConfigureFormHandlers(t *testing.T) {
 		{"server", &configureServerForm, runConfigureServer},
 		{"browser", &configureBrowserForm, runConfigureBrowser},
 		{"scheduler", &configureSchedulerForm, runConfigureScheduler},
+		{"projects", &configureProjectsForm, runConfigureProjects},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

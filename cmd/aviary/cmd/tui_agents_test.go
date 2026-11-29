@@ -422,7 +422,7 @@ func TestAgentMgrEditMenuNavigation(t *testing.T) {
 	}
 	assert.Equal(t, editItemBack, m.editCursor, "cursor clamps at the Back item")
 	m, _ = pressAgent(t, m, "k", "shift+tab")
-	assert.Equal(t, editItemTasks, m.editCursor)
+	assert.Equal(t, editItemProjects, m.editCursor)
 	m, _ = pressAgent(t, m, "j", "down")
 	assert.Equal(t, editItemBack, m.editCursor)
 

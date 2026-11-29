@@ -1,0 +1,295 @@
+package cmd
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/lsegal/aviary/internal/config"
+)
+
+// The agent editor's Projects list edits the agent's projects: entries, the
+// projects it owns, as the web UI's Agent → Projects page does.
+
+// Project editor fields, in display order.
+const (
+	projFieldIdxTarget = iota
+	projFieldIdxFilter
+	projFieldIdxMode
+	projFieldIdxFinishedTTL
+	projFieldIdxReportsAgent
+	projFieldIdxReportsTargets
+	projFieldIdxReportsEvents
+	projFieldIdxSave
+	projFieldIdxBack
+)
+
+// projectModeChoices are the values the Mode field cycles through; empty
+// follows the shared mode.
+var projectModeChoices = []string{"", config.ProjectModeWatch, config.ProjectModeManual}
+
+func (m agentMgrModel) projectFieldLabels() []string {
+	return []string{"Target", "Issue filter", "Mode", "Keep finished", "Reports agent", "Reports targets", "Reports events", "Save", "Back"}
+}
+
+func (m agentMgrModel) projectFieldValues() []string {
+	reports := m.project.Reports
+	if reports == nil {
+		reports = &config.ProjectReportsConfig{}
+	}
+	events := strings.Join(reports.Events, ", ")
+	if events == "" && reports.Enabled() {
+		events = "all"
+	}
+	return []string{
+		m.project.Target,
+		fallback(strings.Join(m.project.Filter, " "), "shared filter"),
+		fallback(m.project.Mode, "shared mode"),
+		fallback(m.project.FinishedTTL, "shared value"),
+		reports.Agent,
+		strings.Join(reports.Targets, ", "),
+		events,
+		"save",
+		"back",
+	}
+}
+
+func (m agentMgrModel) updateProjects(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc":
+		m.mode = agentModeEditMenu
+	case "up", "k":
+		if m.projectIdx > 0 {
+			m.projectIdx--
+		}
+	case "down", "j":
+		if m.projectIdx < len(m.draft.Projects)-1 {
+			m.projectIdx++
+		}
+	case "n":
+		m.project = config.ProjectConfig{}
+		m.fieldCursor = 0
+		m.projectIdx = len(m.draft.Projects)
+		m.err = ""
+		m.mode = agentModeProjectEdit
+	case "d", "delete":
+		if len(m.draft.Projects) == 0 {
+			return m, nil
+		}
+		m.draft.Projects = slices.Delete(slices.Clone(m.draft.Projects), m.projectIdx, m.projectIdx+1)
+		if m.projectIdx > 0 && m.projectIdx >= len(m.draft.Projects) {
+			m.projectIdx--
+		}
+	case "enter", " ":
+		if len(m.draft.Projects) == 0 {
+			return m, nil
+		}
+		// Copy the reports so edits never reach the saved config before Save.
+		m.project = m.draft.Projects[m.projectIdx]
+		if r := m.project.Reports; r != nil {
+			m.project.Reports = &config.ProjectReportsConfig{Agent: r.Agent, Targets: slices.Clone(r.Targets), Events: slices.Clone(r.Events)}
+		}
+		m.project.Filter = slices.Clone(m.project.Filter)
+		m.fieldCursor = 0
+		m.err = ""
+		m.mode = agentModeProjectEdit
+	}
+	return m, nil
+}
+
+func (m agentMgrModel) updateProjectEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	return m.updateFieldEditor(msg, agentModeProjects, len(m.projectFieldLabels()), agentMgrModel.activateProjectField)
+}
+
+func (m agentMgrModel) activateProjectField() (tea.Model, tea.Cmd) {
+	reports := m.project.Reports
+	if reports == nil {
+		reports = &config.ProjectReportsConfig{}
+	}
+	switch m.fieldCursor {
+	case projFieldIdxTarget:
+		return m.openTextEditor(projFieldTarget, m.project.Target, "owner/repo or project board URL")
+	case projFieldIdxFilter:
+		return m.openTextEditor(projFieldFilter, strings.Join(m.project.Filter, " "), "empty uses the shared filter")
+	case projFieldIdxMode:
+		next := (slices.Index(projectModeChoices, m.project.Mode) + 1) % len(projectModeChoices)
+		m.project.Mode = projectModeChoices[next]
+	case projFieldIdxFinishedTTL:
+		return m.openTextEditor(projFieldFinishedTTL, m.project.FinishedTTL, "empty uses the shared value; 14d, 2w, 0")
+	case projFieldIdxReportsAgent:
+		return m.openTextEditor(projFieldReportsAgent, reports.Agent, "agent whose channels send reports")
+	case projFieldIdxReportsTargets:
+		return m.openTextEditor(projFieldReportsTargets, strings.Join(reports.Targets, ", "), "channel:<name>, session:<name>")
+	case projFieldIdxReportsEvents:
+		return m.openTextEditor(projFieldReportsEvents, strings.Join(reports.Events, ", "), "empty reports "+strings.Join(config.ProjectReportEvents, ", "))
+	case projFieldIdxSave:
+		return m.saveEditedProject()
+	case projFieldIdxBack:
+		m.err = ""
+		m.mode = agentModeProjects
+	}
+	return m, nil
+}
+
+// applyProjectTextEdit stores value into the project draft field targeted by
+// the text editor. It reports whether the target was a project field.
+func (m *agentMgrModel) applyProjectTextEdit(value string) bool {
+	reports := func() *config.ProjectReportsConfig {
+		if m.project.Reports == nil {
+			m.project.Reports = &config.ProjectReportsConfig{}
+		}
+		return m.project.Reports
+	}
+	switch m.textTarget {
+	case projFieldTarget:
+		m.project.Target = value
+	case projFieldFilter:
+		m.project.Filter = nil
+		if filter := config.JoinFilter([]string{value}); filter != "" {
+			m.project.Filter = []string{filter}
+		}
+	case projFieldFinishedTTL:
+		m.project.FinishedTTL = value
+	case projFieldReportsAgent:
+		reports().Agent = value
+	case projFieldReportsTargets:
+		reports().Targets = splitCSV(value)
+	case projFieldReportsEvents:
+		events := splitCSV(strings.ToLower(value))
+		reports().Events = events
+	default:
+		return false
+	}
+	return true
+}
+
+// saveEditedProject checks the project draft and stores it in the agent
+// draft. Reports are dropped when nothing is set, and an event list naming
+// every event is stored as no list, as the web UI does.
+func (m agentMgrModel) saveEditedProject() (tea.Model, tea.Cmd) {
+	project := m.project
+	project.Target = strings.TrimSpace(project.Target)
+	if project.Target == "" {
+		m.err = "A project needs a target"
+		return m, nil
+	}
+	for i, other := range m.draft.Projects {
+		if i != m.projectIdx && strings.EqualFold(strings.TrimSpace(other.Target), project.Target) {
+			m.err = fmt.Sprintf("%s is already one of this agent's projects", project.Target)
+			return m, nil
+		}
+	}
+	for i, agent := range m.cfg.Agents {
+		if !m.isNew && i == m.editIdx {
+			continue
+		}
+		for _, other := range agent.Projects {
+			if strings.EqualFold(strings.TrimSpace(other.Target), project.Target) {
+				m.err = fmt.Sprintf("%s is already owned by agent %q; a project belongs to exactly one agent", project.Target, agent.Name)
+				return m, nil
+			}
+		}
+	}
+	var err error
+	if project.Mode, err = config.NormalizeProjectModeOverride(project.Mode); err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	if project.FinishedTTL, err = config.NormalizeFinishedTTLOverride(project.FinishedTTL); err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	if project.Reports, err = m.checkedReports(project.Reports); err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	projects := slices.Clone(m.draft.Projects)
+	if m.projectIdx >= 0 && m.projectIdx < len(projects) {
+		projects[m.projectIdx] = project
+	} else {
+		projects = append(projects, project)
+		m.projectIdx = len(projects) - 1
+	}
+	m.draft.Projects = projects
+	m.project = project
+	m.err = ""
+	m.mode = agentModeProjects
+	return m, nil
+}
+
+// checkedReports validates report settings against the config with the agent
+// draft in place, so reports can go through the agent being edited. It
+// returns nil when nothing is set.
+func (m agentMgrModel) checkedReports(r *config.ProjectReportsConfig) (*config.ProjectReportsConfig, error) {
+	if r == nil {
+		return nil, nil
+	}
+	out := config.ProjectReportsConfig{Agent: strings.TrimSpace(r.Agent), Targets: splitCSV(strings.Join(r.Targets, ","))}
+	for _, event := range r.Events {
+		if event = strings.ToLower(strings.TrimSpace(event)); event != "" && !slices.Contains(out.Events, event) {
+			out.Events = append(out.Events, event)
+		}
+	}
+	if out.Agent == "" && len(out.Targets) == 0 && len(out.Events) == 0 {
+		return nil, nil
+	}
+	cfg := *m.cfg
+	cfg.Agents = slices.Clone(m.cfg.Agents)
+	if !m.isNew && m.editIdx >= 0 && m.editIdx < len(cfg.Agents) {
+		cfg.Agents[m.editIdx] = m.draft
+	} else {
+		cfg.Agents = append(cfg.Agents, m.draft)
+	}
+	if err := cfg.ValidateProjectReports(&out); err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(config.ProjectReportEvents, func(e string) bool { return !slices.Contains(out.Events, e) }) {
+		out.Events = nil
+	}
+	return &out, nil
+}
+
+func (m agentMgrModel) viewProjects() string {
+	var b strings.Builder
+	b.WriteString(tuiLabelStyle.Render("Projects") + "\n\n")
+	if len(m.draft.Projects) == 0 {
+		b.WriteString(tuiDimStyle.Render("No projects configured.") + "\n")
+	} else {
+		for i, project := range m.draft.Projects {
+			label := fmtPadRight(project.Target, 32)
+			desc := fallback(project.Mode, "shared mode")
+			if project.Reports.Enabled() {
+				desc += " · reports via " + project.Reports.Agent
+			}
+			if i == m.projectIdx {
+				label = tuiSelectedStyle.Render(label)
+				desc = tuiSelectedStyle.Render(desc)
+			}
+			b.WriteString(tuiCursor(i == m.projectIdx) + " " + label + "  " + desc + "\n")
+		}
+	}
+	b.WriteString("\n" + tuiHelpStyle.Render("Enter edit · n new · d delete · Esc back"))
+	return b.String()
+}
+
+func (m agentMgrModel) viewProjectEditor() string {
+	labels := m.projectFieldLabels()
+	values := m.projectFieldValues()
+	var b strings.Builder
+	b.WriteString(tuiLabelStyle.Render("Project") + "\n\n")
+	for i := range labels {
+		label := fmtPadRight(labels[i], 18)
+		value := values[i]
+		if i == m.fieldCursor {
+			label = tuiSelectedStyle.Render(label)
+			value = tuiSelectedStyle.Render(value)
+		}
+		b.WriteString(tuiCursor(i == m.fieldCursor) + " " + label + "  " + value + "\n")
+	}
+	b.WriteString("\n" + tuiHelpStyle.Render("Enter edit/cycle · ↑/↓ navigate · Esc back"))
+	return b.String()
+}

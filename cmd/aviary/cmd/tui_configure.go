@@ -20,6 +20,7 @@ const (
 	configureMenuServer
 	configureMenuBrowser
 	configureMenuScheduler
+	configureMenuProjects
 	configureMenuNotifications
 	configureMenuQuit
 )
@@ -46,6 +47,7 @@ func newConfigureMenuModel(cfg *config.Config, st authpkg.Store) configureMenuMo
 			{configureMenuProviders, "Providers & Auth", configureProvidersSummary(st), "Manage provider credentials and OAuth logins."},
 			{configureMenuAgents, "Agents", configureAgentsSummary(cfg), "Add, edit, or remove configured agents."},
 			{configureMenuSkills, "Skills", configureSkillsSummary(cfg), "Enable installed skills and choose how Aviary keeps its coding skills current."},
+			{configureMenuProjects, "Code Loop", configureProjectsSummary(cfg), "Code Loop settings shared by every project; each agent's projects are under Agents."},
 			{configureMenuServer, "Server", configureServerSummary(cfg), "Port, TLS, and external access."},
 			{configureMenuBrowser, "Browser", configureBrowserSummary(cfg), "Browser binary, CDP port, profile, headless mode, and tab reuse."},
 			{configureMenuScheduler, "Scheduler", configureSchedulerSummary(cfg), "Background task concurrency."},
@@ -149,6 +151,7 @@ var (
 	configureBrowserForm       = runBrowserForm
 	configureSchedulerForm     = runSchedulerForm
 	configureNotificationsForm = runNotificationsForm
+	configureProjectsForm      = runProjectsForm
 )
 
 func runWizard(cfg *config.Config, cfgPath string, st authpkg.Store) error {
@@ -183,6 +186,8 @@ func runConfigureSection(selection configureMenuSelection, cfg *config.Config, c
 		return configureBrowserForm(cfg, cfgPath)
 	case configureMenuScheduler:
 		return configureSchedulerForm(cfg, cfgPath)
+	case configureMenuProjects:
+		return configureProjectsForm(cfg, cfgPath)
 	case configureMenuNotifications:
 		return configureNotificationsForm()
 	}
