@@ -164,8 +164,8 @@ func TestRunWatchFailsBeforeTheSession(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
 				t.Fatalf("error = %v, want %q", err, tt.wantError)
 			}
-			if cmd.SilenceUsage == tt.usage {
-				t.Errorf("SilenceUsage = %v for %q", cmd.SilenceUsage, err)
+			if got := errors.As(err, &usageError{}); got != tt.usage {
+				t.Errorf("usage error = %v for %q", got, err)
 			}
 			if out.String() != tt.out {
 				t.Errorf("output = %q, want %q", out.String(), tt.out)

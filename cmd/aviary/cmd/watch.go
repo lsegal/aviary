@@ -280,19 +280,17 @@ func withWatchModelEnv(choice watchAgentChoice, getenv func(string) string) watc
 func runWatch(cmd *cobra.Command, args []string) error {
 	targets, err := watchTargets(args)
 	if err != nil {
-		return err
+		return usageError{err}
 	}
 	settings, err := watchSettings()
 	if err != nil {
-		return err
+		return usageError{err}
 	}
 	agent, err := watchAgent(cmd.Flags(), cmd.ErrOrStderr())
 	if err != nil {
-		return err
+		return usageError{err}
 	}
 	agent = withWatchModelEnv(agent, os.Getenv)
-	// Past the flags, an error is the session's, not a usage mistake.
-	cmd.SilenceUsage = true
 	out := cmd.OutOrStdout()
 	sources, global, err := resolveGlobalWatchSources(cfgFile)
 	if err != nil {

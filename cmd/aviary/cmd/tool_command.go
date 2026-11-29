@@ -19,14 +19,11 @@ var cliToolHints = strings.NewReplacer(
 
 // callTool calls an MCP tool through d for cmd. A result the tool marked as an
 // error comes back as an error, so the command exits non-zero and Execute
-// prints the message to stderr. The error is a runtime failure, not misuse,
-// so cobra prints neither its own copy of it nor the usage block.
+// prints the message to stderr.
 func callTool(cmd *cobra.Command, d *mcp.Dispatcher, tool string, args any) (string, error) {
 	out, err := d.CallTool(cmd.Context(), tool, args)
 	var toolErr *mcp.ToolError
 	if errors.As(err, &toolErr) {
-		cmd.SilenceErrors = true
-		cmd.SilenceUsage = true
 		return "", &mcp.ToolError{Tool: toolErr.Tool, Text: cliToolHints.Replace(toolErr.Text)}
 	}
 	return out, err
