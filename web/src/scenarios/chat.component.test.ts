@@ -3,6 +3,7 @@ import { commands, type Locator, page } from "vitest/browser";
 import { reload, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP, webSockets } from "../component-test/server";
+import { CHAT_AGENT, MAIN_SESSION } from "./data/chat";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ChatView.vue"));
@@ -44,23 +45,8 @@ function composingKey(loc: Locator, key: string) {
 
 beforeEach(() => {
 	mockMCP({
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		session_messages: [
 			{
 				id: "m1",
@@ -239,23 +225,8 @@ test("modifiers, IME composition, and selections never recall history", async ()
 test("Shift+Enter inserts a newline and Enter sends it with its line breaks", async () => {
 	const runs: Record<string, unknown>[] = [];
 	mockMCP({
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		config_validate: [],
 		session_messages: () => [
 			{
@@ -316,23 +287,8 @@ test("Shift+Enter inserts a newline and Enter sends it with its line breaks", as
 test("a sent user message renders its fenced code block as Markdown", async () => {
 	const runs: Record<string, unknown>[] = [];
 	mockMCP({
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		config_validate: [],
 		session_messages: () =>
 			runs.map((run, i) => ({
@@ -388,23 +344,8 @@ test("a sent user message renders its fenced code block as Markdown", async () =
 
 test("streaming response updates without dropping existing messages", async () => {
 	mockMCP({
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		agent_run: {
 			stream: ["partial ", "response"],
 			result: "",
@@ -482,23 +423,8 @@ test("stale session reloads cannot overwrite newer messages", async () => {
 	];
 	let calls = 0;
 	mockMCP({
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		config_validate: [],
 		session_messages: async () => {
 			calls += 1;
@@ -541,14 +467,7 @@ test("a streamed tool call and its result share one block", async () => {
 				state: "idle",
 			},
 		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		session_list: [MAIN_SESSION],
 		agent_run: () => {
 			ran = true;
 			return {
@@ -598,14 +517,7 @@ function mockToolChat(stream: string[], sessionMessages: () => unknown) {
 				state: "idle",
 			},
 		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		session_list: [MAIN_SESSION],
 		agent_run: () => ({ stream, result: "" }),
 		config_validate: [],
 		session_messages: sessionMessages,
@@ -756,23 +668,8 @@ test("messages sent while a reply streams are added at once", async () => {
 	});
 	let firstDone = false;
 	mockMCP({
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		config_validate: [],
 		agent_run: async (args?: Record<string, unknown>) => {
 			const message = String(args?.message ?? "");
@@ -863,14 +760,7 @@ test("a failed turn's error attaches to its message and its icon Retry re-runs i
 				state: "idle",
 			},
 		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		session_list: [MAIN_SESSION],
 		config_validate: [],
 		session_messages: () =>
 			runs.length > 1
@@ -1104,23 +994,8 @@ test("the waiting indicator goes away once reply text streams", async () => {
 
 test("user bubbles stay docked right with their text left-aligned", async () => {
 	mockMCP({
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		config_validate: [],
 		session_messages: [
 			{
@@ -1162,23 +1037,8 @@ test("channel file attachments show their placeholder, not a broken link", async
 	const png =
 		"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 	mockMCP({
-		agent_list: [
-			{
-				id: "a1",
-				name: "assistant",
-				model: "anthropic/claude-sonnet-4-5",
-				fallbacks: [],
-				state: "idle",
-			},
-		],
-		session_list: [
-			{
-				id: "s1",
-				agent_id: "a1",
-				name: "main",
-				created_at: "2026-03-12T12:00:00Z",
-			},
-		],
+		agent_list: [CHAT_AGENT],
+		session_list: [MAIN_SESSION],
 		config_validate: [],
 		session_messages: [
 			{

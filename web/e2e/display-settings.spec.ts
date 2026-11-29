@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { DISPLAY_TOOLS } from "../src/scenarios/data/display-settings";
 import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 
 // Settings → Display (#1093): the localStorage cache is applied by
@@ -9,16 +10,7 @@ import { mockMCP, setAuthToken } from "./helpers/mockMCP";
 
 async function mockDisplay(page: Page) {
 	await setAuthToken(page);
-	await mockMCP(page, {
-		agent_list: [],
-		job_list: [],
-		config_validate: [],
-		session_list: [],
-		auth_list: [],
-		config_get: {
-			agents: [{ name: "assistant", model: "x/y", fallbacks: [] }],
-		},
-	});
+	await mockMCP(page, DISPLAY_TOOLS);
 }
 
 const html = (page: Page) => page.locator("html");

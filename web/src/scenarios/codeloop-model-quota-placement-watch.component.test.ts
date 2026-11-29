@@ -3,13 +3,13 @@ import { declarePages } from "../component-test/routes";
 import {
 	expectOnlyInDetails,
 	expectWarning,
-	HEALTHY,
 	open,
 	PROBLEMS,
 	setup,
 	WATCH_HEALTH,
 	WIDTHS,
 } from "./codeloop-model-quota-placement.fixtures";
+import { HEALTHY } from "./data/codeloop-model-quota-placement";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ProjectsView.vue"));

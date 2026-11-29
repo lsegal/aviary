@@ -5,21 +5,15 @@ import { expect } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { renderApp } from "../component-test/app";
 import { mockMCP, route } from "../component-test/server";
+import {
+	boardTools,
+	type CLI,
+	QUOTA,
+} from "./data/codeloop-model-quota-placement";
 import { headerSettled } from "./helpers/boardHeader";
 
-export const QUOTA = "week 65% left";
 export const WIDTHS = [360, 430, 640, 900, 1280];
-const TARGETS = ["lsegal/aviary", "lsegal/forgo"];
 
-export type CLI = {
-	name: string;
-	models: string[];
-	quota: string;
-	signedIn?: boolean;
-};
-export const HEALTHY: CLI[] = [
-	{ name: "claude", models: ["opus"], quota: QUOTA, signedIn: true },
-];
 export const PROBLEMS = [
 	{
 		problem: "signed out",
@@ -42,33 +36,7 @@ export const WATCH_HEALTH = {
 
 /** Mocks a board whose agent runs the given CLIs, as a watch session when health is given. */
 export function setup(clis: CLI[], health?: object) {
-	mockMCP({
-		agent_list: [{ name: "coder" }],
-		job_list: [],
-		task_upcoming: [],
-		config_validate: [],
-		config_get: {
-			agents: [
-				{
-					name: "coder",
-					model: "cli/claude/opus",
-					projects: TARGETS.map((target) => ({ target })),
-				},
-			],
-		},
-		project_status: {
-			running: true,
-			targets: TARGETS,
-			issue_counts: { "lsegal/aviary": 3, "lsegal/forgo": 0 },
-			delivery: "poll",
-			instanceID: "AB12CD34",
-			clis,
-			states: { starting: 0, paused: 0, running: 0, done: 0, failed: 0 },
-			recent_logs: "",
-		},
-		project_job_list: { jobs: [], total: 0, offset: 0, limit: 50 },
-		task_list: [],
-	});
+	mockMCP(boardTools(clis));
 	// After mockMCP, whose own /api/health route it overrides.
 	if (health)
 		route("/api/health", (r) =>

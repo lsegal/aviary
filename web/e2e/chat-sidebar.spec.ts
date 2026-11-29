@@ -24,7 +24,6 @@ function chatRows(page: Page) {
 	return page.getByTestId("sidebar-chats").getByTestId("chat-row");
 }
 
-
 test("a chat removed on System → Sessions leaves other tabs, and a send to a gone chat stops thinking", async ({
 	page,
 	context,

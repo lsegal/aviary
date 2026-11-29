@@ -4,6 +4,15 @@ import { goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
+import {
+	type Analysis,
+	analyzerServer,
+	DETERMINISTIC,
+	NONDETERMINISTIC,
+	PARTIAL,
+	type Task,
+	UNAVAILABLE,
+} from "./data/task-cost-feedback";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/SettingsView.vue"));
@@ -23,55 +32,6 @@ afterEach(() => {
 	useAgentItemDialogs().close();
 });
 
-type Analysis = Record<string, unknown>;
-
-const DETERMINISTIC: Analysis = {
-	verdict: "deterministic",
-	will_precompile: true,
-	reason: "fixed URL check",
-	estimate: { available: true, min_tokens: 0, max_tokens: 0 },
-};
-
-const PARTIAL: Analysis = {
-	verdict: "partial",
-	will_precompile: false,
-	reason: "summarizing needs judgment",
-	model_steps: ["summarizing the results"],
-	estimate: {
-		available: true,
-		min_tokens: 4600,
-		max_tokens: 12400,
-		min_cost_usd: 0.014,
-		max_cost_usd: 0.05,
-	},
-};
-
-const NONDETERMINISTIC: Analysis = {
-	verdict: "nondeterministic",
-	will_precompile: false,
-	reason: "open-ended search",
-	estimate: { available: true, min_tokens: 2300, max_tokens: 2300 },
-};
-
-const UNAVAILABLE: Analysis = {
-	verdict: "nondeterministic",
-	will_precompile: false,
-	reason: "summaries need judgment",
-	estimate: {
-		available: false,
-		reason: "depends on the size of fetched data",
-		min_tokens: 0,
-		max_tokens: 0,
-	},
-};
-
-interface Task {
-	name: string;
-	type?: string;
-	prompt?: string;
-	[key: string]: unknown;
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -83,45 +43,9 @@ function mockAnalyzer(
 	analyze: (args: Record<string, unknown>) => Analysis | Promise<Analysis>,
 	tasks: Task[] = [],
 ) {
-	const config = {
-		agents: [{ name: "assistant", model: "x/y", tasks }],
-	};
-	const calls: Record<string, unknown>[] = [];
-	mockMCP({
-		agent_list: [
-			{ id: "assistant", name: "assistant", model: "x/y", state: "idle" },
-		],
-		config_get: () => config,
-		config_save: () => "ok",
-		config_validate: [],
-		config_task_convert_to_script: () => "task_compile_1",
-		task_preview: (args?: Record<string, unknown>) => taskPreview(args ?? {}),
-		task_analyze: (args?: Record<string, unknown>) => {
-			if (args?.cached_only) return { miss: true };
-			calls.push(args ?? {});
-			return analyze(args ?? {});
-		},
-		job_list: [],
-		session_list: [],
-		auth_list: [],
-		tool_list: [],
-		agent_file_list: [],
-	});
+	const { calls, tools } = analyzerServer(analyze, tasks);
+	mockMCP(tools);
 	return calls;
-}
-
-/**
- * task_preview's answer for args, with runs_per_30_days as the server gives
- * it: hourly interval and cron triggers fire 720 times, daily ones 30 times,
- * and one-time triggers have no rate.
- */
-function taskPreview(args: Record<string, unknown>) {
-	const out = { description: "preview", next: [] as string[] };
-	if (args.every === "1h" || args.schedule === "0 * * * *")
-		return { ...out, runs_per_30_days: 720 };
-	if (args.trigger === "daily" && args.at)
-		return { ...out, runs_per_30_days: 30 };
-	return out;
 }
 
 async function openAddTask(): Promise<Locator> {

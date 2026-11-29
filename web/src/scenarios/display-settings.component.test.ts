@@ -9,6 +9,7 @@ import {
 	defaultDisplayPrefs,
 	normalizeDisplayPrefs,
 } from "../lib/displayPrefs";
+import { DISPLAY_TOOLS } from "./data/display-settings";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -28,16 +29,7 @@ declarePages(
 // web/e2e/display-settings.spec.ts.
 
 function mockDisplay() {
-	mockMCP({
-		agent_list: [],
-		job_list: [],
-		config_validate: [],
-		session_list: [],
-		auth_list: [],
-		config_get: {
-			agents: [{ name: "assistant", model: "x/y", fallbacks: [] }],
-		},
-	});
+	mockMCP(DISPLAY_TOOLS);
 }
 
 /** The server's copy of the display preferences. */
