@@ -72,7 +72,7 @@ Schedule a one-time or recurring task.
 | `model` | string | | For `type=project`: a model override, such as `claude/opus`, that the project's agent runs the task with instead of its own model (default: the agent's model) |
 | `in` | string | | Delay for a one-time run (e.g. `"5m"`, `"2h"`) |
 | `schedule` | string | | Cron expression for recurring runs (5-field or 6-field with leading seconds) |
-| `name` | string | | Task name (required to persist as a recurring task in config) |
+| `name` | string | | Task name (required to persist as a recurring task in config). Can't contain `/`, which separates the agent from the task in task IDs |
 | `target` | string | | Output delivery target |
 | `trigger_type` | string | | `"cron"` or `"watch"` |
 | `trigger` | string | | `once`, `interval`, `daily`, `weekly` or `cron`; inferred from the fields below when omitted. `message` defines a [workflow](/guide/workflows) instead |

@@ -35,7 +35,7 @@ Supported frontmatter fields mirror the `aviary.yaml` task fields:
 
 | Field | Description |
 |-------|-------------|
-| `name` | Override the task name (defaults to filename stem) |
+| `name` | Override the task name (defaults to filename stem). Names can't contain `/`, which separates the agent from the task in task IDs (`agent/task`); `aviary validate` reports a task whose name has one |
 | `schedule` | Cron expression (5-field or 6-field with leading seconds) |
 | `watch` | Glob pattern to watch for file changes |
 | `target` | Output delivery route (for example `channel:Alerts`) |
