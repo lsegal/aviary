@@ -209,13 +209,14 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 		cursor int
 		value  string
 	}{
-		{0, "helper"},
-		{1, "anthropic/claude"},
-		{2, "a/one, , b/two"},
-		{3, "shared"},
-		{4, "1200"},
-		{5, "7"},
-		{6, "Be nice."},
+		{editItemName, "helper"},
+		{editItemModel, "anthropic/claude"},
+		{editItemFallbacks, "a/one, , b/two"},
+		{editItemMemory, "shared"},
+		{editItemMemoryTokens, "1200"},
+		{editItemCompactKeep, "7"},
+		{editItemRules, "Be nice."},
+		{editItemWorkingDir, "~/work"},
 	}
 	for _, f := range fields {
 		m.editCursor = f.cursor
@@ -226,6 +227,13 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 		m = typeAgentText(t, m, f.value)
 		assert.Equal(t, agentModeEditMenu, m.mode)
 	}
+	assert.Equal(t, [2]string{"Verbose", "off"}, m.editMenuItems()[editItemVerbose])
+	m.editCursor = editItemVerbose
+	m, verboseCmd := pressAgent(t, m, "enter")
+	assert.Nil(t, verboseCmd)
+	assert.Equal(t, agentModeEditMenu, m.mode)
+	assert.Equal(t, [2]string{"Verbose", "on"}, m.editMenuItems()[editItemVerbose])
+	on := true
 
 	assert.Equal(t, config.AgentConfig{
 		Name:         "helper",
@@ -235,12 +243,14 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 		MemoryTokens: 1200,
 		CompactKeep:  7,
 		Rules:        "Be nice.",
+		WorkingDir:   "~/work",
+		Verbose:      &on,
 	}, m.draft)
 	view := m.View()
 	assert.Contains(t, view, "a/one, b/two")
 	assert.Contains(t, view, "1200")
 
-	m.editCursor = 16
+	m.editCursor = editItemSave
 	m, cmd := pressAgent(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, agentModeList, m.mode)
@@ -255,6 +265,12 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	assert.Equal(t, "anthropic/claude", loaded.Agents[0].Model)
 	assert.Equal(t, []string{"a/one", "b/two"}, loaded.Agents[0].Fallbacks)
 	assert.Equal(t, 1200, loaded.Agents[0].MemoryTokens)
+	assert.Equal(t, "~/work", loaded.Agents[0].WorkingDir)
+	assert.Equal(t, &on, loaded.Agents[0].Verbose)
+	raw, err := os.ReadFile(cfgPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "working_dir: ~/work")
+	assert.Contains(t, string(raw), "verbose: true")
 
 	want, err := fs.ReadFile(templates.Agent(), "RULES.md")
 	require.NoError(t, err)
@@ -273,12 +289,12 @@ func TestAgentMgrEditExistingAgentSaves(t *testing.T) {
 	m, _ = pressAgent(t, m, "down", "enter")
 
 	// The editor opens pre-filled with the current model.
-	m.editCursor = 1
+	m.editCursor = editItemModel
 	m, _ = pressAgent(t, m, "enter")
 	assert.Equal(t, "p/b", m.textInput.Value())
 	m = typeAgentText(t, m, "p/new")
 
-	m.editCursor = 16
+	m.editCursor = editItemSave
 	m, cmd := pressAgent(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "", m.err)
@@ -317,7 +333,7 @@ func TestAgentMgrSaveValidation(t *testing.T) {
 			m.isNew = tc.isNew
 			m.editIdx = tc.editIdx
 			m.draft = tc.draft
-			m.editCursor = 16
+			m.editCursor = editItemSave
 			m, cmd := pressAgent(t, m, "enter")
 			assert.Nil(t, cmd)
 			assert.Equal(t, agentModeEditMenu, m.mode)
@@ -386,7 +402,7 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 		m.mode = agentModeEditMenu
 		m.isNew = true
 		m.draft = config.AgentConfig{Name: "n", Model: "p/n"}
-		m.editCursor = 16
+		m.editCursor = editItemSave
 		_, cmd := pressAgent(t, m, "enter")
 		require.NotNil(t, cmd)
 		_, ok := cmd().(errMsg)
@@ -404,11 +420,11 @@ func TestAgentMgrEditMenuNavigation(t *testing.T) {
 	for range 30 {
 		m, _ = pressAgent(t, m, "tab")
 	}
-	assert.Equal(t, 17, m.editCursor, "cursor clamps at the Back item")
+	assert.Equal(t, editItemBack, m.editCursor, "cursor clamps at the Back item")
 	m, _ = pressAgent(t, m, "k", "shift+tab")
-	assert.Equal(t, 15, m.editCursor)
+	assert.Equal(t, editItemTasks, m.editCursor)
 	m, _ = pressAgent(t, m, "j", "down")
-	assert.Equal(t, 17, m.editCursor)
+	assert.Equal(t, editItemBack, m.editCursor)
 
 	// Back discards the draft and returns to the list.
 	m.draft.Name = "discard-me"
@@ -455,22 +471,22 @@ func TestAgentMgrPermissionFields(t *testing.T) {
 		want        *config.PermissionsConfig
 		wantView    string
 	}{
-		{"preset full", nil, 7, "", "full", &config.PermissionsConfig{Preset: config.PermissionsPresetFull}, "full"},
-		{"preset shows current", &config.PermissionsConfig{Preset: config.PermissionsPresetMinimal}, 7, "minimal", "standard", nil, "standard"},
-		{"preset blank clears", &config.PermissionsConfig{Preset: config.PermissionsPresetFull, Tools: []string{"t"}}, 7, "full", "", &config.PermissionsConfig{Tools: []string{"t"}}, "standard"},
-		{"preset unknown ignored", &config.PermissionsConfig{Preset: config.PermissionsPresetMinimal}, 7, "minimal", "bogus", &config.PermissionsConfig{Preset: config.PermissionsPresetMinimal}, "minimal"},
-		{"allowed tools", nil, 8, "", "read, write", &config.PermissionsConfig{Tools: []string{"read", "write"}}, "read, write"},
-		{"allowed tools cleared", &config.PermissionsConfig{Tools: []string{"x"}}, 8, "x", "", nil, ""},
-		{"disabled tools", &config.PermissionsConfig{DisabledTools: []string{"old"}}, 9, "old", "exec", &config.PermissionsConfig{DisabledTools: []string{"exec"}}, "exec"},
-		{"filesystem paths", nil, 10, "", "/a, !/b", &config.PermissionsConfig{Filesystem: &config.FilesystemPermissionsConfig{AllowedPaths: []string{"/a", "!/b"}}}, "/a, !/b"},
-		{"filesystem paths cleared", &config.PermissionsConfig{Filesystem: &config.FilesystemPermissionsConfig{AllowedPaths: []string{"/a"}}}, 10, "/a", "", nil, ""},
-		{"exec commands", nil, 11, "", "ls, !rm", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"ls", "!rm"}}}, "ls, !rm"},
-		{"exec commands cleared keeps shell", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"ls"}, Shell: "bash"}}, 11, "ls", "", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{Shell: "bash"}}, "bash"},
-		{"exec commands cleared without exec", &config.PermissionsConfig{Tools: []string{"t"}}, 11, "", "", &config.PermissionsConfig{Tools: []string{"t"}}, "t"},
-		{"exec shell", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"ls"}}}, 13, "", "pwsh", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"ls"}, Shell: "pwsh"}}, "pwsh"},
-		{"exec shell on empty permissions", nil, 13, "", "zsh", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{Shell: "zsh"}}, "zsh"},
-		{"exec shell cleared", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{Shell: "zsh"}}, 13, "zsh", "", nil, ""},
-		{"exec shell cleared without exec", nil, 13, "", " ", nil, ""},
+		{"preset full", nil, editItemPermissionsPreset, "", "full", &config.PermissionsConfig{Preset: config.PermissionsPresetFull}, "full"},
+		{"preset shows current", &config.PermissionsConfig{Preset: config.PermissionsPresetMinimal}, editItemPermissionsPreset, "minimal", "standard", nil, "standard"},
+		{"preset blank clears", &config.PermissionsConfig{Preset: config.PermissionsPresetFull, Tools: []string{"t"}}, editItemPermissionsPreset, "full", "", &config.PermissionsConfig{Tools: []string{"t"}}, "standard"},
+		{"preset unknown ignored", &config.PermissionsConfig{Preset: config.PermissionsPresetMinimal}, editItemPermissionsPreset, "minimal", "bogus", &config.PermissionsConfig{Preset: config.PermissionsPresetMinimal}, "minimal"},
+		{"allowed tools", nil, editItemAllowedTools, "", "read, write", &config.PermissionsConfig{Tools: []string{"read", "write"}}, "read, write"},
+		{"allowed tools cleared", &config.PermissionsConfig{Tools: []string{"x"}}, editItemAllowedTools, "x", "", nil, ""},
+		{"disabled tools", &config.PermissionsConfig{DisabledTools: []string{"old"}}, editItemDisabledTools, "old", "exec", &config.PermissionsConfig{DisabledTools: []string{"exec"}}, "exec"},
+		{"filesystem paths", nil, editItemFilesystemPaths, "", "/a, !/b", &config.PermissionsConfig{Filesystem: &config.FilesystemPermissionsConfig{AllowedPaths: []string{"/a", "!/b"}}}, "/a, !/b"},
+		{"filesystem paths cleared", &config.PermissionsConfig{Filesystem: &config.FilesystemPermissionsConfig{AllowedPaths: []string{"/a"}}}, editItemFilesystemPaths, "/a", "", nil, ""},
+		{"exec commands", nil, editItemExecCommands, "", "ls, !rm", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"ls", "!rm"}}}, "ls, !rm"},
+		{"exec commands cleared keeps shell", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"ls"}, Shell: "bash"}}, editItemExecCommands, "ls", "", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{Shell: "bash"}}, "bash"},
+		{"exec commands cleared without exec", &config.PermissionsConfig{Tools: []string{"t"}}, editItemExecCommands, "", "", &config.PermissionsConfig{Tools: []string{"t"}}, "t"},
+		{"exec shell", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"ls"}}}, editItemExecShell, "", "pwsh", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"ls"}, Shell: "pwsh"}}, "pwsh"},
+		{"exec shell on empty permissions", nil, editItemExecShell, "", "zsh", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{Shell: "zsh"}}, "zsh"},
+		{"exec shell cleared", &config.PermissionsConfig{Exec: &config.ExecPermissionsConfig{Shell: "zsh"}}, editItemExecShell, "zsh", "", nil, ""},
+		{"exec shell cleared without exec", nil, editItemExecShell, "", " ", nil, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -494,15 +510,15 @@ func TestAgentMgrPermissionFields(t *testing.T) {
 func TestAgentMgrExecInterpolateToggle(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.mode = agentModeEditMenu
-	m.editCursor = 12
-	assert.Equal(t, [2]string{"Exec interpolate", "off"}, m.editMenuItems()[12])
+	m.editCursor = editItemExecInterpolate
+	assert.Equal(t, [2]string{"Exec interpolate", "off"}, m.editMenuItems()[editItemExecInterpolate])
 
 	m, cmd := pressAgent(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, agentModeEditMenu, m.mode)
 	require.NotNil(t, m.draft.Permissions)
 	assert.Equal(t, &config.ExecPermissionsConfig{ShellInterpolate: true}, m.draft.Permissions.Exec)
-	assert.Equal(t, [2]string{"Exec interpolate", "on"}, m.editMenuItems()[12])
+	assert.Equal(t, [2]string{"Exec interpolate", "on"}, m.editMenuItems()[editItemExecInterpolate])
 
 	m, _ = pressAgent(t, m, "enter")
 	assert.Nil(t, m.draft.Permissions, "turning interpolation back off compacts empty permissions away")
@@ -512,7 +528,7 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.mode = agentModeEditMenu
 	m.draft = config.AgentConfig{Name: "a", Model: "p/a"}
-	m.editCursor = 14
+	m.editCursor = editItemChannels
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeChannels, m.mode)
 	assert.Equal(t, 0, m.channelIdx)
@@ -535,13 +551,17 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 		initial string
 		input   string
 	}{
-		{0, "signal", "slack"},
-		{1, "", "auth:slack"},
-		{2, "", "bot-1"},
-		{3, "", "127.0.0.1:1"},
-		{4, "*", "U1, U2"},
-		{5, "", "p/m"},
-		{6, "", "f/1, f/2"},
+		{chItemType, "signal", "slack"},
+		{chItemToken, "", "auth:slack"},
+		{chItemID, "", "bot-1"},
+		{chItemURL, "", "127.0.0.1:1"},
+		{chItemDeliverTo, "", "C123"},
+		{chItemPrimary, "", "U9"},
+		{chItemAllowFrom, "*", "U1, U2"},
+		{chItemModel, "", "p/m"},
+		{chItemFallbacks, "", "f/1, f/2"},
+		{chItemDisabledTools, "", "exec, web_fetch"},
+		{chItemGroupChatHistory, "", "-1"},
 	}
 	for _, tx := range texts {
 		m.fieldCursor = tx.cursor
@@ -551,42 +571,52 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 		m = typeAgentText(t, m, tx.input)
 		assert.Equal(t, agentModeChannelEdit, m.mode)
 	}
-	for cursor := 7; cursor <= 10; cursor++ {
+	assert.Contains(t, m.View(), "Group history       off")
+	for _, cursor := range []int{
+		chItemEnabled, chItemShowTyping, chItemReactEmoji, chItemReplyReplies, chItemReadReceipts, chItemSeparateSessions,
+	} {
 		m.fieldCursor = cursor
 		m, _ = pressAgent(t, m, " ")
 	}
-	off := false
+	off, on := false, true
 	assert.Equal(t, config.ChannelConfig{
+		Enabled:          &off,
 		Type:             "slack",
 		Token:            "auth:slack",
 		ID:               "bot-1",
 		URL:              "127.0.0.1:1",
+		DeliverTo:        "C123",
+		Primary:          "U9",
 		AllowFrom:        []config.AllowFromEntry{{From: "U1"}, {From: "U2"}},
 		Model:            "p/m",
 		Fallbacks:        []string{"f/1", "f/2"},
+		DisabledTools:    []string{"exec", "web_fetch"},
+		GroupChatHistory: -1,
 		ShowTyping:       &off,
 		ReactToEmoji:     &off,
 		ReplyToReplies:   &off,
 		SendReadReceipts: &off,
+
+		SeparateTopLevelSessions: &on,
 	}, m.channel)
 	assert.Contains(t, m.View(), "U1, U2")
 
 	// Save appends the new channel.
-	m.fieldCursor = 11
+	m.fieldCursor = chItemSave
 	m, _ = pressAgent(t, m, "enter")
 	assert.Equal(t, agentModeChannels, m.mode)
 	require.Len(t, m.draft.Channels, 1)
 	assert.Equal(t, 0, m.channelIdx)
 	assert.Contains(t, m.View(), "bot-1")
-	assert.Equal(t, "1 configured", m.editMenuItems()[14][1])
+	assert.Equal(t, "1 configured", m.editMenuItems()[editItemChannels][1])
 
 	// Add a second channel with no ID; its URL is shown instead.
 	m, _ = pressAgent(t, m, "n")
 	assert.Equal(t, 1, m.channelIdx)
-	m.fieldCursor = 3
+	m.fieldCursor = chItemURL
 	m, _ = pressAgent(t, m, "enter")
 	m = typeAgentText(t, m, "10.0.0.1:2")
-	m.fieldCursor = 11
+	m.fieldCursor = chItemSave
 	m, _ = pressAgent(t, m, "enter")
 	require.Len(t, m.draft.Channels, 2)
 	assert.Equal(t, 1, m.channelIdx)
@@ -598,20 +628,20 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeChannelEdit, m.mode)
 	assert.Equal(t, "bot-1", m.channel.ID)
-	m.fieldCursor = 2
+	m.fieldCursor = chItemID
 	m, _ = pressAgent(t, m, "enter")
 	m = typeAgentText(t, m, "bot-2")
-	m.fieldCursor = 11
+	m.fieldCursor = chItemSave
 	m, _ = pressAgent(t, m, "enter")
 	require.Len(t, m.draft.Channels, 2)
 	assert.Equal(t, "bot-2", m.draft.Channels[0].ID)
 
 	// Back discards changes.
 	m, _ = pressAgent(t, m, "enter")
-	m.fieldCursor = 2
+	m.fieldCursor = chItemID
 	m, _ = pressAgent(t, m, "enter")
 	m = typeAgentText(t, m, "discarded")
-	m.fieldCursor = 12
+	m.fieldCursor = chItemBack
 	m, _ = pressAgent(t, m, "enter")
 	assert.Equal(t, agentModeChannels, m.mode)
 	assert.Equal(t, "bot-2", m.draft.Channels[0].ID)
@@ -632,21 +662,21 @@ func TestAgentMgrChannelEditorNavigation(t *testing.T) {
 	m.mode = agentModeChannelEdit
 	m, _ = pressAgent(t, m, "up", "shift+tab")
 	assert.Equal(t, 0, m.fieldCursor)
-	for range 20 {
+	for range 30 {
 		m, _ = pressAgent(t, m, "tab")
 	}
-	assert.Equal(t, 12, m.fieldCursor)
+	assert.Equal(t, chItemBack, m.fieldCursor)
 	m, _ = pressAgent(t, m, "k")
-	assert.Equal(t, 11, m.fieldCursor)
+	assert.Equal(t, chItemSave, m.fieldCursor)
 	m, _ = pressAgent(t, m, "j", "down")
-	assert.Equal(t, 12, m.fieldCursor)
+	assert.Equal(t, chItemBack, m.fieldCursor)
 }
 
 func TestAgentMgrTaskEditing(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.mode = agentModeEditMenu
 	m.draft = config.AgentConfig{Name: "a", Model: "p/a"}
-	m.editCursor = 15
+	m.editCursor = editItemTasks
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeTasks, m.mode)
 	assert.Equal(t, 0, m.taskIdx)
@@ -700,7 +730,7 @@ func TestAgentMgrTaskEditing(t *testing.T) {
 	require.Len(t, m.draft.Tasks, 1)
 	assert.Equal(t, 0, m.taskIdx)
 	assert.Contains(t, m.View(), "0 9 * * *", "task list summarizes by schedule first")
-	assert.Equal(t, "1 configured", m.editMenuItems()[15][1])
+	assert.Equal(t, "1 configured", m.editMenuItems()[editItemTasks][1])
 
 	// A second task switched to script type uses the Script editor.
 	m, _ = pressAgent(t, m, "n")
