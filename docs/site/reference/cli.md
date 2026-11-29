@@ -85,6 +85,8 @@ aviary token [flags]
 | --- | --- | --- |
 | `--new` | `false` | Generate and store a new token, replacing the existing one |
 
+`aviary token` takes no arguments, and fails if the token file is empty or unreadable. A running server switches to a token from `--new` at once, without a restart: the old token stops working for the API and CLI, and web UI sessions must sign in again with the new token.
+
 ---
 
 ## aviary ui
