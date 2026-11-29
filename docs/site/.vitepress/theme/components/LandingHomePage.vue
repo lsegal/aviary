@@ -525,61 +525,6 @@ onBeforeUnmount(() => {
 			</div>
 		</section>
 
-		<section class="landing-band" id="product">
-			<div class="landing-wrap">
-				<div class="landing-eyebrow reveal">Control panel</div>
-				<h2 class="landing-section-title reveal">
-					One tab.<br />
-					Every <em>agent</em>, task, and token.
-				</h2>
-				<p class="landing-section-sub reveal">
-					Live status, long-running conversations, and token-level usage data
-					without leaving the browser.
-				</p>
-
-				<div class="landing-showcase reveal">
-					<div class="landing-showcase-head">
-						<div class="landing-showcase-tabs" role="tablist">
-							<button v-for="(item, index) in showcaseItems" :key="item.title" type="button"
-								class="landing-showcase-tab" :class="{ active: showcaseIndex === index }" role="tab"
-								:aria-selected="showcaseIndex === index" @click="showcaseIndex = index">
-								<span class="num">{{ String(index + 1).padStart(2, "0") }}</span>
-								<span>
-									<span class="tit">{{ item.title }}</span>
-									<span class="sub">{{ item.description }}</span>
-								</span>
-							</button>
-						</div>
-						<div class="landing-showcase-panel">
-							<div class="landing-showcase-image">
-								<img :src="resolveShowcaseSrc(activeShowcase)" :alt="activeShowcase.alt" />
-							</div>
-							<div class="landing-showcase-copy">
-								<h3>{{ activeShowcase.title }}</h3>
-								<p>{{ activeShowcase.description }}</p>
-								<ul class="bullets">
-									<li v-for="bullet in activeShowcase.bullets" :key="bullet">
-										<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-											stroke-linecap="round" aria-hidden="true">
-											<path d="M20 7L9 18l-5-5" />
-										</svg>
-										{{ bullet }}
-									</li>
-								</ul>
-								<a v-if="activeShowcase.href" class="landing-showcase-link" :href="withBase(activeShowcase.href)">
-									Read the {{ activeShowcase.title }} guide
-									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-										aria-hidden="true">
-										<path d="M5 12h14M13 5l7 7-7 7" />
-									</svg>
-								</a>
-							</div>
-						</div>
-					</div>
-				</div>
-			</div>
-		</section>
-
 		<section class="landing-band" id="projects">
 			<div class="landing-wrap">
 				<div class="landing-eyebrow reveal">Code Loop</div>
@@ -715,6 +660,61 @@ onBeforeUnmount(() => {
 							<path d="M5 12h14M13 5l7 7-7 7" />
 						</svg>
 					</a>
+				</div>
+			</div>
+		</section>
+
+		<section class="landing-band" id="product">
+			<div class="landing-wrap">
+				<div class="landing-eyebrow reveal">Control panel</div>
+				<h2 class="landing-section-title reveal">
+					One tab.<br />
+					Every <em>agent</em>, task, and token.
+				</h2>
+				<p class="landing-section-sub reveal">
+					Live status, long-running conversations, and token-level usage data
+					without leaving the browser.
+				</p>
+
+				<div class="landing-showcase reveal">
+					<div class="landing-showcase-head">
+						<div class="landing-showcase-tabs" role="tablist">
+							<button v-for="(item, index) in showcaseItems" :key="item.title" type="button"
+								class="landing-showcase-tab" :class="{ active: showcaseIndex === index }" role="tab"
+								:aria-selected="showcaseIndex === index" @click="showcaseIndex = index">
+								<span class="num">{{ String(index + 1).padStart(2, "0") }}</span>
+								<span>
+									<span class="tit">{{ item.title }}</span>
+									<span class="sub">{{ item.description }}</span>
+								</span>
+							</button>
+						</div>
+						<div class="landing-showcase-panel">
+							<div class="landing-showcase-image">
+								<img :src="resolveShowcaseSrc(activeShowcase)" :alt="activeShowcase.alt" />
+							</div>
+							<div class="landing-showcase-copy">
+								<h3>{{ activeShowcase.title }}</h3>
+								<p>{{ activeShowcase.description }}</p>
+								<ul class="bullets">
+									<li v-for="bullet in activeShowcase.bullets" :key="bullet">
+										<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+											stroke-linecap="round" aria-hidden="true">
+											<path d="M20 7L9 18l-5-5" />
+										</svg>
+										{{ bullet }}
+									</li>
+								</ul>
+								<a v-if="activeShowcase.href" class="landing-showcase-link" :href="withBase(activeShowcase.href)">
+									Read the {{ activeShowcase.title }} guide
+									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+										aria-hidden="true">
+										<path d="M5 12h14M13 5l7 7-7 7" />
+									</svg>
+								</a>
+							</div>
+						</div>
+					</div>
 				</div>
 			</div>
 		</section>
