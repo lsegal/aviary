@@ -557,7 +557,6 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 		{chItemURL, "", "127.0.0.1:1"},
 		{chItemDeliverTo, "", "C123"},
 		{chItemPrimary, "", "U9"},
-		{chItemAllowFrom, "*", "U1, U2"},
 		{chItemModel, "", "p/m"},
 		{chItemFallbacks, "", "f/1, f/2"},
 		{chItemDisabledTools, "", "exec, web_fetch"},
@@ -587,7 +586,7 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 		URL:              "127.0.0.1:1",
 		DeliverTo:        "C123",
 		Primary:          "U9",
-		AllowFrom:        []config.AllowFromEntry{{From: "U1"}, {From: "U2"}},
+		AllowFrom:        []config.AllowFromEntry{{From: "*"}},
 		Model:            "p/m",
 		Fallbacks:        []string{"f/1", "f/2"},
 		DisabledTools:    []string{"exec", "web_fetch"},
@@ -599,7 +598,7 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 
 		SeparateTopLevelSessions: &on,
 	}, m.channel)
-	assert.Contains(t, m.View(), "U1, U2")
+	assert.Contains(t, m.View(), "1 entry: *")
 
 	// Save appends the new channel.
 	m.fieldCursor = chItemSave

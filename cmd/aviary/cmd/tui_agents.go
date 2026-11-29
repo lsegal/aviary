@@ -20,6 +20,8 @@ const (
 	agentModeTextEdit
 	agentModeChannels
 	agentModeChannelEdit
+	agentModeAllowFrom
+	agentModeAllowFromEdit
 	agentModeTasks
 	agentModeTaskEdit
 )
@@ -45,13 +47,19 @@ const (
 	chFieldToken
 	chFieldID
 	chFieldURL
-	chFieldAllowFrom
 	chFieldModel
 	chFieldFallbacks
 	chFieldDeliverTo
 	chFieldPrimary
 	chFieldDisabledTools
 	chFieldGroupChatHistory
+	afTextFrom
+	afTextAllowedGroups
+	afTextMentionPrefixes
+	afTextExcludePrefixes
+	afTextRestrictTools
+	afTextModel
+	afTextFallbacks
 	taskFieldName
 	taskFieldType
 	taskFieldSchedule
@@ -120,10 +128,12 @@ type agentMgrModel struct {
 	editIdx     int
 	channelIdx  int
 	taskIdx     int
+	allowIdx    int
 	isNew       bool
 	draft       config.AgentConfig
 	channel     config.ChannelConfig
 	task        config.TaskConfig
+	allowEntry  config.AllowFromEntry
 	textInput   textinput.Model
 	width       int
 	message     string
@@ -162,6 +172,10 @@ func (m agentMgrModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateChannels(msg)
 		case agentModeChannelEdit:
 			return m.updateChannelEdit(msg)
+		case agentModeAllowFrom:
+			return m.updateAllowFrom(msg)
+		case agentModeAllowFromEdit:
+			return m.updateAllowFromEdit(msg)
 		case agentModeTasks:
 			return m.updateTasks(msg)
 		case agentModeTaskEdit:
@@ -366,8 +380,11 @@ func (m agentMgrModel) updateTextEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
+	if isAllowFromTextTarget(m.textTarget) {
+		return agentModeAllowFromEdit
+	}
 	switch m.textTarget {
-	case chFieldType, chFieldToken, chFieldID, chFieldURL, chFieldAllowFrom, chFieldModel, chFieldFallbacks,
+	case chFieldType, chFieldToken, chFieldID, chFieldURL, chFieldModel, chFieldFallbacks,
 		chFieldDeliverTo, chFieldPrimary, chFieldDisabledTools, chFieldGroupChatHistory:
 		return agentModeChannelEdit
 	case taskFieldName, taskFieldType, taskFieldSchedule, taskFieldStartAt, taskFieldWatch, taskFieldPrompt, taskFieldScript, taskFieldTarget:
@@ -379,7 +396,7 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 
 func (m agentMgrModel) applyTextEdit() (tea.Model, tea.Cmd) {
 	value := strings.TrimSpace(m.textInput.Value())
-	if !m.applyAgentTextEdit(value) && !m.applyPermissionsTextEdit(value) && !m.applyChannelTextEdit(value) {
+	if !m.applyAgentTextEdit(value) && !m.applyPermissionsTextEdit(value) && !m.applyChannelTextEdit(value) && !m.applyAllowFromTextEdit(value) {
 		m.applyTaskTextEdit(value)
 	}
 	m.textInput.Blur()
@@ -502,8 +519,6 @@ func (m *agentMgrModel) applyChannelTextEdit(value string) bool {
 		m.channel.ID = value
 	case chFieldURL:
 		m.channel.URL = value
-	case chFieldAllowFrom:
-		m.channel.AllowFrom = parseAllowFrom(value)
 	case chFieldModel:
 		m.channel.Model = value
 	case chFieldFallbacks:
@@ -657,7 +672,7 @@ func (m agentMgrModel) activateChannelField() (tea.Model, tea.Cmd) {
 	case chItemPrimary:
 		return m.openTextEditor(chFieldPrimary, m.channel.Primary, "U0123456789 or +15551234567")
 	case chItemAllowFrom:
-		return m.openTextEditor(chFieldAllowFrom, joinAllowFrom(m.channel.AllowFrom), "*, U123, +1555")
+		return m.openAllowFromList()
 	case chItemModel:
 		return m.openTextEditor(chFieldModel, m.channel.Model, "provider/model")
 	case chItemFallbacks:
@@ -818,6 +833,10 @@ func (m agentMgrModel) View() string {
 		b.WriteString(m.viewChannels())
 	case agentModeChannelEdit:
 		b.WriteString(m.viewChannelEditor())
+	case agentModeAllowFrom:
+		b.WriteString(m.viewAllowFrom())
+	case agentModeAllowFromEdit:
+		b.WriteString(m.viewAllowFromEditor())
 	case agentModeTasks:
 		b.WriteString(m.viewTasks())
 	case agentModeTaskEdit:
@@ -900,7 +919,7 @@ func (m agentMgrModel) viewChannelEditor() string {
 		m.channel.URL,
 		m.channel.DeliverTo,
 		m.channel.Primary,
-		joinAllowFrom(m.channel.AllowFrom),
+		allowFromChannelSummary(m.channel.AllowFrom),
 		m.channel.Model,
 		strings.Join(m.channel.Fallbacks, ", "),
 		strings.Join(m.channel.DisabledTools, ", "),
@@ -1144,18 +1163,6 @@ func joinAllowFrom(entries []config.AllowFromEntry) string {
 		}
 	}
 	return strings.Join(values, ", ")
-}
-
-func parseAllowFrom(value string) []config.AllowFromEntry {
-	parts := splitCSV(value)
-	if len(parts) == 0 {
-		return nil
-	}
-	out := make([]config.AllowFromEntry, 0, len(parts))
-	for _, part := range parts {
-		out = append(out, config.AllowFromEntry{From: part})
-	}
-	return out
 }
 
 // groupChatHistoryLabel describes a channel's group chat history setting:

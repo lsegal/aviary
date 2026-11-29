@@ -30,8 +30,8 @@
 			</span>
 			<InformationCircleIcon v-else aria-hidden="true" class="h-4 w-4" />
 		</template>
-		<BoardDetailsList v-model:editing="editing" :status="status" :manual="manual" :filter-target="filterTarget"
-			:now="now" @saved="emit('saved')" />
+		<BoardDetailsList v-model:editing="editing" :status="status" :manual="manual" :targets="targets"
+			:filter-target="filterTarget" :now="now" @saved="emit('saved')" />
 		<div v-if="status.clis.length" class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
 			<CLIProviderList stacked testid="board-info-clis" :clis="status.clis" />
 		</div>
@@ -77,6 +77,8 @@ import CLIProviderList from "./CLIProviderList.vue";
 const props = defineProps<{
 	status: ProjectStatus;
 	manual: boolean;
+	/** The board's projects, linked on GitHub in the details (#1724). */
+	targets: string[];
 	/** The project whose filter the editor changes; empty on aggregate boards. */
 	filterTarget: string;
 	now: number;

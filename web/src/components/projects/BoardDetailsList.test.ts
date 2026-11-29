@@ -30,6 +30,7 @@ const render = (props: Record<string, unknown>) => {
 			h(BoardDetailsList, {
 				status: STATUS,
 				manual: false,
+				targets: [],
 				filterTarget: "",
 				now: Date.now(),
 				...props,
@@ -52,6 +53,20 @@ it("lists the filter, mode, delivery, last check and poll interval", async () =>
 it("offers the filter editor for one project's board", async () => {
 	const html = await render({ filterTarget: "o/r" });
 	expect(html).toContain('data-testid="issue-filter-edit"');
+});
+
+it("links each project on GitHub, with one project's issues and pull requests (#1724)", async () => {
+	const one = await render({ targets: ["o/r"], filterTarget: "o/r" });
+	expect(one).toContain('href="https://github.com/o/r"');
+	expect(one).toContain('data-testid="board-target-issues"');
+	expect(one).toContain('href="https://github.com/o/r/pulls"');
+	const all = await render({
+		targets: ["o/r", "https://github.com/orgs/o/projects/1"],
+	});
+	expect(all).toContain(">Repository<");
+	expect(all).toContain(">Project<");
+	expect(all).toContain('href="https://github.com/orgs/o/projects/1"');
+	expect(all).not.toContain('data-testid="board-target-issues"');
 });
 
 it("says a manual board watches no issues and hides delivery", async () => {
