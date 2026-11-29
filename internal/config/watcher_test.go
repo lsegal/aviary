@@ -246,3 +246,19 @@ func TestWatcherReloadFailureSkipsHandlers(t *testing.T) {
 
 	assert.False(t, called, "handlers must not run when the config fails to load")
 }
+
+func TestWatcherLoopMatchesDotPrefixedEventForBareFilename(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeWatchedConfig(t, "aviary.yaml", "7800")
+
+	w := NewWatcher("aviary.yaml")
+	got := portRecorder(w)
+	events, _, done := runLoop(w)
+
+	// inotify reports events in a watched "." directory as "./aviary.yaml".
+	events <- fsnotify.Event{Name: "." + string(filepath.Separator) + "aviary.yaml", Op: fsnotify.Write}
+	assert.Equal(t, 7800, waitForPort(t, got))
+
+	w.Stop()
+	waitForReturn(t, done)
+}

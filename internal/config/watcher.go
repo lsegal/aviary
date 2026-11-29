@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -25,7 +26,7 @@ func NewWatcher(path string) *Watcher {
 		path = DefaultPath()
 	}
 	return &Watcher{
-		path: path,
+		path: filepath.Clean(path),
 		done: make(chan struct{}),
 	}
 }
@@ -74,7 +75,9 @@ func (w *Watcher) loop(events <-chan fsnotify.Event, errs <-chan error) error {
 			if !ok {
 				return nil
 			}
-			if event.Name != w.path {
+			// fsnotify joins the watched directory onto names, so a bare filename
+			// arrives as "./name" on some platforms.
+			if filepath.Clean(event.Name) != w.path {
 				continue
 			}
 			if event.Has(fsnotify.Write) || event.Has(fsnotify.Create) || event.Has(fsnotify.Rename) {
