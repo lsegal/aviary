@@ -69,19 +69,30 @@
 		<!-- The output area a job card has: the run's live output while it
 			runs, or what the schedule last did or does next between runs. Both
 			keep the same height, and the output toggle sits in the output's
-			corner rather than in the footer (#1157). -->
+			corner rather than in the footer (#1157). Between runs the text sits
+			at the top: the last run's summary wrapped and clamped, with "more"
+			opening the run when it is cut off, or one muted line before any
+			output (#1823). -->
 		<div v-if="running && job" class="relative z-10 flex min-h-0 flex-[1_1_7rem] flex-col">
 			<JobOutputPane :job="job" testid="scheduled-output" />
 			<JobOutputToggle class="absolute right-2 top-2 bg-white shadow-sm dark:bg-gray-900" />
 		</div>
 		<div v-else data-testid="scheduled-empty"
-			class="flex min-h-0 flex-[1_1_7rem] items-center justify-center bg-slate-950 px-4 py-3 text-center text-xs text-slate-300">
-			<p data-testid="scheduled-last" class="flex min-w-0 items-center justify-center gap-1.5">
+			class="relative flex min-h-0 flex-[1_1_7rem] flex-col overflow-hidden bg-slate-950 px-3 py-2 text-xs text-slate-300">
+			<div v-if="last && !running" data-testid="scheduled-last" class="flex min-w-0 items-start gap-1.5">
+				<span class="shrink-0 font-semibold leading-5" :class="runResultClass(last.result)">{{ runResultIcon(last.result) }}</span>
+				<div class="min-w-0 flex-1">
+					<component :is="lastTo ? 'router-link' : 'p'" ref="summaryEl" :to="lastTo"
+						data-testid="scheduled-last-summary" :data-clamped="clamped || undefined"
+						class="line-clamp-4 whitespace-pre-line leading-5 [overflow-wrap:anywhere]"
+						:class="[lastTo ? 'relative z-10' : '', clamped ? '[mask-image:linear-gradient(to_bottom,black_70%,transparent)]' : '']"
+						:title="lastTo ? 'Open this run' : undefined">{{ lastSummary }}</component>
+					<router-link v-if="clamped && lastTo" :to="lastTo" data-testid="scheduled-last-more"
+						class="absolute bottom-2 right-3 z-10 rounded bg-slate-950 pl-1.5 font-medium leading-5 text-slate-400 hover:text-slate-200 hover:underline">more</router-link>
+				</div>
+			</div>
+			<p v-else data-testid="scheduled-last" class="truncate text-slate-400">
 				<template v-if="running">Waiting for output…</template>
-				<template v-else-if="last">
-					<span class="shrink-0 font-semibold" :class="runResultClass(last.result)">{{ runResultIcon(last.result) }}</span>
-					<span data-testid="scheduled-last-summary" class="truncate" :title="last.summary">{{ last.summary || runResultLabel(last.result) || last.status }}</span>
-				</template>
 				<template v-else>
 					Hasn't run yet<template v-if="next.kind === 'next'"> · next run {{ until(next.at, now) }}</template>
 				</template>
@@ -134,8 +145,9 @@ import DocumentDuplicateIcon from "@heroicons/vue/24/outline/DocumentDuplicateIc
 import PauseIcon from "@heroicons/vue/24/outline/PauseIcon";
 import PlayCircleIcon from "@heroicons/vue/24/outline/PlayCircleIcon";
 import PlayIcon from "@heroicons/vue/24/outline/PlayIcon";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { RouteLocationRaw } from "vue-router";
+import { useClamped } from "../../composables/useClamped";
 import { projectOwner } from "../../lib/projectSettings";
 import {
 	activeScheduleRun,
@@ -261,4 +273,16 @@ const runTo = computed<RouteLocationRaw>(() => {
 		job.number,
 	);
 });
+
+// The last run's summary, wrapped and clamped; "more" shows when the clamp
+// cuts it off.
+const lastSummary = computed(
+	() =>
+		last.value?.summary?.trim() ||
+		(last.value ? runResultLabel(last.value.result) : "") ||
+		last.value?.status ||
+		"",
+);
+const summaryEl = ref<HTMLElement | { $el: HTMLElement } | null>(null);
+const clamped = useClamped(summaryEl, () => lastSummary.value);
 </script>
