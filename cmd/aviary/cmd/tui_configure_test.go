@@ -214,7 +214,8 @@ func TestNewConfigureMenuModel(t *testing.T) {
 	}
 	assert.Equal(t, "0/6 connected", m.items[1].summary)
 	assert.Equal(t, "1 agent configured", m.items[2].summary)
-	assert.Equal(t, "Exit configure", m.items[7].summary)
+	assert.Equal(t, "0 projects · browser delivery · concurrency 3", m.items[4].summary)
+	assert.Equal(t, "Exit configure", m.items[8].summary)
 }
 
 func TestConfigureMenuNavigation(t *testing.T) {
@@ -285,7 +286,7 @@ func TestConfigureMenuView(t *testing.T) {
 
 	view := m.View()
 	assert.Contains(t, view, "Configure Aviary")
-	assert.Contains(t, view, "8 available")
+	assert.Contains(t, view, "9 available")
 	assert.Contains(t, view, "0/6 connected")
 	for _, item := range m.items {
 		assert.Contains(t, view, item.title)

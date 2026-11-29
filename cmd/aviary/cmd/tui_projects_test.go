@@ -178,7 +178,7 @@ func TestProjectsFormKeysAndSave(t *testing.T) {
 
 	// Letters type into text fields instead of navigating or quitting.
 	m, cmd := pressProjects(t, m, "q")
-	assert.Nil(t, cmd)
+	assert.False(t, isQuitCmd(cmd))
 	assert.Equal(t, 0, m.cursor)
 	m = setProjectsText(t, m, projKeyConcurrency, "4")
 
