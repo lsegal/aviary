@@ -11,6 +11,10 @@ These flags apply to every `aviary` command.
 | `--server <url>` | `https://localhost:16677` | Aviary server URL |
 | `--token <token>` | _(stored token)_ | Authentication token (overrides stored token) |
 
+## Exit Status
+
+Commands that call an Aviary tool, such as `aviary task add`, `aviary task rm`, `aviary task update`, `aviary task run`, `aviary agent run`, `aviary project job get` and `aviary tool …`, exit with status 1 when the tool fails, and print only the tool's error message on stderr. Hints in the message that name MCP tools are rewritten as CLI commands: `use task_list` becomes ``run `aviary task list` ``. Scripts and CI can rely on the exit status instead of parsing output.
+
 ---
 
 ## aviary serve
@@ -227,7 +231,12 @@ aviary configure general
 
 ### aviary configure agents
 
-Add, view, or remove agents interactively. The agent editor's **Projects** list adds, edits, and removes the projects the agent owns (`agents[].projects`): each project's target, issue filter, mode, how long finished jobs are kept, and job reports through the agent's channels.
+Add, view, or remove agents interactively. The agent editor edits:
+
+- **Agent settings**: the agent's `working_dir` and `verbose`.
+- **Channels**: every channel setting, including enabled, `deliver_to`, primary, sessions, history and disabled tools, and the allow-from entries as a list, each with its groups, prefixes, `restrict_tools` and model.
+- **Tasks**: every task setting, including enabled, trigger kind, timezone, overlap and missed-run policies, model, project, precompile and notify.
+- **Projects**: adds, edits, and removes the projects the agent owns (`agents[].projects`): each project's target, issue filter, mode, how long finished jobs are kept, and job reports through the agent's channels.
 
 ```
 aviary configure agents
