@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -109,6 +110,168 @@ func TestWatchTUIShowsQueuedJobKinds(t *testing.T) {
 	for _, want := range []string{"safe merge queued, priority #2", "Skipped: required checks are failing"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestWatchTUIQueueTargetFallsBackToStatus(t *testing.T) {
+	m := selectWatchJob(t, loadedWatchModel(t, newFakeWatchTools()), "o/r#4")
+	if got := m.queueTarget(); got != "o/r" {
+		t.Errorf("selected job target = %q", got)
+	}
+
+	// With nothing selected, the only watched project is the target.
+	m.cursor = -1
+	if got := m.queueTarget(); got != "o/r" {
+		t.Errorf("single status target = %q", got)
+	}
+
+	// Several watched projects and no selection leave the target to the engine.
+	m.status.Targets = []string{"o/r", "x/y"}
+	if got := m.queueTarget(); got != "" {
+		t.Errorf("ambiguous target = %q", got)
+	}
+	m.hasStatus = false
+	m.status.Targets = []string{"o/r"}
+	if got := m.queueTarget(); got != "" {
+		t.Errorf("target without status = %q", got)
+	}
+}
+
+func TestWatchTUIQueuePromptWithoutTargetOmitsIt(t *testing.T) {
+	tools := newFakeWatchTools()
+	tools.responses["project_job_queue"] = map[string]any{"results": []map[string]any{{"number": 12, "queued": true}}}
+	m := loadedWatchModel(t, tools)
+	m.cursor = -1
+	m.status.Targets = []string{"o/r", "x/y"}
+	next, _ := m.openQueue()
+	m = next.(watchModel)
+	m.queueInput.SetValue("fix 12")
+	next, cmd := m.updateQueueInput(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(watchModel)
+	if cmd == nil {
+		t.Fatal("enter returned no queue command")
+	}
+	m = watchUpdate(t, m, cmd())
+	calls := tools.callsTo("project_job_queue")
+	if len(calls) != 1 || calls[0].args["skill"] != "gh-fix" {
+		t.Fatalf("calls = %+v", calls)
+	}
+	if _, ok := calls[0].args["target"]; ok {
+		t.Errorf("target sent without one: %+v", calls[0].args)
+	}
+	if m.message != "gh-fix: #12 queued" {
+		t.Errorf("message = %q", m.message)
+	}
+}
+
+func TestWatchTUIQueuePromptEscCancels(t *testing.T) {
+	tools := newFakeWatchTools()
+	m := loadedWatchModel(t, tools)
+	m, _ = watchKey(t, m, "Q")
+	if m.queueInput == nil {
+		t.Fatal("Q did not open the queue prompt")
+	}
+	m = watchUpdate(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("merge 9")})
+	m = watchUpdate(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.queueInput != nil {
+		t.Fatal("esc left the prompt open")
+	}
+	if m.message != "queue cancelled" {
+		t.Errorf("message = %q", m.message)
+	}
+	if n := len(tools.callsTo("project_job_queue")); n != 0 {
+		t.Errorf("esc queued %d calls", n)
+	}
+}
+
+func TestWatchTUIQueuePromptReportsParseError(t *testing.T) {
+	tools := newFakeWatchTools()
+	m := loadedWatchModel(t, tools)
+	m.message = "earlier"
+	m, _ = watchKey(t, m, "Q")
+	m = watchUpdate(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("rebase 3")})
+	m, msg := watchKey(t, m, "enter")
+	if msg != nil {
+		t.Fatalf("a bad prompt ran a command: %#v", msg)
+	}
+	if m.queueInput != nil {
+		t.Fatal("enter left the prompt open")
+	}
+	if m.errText != `queue: "rebase" is not merge, discuss or fix` || m.message != "" {
+		t.Errorf("errText = %q, message = %q", m.errText, m.message)
+	}
+	if n := len(tools.callsTo("project_job_queue")); n != 0 {
+		t.Errorf("bad prompt queued %d calls", n)
+	}
+}
+
+func TestWatchTUIApplyQueueError(t *testing.T) {
+	tools := newFakeWatchTools()
+	tools.errs = map[string]error{"project_job_queue": errors.New("engine unavailable")}
+	m := selectWatchJob(t, loadedWatchModel(t, tools), "o/r#4")
+	m.message = "earlier"
+	m, _ = watchKey(t, m, "m")
+	if m.errText != "queue: engine unavailable" || m.message != "" {
+		t.Errorf("errText = %q, message = %q", m.errText, m.message)
+	}
+}
+
+func TestWatchTUIApplyQueueReportsEachResult(t *testing.T) {
+	tools := newFakeWatchTools()
+	m := loadedWatchModel(t, tools)
+	m.errText = "stale error"
+	before := len(tools.callsTo("project_job_list"))
+	next, cmd := m.applyQueue(watchQueueMsg{skill: "gh-fix", results: []watchQueueResult{
+		{Number: 1, Queued: true, Position: 3},
+		{Number: 2, Queued: true},
+		{Number: 3, OwnedBy: "o/r#30"},
+		{Number: 4, Reason: "issue is closed"},
+	}})
+	m = next.(watchModel)
+	want := "gh-fix: #1 queued (priority #3); #2 queued; #3 already owned by o/r#30; #4: issue is closed"
+	if m.message != want {
+		t.Errorf("message = %q, want %q", m.message, want)
+	}
+	if m.errText != "" {
+		t.Errorf("errText = %q", m.errText)
+	}
+	if cmd == nil {
+		t.Fatal("a queue result did not refresh the jobs")
+	}
+	watchUpdate(t, m, cmd())
+	if len(tools.callsTo("project_job_list")) <= before {
+		t.Error("the refresh did not reread the job list")
+	}
+}
+
+func TestWatchTUISafeMergeWithoutSelection(t *testing.T) {
+	tools := newFakeWatchTools()
+	m := loadedWatchModel(t, tools)
+	m.cursor = -1
+	next, cmd := m.safeMergeSelected()
+	m = next.(watchModel)
+	if cmd != nil || m.errText != "no job selected" {
+		t.Fatalf("errText = %q, cmd = %v", m.errText, cmd != nil)
+	}
+	if n := len(tools.callsTo("project_job_queue")); n != 0 {
+		t.Errorf("no selection queued %d calls", n)
+	}
+}
+
+func TestWatchKindLabel(t *testing.T) {
+	for _, tc := range []struct {
+		job  watchJob
+		want string
+	}{
+		{watchJob{Kind: "merge", Status: "queued", QueuePosition: 2}, "safe merge queued, priority #2"},
+		{watchJob{Kind: "merge", Status: "active", QueuePosition: 2}, "safe merge"},
+		{watchJob{Kind: "merge", Status: "queued"}, "safe merge"},
+		{watchJob{Kind: "discuss", Status: "queued"}, "discuss"},
+		{watchJob{Kind: "issue", Status: "queued", QueuePosition: 1}, ""},
+	} {
+		if got := watchKindLabel(tc.job); got != tc.want {
+			t.Errorf("watchKindLabel(%+v) = %q, want %q", tc.job, got, tc.want)
 		}
 	}
 }
