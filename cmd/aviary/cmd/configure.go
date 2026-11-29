@@ -16,7 +16,7 @@ var configureCmd = &cobra.Command{
 var configureProvidersCmd = &cobra.Command{
 	Use:     "providers",
 	Aliases: []string{"auth"},
-	Short:   "Authenticate with AI providers (OAuth or API key)",
+	Short:   "Authenticate with AI providers and manage extra secrets",
 	RunE:    runConfigureProviders,
 }
 
@@ -34,7 +34,7 @@ var configureAgentsCmd = &cobra.Command{
 
 var configureSkillsCmd = &cobra.Command{
 	Use:   "skills",
-	Short: "Enable and configure installed skills",
+	Short: "Enable installed skills and set coding skill upkeep",
 	RunE:  runConfigureSkills,
 }
 

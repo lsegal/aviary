@@ -211,7 +211,7 @@ Running `aviary configure` with no subcommand runs the full onboarding wizard.
 
 ### aviary configure providers
 
-Authenticate with AI providers via OAuth or API key. Alias: `auth`.
+Authenticate with AI providers via OAuth or API key, and list, add, or remove the extra secrets that tools and agents refer to as `auth:<name>` (such as a Brave Search API key). Secret values are stored in the same auth store the web UI uses and are never shown. Alias: `auth`.
 
 ```
 aviary configure providers
@@ -235,7 +235,7 @@ aviary configure agents
 
 ### aviary configure skills
 
-Enable and configure installed skills.
+Enable installed skills, and choose whether Aviary keeps its coding skills current when it updates and installs them for CLI providers set up later (`coding_skills.auto_update` and `coding_skills.install_new_clis`).
 
 ```
 aviary configure skills

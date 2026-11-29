@@ -44,7 +44,7 @@ func newConfigureMenuModel(cfg *config.Config, st authpkg.Store) configureMenuMo
 			{configureMenuGeneral, "General", configureGeneralSummary(cfg), "Shared runtime settings including server, browser, scheduler, and web search."},
 			{configureMenuProviders, "Providers & Auth", configureProvidersSummary(st), "Manage provider credentials and OAuth logins."},
 			{configureMenuAgents, "Agents", configureAgentsSummary(cfg), "Add, edit, or remove configured agents."},
-			{configureMenuSkills, "Skills", configureSkillsSummary(cfg), "Enable installed skills and configure skill runtime settings."},
+			{configureMenuSkills, "Skills", configureSkillsSummary(cfg), "Enable installed skills and choose how Aviary keeps its coding skills current."},
 			{configureMenuServer, "Server", configureServerSummary(cfg), "Port, TLS, and external access."},
 			{configureMenuBrowser, "Browser", configureBrowserSummary(cfg), "Browser binary, CDP port, profile, headless mode, and tab reuse."},
 			{configureMenuScheduler, "Scheduler", configureSchedulerSummary(cfg), "Background task concurrency."},
