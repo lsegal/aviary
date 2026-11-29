@@ -615,6 +615,60 @@ func TestGeminiLogin_PortInUse(t *testing.T) {
 
 }
 
+// TestFileStore_NullOrEmptyFileIsEmptyStore guards #1775: a credentials file
+// holding null, nothing, or only whitespace reads as an empty store instead
+// of leaving a nil map that panics on Set.
+func TestFileStore_NullOrEmptyFileIsEmptyStore(t *testing.T) {
+	for name, content := range map[string]string{
+		"null":       "null",
+		"null+ws":    "  null\n",
+		"empty":      "",
+		"whitespace": " \n\t\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "credentials.json")
+			assert.NoError(t, writeFileContent(path, content))
+
+			s, err := NewFileStore(path)
+			if !assert.NoError(t, err) {
+				return
+			}
+			keys, err := s.List()
+			assert.NoError(t, err)
+			assert.Empty(t, keys)
+			_, err = s.Get("k")
+			assert.True(t, IsNotFound(err))
+			assert.True(t, IsNotFound(s.Delete("k")))
+
+			assert.NoError(t, s.Set("k", "v"))
+			got, err := s.Get("k")
+			assert.NoError(t, err)
+			assert.Equal(t, "v", got)
+			keys, err = s.List()
+			assert.NoError(t, err)
+			assert.Equal(t, []string{"k"}, keys)
+
+			reloaded, err := NewFileStore(path)
+			assert.NoError(t, err)
+			got, err = reloaded.Get("k")
+			assert.NoError(t, err)
+			assert.Equal(t, "v", got)
+			assert.NoError(t, reloaded.Delete("k"))
+			keys, err = reloaded.List()
+			assert.NoError(t, err)
+			assert.Empty(t, keys)
+		})
+	}
+}
+
+func TestFileStore_CorruptedJSONNamesPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	assert.NoError(t, writeFileContent(path, `["not","an","object"]`))
+
+	_, err := NewFileStore(path)
+	assert.ErrorContains(t, err, "credentials file "+path+" is corrupt")
+}
+
 func TestValidateCredential(t *testing.T) {
 	tests := []struct {
 		name, key, value, wantErr string

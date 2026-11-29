@@ -99,7 +99,7 @@ func TestFileStore_CorruptedFileAfterOpenFailsReads(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("{not json"), 0o600))
 
 	_, err = st.Get("a")
-	assert.ErrorContains(t, err, "parsing auth file")
+	assert.ErrorContains(t, err, "credentials file "+path+" is corrupt")
 	_, err = st.List()
 	assert.Error(t, err)
 	// A write must not overwrite a file it cannot parse.
