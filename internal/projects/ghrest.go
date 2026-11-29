@@ -88,7 +88,7 @@ type restCacheEntry struct {
 
 // apiCounts tallies the GitHub requests made since the last poll summary.
 type apiCounts struct {
-	REST, NotModified, GraphQL, Skipped int64
+	REST, NotModified, Skipped int64
 }
 
 // ghREST is the state shared by every copy of a GHCLI (it is passed by
@@ -101,7 +101,7 @@ type ghREST struct {
 	feeds   map[string]*commentFeed
 	states  map[string]*stateFeed
 
-	rest, notModified, graphql, skipped atomic.Int64
+	rest, notModified, skipped atomic.Int64
 
 	now func() time.Time
 }
@@ -115,7 +115,7 @@ func (r *ghREST) takeCounts() apiCounts {
 	if r == nil {
 		return apiCounts{}
 	}
-	return apiCounts{REST: r.rest.Swap(0), NotModified: r.notModified.Swap(0), GraphQL: r.graphql.Swap(0), Skipped: r.skipped.Swap(0)}
+	return apiCounts{REST: r.rest.Swap(0), NotModified: r.notModified.Swap(0), Skipped: r.skipped.Swap(0)}
 }
 
 // restResource names the rate-limit resource a REST path spends.
@@ -248,10 +248,6 @@ func restPath(args []string) (string, bool) {
 // for calls it leaves to the plain runner, such as anything that is not
 // `gh api`.
 func (r *ghREST) do(ctx context.Context, g GHCLI, args []string) (output []byte, handled bool, err error) {
-	if len(args) > 1 && args[0] == "api" && args[1] == "graphql" {
-		r.graphql.Add(1)
-		return nil, false, nil
-	}
 	path, isREST := restPath(args)
 	if !isREST || path == "rate_limit" {
 		// The rate_limit endpoint is free.
@@ -613,113 +609,4 @@ func (r *ghREST) refreshFeed(ctx context.Context, g GHCLI, repo string, kind com
 		}
 	}
 	return nil
-}
-
-// graphQLComments reads repo#number's conversation comments through GraphQL,
-// whose budget is separate from REST's, for when REST is exhausted.
-func (g GHCLI) graphQLComments(ctx context.Context, repo string, number int) ([]Comment, error) {
-	owner, name, _ := strings.Cut(repo, "/")
-	const query = `query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){issueOrPullRequest(number:$number){... on Issue{comments(first:100,after:$endCursor){nodes{databaseId url body createdAt author{login}} pageInfo{hasNextPage endCursor}}} ... on PullRequest{comments(first:100,after:$endCursor){nodes{databaseId url body createdAt author{login}} pageInfo{hasNextPage endCursor}}}}}}`
-	var comments []Comment
-	cursor := ""
-	for {
-		args := []string{"api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name, "-F", "number=" + strconv.Itoa(number)}
-		if cursor != "" {
-			args = append(args, "-f", "endCursor="+cursor)
-		}
-		output, err := g.run(ctx, args...)
-		if err != nil {
-			return nil, fmt.Errorf("list comments on #%d through GraphQL: %w: %s", number, err, strings.TrimSpace(string(output)))
-		}
-		var data struct {
-			Data struct {
-				Repository struct {
-					IssueOrPullRequest struct {
-						Comments graphQLCommentPage `json:"comments"`
-					} `json:"issueOrPullRequest"`
-				} `json:"repository"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(output, &data); err != nil {
-			return nil, fmt.Errorf("decode GraphQL comments on #%d: %w", number, err)
-		}
-		page := data.Data.Repository.IssueOrPullRequest.Comments
-		comments = append(comments, page.comments()...)
-		if !page.PageInfo.HasNextPage || page.PageInfo.EndCursor == "" {
-			return comments, nil
-		}
-		cursor = page.PageInfo.EndCursor
-	}
-}
-
-type graphQLComment struct {
-	DatabaseID  int64     `json:"databaseId"`
-	URL         string    `json:"url"`
-	Body        string    `json:"body"`
-	CreatedAt   time.Time `json:"createdAt"`
-	SubmittedAt time.Time `json:"submittedAt"`
-	State       string    `json:"state"`
-	Author      struct {
-		Login string `json:"login"`
-	} `json:"author"`
-}
-
-func (c graphQLComment) comment(at time.Time) Comment {
-	return Comment{Body: c.Body, Author: c.Author.Login, CreatedAt: at, ID: c.DatabaseID, URL: c.URL}
-}
-
-type graphQLCommentPage struct {
-	Nodes    []graphQLComment `json:"nodes"`
-	PageInfo struct {
-		HasNextPage bool   `json:"hasNextPage"`
-		EndCursor   string `json:"endCursor"`
-	} `json:"pageInfo"`
-}
-
-func (p graphQLCommentPage) comments() []Comment {
-	comments := make([]Comment, 0, len(p.Nodes))
-	for _, node := range p.Nodes {
-		comments = append(comments, node.comment(node.CreatedAt))
-	}
-	return comments
-}
-
-// graphQLReviewComments reads pull request repo#number's submitted review
-// bodies and inline review comments through GraphQL, oldest first, for when
-// REST is exhausted. It reads the first hundred reviews and the first hundred
-// comments of each, which a fallback covering a rate-limit window can afford.
-func (g GHCLI) graphQLReviewComments(ctx context.Context, repo string, number int) ([]Comment, error) {
-	owner, name, _ := strings.Cut(repo, "/")
-	const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviews(first:100){nodes{databaseId url body state submittedAt author{login} comments(first:100){nodes{databaseId url body createdAt author{login}}}}}}}}`
-	output, err := g.run(ctx, "api", "graphql", "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
-	if err != nil {
-		return nil, fmt.Errorf("list review comments on #%d through GraphQL: %w: %s", number, err, strings.TrimSpace(string(output)))
-	}
-	var data struct {
-		Data struct {
-			Repository struct {
-				PullRequest struct {
-					Reviews struct {
-						Nodes []struct {
-							graphQLComment
-							Comments graphQLCommentPage `json:"comments"`
-						} `json:"nodes"`
-					} `json:"reviews"`
-				} `json:"pullRequest"`
-			} `json:"repository"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(output, &data); err != nil {
-		return nil, fmt.Errorf("decode GraphQL review comments on #%d: %w", number, err)
-	}
-	var comments []Comment
-	for _, review := range data.Data.Repository.PullRequest.Reviews.Nodes {
-		comments = append(comments, review.Comments.comments()...)
-		if strings.EqualFold(review.State, "PENDING") || review.SubmittedAt.IsZero() || strings.TrimSpace(review.Body) == "" {
-			continue
-		}
-		comments = append(comments, review.comment(review.SubmittedAt))
-	}
-	slices.SortStableFunc(comments, func(a, b Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	return comments, nil
 }

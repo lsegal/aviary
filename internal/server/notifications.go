@@ -275,7 +275,7 @@ func (s *Server) observeGitHubRateLimit(status core.GitHubRateLimit) {
 		Type:     notify.TypeCodeLoopBlocked,
 		Severity: notify.SeverityWarning,
 		Title:    title,
-		Body:     "Code Loop spent its GitHub REST budget. Comments are read through GraphQL meanwhile and may be delayed.",
+		Body:     "Code Loop spent its GitHub REST budget. REST reads wait for the reset, so comments may be delayed unless browser delivery reads them.",
 		Source:   gitHubRateLimitSource,
 	})
 }
