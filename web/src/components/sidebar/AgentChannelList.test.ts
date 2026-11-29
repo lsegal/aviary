@@ -191,7 +191,9 @@ describe("AgentChannelList", () => {
 				.map((b) => b.attributes("data-action")),
 		).toEqual(["toggle", "rename", "settings", "delete"]);
 		expect(
-			row(w, "beta").get('button[data-action="delete"]').attributes("data-danger"),
+			row(w, "beta")
+				.get('button[data-action="delete"]')
+				.attributes("data-danger"),
 		).toBe("true");
 		expect(fakes.isPending).toHaveBeenCalledWith("bot", "beta");
 	});
