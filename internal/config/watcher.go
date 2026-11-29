@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -25,7 +26,7 @@ func NewWatcher(path string) *Watcher {
 		path = DefaultPath()
 	}
 	return &Watcher{
-		path: path,
+		path: filepath.Clean(path),
 		done: make(chan struct{}),
 	}
 }
@@ -54,6 +55,12 @@ func (w *Watcher) Start() error {
 		return err
 	}
 
+	return w.loop(fw.Events, fw.Errors)
+}
+
+// loop dispatches file events until Stop is called or either channel closes.
+// Writes, creates, and renames of the config file are debounced into a single reload.
+func (w *Watcher) loop(events <-chan fsnotify.Event, errs <-chan error) error {
 	var debounceTimer *time.Timer
 
 	for {
@@ -64,11 +71,13 @@ func (w *Watcher) Start() error {
 			}
 			return nil
 
-		case event, ok := <-fw.Events:
+		case event, ok := <-events:
 			if !ok {
 				return nil
 			}
-			if event.Name != w.path {
+			// fsnotify joins the watched directory onto names, so a bare filename
+			// arrives as "./name" on some platforms.
+			if filepath.Clean(event.Name) != w.path {
 				continue
 			}
 			if event.Has(fsnotify.Write) || event.Has(fsnotify.Create) || event.Has(fsnotify.Rename) {
@@ -80,7 +89,7 @@ func (w *Watcher) Start() error {
 				})
 			}
 
-		case err, ok := <-fw.Errors:
+		case err, ok := <-errs:
 			if !ok {
 				return nil
 			}
