@@ -38,6 +38,7 @@ const (
 	agentFieldMemoryTokens
 	agentFieldCompactKeep
 	agentFieldRules
+	agentFieldWorkingDir
 	agentFieldPermissionsPreset
 	agentFieldPermissions
 	agentFieldDisabledTools
@@ -50,6 +51,10 @@ const (
 	chFieldURL
 	chFieldModel
 	chFieldFallbacks
+	chFieldDeliverTo
+	chFieldPrimary
+	chFieldDisabledTools
+	chFieldGroupChatHistory
 	afTextFrom
 	afTextAllowedGroups
 	afTextMentionPrefixes
@@ -64,6 +69,54 @@ const (
 	projFieldReportsAgent
 	projFieldReportsTargets
 	projFieldReportsEvents
+)
+
+// Agent edit menu item indices.
+const (
+	editItemName = iota
+	editItemModel
+	editItemFallbacks
+	editItemMemory
+	editItemMemoryTokens
+	editItemCompactKeep
+	editItemRules
+	editItemWorkingDir
+	editItemVerbose
+	editItemPermissionsPreset
+	editItemAllowedTools
+	editItemDisabledTools
+	editItemFilesystemPaths
+	editItemExecCommands
+	editItemExecInterpolate
+	editItemExecShell
+	editItemChannels
+	editItemTasks
+	editItemProjects
+	editItemSave
+	editItemBack
+)
+
+// Channel editor field indices.
+const (
+	chItemEnabled = iota
+	chItemType
+	chItemToken
+	chItemID
+	chItemURL
+	chItemDeliverTo
+	chItemPrimary
+	chItemAllowFrom
+	chItemModel
+	chItemFallbacks
+	chItemDisabledTools
+	chItemGroupChatHistory
+	chItemShowTyping
+	chItemReactEmoji
+	chItemReplyReplies
+	chItemReadReceipts
+	chItemSeparateSessions
+	chItemSave
+	chItemBack
 )
 
 type agentMgrModel struct {
@@ -212,62 +265,66 @@ func (m agentMgrModel) updateEditMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m agentMgrModel) activateEditMenuItem() (tea.Model, tea.Cmd) {
-	if m.editCursor <= 6 {
+	if m.editCursor <= editItemVerbose {
 		return m.activateAgentFieldItem()
 	}
-	if m.editCursor <= 13 {
+	if m.editCursor <= editItemExecShell {
 		return m.activatePermissionsItem()
 	}
 	switch m.editCursor {
-	case 14:
+	case editItemChannels:
 		m.mode = agentModeChannels
 		if m.channelIdx < 0 {
 			m.channelIdx = 0
 		}
-	case 15:
+	case editItemTasks:
 		m.mode = agentModeTasks
 		if m.taskIdx < 0 {
 			m.taskIdx = 0
 		}
-	case 16:
+	case editItemProjects:
 		m.mode = agentModeProjects
 		if m.projectIdx < 0 {
 			m.projectIdx = 0
 		}
-	case 17:
+	case editItemSave:
 		return m.saveEditedAgent()
-	case 18:
+	case editItemBack:
 		m.mode = agentModeList
 	}
 	return m, nil
 }
 
-// activateAgentFieldItem opens the text editor for edit menu items 0-6, the
-// plain agent fields.
+// activateAgentFieldItem handles the plain agent fields of the edit menu:
+// Verbose toggles, the rest open the text editor.
 func (m agentMgrModel) activateAgentFieldItem() (tea.Model, tea.Cmd) {
 	switch m.editCursor {
-	case 0:
+	case editItemName:
 		return m.openTextEditor(agentFieldName, m.draft.Name, "assistant")
-	case 1:
+	case editItemModel:
 		return m.openTextEditor(agentFieldModel, m.draft.Model, "provider/model")
-	case 2:
+	case editItemFallbacks:
 		return m.openTextEditor(agentFieldFallbacks, strings.Join(m.draft.Fallbacks, ", "), "model-a, model-b")
-	case 3:
+	case editItemMemory:
 		return m.openTextEditor(agentFieldMemory, m.draft.Memory, "memory pool")
-	case 4:
+	case editItemMemoryTokens:
 		return m.openTextEditor(agentFieldMemoryTokens, intString(m.draft.MemoryTokens), "0")
-	case 5:
+	case editItemCompactKeep:
 		return m.openTextEditor(agentFieldCompactKeep, intString(m.draft.CompactKeep), "0")
-	case 6:
+	case editItemRules:
 		return m.openTextEditor(agentFieldRules, m.draft.Rules, "inline rules or path")
+	case editItemWorkingDir:
+		return m.openTextEditor(agentFieldWorkingDir, m.draft.WorkingDir, "~/projects/app")
+	case editItemVerbose:
+		m.draft.Verbose = toggleBoolPtr(m.draft.Verbose, false)
 	}
 	return m, nil
 }
 
-// activatePermissionsItem handles edit menu items 7-13, the permissions
-// fields: item 12 toggles shell interpolation, the rest open the text editor.
+// activatePermissionsItem handles the permissions fields of the edit menu:
+// Exec interpolate toggles, the rest open the text editor.
 func (m agentMgrModel) activatePermissionsItem() (tea.Model, tea.Cmd) {
-	if m.editCursor == 12 {
+	if m.editCursor == editItemExecInterpolate {
 		perms := m.ensureDraftPermissions()
 		if perms.Exec == nil {
 			perms.Exec = &config.ExecPermissionsConfig{}
@@ -281,29 +338,29 @@ func (m agentMgrModel) activatePermissionsItem() (tea.Model, tea.Cmd) {
 		perms = &config.PermissionsConfig{}
 	}
 	switch m.editCursor {
-	case 7:
+	case editItemPermissionsPreset:
 		current := ""
 		if m.draft.Permissions != nil {
 			current = string(config.EffectivePermissionsPreset(m.draft.Permissions))
 		}
 		return m.openTextEditor(agentFieldPermissionsPreset, current, "standard")
-	case 8:
+	case editItemAllowedTools:
 		return m.openTextEditor(agentFieldPermissions, strings.Join(perms.Tools, ", "), "tool_a, tool_b")
-	case 9:
+	case editItemDisabledTools:
 		return m.openTextEditor(agentFieldDisabledTools, strings.Join(perms.DisabledTools, ", "), "tool_a, tool_b")
-	case 10:
+	case editItemFilesystemPaths:
 		current := ""
 		if perms.Filesystem != nil {
 			current = strings.Join(perms.Filesystem.AllowedPaths, ", ")
 		}
 		return m.openTextEditor(agentFieldFilesystemAllowedPaths, current, "path-a, !path-b")
-	case 11:
+	case editItemExecCommands:
 		current := ""
 		if perms.Exec != nil {
 			current = strings.Join(perms.Exec.AllowedCommands, ", ")
 		}
 		return m.openTextEditor(agentFieldExecAllowedCommands, current, "cmd-a, !cmd-b")
-	case 13:
+	case editItemExecShell:
 		current := ""
 		if perms.Exec != nil {
 			current = perms.Exec.Shell
@@ -344,7 +401,8 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 		return agentModeAllowFromEdit
 	}
 	switch m.textTarget {
-	case chFieldType, chFieldToken, chFieldID, chFieldURL, chFieldModel, chFieldFallbacks:
+	case chFieldType, chFieldToken, chFieldID, chFieldURL, chFieldModel, chFieldFallbacks,
+		chFieldDeliverTo, chFieldPrimary, chFieldDisabledTools, chFieldGroupChatHistory:
 		return agentModeChannelEdit
 	case taskFieldText:
 		return agentModeTaskEdit
@@ -383,6 +441,8 @@ func (m *agentMgrModel) applyAgentTextEdit(value string) bool {
 		m.draft.CompactKeep = parseInt(value)
 	case agentFieldRules:
 		m.draft.Rules = value
+	case agentFieldWorkingDir:
+		m.draft.WorkingDir = value
 	default:
 		return false
 	}
@@ -482,6 +542,14 @@ func (m *agentMgrModel) applyChannelTextEdit(value string) bool {
 		m.channel.Model = value
 	case chFieldFallbacks:
 		m.channel.Fallbacks = splitCSV(value)
+	case chFieldDeliverTo:
+		m.channel.DeliverTo = value
+	case chFieldPrimary:
+		m.channel.Primary = value
+	case chFieldDisabledTools:
+		m.channel.DisabledTools = splitCSV(value)
+	case chFieldGroupChatHistory:
+		m.channel.GroupChatHistory = parseInt(value)
 	default:
 		return false
 	}
@@ -585,42 +653,68 @@ func (m agentMgrModel) updateFieldEditor(msg tea.KeyMsg, backMode agentMgrMode, 
 
 func (m agentMgrModel) activateChannelField() (tea.Model, tea.Cmd) {
 	switch m.fieldCursor {
-	case 0:
+	case chItemType:
 		return m.openTextEditor(chFieldType, m.channel.Type, "signal")
-	case 1:
+	case chItemToken:
 		return m.openTextEditor(chFieldToken, m.channel.Token, "auth ref or token")
-	case 2:
+	case chItemID:
 		return m.openTextEditor(chFieldID, m.channel.ID, "workspace-bot or +15551234567")
-	case 3:
+	case chItemURL:
 		return m.openTextEditor(chFieldURL, m.channel.URL, "127.0.0.1:7583")
-	case 4:
+	case chItemDeliverTo:
+		return m.openTextEditor(chFieldDeliverTo, m.channel.DeliverTo, "C0123456789 or +15551234567")
+	case chItemPrimary:
+		return m.openTextEditor(chFieldPrimary, m.channel.Primary, "U0123456789 or +15551234567")
+	case chItemAllowFrom:
 		return m.openAllowFromList()
-	case 5:
+	case chItemModel:
 		return m.openTextEditor(chFieldModel, m.channel.Model, "provider/model")
-	case 6:
+	case chItemFallbacks:
 		return m.openTextEditor(chFieldFallbacks, strings.Join(m.channel.Fallbacks, ", "), "model-a, model-b")
-	case 7:
-		m.channel.ShowTyping = toggleBoolPtr(m.channel.ShowTyping, true)
-	case 8:
-		m.channel.ReactToEmoji = toggleBoolPtr(m.channel.ReactToEmoji, true)
-	case 9:
-		m.channel.ReplyToReplies = toggleBoolPtr(m.channel.ReplyToReplies, true)
-	case 10:
-		m.channel.SendReadReceipts = toggleBoolPtr(m.channel.SendReadReceipts, true)
-	case 11:
-		if m.channelIdx >= 0 && m.channelIdx < len(m.draft.Channels) {
-			m.draft.Channels[m.channelIdx] = m.channel
-		} else {
-			m.draft.Channels = append(m.draft.Channels, m.channel)
-			m.channelIdx = len(m.draft.Channels) - 1
-		}
+	case chItemDisabledTools:
+		return m.openTextEditor(chFieldDisabledTools, strings.Join(m.channel.DisabledTools, ", "), "tool_a, tool_b")
+	case chItemGroupChatHistory:
+		return m.openTextEditor(chFieldGroupChatHistory, intString(m.channel.GroupChatHistory),
+			fmt.Sprintf("%d (-1 disables)", config.DefaultGroupChatHistory))
+	case chItemSave:
+		m.saveChannelDraft()
+	case chItemBack:
 		m.mode = agentModeChannels
-	case 12:
-		m.mode = agentModeChannels
+	default:
+		m.toggleChannelField()
 	}
 	return m, nil
 }
 
+// toggleChannelField flips the boolean channel setting under the cursor.
+func (m *agentMgrModel) toggleChannelField() {
+	switch m.fieldCursor {
+	case chItemEnabled:
+		m.channel.Enabled = toggleBoolPtr(m.channel.Enabled, true)
+	case chItemShowTyping:
+		m.channel.ShowTyping = toggleBoolPtr(m.channel.ShowTyping, true)
+	case chItemReactEmoji:
+		m.channel.ReactToEmoji = toggleBoolPtr(m.channel.ReactToEmoji, true)
+	case chItemReplyReplies:
+		m.channel.ReplyToReplies = toggleBoolPtr(m.channel.ReplyToReplies, true)
+	case chItemReadReceipts:
+		m.channel.SendReadReceipts = toggleBoolPtr(m.channel.SendReadReceipts, true)
+	case chItemSeparateSessions:
+		m.channel.SeparateTopLevelSessions = toggleBoolPtr(m.channel.SeparateTopLevelSessions, false)
+	}
+}
+
+// saveChannelDraft stores the channel draft into the agent draft and returns
+// to the channel list.
+func (m *agentMgrModel) saveChannelDraft() {
+	if m.channelIdx >= 0 && m.channelIdx < len(m.draft.Channels) {
+		m.draft.Channels[m.channelIdx] = m.channel
+	} else {
+		m.draft.Channels = append(m.draft.Channels, m.channel)
+		m.channelIdx = len(m.draft.Channels) - 1
+	}
+	m.mode = agentModeChannels
+}
 func (m agentMgrModel) saveConfig(_ string) tea.Cmd {
 	cfg := m.cfg
 	cfgPath := m.cfgPath
@@ -738,17 +832,23 @@ func (m agentMgrModel) viewChannels() string {
 
 func (m agentMgrModel) viewChannelEditor() string {
 	values := []string{
+		boolLabel(config.BoolOr(m.channel.Enabled, true)),
 		fallback(m.channel.Type, "signal"),
 		m.channel.Token,
 		m.channel.ID,
 		m.channel.URL,
+		m.channel.DeliverTo,
+		m.channel.Primary,
 		allowFromChannelSummary(m.channel.AllowFrom),
 		m.channel.Model,
 		strings.Join(m.channel.Fallbacks, ", "),
+		strings.Join(m.channel.DisabledTools, ", "),
+		groupChatHistoryLabel(m.channel.GroupChatHistory),
 		boolLabel(config.BoolOr(m.channel.ShowTyping, true)),
 		boolLabel(config.BoolOr(m.channel.ReactToEmoji, true)),
 		boolLabel(config.BoolOr(m.channel.ReplyToReplies, true)),
 		boolLabel(config.BoolOr(m.channel.SendReadReceipts, true)),
+		boolLabel(config.BoolOr(m.channel.SeparateTopLevelSessions, false)),
 		"save",
 		"back",
 	}
@@ -797,6 +897,8 @@ func (m agentMgrModel) editMenuItems() [][2]string {
 		{"Memory tokens", intString(m.draft.MemoryTokens)},
 		{"Compact keep", intString(m.draft.CompactKeep)},
 		{"Rules", m.draft.Rules},
+		{"Working dir", m.draft.WorkingDir},
+		{"Verbose", boolLabel(config.BoolOr(m.draft.Verbose, false))},
 		{"Permissions preset", preset},
 		{"Allowed tools", perms},
 		{"Disabled tools", disabledTools},
@@ -866,8 +968,9 @@ func permissionsEmpty(perms *config.PermissionsConfig) bool {
 
 func (m agentMgrModel) channelFieldLabels() []string {
 	return []string{
-		"Type", "Token", "ID", "URL", "AllowFrom", "Model", "Fallbacks",
-		"Show typing", "React emoji", "Reply replies", "Read receipts", "Save", "Back",
+		"Enabled", "Type", "Token", "ID", "URL", "Deliver to", "Primary", "AllowFrom", "Model", "Fallbacks",
+		"Disabled tools", "Group history", "Show typing", "React emoji", "Reply replies", "Read receipts",
+		"Separate sessions", "Save", "Back",
 	}
 }
 
@@ -910,6 +1013,18 @@ func joinAllowFrom(entries []config.AllowFromEntry) string {
 		}
 	}
 	return strings.Join(values, ", ")
+}
+
+// groupChatHistoryLabel describes a channel's group chat history setting:
+// 0 is the default size and -1 disables it.
+func groupChatHistoryLabel(v int) string {
+	switch {
+	case v == 0:
+		return fmt.Sprintf("default (%d)", config.DefaultGroupChatHistory)
+	case v < 0:
+		return "off"
+	}
+	return strconv.Itoa(v)
 }
 
 func intString(v int) string {

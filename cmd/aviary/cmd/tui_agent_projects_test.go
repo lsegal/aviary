@@ -15,7 +15,7 @@ func openAgentProjects(t *testing.T, cfg *config.Config, index int) agentMgrMode
 	t.Helper()
 	m := newAgentMgrModel(cfg, filepath.Join(t.TempDir(), "aviary.yaml"))
 	m.beginEdit(index, false)
-	m.editCursor = 16
+	m.editCursor = editItemProjects
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeProjects, m.mode)
 	return m
@@ -88,7 +88,7 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 	m, _ = pressAgent(t, m, "esc")
 	require.Equal(t, agentModeEditMenu, m.mode)
 	assert.Contains(t, m.View(), "1 configured")
-	m.editCursor = 17
+	m.editCursor = editItemSave
 	m, cmd := pressAgent(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
@@ -100,7 +100,7 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 
 	// Remove it.
 	m.beginEdit(0, false)
-	m.editCursor = 16
+	m.editCursor = editItemProjects
 	m, _ = pressAgent(t, m, "enter", "d")
 	assert.Empty(t, m.draft.Projects)
 	assert.Len(t, cfg.Agents[0].Projects, 1, "removing edits only the draft")
@@ -143,7 +143,7 @@ func TestAgentProjectsReportsThroughNewAgent(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, filepath.Join(t.TempDir(), "aviary.yaml"))
 	m, _ = pressAgent(t, m, "n")
 	m.draft = config.AgentConfig{Name: "fresh", Model: "p/m", Channels: []config.ChannelConfig{{Type: "slack", Name: "dev"}}}
-	m.editCursor = 16
+	m.editCursor = editItemProjects
 	m, _ = pressAgent(t, m, "enter", "n")
 	m.project = config.ProjectConfig{Target: "o/r", Reports: &config.ProjectReportsConfig{Agent: "fresh", Targets: []string{"channel:dev"}}}
 	m.fieldCursor = projFieldIdxSave
