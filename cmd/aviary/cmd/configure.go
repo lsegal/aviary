@@ -52,8 +52,14 @@ var configureBrowserCmd = &cobra.Command{
 
 var configureSchedulerCmd = &cobra.Command{
 	Use:   "scheduler",
-	Short: "Configure task concurrency",
+	Short: "Configure task concurrency and precompute tasks",
 	RunE:  runConfigureScheduler,
+}
+
+var configureNotificationsCmd = &cobra.Command{
+	Use:   "notifications",
+	Short: "Configure notification preferences shared with the web UI",
+	RunE:  runConfigureNotifications,
 }
 
 // configureWizard runs the full configure wizard. Tests replace it to avoid
@@ -69,6 +75,7 @@ func init() {
 		configureServerCmd,
 		configureBrowserCmd,
 		configureSchedulerCmd,
+		configureNotificationsCmd,
 	)
 	rootCmd.AddCommand(configureCmd)
 }
@@ -133,4 +140,8 @@ func runConfigureScheduler(_ *cobra.Command, _ []string) error {
 		return err
 	}
 	return configureSchedulerForm(cfg, cfgFile)
+}
+
+func runConfigureNotifications(_ *cobra.Command, _ []string) error {
+	return configureNotificationsForm()
 }

@@ -63,7 +63,7 @@
 	</ComboboxRoot>
 </template>
 
-<script setup lang="ts">
+<script setup lang="ts" generic="M extends string | string[]">
 // The app's searchable dropdown: a styled radix-vue Combobox for long lists
 // (timezones, models, sessions, channels). With multiple, the chosen options
 // show as removable chips in the field.
@@ -111,7 +111,7 @@ import {
 
 const props = withDefaults(
 	defineProps<{
-		modelValue: string | string[] | null | undefined;
+		modelValue: M | null | undefined;
 		options: SelectOption[];
 		multiple?: boolean;
 		placeholder?: string;
@@ -134,7 +134,7 @@ const props = withDefaults(
 // Extra attributes (data-field…) belong on the field box.
 defineOptions({ inheritAttrs: false });
 
-const emit = defineEmits<{ "update:modelValue": [value: string | string[]] }>();
+const emit = defineEmits<{ "update:modelValue": [value: M] }>();
 
 const open = ref(false);
 const uid = useId();
@@ -194,23 +194,23 @@ function valueFor(key: string): string {
 function onChange(next: unknown) {
 	if (props.multiple) {
 		const keys = Array.isArray(next) ? (next as string[]) : [];
-		emit("update:modelValue", keys.map(valueFor));
+		emit("update:modelValue", keys.map(valueFor) as M);
 		searchTerm.value = "";
 		return;
 	}
-	if (typeof next === "string") emit("update:modelValue", valueFor(next));
+	if (typeof next === "string") emit("update:modelValue", valueFor(next) as M);
 }
 
 function removeKey(key: string) {
 	if (!Array.isArray(props.modelValue)) return;
 	emit(
 		"update:modelValue",
-		props.modelValue.filter((v) => optionKey(v) !== key),
+		props.modelValue.filter((v) => optionKey(v) !== key) as M,
 	);
 }
 
 function clear() {
-	emit("update:modelValue", "");
+	emit("update:modelValue", "" as M);
 	searchTerm.value = "";
 }
 

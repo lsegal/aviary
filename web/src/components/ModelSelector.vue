@@ -14,7 +14,7 @@
 	</AppCombobox>
 </template>
 
-<script setup lang="ts">
+<script setup lang="ts" generic="M extends string | string[]">
 // A searchable model (or other name) picker on the shared AppCombobox; with
 // multiple, picks an ordered list such as fallbacks.
 import { computed } from "vue";
@@ -27,19 +27,19 @@ import {
 import { AppCombobox, type SelectOption } from "./ui/select";
 
 const props = defineProps<{
-	modelValue: string | string[] | undefined;
+	modelValue: M | undefined;
 	multiple?: boolean;
 	placeholder?: string;
 	options?: string[];
 	emptyText?: string;
 }>();
 
-const emit = defineEmits<{ "update:modelValue": [value: string | string[]] }>();
+const emit = defineEmits<{ "update:modelValue": [value: M] }>();
 
 const comboOptions = computed<SelectOption[]>(() => {
 	const names = [...(props.options ?? SUPPORTED_MODELS)];
 	// A saved value missing from the list still shows as chosen.
-	const saved = Array.isArray(props.modelValue)
+	const saved: string[] = Array.isArray(props.modelValue)
 		? props.modelValue
 		: props.modelValue
 			? [props.modelValue]
