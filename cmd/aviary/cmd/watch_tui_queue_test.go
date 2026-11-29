@@ -211,7 +211,8 @@ func TestWatchTUIApplyQueueError(t *testing.T) {
 	tools.errs = map[string]error{"project_job_queue": errors.New("engine unavailable")}
 	m := selectWatchJob(t, loadedWatchModel(t, tools), "o/r#4")
 	m.message = "earlier"
-	m, _ = watchKey(t, m, "m")
+	m, msg := watchKey(t, m, "m")
+	m = watchUpdate(t, m, msg)
 	if m.errText != "queue: engine unavailable" || m.message != "" {
 		t.Errorf("errText = %q, message = %q", m.errText, m.message)
 	}
