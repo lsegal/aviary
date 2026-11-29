@@ -1,6 +1,9 @@
 package store
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -123,4 +126,180 @@ func TestInstanceIDSurvivesChannelMetadataUpdates(t *testing.T) {
 	again, err := InstanceID()
 	assert.NoError(t, err)
 	assert.Equal(t, id, again)
+}
+
+func TestWriteAppStateNilStateWritesEmptyValidFile(t *testing.T) {
+	setupStoreDir(t)
+
+	assert.NoError(t, WriteAppState(nil))
+	data, err := os.ReadFile(StatePath())
+	assert.NoError(t, err)
+	var decoded map[string]any
+	assert.NoError(t, json.Unmarshal(data, &decoded))
+	assert.Empty(t, decoded)
+
+	state, err := ReadAppState()
+	assert.NoError(t, err)
+	assert.NotNil(t, state.Channels)
+	assert.Empty(t, state.Channels)
+	assert.Empty(t, state.InstanceID)
+}
+
+func TestWriteAppStateNilChannelsKeepsOtherFields(t *testing.T) {
+	setupStoreDir(t)
+
+	state := &AppState{InstanceID: "ABCDEF01"}
+	assert.NoError(t, WriteAppState(state))
+	assert.NotNil(t, state.Channels)
+
+	read, err := ReadAppState()
+	assert.NoError(t, err)
+	assert.Equal(t, "ABCDEF01", read.InstanceID)
+	assert.Empty(t, read.Channels)
+}
+
+func TestWriteAppStateFailsWhenDataDirIsAFile(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	assert.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600))
+	SetDataDir(blocker)
+	t.Cleanup(func() { SetDataDir("") })
+
+	err := WriteAppState(&AppState{})
+	assert.ErrorContains(t, err, "creating data dir")
+	data, readErr := os.ReadFile(blocker)
+	assert.NoError(t, readErr)
+	assert.Equal(t, "x", string(data))
+}
+
+func TestWriteAppStateFailsWhenStatePathIsADirectory(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, os.Mkdir(StatePath(), 0o700))
+
+	assert.ErrorContains(t, WriteAppState(&AppState{}), "writing app state")
+}
+
+func TestReadAppStateFailsWhenStatePathIsUnreadable(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, os.Mkdir(StatePath(), 0o700))
+
+	state, err := ReadAppState()
+	assert.Nil(t, state)
+	assert.ErrorContains(t, err, "reading app state")
+}
+
+func TestReadAppStateFailsOnInvalidJSON(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, os.WriteFile(StatePath(), []byte("{not json"), 0o600))
+
+	state, err := ReadAppState()
+	assert.Nil(t, state)
+	assert.ErrorContains(t, err, "parsing app state")
+}
+
+func TestReadAppStateFillsMissingChannelsMap(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, os.WriteFile(StatePath(), []byte(`{"instance_id":"0011AABB"}`), 0o600))
+
+	state, err := ReadAppState()
+	assert.NoError(t, err)
+	assert.Equal(t, "0011AABB", state.InstanceID)
+	assert.NotNil(t, state.Channels)
+}
+
+func TestInstanceIDPropagatesReadError(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, os.WriteFile(StatePath(), []byte("{not json"), 0o600))
+
+	id, err := InstanceID()
+	assert.Empty(t, id)
+	assert.ErrorContains(t, err, "parsing app state")
+
+	data, readErr := os.ReadFile(StatePath())
+	assert.NoError(t, readErr)
+	assert.Equal(t, "{not json", string(data))
+}
+
+func TestInstanceIDFailsWhenStateCannotBeSaved(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	assert.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600))
+	// The data dir sits under a regular file, so the state can be neither read
+	// nor written; which of the two fails first depends on the platform.
+	SetDataDir(filepath.Join(blocker, "aviary"))
+	t.Cleanup(func() { SetDataDir("") })
+
+	id, err := InstanceID()
+	assert.Empty(t, id)
+	assert.Error(t, err)
+}
+
+func TestMarkDisabledLeavesAlreadyDisabledMetadata(t *testing.T) {
+	enabledAt := time.Date(2026, time.July, 13, 10, 0, 0, 0, time.UTC)
+	disabledAt := enabledAt.Add(time.Hour)
+	meta := ChannelMetadata{EnabledAt: enabledAt, DisabledAt: disabledAt}
+
+	assert.False(t, meta.markDisabled(disabledAt.Add(time.Hour)))
+	assert.Equal(t, disabledAt, meta.DisabledAt)
+	assert.Equal(t, enabledAt, meta.EnabledAt)
+
+	later := disabledAt.Add(2 * time.Hour)
+	meta.EnabledAt = disabledAt.Add(time.Hour)
+	assert.True(t, meta.markDisabled(later))
+	assert.Equal(t, later, meta.DisabledAt)
+}
+
+func TestUpdateChannelMetadataStateNilNextConfigIsNoop(t *testing.T) {
+	setupStoreDir(t)
+
+	assert.NoError(t, UpdateChannelMetadataState(&config.Config{}, nil, time.Now()))
+	_, err := os.Stat(StatePath())
+	assert.True(t, os.IsNotExist(err), "state file should not be created")
+}
+
+func TestUpdateChannelMetadataStatePropagatesReadError(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, os.WriteFile(StatePath(), []byte("{not json"), 0o600))
+
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "slack", ID: "alerts"}}}}}
+	err := UpdateChannelMetadataState(nil, next, time.Now())
+	assert.ErrorContains(t, err, "parsing app state")
+}
+
+func TestUpdateChannelMetadataStateRecordsChannelDisabledOnFirstSight(t *testing.T) {
+	setupStoreDir(t)
+
+	disabledValue := false
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{
+		Type:    "slack",
+		ID:      " alerts ",
+		Enabled: &disabledValue,
+	}}}}}
+	now := time.Date(2026, time.July, 13, 12, 0, 0, 0, time.UTC)
+	assert.NoError(t, UpdateChannelMetadataState(nil, next, now))
+
+	state, err := ReadAppState()
+	assert.NoError(t, err)
+	meta, ok := state.Channels["bot/slack/alerts"]
+	assert.True(t, ok)
+	assert.Equal(t, now, meta.DisabledAt)
+	assert.True(t, meta.EnabledAt.IsZero())
+}
+
+func TestUpdateChannelMetadataStateKeepsDisabledTimeForRemovedDisabledChannel(t *testing.T) {
+	setupStoreDir(t)
+
+	enabledAt := time.Date(2026, time.July, 13, 10, 0, 0, 0, time.UTC)
+	disabledAt := enabledAt.Add(time.Hour)
+	assert.NoError(t, WriteAppState(&AppState{Channels: map[string]ChannelMetadata{
+		"bot/slack/alerts": {EnabledAt: enabledAt, DisabledAt: disabledAt},
+	}}))
+
+	// The previous config still lists the channel as enabled, but state already
+	// records a later disable, so removing it must not move DisabledAt.
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "slack", ID: "alerts"}}}}}
+	assert.NoError(t, UpdateChannelMetadataState(prev, &config.Config{}, disabledAt.Add(time.Hour)))
+
+	state, err := ReadAppState()
+	assert.NoError(t, err)
+	assert.Equal(t, disabledAt, state.Channels["bot/slack/alerts"].DisabledAt)
+	assert.Equal(t, enabledAt, state.Channels["bot/slack/alerts"].EnabledAt)
 }
