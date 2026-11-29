@@ -539,7 +539,6 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 		{1, "", "auth:slack"},
 		{2, "", "bot-1"},
 		{3, "", "127.0.0.1:1"},
-		{4, "*", "U1, U2"},
 		{5, "", "p/m"},
 		{6, "", "f/1, f/2"},
 	}
@@ -561,7 +560,7 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 		Token:            "auth:slack",
 		ID:               "bot-1",
 		URL:              "127.0.0.1:1",
-		AllowFrom:        []config.AllowFromEntry{{From: "U1"}, {From: "U2"}},
+		AllowFrom:        []config.AllowFromEntry{{From: "*"}},
 		Model:            "p/m",
 		Fallbacks:        []string{"f/1", "f/2"},
 		ShowTyping:       &off,
@@ -569,7 +568,7 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 		ReplyToReplies:   &off,
 		SendReadReceipts: &off,
 	}, m.channel)
-	assert.Contains(t, m.View(), "U1, U2")
+	assert.Contains(t, m.View(), "1 entry: *")
 
 	// Save appends the new channel.
 	m.fieldCursor = 11

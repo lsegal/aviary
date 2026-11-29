@@ -26,6 +26,7 @@ const render = (status: ProjectStatus) =>
 				h(BoardHeaderInfo, {
 					status,
 					manual: false,
+					targets: ["o/r"],
 					filterTarget: "o/r",
 					now: Date.now(),
 				}),
@@ -55,6 +56,7 @@ it("renders the inline badge and summary as the popovers' triggers", async () =>
 				h(BoardHeaderInfo, {
 					status: STATUS,
 					manual: false,
+					targets: ["o/r"],
 					filterTarget: "o/r",
 					now: Date.now(),
 					instanceInline: true,

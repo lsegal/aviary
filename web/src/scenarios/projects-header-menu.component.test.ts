@@ -797,3 +797,97 @@ test("the models and quota never show inline, only in the details popover (#1714
 		await expectHidden(popover);
 	}
 });
+
+test("the details link the project's repository, issues and pull requests at every width (#1724)", async () => {
+	setup();
+	await renderApp("/agents/coder/projects/lsegal%2Faviary");
+	for (const width of [1500, 900, 390]) {
+		await page.viewport(width, 800);
+		await headerSettled();
+		const popover = await openBoardInfo();
+		// The first row names the repository and links it in a new tab.
+		expect(popover.element().querySelector("dt")?.textContent).toBe(
+			"Repository",
+		);
+		const repo = popover.getByTestId("board-target-link");
+		expect(repo.element().textContent).toContain("lsegal/aviary");
+		for (const [id, href] of [
+			["board-target-link", "https://github.com/lsegal/aviary"],
+			[
+				"board-target-issues",
+				"https://github.com/lsegal/aviary/issues?q=is%3Aissue%20is%3Aopen%20assignee%3A%40me",
+			],
+			["board-target-pulls", "https://github.com/lsegal/aviary/pulls"],
+		]) {
+			const link = popover.getByTestId(id);
+			await expect.element(link).toBeVisible();
+			await expect.element(link).toHaveAttribute("href", href);
+			await expect.element(link).toHaveAttribute("target", "_blank");
+			await expect.element(link).toHaveAttribute("rel", "noopener noreferrer");
+		}
+		await commands.keyPress("Escape");
+		await expectHidden(popover);
+	}
+});
+
+test("the repository link is reached with Tab from the details trigger (#1724)", async () => {
+	await page.viewport(1500, 800);
+	setup();
+	await renderApp("/agents/coder/projects/lsegal%2Faviary");
+	await headerSettled();
+	(page.getByTestId("board-info").element() as HTMLElement).focus();
+	await commands.keyPress("Enter");
+	const popover = page.getByTestId("board-info-popover");
+	await expect.element(popover).toBeVisible();
+	const repo = popover.getByTestId("board-target-link").element();
+	// Tab moves through the popover to the repository link, then on to its
+	// Issues link.
+	for (let i = 0; i < 5 && document.activeElement !== repo; i++)
+		await commands.keyPress("Tab");
+	expect(document.activeElement).toBe(repo);
+	await commands.keyPress("Tab");
+	await expect
+		.element(popover.getByTestId("board-target-issues"))
+		.toHaveFocus();
+});
+
+test("a project's open-issues chip links its matching issues on GitHub (#1724)", async () => {
+	await page.viewport(1500, 800);
+	setup();
+	await renderApp("/agents/coder/projects/lsegal%2Faviary");
+	await headerSettled();
+	const chip = page.getByTestId("board-issues");
+	await expect.element(chip).toHaveTextContent("6 open issues");
+	expect(chip.element().tagName).toBe("A");
+	await expect
+		.element(chip)
+		.toHaveAttribute(
+			"href",
+			"https://github.com/lsegal/aviary/issues?q=is%3Aissue%20is%3Aopen%20assignee%3A%40me",
+		);
+	await expect.element(chip).toHaveAttribute("target", "_blank");
+	await expect.element(chip).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+test("the root board's details link every project, and its chip is not a link (#1724)", async () => {
+	await page.viewport(1500, 800);
+	setup();
+	await renderApp("/agents/coder/projects");
+	await headerSettled();
+	expect(page.getByTestId("board-issues").element().tagName).toBe("SPAN");
+	const popover = await openBoardInfo();
+	await expectTexts(popover.getByTestId("board-target-link"), [
+		"lsegal/aviary (opens in a new tab)",
+		"lsegal/zvidlib (opens in a new tab)",
+	]);
+	expect(
+		popover
+			.getByTestId("board-target-link")
+			.elements()
+			.map((a) => a.getAttribute("href")),
+	).toEqual([
+		"https://github.com/lsegal/aviary",
+		"https://github.com/lsegal/zvidlib",
+	]);
+	expect(popover.getByTestId("board-target-issues").elements()).toHaveLength(0);
+});

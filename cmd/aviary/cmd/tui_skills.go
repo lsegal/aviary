@@ -42,9 +42,62 @@ func (m *skillMgrModel) refreshInstalled() {
 		return
 	}
 	m.installed = list
-	if m.cursor >= len(m.installed) && len(m.installed) > 0 {
-		m.cursor = len(m.installed) - 1
+	if last := m.rowCount() - 1; m.cursor > last {
+		m.cursor = last
 	}
+}
+
+// codingSkillToggles are the rows after the installed skills in the list:
+// the upkeep settings for the skills Aviary ships, matching System → Skills →
+// Coding skills in the web UI.
+var codingSkillToggles = []struct {
+	label string
+	help  string
+}{
+	{label: "Keep them current", help: "Update skills whenever Aviary updates"},
+	{label: "Install for new CLIs", help: "Install for any CLI provider set up later"},
+}
+
+// rowCount is the number of selectable rows in the list: every installed
+// skill followed by the coding skill toggles.
+func (m skillMgrModel) rowCount() int {
+	return len(m.installed) + len(codingSkillToggles)
+}
+
+// codingSkillToggleValue reports the effective value of toggle i.
+func (m skillMgrModel) codingSkillToggleValue(i int) bool {
+	if i == 0 {
+		return config.EffectiveCodingSkillsAutoUpdate(m.cfg)
+	}
+	return config.EffectiveCodingSkillsInstallNewCLIs(m.cfg)
+}
+
+// toggleCodingSkill flips coding skill toggle i and saves the config.
+func (m skillMgrModel) toggleCodingSkill(i int) (tea.Model, tea.Cmd) {
+	v := !m.codingSkillToggleValue(i)
+	if m.cfg.CodingSkills == nil {
+		m.cfg.CodingSkills = &config.CodingSkillsConfig{}
+	}
+	if i == 0 {
+		m.cfg.CodingSkills.AutoUpdate = &v
+	} else {
+		m.cfg.CodingSkills.InstallNewCLIs = &v
+	}
+	if err := config.Save(m.cfgPath, m.cfg); err != nil {
+		m.err = err.Error()
+		m.message = ""
+		return m, nil
+	}
+	m.err = ""
+	m.message = fmt.Sprintf("Saved %s: %s.", codingSkillToggles[i].label, onOff(v))
+	return m, nil
+}
+
+func onOff(v bool) string {
+	if v {
+		return "on"
+	}
+	return "off"
 }
 
 func (m skillMgrModel) Init() tea.Cmd {
@@ -73,12 +126,12 @@ func (m skillMgrModel) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.cursor--
 		}
 	case "down", "j", "tab":
-		if m.cursor < len(m.installed)-1 {
+		if m.cursor < m.rowCount()-1 {
 			m.cursor++
 		}
 	case "enter", " ":
-		if len(m.installed) == 0 {
-			return m, nil
+		if m.cursor >= len(m.installed) {
+			return m.toggleCodingSkill(m.cursor - len(m.installed))
 		}
 		m.editCursor = 0
 		m.mode = skillModeEdit
@@ -186,10 +239,10 @@ func (m skillMgrModel) View() string {
 }
 
 func (m skillMgrModel) viewList() string {
-	if len(m.installed) == 0 {
-		return tuiDimStyle.Render("No installed skills found.")
-	}
 	var b strings.Builder
+	if len(m.installed) == 0 {
+		b.WriteString(tuiDimStyle.Render("No installed skills found.") + "\n")
+	}
 	for i, sk := range m.installed {
 		status := tuiDimStyle.Render("disabled")
 		if sk.Enabled {
@@ -203,6 +256,16 @@ func (m skillMgrModel) viewList() string {
 		if sk.Description != "" {
 			b.WriteString("  " + tuiDimStyle.Render(sk.Description) + "\n")
 		}
+	}
+	b.WriteString("\n" + tuiLabelStyle.Render("Coding skills") + "\n")
+	for i, t := range codingSkillToggles {
+		row := len(m.installed) + i
+		line := fmt.Sprintf("%s %-20s  %s", tuiCursor(row == m.cursor), t.label, skillBoolLabel(m.codingSkillToggleValue(i)))
+		if row == m.cursor {
+			line = tuiSelectedStyle.Render(line)
+		}
+		b.WriteString(line + "\n")
+		b.WriteString("  " + tuiDimStyle.Render(t.help) + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

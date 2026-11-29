@@ -13,10 +13,14 @@
 				<span v-if="manual" data-testid="project-manual-chip"
 					class="inline-flex shrink-0 items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
 					title="Manual mode: this project is never searched for issues; only work you queue, scheduled tasks and agent tools start jobs">Manual</span>
-				<span v-if="issueSummary" data-testid="board-issues"
+				<!-- A single repository's chip opens its matching issues on GitHub (#1724). -->
+				<component :is="issuesURL ? 'a' : 'span'" v-if="issueSummary" data-testid="board-issues"
+					:href="issuesURL || undefined" :target="issuesURL ? '_blank' : undefined"
+					:rel="issuesURL ? 'noopener noreferrer' : undefined"
 					class="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200"
-					:title="issueSummary.title">{{ issueSummary.label }}</span>
-				<BoardHeaderInfo v-if="status" :status="status" :manual="manual" :filter-target="filterTarget" :now="now"
+					:class="issuesURL ? 'hover:bg-gray-200 hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-gray-700 dark:hover:text-white' : ''"
+					:title="issuesURL ? `${issueSummary.title}\nOpen the matching issues on GitHub` : issueSummary.title">{{ issueSummary.label }}</component>
+				<BoardHeaderInfo v-if="status" :status="status" :manual="manual" :targets="targets" :filter-target="filterTarget" :now="now"
 					:hide-instance="inMenu.has('instance-tag')" :hide-info="inMenu.has('board-info')"
 					:instance-inline="!taken.has(INSTANCE_STEP)" :info-inline="!taken.has(INFO_STEP)"
 					@saved="refresh" />
@@ -283,6 +287,7 @@ import {
 	stateLabel,
 	issueSummary as summarizeIssues,
 	summarizePrompt,
+	targetLink,
 	targetURL,
 } from "../lib/projects";
 import { taskSessionPath, useSettingsStore } from "../stores/settings";
@@ -428,6 +433,17 @@ const manual = computed(
 // Open issue counts for the board's projects, as a header chip (#1434).
 const issueSummary = computed(() =>
 	summarizeIssues(status.value?.targets ?? [], targets.value),
+);
+// A single repository's issues matching its filter, which the chip opens
+// (#1724); empty for a project or Discussions board or several projects.
+const issuesURL = computed(() =>
+	filterTarget.value && status.value
+		? targetLink(
+				filterTarget.value,
+				status.value.issueFilters[filterTarget.value] ??
+					status.value.issueFilter,
+			).issues
+		: "",
 );
 const {
 	schedules,

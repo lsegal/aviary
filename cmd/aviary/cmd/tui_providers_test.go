@@ -15,8 +15,10 @@ import (
 )
 
 type providerTestStore struct {
-	data   map[string]string
-	setErr error
+	data      map[string]string
+	setErr    error
+	listErr   error
+	deleteErr error
 }
 
 func newProviderTestStore() *providerTestStore {
@@ -40,11 +42,17 @@ func (s *providerTestStore) Get(key string) (string, error) {
 }
 
 func (s *providerTestStore) Delete(key string) error {
+	if s.deleteErr != nil {
+		return s.deleteErr
+	}
 	delete(s.data, key)
 	return nil
 }
 
 func (s *providerTestStore) List() ([]string, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
 	keys := make([]string, 0, len(s.data))
 	for k := range s.data {
 		keys = append(keys, k)
@@ -138,7 +146,8 @@ func TestProviderMgrListNavigationAndQuit(t *testing.T) {
 	for range tuiProviders {
 		m, _ = sendProviderKeys(t, m, "down")
 	}
-	assert.Equal(t, len(tuiProviders)-1, m.cursor, "cursor clamps at bottom")
+	assert.Equal(t, len(tuiProviders), m.cursor, "cursor clamps at the add-secret row")
+	assert.True(t, m.addSecretSelected())
 
 	for _, k := range []string{"q", "esc", "ctrl+c"} {
 		_, cmd := sendProviderKeys(t, m, k)
@@ -394,4 +403,149 @@ func TestFmtPadRight(t *testing.T) {
 	assert.Equal(t, "ab   ", fmtPadRight("ab", 5))
 	assert.Equal(t, "abcde", fmtPadRight("abcde", 5))
 	assert.Equal(t, "abcdef", fmtPadRight("abcdef", 3))
+}
+
+func TestProviderMgrListsExtraSecretsWithoutValues(t *testing.T) {
+	st := newProviderTestStore()
+	st.data["anthropic:default"] = "sk-ant-secret"
+	st.data["github-copilot:oauth"] = "gho-secret"
+	st.data["twilio_auth_token"] = "tw-value"
+	st.data["brave_api_key"] = "BSA-value"
+	cfg := config.Default()
+	m := newProviderMgrModel(&cfg, filepath.Join(t.TempDir(), "aviary.yaml"), st)
+
+	assert.Equal(t, []string{"brave_api_key", "twilio_auth_token"}, m.secrets)
+	view := m.View()
+	assert.Contains(t, view, "Extra Secrets")
+	assert.Contains(t, view, "brave_api_key")
+	assert.Contains(t, view, "twilio_auth_token")
+	assert.Contains(t, view, "+ Add secret")
+	assert.NotContains(t, view, "github-copilot:oauth")
+	for _, v := range st.data {
+		assert.NotContains(t, view, v)
+	}
+}
+
+func TestProviderMgrAddSecretFlow(t *testing.T) {
+	m, st, _ := newTestProviderMgr(t)
+	m.cursor = m.rowCount() - 1
+
+	m, cmd := sendProviderKeys(t, m, "enter")
+	require.NotNil(t, cmd)
+	require.Equal(t, "secretadd", m.mode)
+	assert.Contains(t, m.View(), "Add Secret")
+
+	// Both fields are required.
+	m, _ = sendProviderKeys(t, m, "enter")
+	assert.Equal(t, "Secret name cannot be empty", m.err)
+	m, _ = sendProviderKeys(t, m, "a", "u", "t", "h", ":", "b", "r", "a", "v", "e", "enter")
+	assert.Equal(t, "Secret value cannot be empty", m.err)
+
+	m, _ = sendProviderKeys(t, m, "tab", "B", "S", "A", "1")
+	assert.Equal(t, "BSA1", m.secretValueInput.Value())
+	assert.NotContains(t, m.View(), "BSA1", "value is masked while typing")
+	m, _ = sendProviderKeys(t, m, "enter")
+
+	assert.Equal(t, "", m.mode)
+	assert.Empty(t, m.err)
+	assert.Equal(t, "Secret stored: brave", m.message)
+	assert.Equal(t, "BSA1", st.data["brave"], "auth: prefix is stripped like the web UI")
+	assert.Equal(t, []string{"brave"}, m.secrets)
+	assert.Equal(t, len(tuiProviders), m.cursor, "cursor moves to the new secret")
+}
+
+func TestProviderMgrAddSecretRejectsProviderKeysAndStoreErrors(t *testing.T) {
+	m, st, _ := newTestProviderMgr(t)
+	m.cursor = m.rowCount() - 1
+	m, _ = sendProviderKeys(t, m, "enter")
+	m.secretNameInput.SetValue("openai:default")
+	m.secretValueInput.SetValue("sk-1")
+	m, _ = sendProviderKeys(t, m, "enter")
+	assert.Contains(t, m.err, "provider credential")
+	assert.Equal(t, "secretadd", m.mode)
+	assert.Empty(t, st.data)
+
+	st.setErr = errors.New("store failed")
+	m.secretNameInput.SetValue("brave")
+	m, _ = sendProviderKeys(t, m, "enter")
+	assert.Equal(t, "store failed", m.err)
+	assert.Equal(t, "secretadd", m.mode)
+
+	m, cmd := sendProviderKeys(t, m, "esc")
+	assert.Nil(t, cmd)
+	assert.Equal(t, "", m.mode)
+
+	m, _ = sendProviderKeys(t, m, "enter")
+	_, cmd = sendProviderKeys(t, m, "ctrl+c")
+	assert.True(t, isQuit(cmd))
+}
+
+func TestProviderMgrRemoveSecretFlow(t *testing.T) {
+	st := newProviderTestStore()
+	st.data["alpha"] = "a"
+	st.data["beta"] = "b"
+	cfg := config.Default()
+	m := newProviderMgrModel(&cfg, filepath.Join(t.TempDir(), "aviary.yaml"), st)
+	m.cursor = len(tuiProviders)
+
+	// Escape and n cancel the confirmation.
+	for _, k := range []string{"esc", "n"} {
+		m, _ = sendProviderKeys(t, m, "enter")
+		require.Equal(t, "secretdelete", m.mode)
+		assert.Contains(t, m.View(), "Remove secret alpha?")
+		m, _ = sendProviderKeys(t, m, k)
+		assert.Equal(t, "", m.mode)
+	}
+	assert.Contains(t, st.data, "alpha")
+
+	m, _ = sendProviderKeys(t, m, "enter", "enter")
+	assert.NotContains(t, st.data, "alpha")
+	assert.Equal(t, "Secret removed: alpha", m.message)
+	assert.Equal(t, []string{"beta"}, m.secrets)
+
+	// d opens the confirmation on a secret row, and y confirms.
+	m, _ = sendProviderKeys(t, m, "d", "y")
+	assert.Empty(t, st.data)
+	assert.Empty(t, m.secrets)
+	assert.True(t, m.addSecretSelected(), "cursor clamps after the last secret is removed")
+
+	// d does nothing off a secret row.
+	m.cursor = 0
+	m, _ = sendProviderKeys(t, m, "d")
+	assert.Equal(t, "", m.mode)
+}
+
+func TestProviderMgrRemoveSecretErrors(t *testing.T) {
+	st := newProviderTestStore()
+	st.data["alpha"] = "a"
+	cfg := config.Default()
+	m := newProviderMgrModel(&cfg, filepath.Join(t.TempDir(), "aviary.yaml"), st)
+	m.cursor = len(tuiProviders)
+
+	st.deleteErr = errors.New("delete failed")
+	m, _ = sendProviderKeys(t, m, "enter", "enter")
+	assert.Equal(t, "delete failed", m.err)
+	assert.Contains(t, st.data, "alpha")
+
+	m, _ = sendProviderKeys(t, m, "enter")
+	_, cmd := sendProviderKeys(t, m, "ctrl+c")
+	assert.True(t, isQuit(cmd))
+
+	st.listErr = errors.New("list failed")
+	m = newProviderMgrModel(&cfg, filepath.Join(t.TempDir(), "aviary.yaml"), st)
+	assert.Equal(t, "list failed", m.err)
+	assert.Empty(t, m.secrets)
+}
+
+func TestIsProviderCredential(t *testing.T) {
+	for key, want := range map[string]bool{
+		"anthropic:default":      true,
+		"openai:oauth":           true,
+		"github-copilot:default": true,
+		"anthropic:other":        false,
+		"brave_api_key":          false,
+		"custom:default":         false,
+	} {
+		assert.Equal(t, want, isProviderCredential(key), key)
+	}
 }
