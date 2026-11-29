@@ -1110,7 +1110,9 @@ export interface TargetLink {
 
 /** The OWNER/REPO an OWNER/REPO or repository URL target names, else "". */
 function targetRepo(target: string): string {
-	const path = target.replace(/^https:\/\/github\.com\//, "").replace(/\/+$/, "");
+	const path = target
+		.replace(/^https:\/\/github\.com\//, "")
+		.replace(/\/+$/, "");
 	return /^[^/\s]+\/[^/\s]+$/.test(path) ? path : "";
 }
 

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-	issueSearchURL,
-	targetLink,
 	type CLIStatus,
 	cliProblem,
 	cliProblemSummary,
+	issueSearchURL,
 	normalizeSchedule,
 	normalizeUpcoming,
+	targetLink,
 	UP_NEXT_WINDOW_MS,
 	type UpcomingRun,
 	upNextRuns,

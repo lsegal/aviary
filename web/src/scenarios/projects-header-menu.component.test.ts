@@ -820,7 +820,7 @@ test("the details link the project's repository, issues and pull requests at eve
 			["board-target-pulls", "https://github.com/lsegal/aviary/pulls"],
 		]) {
 			const link = popover.getByTestId(id);
-			await expect.element(link, `${width}px ${id}`).toBeVisible();
+			await expect.element(link).toBeVisible();
 			await expect.element(link).toHaveAttribute("href", href);
 			await expect.element(link).toHaveAttribute("target", "_blank");
 			await expect.element(link).toHaveAttribute("rel", "noopener noreferrer");
@@ -846,7 +846,9 @@ test("the repository link is reached with Tab from the details trigger (#1724)",
 		await commands.keyPress("Tab");
 	expect(document.activeElement).toBe(repo);
 	await commands.keyPress("Tab");
-	await expect.element(popover.getByTestId("board-target-issues")).toHaveFocus();
+	await expect
+		.element(popover.getByTestId("board-target-issues"))
+		.toHaveFocus();
 });
 
 test("a project's open-issues chip links its matching issues on GitHub (#1724)", async () => {
