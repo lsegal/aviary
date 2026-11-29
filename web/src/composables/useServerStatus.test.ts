@@ -492,7 +492,9 @@ describe("useServerStatus upgrade and restart", () => {
 	it("restarts and cancels a restart", async () => {
 		const waiting = { phase: "waiting", jobs: [], held: false };
 		const idle = { phase: "idle", jobs: [], held: false };
-		const s = await mounted({}, (_tool, args) => (args?.cancel ? idle : waiting));
+		const s = await mounted({}, (_tool, args) =>
+			args?.cancel ? idle : waiting,
+		);
 		await s.triggerRestart();
 		expect(mocks.callTool).toHaveBeenLastCalledWith("server_restart", {});
 		expect(s.restart.value).toEqual(waiting);
