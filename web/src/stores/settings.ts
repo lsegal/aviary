@@ -137,6 +137,8 @@ export interface AgentTask {
 	summary_key?: string;
 	/** How long a prompt run may go without output before it fails, e.g. "30m"; "0" disables it. */
 	idle_timeout?: string;
+	/** Whether a "project" task's finished runs notify: empty follows the codeloop.scheduled_done notification type, "always" or "never" overrides it. */
+	notify_on_finish?: "" | "always" | "never";
 	from_file?: boolean;
 	file?: string;
 }

@@ -50,6 +50,29 @@ test("Notifications is a Settings tab after Display, under the shared header, so
 		.element(page.getByTestId("notifications-sound"))
 		.toHaveAttribute("aria-checked", "false");
 
+	// Scheduled project task runs have their own type, off by default, so
+	// codeloop.done covers only issue jobs and merges (#1720).
+	await expect
+		.element(
+			page
+				.getByTestId("notification-event-codeloop.done")
+				.getByText("Issue job done or pull request merged", { exact: true }),
+		)
+		.toBeVisible();
+	const scheduled = page.getByTestId(
+		"notification-event-codeloop.scheduled_done",
+	);
+	await expect
+		.element(
+			scheduled.getByText("Scheduled project task run finished", {
+				exact: true,
+			}),
+		)
+		.toBeVisible();
+	await expect
+		.element(scheduled.getByTestId("notification-event-enabled"))
+		.not.toBeChecked();
+
 	// Each change saves on the server at once.
 	await page.getByTestId("notifications-sound").click();
 	await expect

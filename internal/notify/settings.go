@@ -14,10 +14,15 @@ const (
 	TypeCodeLoopFailed  = "codeloop.failed"
 	TypeCodeLoopBlocked = "codeloop.blocked"
 	TypeCodeLoopDone    = "codeloop.done"
-	TypeTaskRun         = "task.run"
-	TypeWorkflowFailed  = "workflow.failed"
-	TypeScriptFailing   = "task.script_failing"
-	TypeCustom          = "custom"
+	// TypeCodeLoopScheduledDone is a scheduled project task's run finishing,
+	// kept apart from TypeCodeLoopDone so frequent schedules do not bury
+	// issue jobs and merges (#1720). A failed scheduled run is still
+	// TypeCodeLoopFailed.
+	TypeCodeLoopScheduledDone = "codeloop.scheduled_done"
+	TypeTaskRun               = "task.run"
+	TypeWorkflowFailed        = "workflow.failed"
+	TypeScriptFailing         = "task.script_failing"
+	TypeCustom                = "custom"
 	// TypeTest is the settings page's Test notification. It has no settings
 	// of its own and reaches every enabled delivery method.
 	TypeTest = "test"
@@ -59,7 +64,8 @@ var EventTypes = []EventType{
 	{TypeChatReply, SectionChats, "Agent replied in a chat you're not viewing", store.NotificationEvent{Enabled: true, Delivery: DeliverySmall}},
 	{TypeCodeLoopFailed, SectionCodeLoop, "Code Loop job failed", store.NotificationEvent{Enabled: true, Delivery: DeliveryBig}},
 	{TypeCodeLoopBlocked, SectionCodeLoop, "Code Loop job blocked or waiting on you", store.NotificationEvent{Enabled: true, Delivery: DeliveryBig}},
-	{TypeCodeLoopDone, SectionCodeLoop, "Code Loop job done or pull request merged", store.NotificationEvent{Enabled: false, Delivery: DeliverySmall}},
+	{TypeCodeLoopDone, SectionCodeLoop, "Code Loop issue job done or pull request merged", store.NotificationEvent{Enabled: false, Delivery: DeliverySmall}},
+	{TypeCodeLoopScheduledDone, SectionCodeLoop, "Scheduled project task run finished", store.NotificationEvent{Enabled: false, Delivery: DeliverySmall}},
 	{TypeTaskRun, SectionTasks, "Task or workflow with the Notify target finished", store.NotificationEvent{Enabled: true, Delivery: DeliverySmall}},
 	{TypeWorkflowFailed, SectionWorkflows, "Workflow failed", store.NotificationEvent{Enabled: true, Delivery: DeliverySmall}},
 	{TypeScriptFailing, SectionTasks, "Precompiled script of a task or workflow started failing", store.NotificationEvent{Enabled: true, Delivery: DeliverySmall}},

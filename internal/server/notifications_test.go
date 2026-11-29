@@ -317,3 +317,103 @@ func TestObserveGitHubRateLimit_NotifiesWhenTheBudgetRunsOut(t *testing.T) {
 	assert.Equal(t, "GitHub rate-limited until "+reset.Local().Format("15:04"), (*published)[0].Title)
 	assert.Contains(t, (*published)[0].Body, "GraphQL")
 }
+
+func TestObserveCodeLoopJob_ScheduledRunsHaveTheirOwnType(t *testing.T) {
+	scheduled := func(n int, summary string) core.JobSnapshot {
+		return core.JobSnapshot{Target: "acme/app", Number: n, Kind: core.JobKindSchedule, ScheduleID: "bot/release", Summary: summary}
+	}
+	issue := core.JobSnapshot{Target: "acme/app", Repository: "acme/app", Number: 7, Kind: core.JobKindIssue}
+
+	t.Run("default settings with codeloop.done on", func(t *testing.T) {
+		settings := notify.DefaultSettings()
+		settings.Events[notify.TypeCodeLoopDone] = store.NotificationEvent{Enabled: true, Delivery: notify.DeliverySmall}
+		s, published := notifyServer(t, settings)
+		s.observeCodeLoopJob(scheduled(1, "published v1.2.3"), config.ProjectReportMerged, "done")
+		s.observeCodeLoopJob(issue, config.ProjectReportMerged, "done")
+		s.observeCodeLoopJob(scheduled(2, "exit 1"), config.ProjectReportFailed, "failed")
+		require.Len(t, *published, 2)
+		assert.Equal(t, notify.TypeCodeLoopDone, (*published)[0].Type)
+		assert.Equal(t, notify.TypeCodeLoopFailed, (*published)[1].Type, "a failed scheduled run still notifies by default")
+	})
+
+	t.Run("scheduled_done on skips no-op runs", func(t *testing.T) {
+		settings := notify.DefaultSettings()
+		settings.Events[notify.TypeCodeLoopScheduledDone] = store.NotificationEvent{Enabled: true, Delivery: notify.DeliverySmall}
+		s, published := notifyServer(t, settings)
+		s.observeCodeLoopJob(scheduled(1, "main sha unchanged, no release"), config.ProjectReportMerged, "done")
+		s.observeCodeLoopJob(scheduled(2, "Published v1.2.3"), config.ProjectReportMerged, "done")
+		withPR := scheduled(3, "nothing changed")
+		withPR.ScheduleID, withPR.PullRequest = "bot/bump", 12
+		s.observeCodeLoopJob(withPR, config.ProjectReportMerged, "done")
+		s.observeCodeLoopJob(issue, config.ProjectReportMerged, "done")
+		require.Len(t, *published, 2)
+		assert.Equal(t, notify.TypeCodeLoopScheduledDone, (*published)[0].Type)
+		assert.Equal(t, `Done: Scheduled prompt "bot/release"`, (*published)[0].Title)
+		assert.Equal(t, "done\nPublished v1.2.3", (*published)[0].Body)
+		assert.Equal(t, `Done: Scheduled prompt "bot/bump"`, (*published)[1].Title, "a run with a pull request did something")
+	})
+}
+
+func TestObserveCodeLoopJob_TaskNotifyOnFinishOverride(t *testing.T) {
+	run := func(task string) core.JobSnapshot {
+		return core.JobSnapshot{Target: "acme/app", Number: 1, Kind: core.JobKindSchedule, ScheduleID: "bot/" + task, Summary: "main sha unchanged"}
+	}
+	withTasks := func(s *Server) {
+		s.cfg.Agents[0].Tasks = []config.TaskConfig{
+			{Name: "always", Type: "project", NotifyOnFinish: config.TaskNotifyAlways},
+			{Name: "never", Type: "project", NotifyOnFinish: config.TaskNotifyNever},
+			{Name: "inherit", Type: "project"},
+		}
+	}
+
+	t.Run("type off", func(t *testing.T) {
+		s, published := notifyServer(t, notify.DefaultSettings())
+		withTasks(s)
+		for _, task := range []string{"always", "never", "inherit", "missing"} {
+			s.observeCodeLoopJob(run(task), config.ProjectReportMerged, "done")
+		}
+		require.Len(t, *published, 1)
+		assert.Equal(t, `Done: Scheduled prompt "bot/always"`, (*published)[0].Title, "always notifies, even a no-op run")
+		assert.Equal(t, notify.TypeCodeLoopScheduledDone, (*published)[0].Type)
+	})
+
+	t.Run("type on", func(t *testing.T) {
+		settings := notify.DefaultSettings()
+		settings.Events[notify.TypeCodeLoopScheduledDone] = store.NotificationEvent{Enabled: true, Delivery: notify.DeliverySmall}
+		s, published := notifyServer(t, settings)
+		withTasks(s)
+		for _, task := range []string{"always", "never", "inherit"} {
+			job := run(task)
+			job.Summary = "opened pull request #4"
+			s.observeCodeLoopJob(job, config.ProjectReportMerged, "done")
+		}
+		require.Len(t, *published, 2)
+		assert.Equal(t, `Done: Scheduled prompt "bot/always"`, (*published)[0].Title)
+		assert.Equal(t, `Done: Scheduled prompt "bot/inherit"`, (*published)[1].Title)
+	})
+
+	t.Run("never still notifies failures", func(t *testing.T) {
+		s, published := notifyServer(t, notify.DefaultSettings())
+		withTasks(s)
+		s.observeCodeLoopJob(run("never"), config.ProjectReportFailed, "failed")
+		require.Len(t, *published, 1)
+		assert.Equal(t, notify.TypeCodeLoopFailed, (*published)[0].Type)
+	})
+}
+
+func TestScheduledRunNoOp(t *testing.T) {
+	for summary, want := range map[string]bool{
+		"main sha unchanged, no release":      true,
+		"Nothing to do":                       true,
+		"Already up to date":                  true,
+		"Published v1.0.22":                   false,
+		"No new commits; released v1.0.22":    false,
+		"opened pull request #12":             false,
+		"filed issue #40 for the failing job": false,
+		"":                                    false,
+		"ran the release check":               false,
+	} {
+		assert.Equal(t, want, scheduledRunNoOp(core.JobSnapshot{Summary: summary}), summary)
+	}
+	assert.False(t, scheduledRunNoOp(core.JobSnapshot{Summary: "nothing changed", PullRequest: 3}))
+}

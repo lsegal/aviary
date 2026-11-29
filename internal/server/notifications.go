@@ -186,10 +186,72 @@ func (s *Server) observeCodeLoopJob(job core.JobSnapshot, event, text string) {
 			s.notifier.Recover(subject)
 		}
 		e.Type, e.Severity, e.Title = notify.TypeCodeLoopDone, notify.SeveritySuccess, "Done: "+title
+		if job.Kind == core.JobKindSchedule {
+			e.Type = notify.TypeCodeLoopScheduledDone
+			if summary := strings.TrimSpace(job.Summary); summary != "" {
+				e.Body = text + "\n" + summary
+			}
+			switch s.taskNotifyOnFinish(job.ScheduleID) {
+			case config.TaskNotifyNever:
+				return
+			case config.TaskNotifyAlways:
+				e.Force = true
+			default:
+				if scheduledRunNoOp(job) {
+					return
+				}
+			}
+		}
 	default:
 		return
 	}
 	s.emit(e)
+}
+
+// taskNotifyOnFinish is the NotifyOnFinish setting of the "<agent>/<task>"
+// task id names, TaskNotifyInherit when no such task is configured.
+func (s *Server) taskNotifyOnFinish(id string) string {
+	agentName, taskName, ok := strings.Cut(id, "/")
+	if !ok || s.cfg == nil {
+		return config.TaskNotifyInherit
+	}
+	for _, a := range s.cfg.Agents {
+		if a.Name != agentName {
+			continue
+		}
+		for _, t := range a.Tasks {
+			if t.Name == taskName {
+				return t.NotifyOnFinish
+			}
+		}
+	}
+	return config.TaskNotifyInherit
+}
+
+// noOpPhrases are what a scheduled run's summary says when the run found
+// nothing to do, and didPhrases what it says when it acted (#1720).
+var (
+	noOpPhrases = []string{"unchanged", "no change", "nothing changed", "nothing to do", "nothing new", "nothing to report", "nothing to release", "no new", "no release", "no action", "no-op", "noop", "up to date", "up-to-date"}
+	didPhrases  = []string{"published", "released", "opened", "merged", "filed", "created", "pull request #", "pr #", "issue #"}
+)
+
+// scheduledRunNoOp reports whether a finished scheduled run did nothing
+// worth a notification: it has no pull request and its summary says nothing
+// changed without saying it acted, such as "main sha unchanged, no release".
+func scheduledRunNoOp(job core.JobSnapshot) bool {
+	if job.PullRequest > 0 {
+		return false
+	}
+	summary := strings.ToLower(job.Summary)
+	containsAny := func(phrases []string) bool {
+		for _, p := range phrases {
+			if strings.Contains(summary, p) {
+				return true
+			}
+		}
+		return false
+	}
+	return containsAny(noOpPhrases) && !containsAny(didPhrases)
 }
 
 // gitHubRateLimitSource is the notification source of GitHub rate-limit

@@ -292,6 +292,14 @@ func (v *validator) checkAgents(agents []AgentConfig, models ModelsConfig) {
 					v.errorf(tf+".prompt", "project tasks require non-empty prompt content")
 				}
 			}
+			switch t.NotifyOnFinish {
+			case TaskNotifyInherit, TaskNotifyAlways, TaskNotifyNever:
+				if t.NotifyOnFinish != TaskNotifyInherit && taskType != "project" {
+					v.errorf(tf+".notify_on_finish", "notify_on_finish only applies to project tasks")
+				}
+			default:
+				v.errorf(tf+".notify_on_finish", "invalid notify_on_finish %q; must be empty, %q or %q", t.NotifyOnFinish, TaskNotifyAlways, TaskNotifyNever)
+			}
 			if taskType == "project" && workflow {
 				v.errorf(tf+".type", "workflows run prompt or script content, not project tasks")
 			}

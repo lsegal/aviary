@@ -221,6 +221,12 @@
 									"description": "How long a prompt run may go without output before it fails, e.g. 30m; \"0\" disables it.",
 									"default": "15m"
 								},
+								"notify_on_finish": {
+									"type": "string",
+									"enum": ["", "always", "never"],
+									"description": "Whether a project task's finished runs notify: empty follows the codeloop.scheduled_done notification type; always or never overrides it.",
+									"default": ""
+								},
 								"watch": { "type": "string" },
 								"prompt": { "type": "string" },
 								"script": { "type": "string" },

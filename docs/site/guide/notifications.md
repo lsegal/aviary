@@ -34,13 +34,16 @@ On a Mac, **macOS Notification Center when no browser is open** has the server s
 | Chats | An agent replied in one of your chats | Yes | Toast |
 | Code Loop | A job failed | Yes | Banner |
 | Code Loop | A job is blocked or waiting on you | Yes | Banner |
-| Code Loop | A job is done or its pull request merged | No | Toast |
+| Code Loop | An issue or Discussion job is done or its pull request merged | No | Toast |
+| Code Loop | A scheduled project task run finished | No | Toast |
 | Scheduled tasks & workflows | A run with **Send via: Notify** finished | Yes | Toast |
 | Scheduled tasks & workflows | A workflow failed | Yes | Toast |
 | Scheduled tasks & workflows | A precompiled task's or workflow's compiled script started failing (once per streak) | Yes | Toast |
 | Agents & API | Sent by an agent's `notify` tool or the API | Yes | Toast |
 
 Each can be turned off, given another style, or given its own sound. The **Notifications** switch at the top turns everything off at once.
+
+Scheduled project task runs have their own event, so a schedule that runs every few minutes doesn't bury issue jobs and merges. With it on, a run whose summary says nothing changed, such as "main sha unchanged, no release", still stays quiet; a run that opened a pull request or says it published, merged, opened or filed something notifies. A failed scheduled run notifies as **A job failed**. A project task's **Notify when a run finishes** setting (`notify_on_finish`) overrides the event for that task: **Always** notifies every finished run even with the event off, and **Never** stays quiet even with it on.
 
 A burst of events, such as many jobs failing together, doesn't arrive one by one: the same event repeated within a minute counts up on one notification, and after three notifications of one type within 30 seconds the rest arrive together as a single notification that lists them.
 

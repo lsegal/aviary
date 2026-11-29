@@ -724,6 +724,13 @@
 placeholder="Default project agent model"
 @update:model-value="selectedTask.model = typeof $event === 'string' ? ($event || undefined) : undefined" />
 </div>
+<div data-testid="task-notify-on-finish">
+<label class="field-label">Notify when a run finishes</label>
+<AppSelect :model-value="selectedTask.notify_on_finish || 'inherit'" :options="NOTIFY_ON_FINISH_OPTIONS"
+	aria-label="Notify when a run finishes"
+	@update:model-value="selectedTask.notify_on_finish = $event === 'always' || $event === 'never' ? $event : undefined" />
+<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Inherit follows “Scheduled project task run finished” in Settings → Notifications, which skips runs that changed nothing. Failed runs always notify as “Code Loop job failed”.</p>
+</div>
 </div>
 
 <div class="grid gap-3 lg:grid-cols-2 mt-3">
@@ -878,6 +885,13 @@ export default defineComponent({
 			{ value: "script", label: "Script" },
 			{ value: "project", label: "Project" },
 		];
+		// A project task's override of the codeloop.scheduled_done
+		// notification type (#1720).
+		const NOTIFY_ON_FINISH_OPTIONS = [
+			{ value: "inherit", label: "Inherit" },
+			{ value: "always", label: "Always" },
+			{ value: "never", label: "Never" },
+		];
 		// A channel's settings are split into its connection settings and
 		// its workflows, picked by ?tab=.
 		const CHANNEL_TABS = [
@@ -927,6 +941,7 @@ export default defineComponent({
 			channelPath,
 			CHANNEL_TYPE_OPTIONS,
 			TASK_TYPE_OPTIONS,
+			NOTIFY_ON_FINISH_OPTIONS,
 			projectScheduleLink,
 			permissionPresetDescription,
 			permissionPresetOptions,

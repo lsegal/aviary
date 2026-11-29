@@ -122,7 +122,13 @@ export const EVENT_TYPES: EventTypeInfo[] = [
 	{
 		type: "codeloop.done",
 		section: "Code Loop",
-		label: "Job done or pull request merged",
+		label: "Issue job done or pull request merged",
+		default: { enabled: false, delivery: "small" },
+	},
+	{
+		type: "codeloop.scheduled_done",
+		section: "Code Loop",
+		label: "Scheduled project task run finished",
 		default: { enabled: false, delivery: "small" },
 	},
 	{

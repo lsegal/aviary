@@ -403,11 +403,24 @@ type TaskConfig struct {
 	// it is stopped and marked failed, e.g. "30m". "0" disables it. Empty
 	// uses DefaultTaskIdleTimeout.
 	IdleTimeout string `yaml:"idle_timeout,omitempty" json:"idle_timeout,omitempty"`
+	// NotifyOnFinish overrides whether a project task's finished runs notify:
+	// "" (TaskNotifyInherit) follows the codeloop.scheduled_done event type,
+	// TaskNotifyAlways notifies even with the type off, and TaskNotifyNever
+	// stays quiet even with it on. Failed runs notify as codeloop.failed
+	// either way (#1720).
+	NotifyOnFinish string `yaml:"notify_on_finish,omitempty" json:"notify_on_finish,omitempty"`
 	// FromFile is set when the task was loaded from a markdown file rather than
 	// defined inline in aviary.yaml. It is intentionally excluded from YAML
 	// serialization so it never gets written back to the config file.
 	FromFile bool `yaml:"-" json:"from_file,omitempty"`
 }
+
+// The values of TaskConfig.NotifyOnFinish.
+const (
+	TaskNotifyInherit = ""
+	TaskNotifyAlways  = "always"
+	TaskNotifyNever   = "never"
+)
 
 // TriggerMessage is the trigger of a workflow: a task that runs when a
 // matching message arrives on one of its agent's channels.

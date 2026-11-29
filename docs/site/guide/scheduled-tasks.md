@@ -168,6 +168,8 @@ Three settings control what happens when things do not go to plan:
 - **`missed`**: what happens to fires that were due while Aviary was stopped or the machine slept. `skip` (default) drops them; `run_once` runs a single catch-up run, however many fires were missed. Aviary persists each task's last fire, and checks for overdue fires every 30 seconds so it notices a wake from sleep.
 - **`idle_timeout`**: how long a prompt run may go without any output (reply text, status or tool call) before Aviary stops it and marks the attempt failed with "agent did not start" or "run timed out: no output received for …". Defaults to `15m`; `"0"` disables it. A failed attempt is retried while attempts remain.
 
+A project task's **`notify_on_finish`** decides whether its finished runs notify: empty (**Inherit**) follows the [scheduled project task run finished](/guide/notifications#events) notification, `always` notifies every finished run even with it off, and `never` stays quiet even with it on. Failed runs notify either way.
+
 ```yaml
 tasks:
   - name: standup

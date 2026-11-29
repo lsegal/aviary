@@ -1812,6 +1812,27 @@ func TestValidate_PrecompileFollowsPrecompilesBesidePrompt(t *testing.T) {
 	}
 }
 
+func TestProjectTaskNotifyOnFinish(t *testing.T) {
+	task := TaskConfig{Name: "release", Type: "project", Project: "acme/app", Every: "5m", Prompt: "Release", NotifyOnFinish: TaskNotifyAlways}
+	path, err := SaveMarkdownTask(t.TempDir(), task)
+	require.NoError(t, err)
+	loaded, err := LoadMarkdownTask(path)
+	require.NoError(t, err)
+	assert.Equal(t, TaskNotifyAlways, loaded.NotifyOnFinish)
+
+	validate := func(task TaskConfig) []Issue {
+		return Validate(&Config{Agents: []AgentConfig{{Name: "bot", Tasks: []TaskConfig{task}}}}, nil)
+	}
+	for _, value := range []string{TaskNotifyInherit, TaskNotifyAlways, TaskNotifyNever} {
+		task.NotifyOnFinish = value
+		assert.False(t, hasIssue(validate(task), "notify_on_finish"), value)
+	}
+	task.NotifyOnFinish = "sometimes"
+	assert.True(t, hasIssue(validate(task), `invalid notify_on_finish "sometimes"`))
+	prompt := TaskConfig{Name: "digest", Every: "1h", Prompt: "digest", NotifyOnFinish: TaskNotifyNever}
+	assert.True(t, hasIssue(validate(prompt), "notify_on_finish only applies to project tasks"))
+}
+
 func TestServerURL(t *testing.T) {
 	t.Setenv("AVIARY_CONFIG_SERVER_NO_TLS", "")
 	assert.Equal(t, "https://localhost:16677", ServerURL(ServerConfig{}))
