@@ -290,6 +290,22 @@ export const inTargets = (
 	target: string,
 ) => !Array.isArray(args?.targets) || args.targets.includes(target);
 
+// A list filter matches when it is absent or names the job's value.
+const listed = (filter: unknown, value: string) =>
+	!filter || (filter as string[]).includes(value);
+
+// project_job_list's filters: targets, status, states and kinds.
+const jobMatches = (
+	j: (typeof JOBS)[number],
+	args: Record<string, unknown> | undefined,
+) =>
+	[
+		inTargets(args, j.target),
+		!args?.status || j.status === args.status,
+		listed(args?.states, j.state),
+		listed(args?.kinds, j.kind),
+	].every(Boolean);
+
 export interface Calls {
 	[tool: string]: Record<string, unknown>[];
 }
@@ -391,13 +407,9 @@ export function setup(
 		},
 		project_job_list: (args?: Record<string, unknown>) => {
 			record("project_job_list", args);
-			const jobs = JOBS.filter(
-				(j) =>
-					inTargets(args, j.target) &&
-					(!args?.status || j.status === args.status) &&
-					(!args?.states || (args.states as string[]).includes(j.state)) &&
-					(!args?.kinds || (args.kinds as string[]).includes(j.kind)),
-			).map((j) => withCardOutput(j, args));
+			const jobs = JOBS.filter((j) => jobMatches(j, args)).map((j) =>
+				withCardOutput(j, args),
+			);
 			return { jobs, total: jobs.length, offset: 0, limit: args?.limit ?? 50 };
 		},
 		project_job_get: (args?: Record<string, unknown>) => {

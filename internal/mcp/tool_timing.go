@@ -39,7 +39,8 @@ func timingFrom(ctx context.Context) *toolTiming {
 func toolStep(ctx context.Context, name string) func() {
 	t := timingFrom(ctx)
 	if t == nil {
-		return func() {}
+		return func() { // not a timed tool call, so there is no step to end
+		}
 	}
 	start := time.Now()
 	return func() {

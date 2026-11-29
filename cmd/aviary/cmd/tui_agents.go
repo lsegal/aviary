@@ -415,12 +415,27 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 
 func (m agentMgrModel) applyTextEdit() (tea.Model, tea.Cmd) {
 	value := strings.TrimSpace(m.textInput.Value())
-	if !m.applyAgentTextEdit(value) && !m.applyPermissionsTextEdit(value) && !m.applyChannelTextEdit(value) && !m.applyAllowFromTextEdit(value) && !m.applyProjectTextEdit(value) {
-		m.applyTaskTextEdit(value)
-	}
+	m.applyFirstTextEdit(value)
 	m.textInput.Blur()
 	m.mode = m.parentModeForTextTarget()
 	return m, nil
+}
+
+// applyFirstTextEdit stores value through the first editor that owns the
+// text target, falling back to the task editor when none does.
+func (m *agentMgrModel) applyFirstTextEdit(value string) {
+	for _, apply := range []func(string) bool{
+		m.applyAgentTextEdit,
+		m.applyPermissionsTextEdit,
+		m.applyChannelTextEdit,
+		m.applyAllowFromTextEdit,
+		m.applyProjectTextEdit,
+	} {
+		if apply(value) {
+			return
+		}
+	}
+	m.applyTaskTextEdit(value)
 }
 
 // applyAgentTextEdit stores value into the plain agent draft field targeted by
