@@ -1,6 +1,6 @@
 // Ported from web/e2e/projects.spec.ts (#1636): the prompt chat and logs panels, and job details beside them.
 import { beforeEach, describe, expect, test } from "vitest";
-import { commands, type Locator, page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 import {
 	currentURL,
 	goBack,
@@ -9,6 +9,7 @@ import {
 	reload,
 	renderApp,
 } from "../component-test/app";
+import { expectHidden } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { headerSettled } from "./helpers/boardHeader";
 import { boundingBoxOf } from "./helpers/box";
@@ -19,7 +20,6 @@ import {
 	setup,
 	stateChip,
 } from "./projects-fixtures";
-import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, reload, renderApp } from "../component-test/app";
+import { expectHidden, expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import {
 	mockMCP,
@@ -9,7 +10,6 @@ import {
 } from "../component-test/server";
 import { chooseOption } from "./helpers/select";
 import { tapOn } from "./helpers/touch";
-import { expectHidden, expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -116,13 +116,6 @@ function chatRows() {
 
 function count(loc: Locator): number {
 	return loc.elements().length;
-}
-
-/** Each matched element's text, whitespace collapsed. */
-function texts(loc: Locator): string[] {
-	return loc
-		.elements()
-		.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
 }
 
 /** Focuses `loc` and presses `key`, as Playwright's locator.press. */

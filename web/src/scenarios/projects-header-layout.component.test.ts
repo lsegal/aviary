@@ -2,11 +2,15 @@
 import { beforeEach, expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, goto, reload, renderApp } from "../component-test/app";
+import {
+	expectHidden,
+	expectTexts,
+	isVisible,
+} from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { expectHeaderOneLine, headerSettled } from "./helpers/boardHeader";
 import { boundingBoxOf } from "./helpers/box";
 import { at, CLONES, EVENTS, setup, stateChip } from "./projects-fixtures";
-import { expectHidden, expectTexts, isVisible } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

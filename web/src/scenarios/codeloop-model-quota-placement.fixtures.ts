@@ -2,11 +2,12 @@
 // (#1580, #1714): fixtures for a signed-in board and an `aviary watch`
 // session, and the checks every width runs.
 import { expect } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { renderApp } from "../component-test/app";
+import { isVisible } from "../component-test/assertions";
 import { mockMCP, route } from "../component-test/server";
 import { headerSettled } from "./helpers/boardHeader";
-import { isVisible } from "../component-test/assertions";
+
 export { isVisible } from "../component-test/assertions";
 
 export const QUOTA = "week 65% left";

@@ -3,6 +3,7 @@
 import { expect } from "vitest";
 import { type Locator, page } from "vitest/browser";
 import { mockMCP } from "../component-test/server";
+
 export { expectHidden } from "../component-test/assertions";
 
 export const STATUS = {

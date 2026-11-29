@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, goto, renderApp } from "../component-test/app";
+import { expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
@@ -11,7 +12,6 @@ import {
 	fillTrigger,
 	TRIGGER_CASES,
 } from "./helpers/triggerEditor";
-import { expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

@@ -1,11 +1,11 @@
 import { beforeEach, expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
+import { expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useSidebarLayout } from "../composables/useSidebarLayout";
 import { expectSettingsHeader } from "./helpers/settingsHeader";
-import { expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -76,14 +76,6 @@ function mockAviary(sessions: object[] = []) {
 
 function breadcrumb() {
 	return page.getByTestId("settings-breadcrumb");
-}
-
-/** Each matched element's whitespace-normalized text, as Playwright's
- * toHaveText with an array compares them. */
-function texts(loc: Locator): string[] {
-	return loc
-		.elements()
-		.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
 }
 
 beforeEach(() => {

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
-import { type Locator, page } from "vitest/browser";
+import { page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
+import { expectCount } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import {
 	mockMCP,
@@ -10,7 +11,6 @@ import {
 } from "../component-test/server";
 import { chooseValue, expectValue } from "./helpers/select";
 import { systemList } from "./helpers/sidebar";
-import { expectCount } from "../component-test/assertions";
 
 // System → Sessions (/system/sessions, SettingsSessionsTab.vue) (#1673).
 

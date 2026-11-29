@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { type Locator, page } from "vitest/browser";
+import { page } from "vitest/browser";
 import { renderApp } from "../component-test/app";
+import { expectHidden } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { chooseOption } from "./helpers/select";
-import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

@@ -1,7 +1,8 @@
 // Ported from web/e2e/projects.spec.ts (#1636): search, state filters and the kanban view.
 import { expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { currentURL, goto, reload, renderApp } from "../component-test/app";
+import { expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import {
 	type Calls,
@@ -11,7 +12,6 @@ import {
 	setup,
 	stateChip,
 } from "./projects-fixtures";
-import { expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

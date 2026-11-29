@@ -1,7 +1,12 @@
 // Ported from web/e2e/projects.spec.ts (#1636): the board header's … menu and phone header.
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { renderApp } from "../component-test/app";
+import {
+	expectHidden,
+	expectTexts,
+	isVisible,
+} from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import {
 	COLLAPSIBLE_HEADER_ITEMS,
@@ -13,7 +18,6 @@ import {
 } from "./helpers/boardHeader";
 import { boundingBoxOf } from "./helpers/box";
 import { setup } from "./projects-fixtures";
-import { expectHidden, expectTexts, isVisible } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ProjectsView.vue"));

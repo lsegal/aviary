@@ -1,12 +1,12 @@
 import { beforeEach, expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
+import { expectCount } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { mockMCP, route } from "../component-test/server";
 import { boundingBoxOf } from "./helpers/box";
 import { chooseValue, expectValue } from "./helpers/select";
 import { systemList } from "./helpers/sidebar";
-import { expectCount } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

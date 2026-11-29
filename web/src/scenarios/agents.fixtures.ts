@@ -1,8 +1,6 @@
-// Shared fixtures for the agents-*.component.test.ts files, ported from
-// web/e2e/agents.spec.ts (#1636).
-import { expect } from "vitest";
 import type { Locator } from "vitest/browser";
 import { mockMCP } from "../component-test/server";
+
 export { expectHidden } from "../component-test/assertions";
 
 export type Args = Record<string, unknown>;

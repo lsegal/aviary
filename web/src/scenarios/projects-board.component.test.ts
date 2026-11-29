@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { renderApp } from "../component-test/app";
+import { expectHidden } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { openBoardInfo, openInstanceTag } from "./helpers/boardHeader";
 import { boundingBoxOf } from "./helpers/box";
@@ -13,7 +14,6 @@ import {
 	setup,
 	stateChip,
 } from "./projects-fixtures";
-import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ProjectsView.vue"));

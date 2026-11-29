@@ -1,11 +1,11 @@
 // Ported from web/e2e/projects.spec.ts (#1636): the job detail pane: transcript, clone, run view, commands and layout.
 import { expect, onTestFinished, test } from "vitest";
-import { type Locator, page } from "vitest/browser";
+import { page } from "vitest/browser";
 import { currentURL, goto, reload, renderApp } from "../component-test/app";
+import { expectHidden } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { boundingBoxOf } from "./helpers/box";
 import { at, EVENTS, JOBS, RAW_OUTPUT, setup } from "./projects-fixtures";
-import { expectHidden } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

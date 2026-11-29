@@ -1,12 +1,13 @@
-// Fixtures and helpers shared by project-schedules-*.component.test.ts,
-// ported from web/e2e/project-schedules.spec.ts (#1636). They follow the
-// payloads of task_list, task_upcoming and task_preview (internal/mcp) and of
-// project_* for a scheduled run's job.
-import { expect } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
-import { mockMCP } from "../component-test/server";
 import { expectHidden } from "../component-test/assertions";
-export { expectCount, expectHidden, expectTexts } from "../component-test/assertions";
+import { mockMCP } from "../component-test/server";
+
+export {
+	expectCount,
+	expectHidden,
+	expectTexts,
+	textsOf,
+} from "../component-test/assertions";
 
 export const minutesFromNow = (m: number) =>
 	new Date(Date.now() + m * 60_000).toISOString();
@@ -521,13 +522,7 @@ export const releaseEntry = (fields: Record<string, unknown> = {}) => ({
 	...fields,
 });
 
-// Playwright-style assertions for component tests.
-
-const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
-
-/** Each element's whitespace-normalized text. */
-export const textsOf = (loc: Locator) =>
-	loc.elements().map((el) => normalize(el.textContent ?? ""));
+// Playwright-style helpers for component tests.
 
 /** Focuses the element and presses key, as Playwright's locator.press. */
 export async function press(loc: Locator, key: string) {

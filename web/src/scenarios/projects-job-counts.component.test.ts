@@ -1,11 +1,11 @@
 // Ported from web/e2e/projects.spec.ts (#1636): job count stat boxes and the job detail header.
 import { expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { currentURL, goto, reload, renderApp } from "../component-test/app";
+import { expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { boundingBoxOf } from "./helpers/box";
 import { CLONES, JOBS, STATUS, setup } from "./projects-fixtures";
-import { expectTexts } from "../component-test/assertions";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
