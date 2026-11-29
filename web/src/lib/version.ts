@@ -20,3 +20,15 @@ export function releaseNotesURL(version: string): string {
 		? `https://github.com/lsegal/aviary/releases/tag/${encodeURIComponent(version)}`
 		: "";
 }
+
+// The server version this page loaded against. The server embeds the web
+// app, so a different version later means the page runs an old build.
+let loadedVersion = "";
+
+// noteServerVersion records each version the server reports and returns
+// whether it differs from the one this page loaded against (#1821).
+export function noteServerVersion(version: string): boolean {
+	if (!version) return false;
+	if (!loadedVersion) loadedVersion = version;
+	return version !== loadedVersion;
+}

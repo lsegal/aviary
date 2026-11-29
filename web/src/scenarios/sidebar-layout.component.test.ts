@@ -144,7 +144,7 @@ test("rail icons navigate and name their page in a tooltip", async () => {
 	const items = page.getByTestId("gear-menu").getByRole("menuitem");
 	await expect
 		.poll(() => items.elements().map((el) => el.textContent?.trim()))
-		.toEqual(["Settings", "Edit sidebar", "Restart", "Logout"]);
+		.toEqual(["Settings", "Edit sidebar", "Reload app", "Restart", "Logout"]);
 });
 
 test("with several agents the rail lists each agent and the active one's pages", async () => {

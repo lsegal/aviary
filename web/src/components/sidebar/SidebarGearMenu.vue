@@ -9,16 +9,22 @@
 		<DropdownMenuContent :side="rail ? 'right' : 'top'" align="end" :side-offset="6"
 			data-testid="gear-menu"
 			class="z-50 min-w-40 rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-900">
-			<DropdownMenuItem v-if="minimal" :class="itemClass" data-testid="gear-menu-display"
-				@select="router.push('/system/display')">
-				<SwatchIcon aria-hidden="true" class="h-4 w-4" />
-				Display
-			</DropdownMenuItem>
-			<DropdownMenuItem v-if="minimal" :class="itemClass" data-testid="gear-menu-notifications"
-				@select="router.push('/system/notifications')">
-				<BellIcon aria-hidden="true" class="h-4 w-4" />
-				Notifications
-			</DropdownMenuItem>
+			<template v-if="minimal">
+				<DropdownMenuItem :class="itemClass" data-testid="gear-menu-display"
+					@select="router.push('/system/display')">
+					<SwatchIcon aria-hidden="true" class="h-4 w-4" />
+					Display
+				</DropdownMenuItem>
+				<DropdownMenuItem :class="itemClass" data-testid="gear-menu-notifications"
+					@select="router.push('/system/notifications')">
+					<BellIcon aria-hidden="true" class="h-4 w-4" />
+					Notifications
+				</DropdownMenuItem>
+				<DropdownMenuItem :class="itemClass" data-testid="gear-menu-reload" @select="reloadApp">
+					<ArrowUturnDownIcon aria-hidden="true" class="h-4 w-4" />
+					Reload app
+				</DropdownMenuItem>
+			</template>
 			<template v-else>
 				<DropdownMenuItem :class="itemClass" data-testid="gear-menu-settings" @select="router.push('/system/settings')">
 					<Cog6ToothIcon aria-hidden="true" class="h-4 w-4" />
@@ -28,6 +34,10 @@
 					@select="router.push({ path: '/system/display', hash: '#sidebar' })">
 					<AdjustmentsHorizontalIcon aria-hidden="true" class="h-4 w-4" />
 					Edit sidebar
+				</DropdownMenuItem>
+				<DropdownMenuItem :class="itemClass" data-testid="gear-menu-reload" @select="reloadApp">
+					<ArrowUturnDownIcon aria-hidden="true" class="h-4 w-4" />
+					Reload app
 				</DropdownMenuItem>
 				<DropdownMenuItem :class="itemClass" :disabled="restartDisabled" data-testid="restart-button"
 					@select="emit('restart')">
@@ -49,10 +59,12 @@
 // sidebar opens Settings → Display at its Sidebar section (#1093), and a
 // watch session's menu is Display and Notifications (#991, #1215). Hovering, focusing or
 // opening it prefetches the Settings chunk so choosing Settings routes at
-// once (#897).
+// once (#897). Reload app reloads the page, for the installed app, which has
+// no reload button (#1821).
 import AdjustmentsHorizontalIcon from "@heroicons/vue/24/outline/AdjustmentsHorizontalIcon";
 import ArrowPathIcon from "@heroicons/vue/24/outline/ArrowPathIcon";
 import ArrowRightOnRectangleIcon from "@heroicons/vue/24/outline/ArrowRightOnRectangleIcon";
+import ArrowUturnDownIcon from "@heroicons/vue/24/outline/ArrowUturnDownIcon";
 import BellIcon from "@heroicons/vue/24/outline/BellIcon";
 import Cog6ToothIcon from "@heroicons/vue/24/outline/Cog6ToothIcon";
 import SwatchIcon from "@heroicons/vue/24/outline/SwatchIcon";
@@ -77,6 +89,10 @@ const props = defineProps<{
 	restartPending?: boolean;
 }>();
 const emit = defineEmits<{ restart: [] }>();
+
+function reloadApp() {
+	location.reload();
+}
 
 const open = ref(false);
 watch(open, (isOpen) => {
