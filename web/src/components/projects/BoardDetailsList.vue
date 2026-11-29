@@ -9,7 +9,7 @@
 				<template v-if="filterTarget && link.issues">
 					<span aria-hidden="true" class="text-gray-400"> · </span>
 					<a data-testid="board-target-issues" :href="link.issues" target="_blank" rel="noopener noreferrer"
-						:class="LINK_CLS">Issues<span class="sr-only"> matching the filter on GitHub (opens in a new tab)</span></a>
+						:class="LINK_CLS">Issues<span class="sr-only"> for this filter on GitHub (opens in a new tab)</span></a>
 					<span aria-hidden="true" class="text-gray-400"> · </span>
 					<a data-testid="board-target-pulls" :href="link.pulls" target="_blank" rel="noopener noreferrer"
 						:class="LINK_CLS">Pull requests<span class="sr-only"> on GitHub (opens in a new tab)</span></a>

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	issueSearchURL,
+	targetLink,
 	type CLIStatus,
 	cliProblem,
 	cliProblemSummary,
@@ -164,5 +166,48 @@ describe("withRunSummaries", () => {
 			"Triage issues",
 			undefined,
 		]);
+	});
+});
+
+describe("targetLink (#1724)", () => {
+	it("links an OWNER/REPO target's repository, filtered issues and pull requests", () => {
+		expect(targetLink("lsegal/aviary", "assignee:@me")).toEqual({
+			kind: "Repository",
+			label: "lsegal/aviary",
+			href: "https://github.com/lsegal/aviary",
+			issues:
+				"https://github.com/lsegal/aviary/issues?q=is%3Aissue%20is%3Aopen%20assignee%3A%40me",
+			pulls: "https://github.com/lsegal/aviary/pulls",
+		});
+		expect(targetLink("https://github.com/o/r/", "").href).toBe(
+			"https://github.com/o/r",
+		);
+	});
+
+	it("links a project or Discussions board's URL, with no repository links", () => {
+		for (const [target, kind] of [
+			["https://github.com/orgs/acme/projects/3", "Project"],
+			["https://github.com/o/r/projects/2", "Project"],
+			["https://github.com/o/r/discussions", "Discussions"],
+			["https://github.com/o/r/discussions/categories/ideas", "Discussions"],
+		] as const) {
+			const link = targetLink(target, "assignee:@me");
+			expect(link.kind, target).toBe(kind);
+			expect(link.href).toBe(target);
+			expect(link.label).toBe(target.replace("https://github.com/", ""));
+			expect(link.issues).toBe("");
+			expect(link.pulls).toBe("");
+		}
+	});
+
+	it("keeps a filter's own state and type in its issue search", () => {
+		const q = (filter: string) =>
+			decodeURIComponent(
+				new URL(issueSearchURL("o/r", filter)).searchParams.get("q") ?? "",
+			);
+		expect(q("")).toBe("is:issue is:open");
+		expect(q("is:closed label:bug")).toBe("is:issue is:closed label:bug");
+		expect(q("is:pr is:open")).toBe("is:pr is:open");
+		expect(q("state:open type:issue")).toBe("state:open type:issue");
 	});
 });
