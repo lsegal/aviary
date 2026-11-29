@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,26 +41,16 @@ func TestTaskCLI_ToolErrorsFailTheCommand(t *testing.T) {
 	}
 }
 
-// Through the root command, a tool error prints neither cobra's own copy of
-// the message nor the usage block; Execute prints the message to stderr.
+// Through the root command, a tool error prints its message once, without
+// the usage block.
 func TestRootCommand_ToolErrorSkipsUsage(t *testing.T) {
 	setupTaskCLI(t)
-	t.Cleanup(func() {
-		taskRmCmd.SilenceErrors, taskRmCmd.SilenceUsage = false, false
-		rootCmd.SetArgs(nil)
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-	})
-
-	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs([]string{"task", "rm", "nosuch"})
 	// cobra keeps a subcommand's context from an earlier run in this binary.
 	taskRmCmd.SetContext(t.Context())
-	err := rootCmd.ExecuteContext(t.Context())
+
+	stdout, stderr, err := runRoot(t, "task", "rm", "nosuch")
 
 	require.ErrorContains(t, err, `task "nosuch" not found`)
-	assert.Empty(t, stdout.String())
-	assert.Empty(t, stderr.String())
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: "+err.Error()+"\n", stderr)
 }

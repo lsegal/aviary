@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -29,7 +30,26 @@ var rootCmd = &cobra.Command{
 	Long: `Aviary is an autonomous AI agent orchestrator. Connect your AI models
 to messaging channels, set up scheduled tasks, and let your agents work for you.`,
 	Version: buildinfo.Version,
+	// executeRoot prints errors itself, once, with usage only for misuse.
+	SilenceErrors: true,
+	SilenceUsage:  true,
 }
+
+// commandStarted records that cobra accepted the command line: flags parsed
+// and arguments validated, so the command's hooks and run function started.
+// An error after that is a runtime failure; one before it is misuse.
+var commandStarted bool
+
+// markCommandStarted is called from every PersistentPreRunE, which cobra
+// runs only once flag and argument validation passed.
+func markCommandStarted() { commandStarted = true }
+
+// usageError marks a misuse a command only detects once it runs, such as a
+// malformed argument or flag value, so executeRoot follows it with usage.
+type usageError struct{ err error }
+
+func (e usageError) Error() string { return e.err.Error() }
+func (e usageError) Unwrap() error { return e.err }
 
 // dispatcher is the global MCP dispatcher used by all subcommands.
 var dispatcher *mcp.Dispatcher
@@ -56,16 +76,31 @@ func Execute() {
 	mcp.SetTokenLoader(server.LoadToken)
 	agent.SetToolClientFactory(mcp.NewAgentToolClient)
 
-	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	if err := executeRoot(); err != nil {
 		os.Exit(1)
 	}
+}
+
+// executeRoot runs the root command and prints a failure to stderr once. A
+// flag, argument, or unknown-command error, or a usageError, is followed by
+// the command's usage; a runtime error from the command itself is not.
+func executeRoot() error {
+	commandStarted = false
+	cmd, err := rootCmd.ExecuteC()
+	if err == nil {
+		return nil
+	}
+	cmd.PrintErrln(cmd.ErrPrefix(), err.Error())
+	if !commandStarted || errors.As(err, &usageError{}) {
+		cmd.PrintErr("\n" + cmd.UsageString())
+	}
+	return err
 }
 
 func init() {
 	rootCmd.SetHelpTemplate(`{{with (or .Long .Short)}}{{.}}{{end}}
 
-Version: {{.Version}}
+Version: {{.Root.Version}}
 
 {{if or .Runnable .HasSubCommands}}{{.UsageString}}{{end}}`)
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default: ~/.config/aviary/aviary.yaml)")
@@ -73,6 +108,7 @@ Version: {{.Version}}
 	rootCmd.PersistentFlags().StringVar(&serverURL, "server", "", "Aviary server URL (default: the local server's URL from config, https://localhost:16677)")
 	rootCmd.PersistentFlags().StringVar(&token, "token", "", "authentication token (overrides stored token)")
 	rootCmd.PersistentPreRunE = func(_ *cobra.Command, _ []string) error {
+		markCommandStarted()
 		return update.ConfigureEmulation(os.Getenv("AVIARY_EMULATE_VERSIONS"))
 	}
 

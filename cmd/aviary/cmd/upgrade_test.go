@@ -78,7 +78,6 @@ func TestRunUpgradeUpToDateIsNoop(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(update.DownloadBaseEnv, srv.URL)
-	t.Cleanup(func() { upgradeCmd.SilenceUsage = false })
 
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
@@ -109,11 +108,9 @@ func TestRunUpgradeErrorIsShortAndHidesIP(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(update.DownloadBaseEnv, srv.URL)
-	t.Cleanup(func() { upgradeCmd.SilenceUsage = false })
 
 	err := runUpgrade(upgradeCmd, nil)
 	require.Error(t, err)
-	assert.True(t, upgradeCmd.SilenceUsage, "runtime errors print without the usage block")
 	assert.Contains(t, err.Error(), "GitHub rate limited the request; retry in a few minutes")
 	assert.NotContains(t, err.Error(), "203.0.113.7")
 }
@@ -137,7 +134,6 @@ func stubLatestRelease(t *testing.T, version, tag string) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(update.DownloadBaseEnv, srv.URL)
-	t.Cleanup(func() { upgradeCmd.SilenceUsage = false })
 }
 
 // noServer makes runUpgrade find no running server.
@@ -517,7 +513,6 @@ func TestRunUpgradeLeavesADevServerAlone(t *testing.T) {
 func TestRunUpgradeSourceRejectsVersion(t *testing.T) {
 	upgradeSource, upgradeVersion = true, "v0.7.5"
 	t.Cleanup(func() { upgradeSource, upgradeVersion = false, "" })
-	t.Cleanup(func() { upgradeCmd.SilenceUsage = false })
 	err := runUpgrade(upgradeCmd, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--source")
