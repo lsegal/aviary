@@ -3,6 +3,7 @@ import { commands, page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
+import { mockFreshInstall } from "./onboarding.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -11,31 +12,6 @@ declarePages(
 	() => import("../views/OnboardingView.vue"),
 	() => import("../views/OverviewView.vue"),
 );
-
-interface SavedConfig {
-	agents?: { name: string }[];
-}
-
-/** A fresh install with a CLI already signed in: a provider, but no agent. */
-function mockFreshInstall() {
-	const agents: object[] = [];
-	let saved: SavedConfig | undefined;
-	mockMCP({
-		agent_list: () => agents,
-		job_list: [],
-		config_validate: [],
-		session_list: [],
-		auth_list: ["anthropic:default"],
-		config_get: () => saved ?? { agents: [], models: { providers: {} } },
-		config_save: (args?: { config?: string }) => {
-			saved = JSON.parse(args?.config ?? "{}");
-			for (const a of saved?.agents ?? [])
-				agents.push({ id: a.name, name: a.name, state: "idle" });
-			return {};
-		},
-	});
-	return { saved: () => saved };
-}
 
 test("first login with only a detected provider opens the setup wizard (#860)", async () => {
 	mockFreshInstall();

@@ -5,6 +5,7 @@ import { declarePages } from "../component-test/routes";
 import { mockMCP, route, unroute } from "../component-test/server";
 import { boundingBoxOf } from "./helpers/box";
 import { systemList } from "./helpers/sidebar";
+import { AGENTS, JOBS } from "./overview.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -19,44 +20,6 @@ declarePages(
 // a transient MCP 502 during overview load") are in overview-mcp-retry-*:
 // they count MCP initializes, and the MCP session is module state, so each
 // needs a fresh page.
-
-const AGENTS = [
-	{
-		id: "a1",
-		name: "assistant",
-		model: "anthropic/claude-sonnet-4-5",
-		fallbacks: [],
-		state: "idle",
-	},
-	{
-		id: "a2",
-		name: "coder",
-		model: "openai/gpt-4o",
-		fallbacks: [],
-		state: "running",
-	},
-];
-
-const JOBS = [
-	{
-		id: "j1",
-		task_id: "nightly",
-		agent_id: "assistant",
-		status: "completed",
-		attempts: 1,
-		created_at: "",
-		updated_at: "",
-	},
-	{
-		id: "j2",
-		task_id: "build",
-		agent_id: "coder",
-		status: "in_progress",
-		attempts: 1,
-		created_at: "",
-		updated_at: "",
-	},
-];
 
 const count = (loc: Locator) => loc.elements().length;
 const texts = (loc: Locator) =>

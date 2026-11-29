@@ -1,18 +1,20 @@
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
-import { mockMCP } from "../component-test/server";
-import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import {
 	type Analysis,
-	analyzerServer,
 	DETERMINISTIC,
 	NONDETERMINISTIC,
 	PARTIAL,
-	type Task,
 	UNAVAILABLE,
 } from "./data/task-cost-feedback";
+import {
+	closeAddTaskAfterEach,
+	mockAnalyzer,
+	openAddTask,
+	sleep,
+} from "./task-cost-feedback.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/SettingsView.vue"));
@@ -26,39 +28,7 @@ declarePages(() => import("../views/SettingsView.vue"));
 // cached-analysis scenario, which needs a real page reload to drop that
 // cache, stays in web/e2e/task-cost-feedback.spec.ts.
 
-// The Add task dialog's open state is module state, which outlives a test's
-// app; close it after each test, as a new page would start with it closed.
-afterEach(() => {
-	useAgentItemDialogs().close();
-});
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/**
- * Mocks one agent with `tasks` and an analyzer answering through `analyze`,
- * recording every task_analyze call that analyzes. Cache lookups
- * (cached_only) are a miss.
- */
-function mockAnalyzer(
-	analyze: (args: Record<string, unknown>) => Analysis | Promise<Analysis>,
-	tasks: Task[] = [],
-) {
-	const { calls, tools } = analyzerServer(analyze, tasks);
-	mockMCP(tools);
-	return calls;
-}
-
-async function openAddTask(): Promise<Locator> {
-	await renderApp("/agents/assistant/tasks");
-	const row = page
-		.getByTestId("sidebar-sole-agent")
-		.getByTestId("sidebar-row-tasks");
-	await row.hover();
-	await row.getByRole("button", { name: "Add task" }).click();
-	const dialog = page.getByRole("dialog", { name: "Add task" });
-	await expect.element(dialog).toBeVisible();
-	return dialog;
-}
+closeAddTaskAfterEach();
 
 function taskType(): Locator {
 	return page
