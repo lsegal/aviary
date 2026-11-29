@@ -439,6 +439,7 @@ func (m *Manager) GetJob(target string, number, lines, events int) (map[string]a
 	detail["session_id"] = job.SessionID
 	detail["effort"] = job.Effort
 	detail["gh_calls"] = job.GHCalls
+	detail["gh_fallbacks"] = job.GHFallbacks
 	if model, ok := m.ProjectModels()[job.Target]; ok && model.runsOn(job.Agent, job.Model) {
 		// A job on its project's models says where they come from; one on a
 		// scheduled task's own model does not.

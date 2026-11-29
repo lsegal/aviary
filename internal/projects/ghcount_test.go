@@ -65,6 +65,8 @@ func TestGHShimCountsCallsAndPassesThemThrough(t *testing.T) {
 	assert.Equal(t, 3, calls.Total)
 	assert.Equal(t, map[string]int{"api": 2, "pr": 1}, calls.By)
 	assert.Equal(t, "3 (api 2, pr 1)", calls.String())
+	assert.Equal(t, 1, calls.Reads, "gh pr checks is a read the MCP tools answer; gh api is not counted")
+	assert.Equal(t, "1 (pr checks 1)", calls.readsString())
 	logged, err := os.ReadFile(realLog)
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(logged), "\r\n", "\n")), "\n")
@@ -90,7 +92,7 @@ func TestGHShimPrependsItsDirectoryToPATH(t *testing.T) {
 // TestGHShimCountsCallsAndPassesThemThrough on Windows.
 func TestGHShimBatchRecordsTheSubcommandAndKeepsTheExitCode(t *testing.T) {
 	batch := ghShimBatch(`C:\Program Files\GitHub CLI\gh.exe`, `C:\Temp\shim\calls`)
-	assert.Contains(t, batch, `>>"C:\Temp\shim\calls" echo(%1`)
+	assert.Contains(t, batch, `>>"C:\Temp\shim\calls" echo(%1 %2`)
 	assert.Contains(t, batch, `"C:\Program Files\GitHub CLI\gh.exe" %*`)
 	assert.Contains(t, batch, "exit /b %ERRORLEVEL%")
 
@@ -117,8 +119,8 @@ func TestGHShimRefusesAndEscapesQuotedPaths(t *testing.T) {
 func TestGHShimCountsWindowsLines(t *testing.T) {
 	dir := t.TempDir()
 	shim := &ghShim{dir: dir, countFile: filepath.Join(dir, "calls")}
-	require.NoError(t, os.WriteFile(shim.countFile, []byte("api\r\n\"pr\"\r\n\r\n"), 0o600))
-	assert.Equal(t, ghCalls{Total: 2, By: map[string]int{"api": 1, "pr": 1}}, shim.calls())
+	require.NoError(t, os.WriteFile(shim.countFile, []byte("api \r\n\"pr\" \"view\"\r\n \r\n"), 0o600))
+	assert.Equal(t, ghCalls{Total: 2, By: map[string]int{"api": 1, "pr": 1}, Reads: 1, ReadsBy: map[string]int{"pr view": 1}}, shim.calls())
 }
 
 // A run's direct gh calls reach the Code Loop log and the job through its
@@ -131,11 +133,19 @@ func TestRunReportsDirectGHCalls(t *testing.T) {
 	t.Setenv("PATH", realDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, tc := range []struct {
 		name, body string
+		jobTools   bool
 		calls      int
-		logged     string
+		fallbacks  int
+		logged     []string
+		notLogged  string
 	}{
-		{"polling with gh", "gh api repos/o/r/pulls/1 || true\ngh pr checks 1 || true\ngh api rate_limit || true\n", 3, "direct gh calls: 3 (api 2, pr 1)"},
-		{"only MCP tools", "true\n", 0, "direct gh calls: 0"},
+		{"polling with gh", "gh api repos/o/r/pulls/1 || true\ngh pr checks 1 || true\ngh api rate_limit || true\n", false, 3, 0,
+			[]string{"direct gh calls: 3 (api 2, pr 1)"}, "fallbacks"},
+		{"only MCP tools", "true\n", true, 0, 0, []string{"direct gh calls: 0", "gh fallbacks from its MCP read tools: 0"}, ""},
+		// A run handed the MCP read tools that reads with gh anyway falls
+		// back to gh, and each such read is counted (#1742).
+		{"falling back to gh", "gh pr checks 1 || true\ngh pr view 1 || true\ngh pr merge 1 || true\n", true, 3, 2,
+			[]string{"direct gh calls: 3 (pr 3)", "gh fallbacks from its MCP read tools: 2 (pr checks 1, pr view 1)"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			agent := filepath.Join(t.TempDir(), "claude")
@@ -147,14 +157,28 @@ func TestRunReportsDirectGHCalls(t *testing.T) {
 				defer mu.Unlock()
 				logs = append(logs, fmt.Sprintf(format, args...))
 			}}
-			reported := 0
+			if tc.jobTools {
+				runner.JobTools = func(JobScope) (JobMCP, error) {
+					return JobMCP{URL: "http://127.0.0.1:1/mcp", Token: "t"}, nil
+				}
+			}
+			reported, fallbacks := 0, 0
 			var output bytes.Buffer
 			err := runner.RunSessionWithOutput(context.Background(), Issue{Number: 7, Target: "o/r"}, AgentSession{ID: "s-7", Agent: "claude"}, func(update AgentSession) {
 				reported += update.GHCalls
+				fallbacks += update.GHFallbacks
 			}, &output)
 			require.NoError(t, err)
 			assert.Equal(t, tc.calls, reported)
-			assert.Contains(t, logs, "Code Loop job o/r#7 "+tc.logged)
+			assert.Equal(t, tc.fallbacks, fallbacks)
+			for _, line := range tc.logged {
+				assert.Contains(t, logs, "Code Loop job o/r#7 "+line)
+			}
+			if tc.notLogged != "" {
+				for _, line := range logs {
+					assert.NotContains(t, line, tc.notLogged, "a run without the MCP tools has nothing to fall back from")
+				}
+			}
 			assert.NotContains(t, output.String(), "gh calls", "the job's output stays the agent's own")
 		})
 	}

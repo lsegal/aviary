@@ -574,6 +574,7 @@ func (l *queueLoop) run(runCtx context.Context, item queuedJob) {
 				job.CheckoutDirectory = update.CheckoutDirectory
 			}
 			job.GHCalls += update.GHCalls
+			job.GHFallbacks += update.GHFallbacks
 			l.jobs[key] = job
 			l.jobMu.Unlock()
 			l.publish()

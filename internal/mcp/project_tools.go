@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -252,7 +253,22 @@ func projectResult[T any](fn func(*projects.Manager) (T, error)) (*sdkmcp.CallTo
 	if err != nil {
 		return nil, struct{}{}, err
 	}
+	if empty(value) {
+		// A read that found nothing is an error, never an empty answer an
+		// agent cannot tell from a broken tool (#1742).
+		return nil, struct{}{}, errors.New("the Code Loop returned no data for this call; retry it once, then read GitHub with gh")
+	}
 	return jsonResult(value)
+}
+
+// empty reports whether v is nil or an empty map, which no Code Loop tool
+// answers with. Lists may be empty.
+func empty(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	return rv.Kind() == reflect.Map && rv.Len() == 0
 }
 
 // projectsAgentContext is the live context a request to the Code Loop agent

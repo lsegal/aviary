@@ -213,6 +213,9 @@ type AgentSession struct {
 	// reported once through the session update and added to the job's
 	// total. It is never saved.
 	GHCalls int `json:"-"`
+	// GHFallbacks is how many of GHCalls were reads the run's MCP read
+	// tools answer, made by a run that had them (#1742). It is never saved.
+	GHFallbacks int `json:"-"`
 }
 
 // SessionAgentRunner runs a coding agent in a session it can resume.
@@ -3343,6 +3346,7 @@ func (w *Engine) Run(ctx context.Context) error {
 						jobMu.Lock()
 						job := jobs[key]
 						job.GHCalls += update.GHCalls
+						job.GHFallbacks += update.GHFallbacks
 						jobs[key] = job
 						jobMu.Unlock()
 						publish()
@@ -4326,6 +4330,7 @@ func (w *Engine) Run(ctx context.Context) error {
 				job.SessionID = update.ID
 			}
 			job.GHCalls += update.GHCalls
+			job.GHFallbacks += update.GHFallbacks
 			jobs[key] = job
 			jobMu.Unlock()
 			publish()
@@ -4444,6 +4449,7 @@ func (w *Engine) Run(ctx context.Context) error {
 						job.CheckoutDirectory = update.CheckoutDirectory
 					}
 					job.GHCalls += update.GHCalls
+					job.GHFallbacks += update.GHFallbacks
 					jobs[key] = job
 					jobMu.Unlock()
 					publish()

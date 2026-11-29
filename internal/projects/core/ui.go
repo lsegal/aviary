@@ -87,6 +87,10 @@ type JobSnapshot struct {
 	// through its MCP tools, across its runs since dispatch (#1712), so a job
 	// that polls GitHub with gh stands out.
 	GHCalls int
+	// GHFallbacks is how many of GHCalls were reads the job's MCP read
+	// tools answer, made while it had them: fallbacks from those tools to gh
+	// (#1742).
+	GHFallbacks int
 }
 
 // Job kinds.

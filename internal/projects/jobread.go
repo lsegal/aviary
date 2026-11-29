@@ -25,6 +25,16 @@ import (
 var (
 	// threadCacheTTL is how long a thread read answers later reads.
 	threadCacheTTL = 15 * time.Second
+	// unsettledCacheTTL is how long an unsettled read answers later reads:
+	// an open pull request whose mergeability GitHub is still computing or
+	// whose head has no checks yet, as just after a push (#1742).
+	unsettledCacheTTL = 3 * time.Second
+	// checksRegisterGrace is how long project_pr_checks with wait waits for
+	// a pull request's head to get its first check, since CI registers its
+	// checks some seconds after a push.
+	checksRegisterGrace = 3 * time.Minute
+	// threadNow is the cache's clock, replaced in tests.
+	threadNow = time.Now
 	// jobWaitInterval is how often a wait reads its thread again.
 	jobWaitInterval = 30 * time.Second
 )
@@ -87,6 +97,24 @@ type thread struct {
 }
 
 func (t thread) pullRequest() bool { return t.Kind == "pull_request" }
+
+// openPullRequest reports whether t is a pull request still open.
+func (t thread) openPullRequest() bool {
+	return t.pullRequest() && strings.EqualFold(t.State, "OPEN")
+}
+
+// mergeableUnknown reports whether GitHub has not yet computed an open pull
+// request's mergeability.
+func (t thread) mergeableUnknown() bool {
+	return t.openPullRequest() && (t.Mergeable == "" || strings.EqualFold(t.Mergeable, "UNKNOWN"))
+}
+
+// settled reports whether t can answer reads for the whole threadCacheTTL.
+// An open pull request with unknown mergeability or no checks is likely
+// mid-push, so it is read again sooner rather than cached as final.
+func (t thread) settled() bool {
+	return !t.openPullRequest() || (!t.mergeableUnknown() && len(t.Checks) > 0)
+}
 
 // checksState sums up the head's checks: none, pending, failure or success.
 func (t thread) checksState() string {
@@ -218,7 +246,11 @@ func (m *Manager) readThread(ctx context.Context, repo string, number int) (thre
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	stats := jobStats(ctx)
-	if !e.at.IsZero() && time.Since(e.at) < threadCacheTTL {
+	ttl := threadCacheTTL
+	if !e.thread.settled() {
+		ttl = min(ttl, unsettledCacheTTL)
+	}
+	if !e.at.IsZero() && threadNow().Sub(e.at) < ttl {
 		if stats != nil {
 			stats.Cached.Add(1)
 		}
@@ -228,7 +260,7 @@ func (m *Manager) readThread(ctx context.Context, repo string, number int) (thre
 	if err != nil {
 		return thread{}, err
 	}
-	e.thread, e.at = t, time.Now()
+	e.thread, e.at = t, threadNow()
 	return t, nil
 }
 
@@ -538,7 +570,20 @@ func (m *Manager) PRChecks(ctx context.Context, repository string, number int, w
 		return nil, fmt.Errorf("%s#%d is an issue, not a pull request", repo, number)
 	}
 	head, timedOut := t.HeadSHA, false
-	if wait && t.checksState() == "pending" {
+	start := time.Now()
+	// waiting reports whether checks are still to finish: pending, or none
+	// yet on an open pull request within checksRegisterGrace of the call,
+	// since CI registers its checks some seconds after a push (#1742).
+	waiting := func(t thread) bool {
+		switch t.checksState() {
+		case "pending":
+			return true
+		case "none":
+			return t.openPullRequest() && time.Since(start) < checksRegisterGrace
+		}
+		return false
+	}
+	if wait && waiting(t) {
 		deadline := time.Now().Add(waitDuration(timeoutSeconds))
 		for {
 			if !sleepUntilNext(ctx, deadline) {
@@ -553,7 +598,7 @@ func (m *Manager) PRChecks(ctx context.Context, repository string, number int, w
 				continue
 			}
 			t = next
-			if t.checksState() != "pending" || t.HeadSHA != head {
+			if !waiting(t) || t.HeadSHA != head {
 				break
 			}
 		}

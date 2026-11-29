@@ -31,7 +31,9 @@ When the tools are available, use them for **every GitHub read and wait** in thi
 - `project_wait_for`: block until a comment, review, checks change, push, or merge happens, passing the last `cursor` as `since` so nothing posted between calls is missed.
 - `project_github_read`: a diff, a file, a check run, or a failing job's log, which the tools above do not return.
 
-Keep `gh` and `git` for writes: pushing, `gh pr create`, `gh pr edit`, `gh pr ready`, comments, labels, merging, and rerunning jobs. Fall back to the `gh` read when a tool call fails, and never wait in a shell loop that calls `gh` repeatedly.
+Keep `gh` and `git` for writes: pushing, `gh pr create`, `gh pr edit`, `gh pr ready`, comments, labels, merging, and rerunning jobs. Never wait in a shell loop that calls `gh` repeatedly.
+
+When a tool call returns an error, or an answer missing the data asked for (such as an empty `{}` result), call the same tool once more. Only when the retry fails as well, make that one read with `gh`, and log the fallback in a plain-text progress line naming the tool and its error, such as `Aviary tool fallback: project_pr_checks failed twice (<error>); reading once with gh`. Go back to the Aviary tools for the next read. Aviary counts each job's `gh` reads that its tools cover, so every fallback shows up in the job's record.
 
 ## Mark an issue blocked on a user answer
 
