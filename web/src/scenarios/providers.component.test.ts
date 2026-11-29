@@ -5,8 +5,8 @@ import modelCatalog from "../../../internal/models/catalog.json" with {
 };
 import { currentURL, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
-import { mockMCP, type ToolFixtures } from "../component-test/server";
 import { systemList } from "./helpers/sidebar";
+import { CLI_DEFINITIONS, setupProviders } from "./providers.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -18,99 +18,8 @@ declarePages(
 // providers-cache and providers-default-models: the CLI list is module
 // state, read from localStorage once, so each needs a fresh page.
 
-const CLI_DEFINITIONS = { acme: { binary: "acme-cli" } };
-
-const CLIS = {
-	clis: [
-		{
-			name: "acme",
-			installed: false,
-			binary: "acme-cli",
-			auth: "unknown",
-			status: "missing",
-		},
-		{
-			name: "codex",
-			installed: true,
-			binary: "codex",
-			path: "/usr/local/bin/codex",
-			version: "codex-cli 0.130.0",
-			auth: "signed in",
-			quota: "72% of weekly quota left",
-			tracksQuota: true,
-			models: ["codex/gpt-5.5", "codex/gpt-5.5-mini"],
-			defaultModel: "gpt-5.5",
-			skillsNote:
-				"gh-fix stale for this aviary dev build; update them under System > Skills",
-			status: "ok",
-		},
-		{
-			name: "gemini",
-			installed: true,
-			binary: "gemini",
-			path: "/opt/homebrew/bin/gemini",
-			version: "0.40.1",
-			auth: "signed out",
-			status: "warn",
-			statusNote: "signed out",
-		},
-		{
-			name: "agy",
-			installed: true,
-			binary: "agy",
-			path: "/usr/local/bin/agy",
-			version: "1.0.0",
-			auth: "unknown",
-			status: "unknown",
-			statusNote: "sign-in state unknown",
-		},
-		{
-			name: "muse",
-			installed: false,
-			binary: "muse",
-			auth: "unknown",
-			modelNote: "any model the CLI accepts",
-			status: "missing",
-		},
-	],
-};
-
-function setup(
-	onSave?: (config: Record<string, unknown>) => void,
-	extra: ToolFixtures = {},
-) {
-	const calls: string[] = [];
-	mockMCP({
-		config_get: {
-			server: { tls: { cert: "", key: "" } },
-			agents: [],
-			models: {
-				providers: { anthropic: { auth: "auth:anthropic:default" } },
-				defaults: { model: "", fallbacks: [] },
-				cli_definitions: CLI_DEFINITIONS,
-			},
-			browser: { binary: "", reuse_tabs: true },
-			scheduler: { concurrency: "" },
-			skills: {},
-		},
-		config_save: (args?: { config?: unknown }) => {
-			onSave?.(JSON.parse(String(args?.config ?? "{}")));
-			return {};
-		},
-		auth_list: ["anthropic:default"],
-		skills_list: [],
-		tool_list: [],
-		provider_cli_list: () => {
-			calls.push("provider_cli_list");
-			return CLIS;
-		},
-		...extra,
-	});
-	return calls;
-}
-
 test("Settings has General, Providers & Authentication and Display tabs (#822, #1093)", async () => {
-	setup();
+	setupProviders();
 	await renderApp("/system/settings");
 
 	const tabs = page.getByTestId("settings-tabs").getByRole("tab");
@@ -153,7 +62,7 @@ test("Settings has General, Providers & Authentication and Display tabs (#822, #
 
 test("saving settings keeps the CLI definitions", async () => {
 	let saved: Record<string, unknown> | null = null;
-	setup((config) => {
+	setupProviders((config) => {
 		saved = config;
 	});
 	await renderApp("/system/settings");
@@ -172,7 +81,7 @@ test("saving settings keeps the CLI definitions", async () => {
 
 test("an Add provider row expands into tiles of provider kinds that start the add flow", async () => {
 	const toolCalls: Array<Record<string, unknown>> = [];
-	setup(undefined, {
+	setupProviders(undefined, {
 		auth_set: (args?: Record<string, unknown>) => {
 			toolCalls.push(args ?? {});
 			return {};
@@ -261,7 +170,7 @@ test("an Add provider row expands into tiles of provider kinds that start the ad
 });
 
 test("System → Models lists installed CLI providers' models alongside the catalog (#665)", async () => {
-	setup();
+	setupProviders();
 	await renderApp("/system/models");
 
 	const catalogProviders = new Set(
