@@ -265,6 +265,14 @@ Configure task concurrency.
 aviary configure scheduler
 ```
 
+### aviary configure notifications
+
+Edit the notification preferences shared with the web UI's **System → Notifications** page: the master switch, delivery methods (in-app, system, and macOS Notification Center), each event type's on/off, style, and sound, repeated-failure handling, sound, and quiet hours. Changes are saved on the server, so the web page shows them the next time it loads, and changes made there show up here.
+
+```
+aviary configure notifications
+```
+
 ---
 
 ## aviary agent

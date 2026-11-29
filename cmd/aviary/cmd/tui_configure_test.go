@@ -204,7 +204,7 @@ func TestNewConfigureMenuModel(t *testing.T) {
 
 	want := []configureMenuSelection{
 		configureMenuGeneral, configureMenuProviders, configureMenuAgents, configureMenuSkills,
-		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuQuit,
+		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuNotifications, configureMenuQuit,
 	}
 	require.Len(t, m.items, len(want))
 	for i, sel := range want {
@@ -214,7 +214,8 @@ func TestNewConfigureMenuModel(t *testing.T) {
 	}
 	assert.Equal(t, "0/6 connected", m.items[1].summary)
 	assert.Equal(t, "1 agent configured", m.items[2].summary)
-	assert.Equal(t, "Exit configure", m.items[7].summary)
+	assert.Equal(t, "On, in-app, system · 7/9 events", m.items[7].summary)
+	assert.Equal(t, "Exit configure", m.items[8].summary)
 }
 
 func TestConfigureMenuNavigation(t *testing.T) {
@@ -285,7 +286,7 @@ func TestConfigureMenuView(t *testing.T) {
 
 	view := m.View()
 	assert.Contains(t, view, "Configure Aviary")
-	assert.Contains(t, view, "8 available")
+	assert.Contains(t, view, "9 available")
 	assert.Contains(t, view, "0/6 connected")
 	for _, item := range m.items {
 		assert.Contains(t, view, item.title)
@@ -385,7 +386,9 @@ func stubConfigureWizard(t *testing.T, selections []configureMenuSelection, edit
 	prevMenu := configureMenuRunner
 	prevGeneral, prevProviders, prevAgents := configureGeneralForm, configureProviderMgr, configureAgentMgr
 	prevSkills, prevServer, prevBrowser, prevScheduler := configureSkillMgr, configureServerForm, configureBrowserForm, configureSchedulerForm
+	prevNotifications := configureNotificationsForm
 	t.Cleanup(func() {
+		configureNotificationsForm = prevNotifications
 		configureMenuRunner = prevMenu
 		configureGeneralForm, configureProviderMgr, configureAgentMgr = prevGeneral, prevProviders, prevAgents
 		configureSkillMgr, configureServerForm, configureBrowserForm, configureSchedulerForm = prevSkills, prevServer, prevBrowser, prevScheduler
@@ -411,6 +414,10 @@ func stubConfigureWizard(t *testing.T, selections []configureMenuSelection, edit
 	configureServerForm = editor("server")
 	configureBrowserForm = editor("browser")
 	configureSchedulerForm = editor("scheduler")
+	configureNotificationsForm = func() error {
+		calls = append(calls, "notifications")
+		return editorErr
+	}
 	configureProviderMgr = func(authpkg.Store) error {
 		calls = append(calls, "providers")
 		return editorErr
@@ -423,21 +430,21 @@ func TestRunWizardOpensEachSectionUntilQuit(t *testing.T) {
 	cfg := config.Default()
 	calls := stubConfigureWizard(t, []configureMenuSelection{
 		configureMenuGeneral, configureMenuProviders, configureMenuAgents, configureMenuSkills,
-		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuSelection(99),
+		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuNotifications, configureMenuSelection(99),
 		configureMenuQuit,
 	}, nil)
 
 	require.NoError(t, runWizard(&cfg, cfgPath, st))
 	assert.Equal(t, []string{
 		"general:" + cfgPath, "providers", "agents:" + cfgPath, "skills:" + cfgPath,
-		"server:" + cfgPath, "browser:" + cfgPath, "scheduler:" + cfgPath,
+		"server:" + cfgPath, "browser:" + cfgPath, "scheduler:" + cfgPath, "notifications",
 	}, *calls)
 }
 
 func TestRunWizardReturnsEditorErrors(t *testing.T) {
 	for _, sel := range []configureMenuSelection{
 		configureMenuGeneral, configureMenuProviders, configureMenuAgents, configureMenuSkills,
-		configureMenuServer, configureMenuBrowser, configureMenuScheduler,
+		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuNotifications,
 	} {
 		st, cfgPath := newConfigureTestStore(t)
 		cfg := config.Default()
