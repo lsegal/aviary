@@ -47,6 +47,10 @@ func EnableTaskSummaries(on bool) { taskSummariesEnabled.Store(on) }
 // replace it.
 var taskSummaryGenerator = generateTaskSummary
 
+// taskSummaryProvider returns the provider generateTaskSummary completes
+// with. Tests replace it.
+var taskSummaryProvider = compileTaskProvider
+
 var (
 	// summarizingTasks holds the agent/task/key summaries being generated,
 	// so reloads while one is in flight do not start another.
@@ -142,7 +146,7 @@ func generateTaskSummary(ctx context.Context, agentName, prompt string) (string,
 	if model == "" {
 		return "", fmt.Errorf("agent %q has no model configured", agentName)
 	}
-	provider, err := compileTaskProvider(model)
+	provider, err := taskSummaryProvider(model)
 	if err != nil {
 		return "", err
 	}
