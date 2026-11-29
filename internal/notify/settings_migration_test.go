@@ -28,7 +28,8 @@ func TestEmit_ForceDeliversATypeThatIsOff(t *testing.T) {
 	s.Settings = func() (store.NotificationPreferences, error) { return settings, nil }
 	var published []Notification
 	s.Publish = func(n Notification) { published = append(published, n) }
-	s.AfterFunc = func(_ time.Duration, _ func()) {}
+	s.AfterFunc = func(_ time.Duration, _ func()) { // never fire the delayed batch in this test
+	}
 
 	_, outcome := s.Emit(Event{Type: TypeCodeLoopScheduledDone, Title: "quiet"})
 	assert.Equal(t, Suppressed, outcome)

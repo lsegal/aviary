@@ -68,7 +68,8 @@ func (m *Manager) LogJobTools(scope JobScope) {
 // is handed them. It returns no arguments when there are no tools to serve
 // or the CLI cannot take them, and release always stops serving them.
 func (r CommandRunner) jobTools(definition clidefs.Definition, issue Issue) (args, env []string, release func()) {
-	release = func() {}
+	release = func() { // no tools are served yet, so there is nothing to release
+	}
 	if r.JobTools == nil || issue.Number <= 0 || issue.Prompt != "" {
 		return nil, nil, release
 	}

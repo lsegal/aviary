@@ -284,7 +284,8 @@ func TestSkipPollTickSlowsPollingWhileTheBudgetIsLow(t *testing.T) {
 	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
 	rest := newGHREST()
 	rest.now = func() time.Time { return now }
-	w := &Engine{githubAPI: rest, Interval: 20 * time.Second, closureInterval: time.Minute, Out: writerFunc(func(string) {})}
+	w := &Engine{githubAPI: rest, Interval: 20 * time.Second, closureInterval: time.Minute, Out: writerFunc(func(string) { // the test ignores log output
+	})}
 	rest.record(map[string]string{"x-ratelimit-remaining": "1000", "x-ratelimit-limit": "5000", "x-ratelimit-reset": fmt.Sprint(now.Add(time.Hour).Unix())})
 	var polled []int
 	for tick := 1; tick <= 6; tick++ {

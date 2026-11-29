@@ -156,13 +156,15 @@ func TestManagerRescindsOnlyOnFinalShutdown(t *testing.T) {
 			m := newTestManager(t)
 			agents := &activeAgents{}
 			agents.add(Issue{Target: "o/r", Number: 1}, "")
-			checkpointer := newShutdownCheckpointer(agents, func(string, ...interface{}) {})
+			checkpointer := newShutdownCheckpointer(agents, func(string, ...interface{}) { // the test ignores log output
+			})
 			var rescinded atomic.Int32
 			checkpointer.SetRescind(func(context.Context, Issue) { rescinded.Add(1) })
 			done := make(chan struct{})
 			close(done)
 			m.mu.Lock()
-			m.running = &engineRun{cancel: func() {}, done: done, checkpointer: checkpointer}
+			m.running = &engineRun{cancel: func() { // the run is already done
+			}, done: done, checkpointer: checkpointer}
 			m.mu.Unlock()
 			c.stop(m)
 			if results := checkpointer.Checkpoint(exitFinal); len(results) != 1 || results[0].Outcome != checkpointNothing {

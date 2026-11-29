@@ -16,7 +16,8 @@ import (
 // Unlike a chat, the run keeps the CLI's own tools and MCP servers: nothing
 // here restricts them.
 func HeadlessMCP(definition clidefs.Definition, url, token string) (args, env []string, cleanup func(), ok bool, err error) {
-	cleanup = func() {}
+	cleanup = func() { // nothing to clean up yet
+	}
 	if url == "" || token == "" {
 		return nil, nil, cleanup, false, nil
 	}
@@ -52,7 +53,8 @@ func HeadlessMCP(definition clidefs.Definition, url, token string) (args, env []
 	mcpArgs, mcpEnv, err := definitionMCPWiring(definition, url, &cleanups)
 	if err != nil {
 		cleanup()
-		return nil, nil, func() {}, false, err
+		return nil, nil, func() { // cleanup already ran above
+		}, false, err
 	}
 	return mcpArgs, append(env, mcpEnv...), cleanup, true, nil
 }
