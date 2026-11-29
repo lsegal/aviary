@@ -15,7 +15,9 @@ describe("JobOutputRows wrap rules", () => {
 		{
 			kind: "plan",
 			time: T,
-			items: [{ text: "Run the whole suite in one job", status: "in_progress" }],
+			items: [
+				{ text: "Run the whole suite in one job", status: "in_progress" },
+			],
 		},
 		{
 			kind: "command",
