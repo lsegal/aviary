@@ -1,7 +1,11 @@
 // Package auth manages credential storage for Aviary.
 package auth
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
 // Store is the interface for credential storage backends.
 type Store interface {
@@ -28,4 +32,17 @@ func (e *ErrNotFound) Error() string {
 func IsNotFound(err error) bool {
 	_, ok := err.(*ErrNotFound)
 	return ok
+}
+
+// ValidateCredential reports whether name and value can be stored as a
+// credential. Both must contain non-whitespace characters; use Delete to
+// clear a credential instead of storing an empty value.
+func ValidateCredential(name, value string) error {
+	if strings.TrimSpace(name) == "" {
+		return errors.New("name is required")
+	}
+	if strings.TrimSpace(value) == "" {
+		return errors.New("value is required (use delete to remove a credential)")
+	}
+	return nil
 }
