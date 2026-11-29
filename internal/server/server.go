@@ -95,7 +95,10 @@ func New(cfg *config.Config, token string) *Server {
 	configureRestartGate(cfg)
 	// Create auth store first — needed for both MCP deps and LLM token refresh.
 	authPath := filepath.Join(store.SubDir(store.DirAuth), "credentials.json")
-	authStore, _ := auth.NewFileStore(authPath)
+	authStore, err := auth.NewFileStore(authPath)
+	if err != nil {
+		slog.Warn("server: failed to load auth store; credential storage disabled", "path", authPath, "err", err)
+	}
 
 	authResolver := makeAuthResolver()
 	factory := llm.NewFactory(authResolver).WithProviderOptionsResolver(func(provider string) (llm.ProviderOptions, bool) {

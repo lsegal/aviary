@@ -450,6 +450,21 @@ func TestAuthCredentialCommands(t *testing.T) {
 	require.ErrorContains(t, err, "getting credential: ")
 }
 
+// TestAuthSetOnNullCredentialsFile guards #1775: `aviary auth set` on a
+// credentials file holding null stores the credential instead of panicking.
+func TestAuthSetOnNullCredentialsFile(t *testing.T) {
+	path := useAuthDir(t)
+	require.NoError(t, os.WriteFile(path, []byte("null"), 0o600))
+
+	out, err := runAuthCmd(t, func() error { return authSetCmd.RunE(authSetCmd, []string{"x", "y"}) })
+	require.NoError(t, err)
+	assert.Equal(t, "Credential \"x\" stored.\n", out)
+
+	got, err := authStore().Get("x")
+	require.NoError(t, err)
+	assert.Equal(t, "y", got)
+}
+
 func TestAuthCredentialCommandsReportStoreErrors(t *testing.T) {
 	path := useAuthDir(t)
 	require.NoError(t, os.WriteFile(path, []byte("not json"), 0o600))

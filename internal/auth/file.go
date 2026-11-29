@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -34,9 +35,21 @@ func (s *FileStore) load() error {
 		}
 		return fmt.Errorf("reading auth file %s: %w", s.path, err)
 	}
+	// A null, empty or whitespace-only file (for example one truncated by a
+	// crash mid-write) is read as an empty store; never leave s.data nil.
+	var parsed map[string]string
+	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 {
+		if err := json.Unmarshal(trimmed, &parsed); err != nil {
+			return fmt.Errorf("credentials file %s is corrupt: %w", s.path, err)
+		}
+	}
+	if parsed == nil {
+		parsed = make(map[string]string)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return json.Unmarshal(data, &s.data)
+	s.data = parsed
+	return nil
 }
 
 func (s *FileStore) save() error {
