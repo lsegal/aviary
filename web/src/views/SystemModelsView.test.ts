@@ -99,9 +99,7 @@ describe("SystemModelsView", () => {
 		expect(first.text()).not.toContain("via CLI");
 
 		for (const entry of textOnly) {
-			expect(w.get(`[data-model="${entry.id}"]`).text()).toContain(
-				"text only",
-			);
+			expect(w.get(`[data-model="${entry.id}"]`).text()).toContain("text only");
 		}
 
 		const chips = w
@@ -169,9 +167,9 @@ describe("SystemModelsView", () => {
 		).map((e) => e.id);
 		expect(cards(w)).toEqual(expected);
 		expect(w.text()).toContain(`Showing ${expected.length} models`);
-		expect(
-			w.get(`[data-provider-filter="${provider}"]`).classes(),
-		).toContain("bg-sky-600");
+		expect(w.get(`[data-provider-filter="${provider}"]`).classes()).toContain(
+			"bg-sky-600",
+		);
 		expect(w.get('[data-provider-filter="all"]').classes()).not.toContain(
 			"bg-sky-600",
 		);
@@ -189,9 +187,9 @@ describe("SystemModelsView", () => {
 
 		await searchFor(w, `  ${catalogId.toUpperCase()}  `);
 		expect(cards(w)).toContain(catalogId);
-		expect(
-			cards(w).every((id) => id?.toLowerCase().includes(catalogId)),
-		).toBe(true);
+		expect(cards(w).every((id) => id?.toLowerCase().includes(catalogId))).toBe(
+			true,
+		);
 
 		// Provider: the CLI model's id lacks the provider name.
 		await searchFor(w, "zetacli");
