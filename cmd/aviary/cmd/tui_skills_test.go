@@ -148,11 +148,12 @@ func TestSkillMgrListNavigation(t *testing.T) {
 	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyShiftTab})
 	assert.Equal(t, 0, m.cursor)
 
-	// Down at the bottom stays put.
-	for range last + 2 {
+	// Down moves past the skills onto the coding skill toggles, and stays
+	// put at the last toggle.
+	for range last + len(codingSkillToggles) + 2 {
 		m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyTab})
 	}
-	assert.Equal(t, last, m.cursor)
+	assert.Equal(t, last+len(codingSkillToggles), m.cursor)
 	assert.Equal(t, skillModeList, m.mode)
 }
 
@@ -167,10 +168,12 @@ func TestSkillMgrListQuitKeys(t *testing.T) {
 func TestSkillMgrListEnterOpensEdit(t *testing.T) {
 	m, _ := newSkillMgrTestModel(t, nil)
 
-	// With no skills loaded, Enter does nothing.
+	// With no skills loaded, the first row is a coding skill toggle, so
+	// Enter toggles it instead of opening the editor.
 	got, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
 	assert.Nil(t, cmd)
 	assert.Equal(t, skillModeList, got.mode)
+	assert.False(t, config.EffectiveCodingSkillsAutoUpdate(got.cfg))
 
 	m.refreshInstalled()
 	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeySpace}} {
@@ -310,7 +313,7 @@ func TestSkillMgrRefreshInstalledClampsCursor(t *testing.T) {
 	m.cursor = 1000
 	m.refreshInstalled()
 	require.NotEmpty(t, m.installed)
-	assert.Equal(t, len(m.installed)-1, m.cursor)
+	assert.Equal(t, len(m.installed)+len(codingSkillToggles)-1, m.cursor)
 	assert.Empty(t, m.err)
 }
 
@@ -435,4 +438,57 @@ func TestRunSkillMgrProgramError(t *testing.T) {
 	m, cfgPath := newSkillMgrTestModel(t, nil)
 	useHeadlessSkillMgr(t, &errReader{})
 	assert.Error(t, runSkillMgr(m.cfg, cfgPath))
+}
+
+func TestSkillMgrCodingSkillTogglesPersist(t *testing.T) {
+	m, cfgPath := newSkillMgrTestModel(t, map[string]string{"alpha": "Body\n"})
+	m.refreshInstalled()
+	autoRow := len(m.installed)
+	installRow := autoRow + 1
+
+	// Both default to on and are listed under Coding skills.
+	view := m.View()
+	assert.Contains(t, view, "Coding skills")
+	assert.Contains(t, view, "Keep them current")
+	assert.Contains(t, view, "Install for new CLIs")
+
+	// Enter on the first toggle turns auto-update off and saves it.
+	m.cursor = autoRow
+	m, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.Nil(t, cmd)
+	assert.Equal(t, skillModeList, m.mode)
+	assert.Equal(t, "Saved Keep them current: off.", m.message)
+	assert.Empty(t, m.err)
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.CodingSkills)
+	assert.False(t, config.EffectiveCodingSkillsAutoUpdate(loaded))
+	assert.True(t, config.EffectiveCodingSkillsInstallNewCLIs(loaded))
+
+	// Space on the second toggle turns installing for new CLIs off.
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	require.Equal(t, installRow, m.cursor)
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeySpace})
+	loaded, err = config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.False(t, config.EffectiveCodingSkillsInstallNewCLIs(loaded))
+
+	// Toggling again turns auto-update back on.
+	m.cursor = autoRow
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.Equal(t, "Saved Keep them current: on.", m.message)
+	loaded, err = config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.True(t, config.EffectiveCodingSkillsAutoUpdate(loaded))
+	assert.False(t, config.EffectiveCodingSkillsInstallNewCLIs(loaded))
+}
+
+func TestSkillMgrCodingSkillToggleSaveError(t *testing.T) {
+	m, _ := newSkillMgrTestModel(t, nil)
+	m.cfgPath = filepath.Join(t.TempDir(), "missing", "\x00", "aviary.yaml")
+	m.message = "stale"
+	m.cursor = len(m.installed)
+	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	assert.NotEmpty(t, m.err)
+	assert.Empty(t, m.message)
 }
