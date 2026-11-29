@@ -1,10 +1,13 @@
-// Fixtures and helpers shared by project-schedules-*.component.test.ts,
-// ported from web/e2e/project-schedules.spec.ts (#1636). They follow the
-// payloads of task_list, task_upcoming and task_preview (internal/mcp) and of
-// project_* for a scheduled run's job.
-import { expect } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
+import { expectHidden } from "../component-test/assertions";
 import { mockMCP } from "../component-test/server";
+
+export {
+	expectCount,
+	expectHidden,
+	expectTexts,
+	textsOf,
+} from "../component-test/assertions";
 
 export const minutesFromNow = (m: number) =>
 	new Date(Date.now() + m * 60_000).toISOString();
@@ -519,30 +522,7 @@ export const releaseEntry = (fields: Record<string, unknown> = {}) => ({
 	...fields,
 });
 
-// Playwright-style assertions for component tests.
-
-/** Polls the number of elements loc matches, as toHaveCount. */
-export async function expectCount(loc: Locator, n: number) {
-	await expect.poll(() => loc.elements().length).toBe(n);
-}
-
-const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
-
-/** Each element's whitespace-normalized text. */
-export const textsOf = (loc: Locator) =>
-	loc.elements().map((el) => normalize(el.textContent ?? ""));
-
-/** Polls every match's text, as toHaveText with an array: strings match the
- * whole text, regular expressions test it. */
-export async function expectTexts(loc: Locator, expected: (string | RegExp)[]) {
-	await expect
-		.poll(() => textsOf(loc))
-		.toEqual(
-			expected.map((e) =>
-				typeof e === "string" ? normalize(e) : expect.stringMatching(e),
-			),
-		);
-}
+// Playwright-style helpers for component tests.
 
 /** Focuses the element and presses key, as Playwright's locator.press. */
 export async function press(loc: Locator, key: string) {
@@ -552,16 +532,6 @@ export async function press(loc: Locator, key: string) {
 
 /** Whether an element shows, as Playwright's :visible. */
 export const shown = (el: Element) => el.getClientRects().length > 0;
-
-/** Polls until loc is absent or not shown, as Playwright's toBeHidden. */
-export async function expectHidden(loc: Locator) {
-	await expect
-		.poll(() => {
-			const el = loc.query();
-			return !el || !shown(el) || getComputedStyle(el).visibility === "hidden";
-		})
-		.toBe(true);
-}
 
 /**
  * Closes the task dialog a test leaves open. The shared task dialog's state

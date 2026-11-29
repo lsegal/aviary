@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { renderApp } from "../component-test/app";
+import { expectHidden } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { openBoardInfo, openInstanceTag } from "./helpers/boardHeader";
 import { boundingBoxOf } from "./helpers/box";
@@ -16,21 +17,6 @@ import {
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ProjectsView.vue"));
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(locator: Locator) {
-	await expect.poll(() => isVisible(locator)).toBe(false);
-}
 
 test("board shows status, ordered job cards and live output", async () => {
 	const calls = setup();

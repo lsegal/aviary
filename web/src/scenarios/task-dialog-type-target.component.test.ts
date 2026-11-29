@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
 import { type Locator, page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
+import { expectHidden } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
@@ -14,13 +15,6 @@ declarePages(() => import("../views/SettingsView.vue"));
 beforeEach(() => {
 	useAgentItemDialogs().close();
 });
-
-/** As Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(loc: Locator) {
-	await expect
-		.poll(() => loc.elements().every((el) => !el.checkVisibility()))
-		.toBe(true);
-}
 
 type Task = Record<string, unknown> & { name: string };
 

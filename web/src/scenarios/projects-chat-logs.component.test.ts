@@ -1,6 +1,6 @@
 // Ported from web/e2e/projects.spec.ts (#1636): the prompt chat and logs panels, and job details beside them.
 import { beforeEach, describe, expect, test } from "vitest";
-import { commands, type Locator, page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 import {
 	currentURL,
 	goBack,
@@ -9,6 +9,7 @@ import {
 	reload,
 	renderApp,
 } from "../component-test/app";
+import { expectHidden } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { headerSettled } from "./helpers/boardHeader";
 import { boundingBoxOf } from "./helpers/box";
@@ -25,21 +26,6 @@ declarePages(
 	() => import("../components/projects/ProjectJobDetail.vue"),
 	() => import("../views/ProjectsView.vue"),
 );
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(locator: Locator) {
-	await expect.poll(() => isVisible(locator)).toBe(false);
-}
 
 test("prompt chat opens beside the board and remembers it is open", async () => {
 	const calls: Calls = {};

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, reload, renderApp } from "../component-test/app";
+import { expectHidden, expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import {
 	mockMCP,
@@ -40,39 +41,6 @@ function chatRows() {
 
 function count(loc: Locator): number {
 	return loc.elements().length;
-}
-
-/** Each matched element's text, whitespace collapsed. */
-function texts(loc: Locator): string[] {
-	return loc
-		.elements()
-		.map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
-}
-
-/** As Playwright's toHaveText with an array: as many elements as
- * `expected`, each equal to its string or matching its RegExp. */
-async function expectTexts(loc: Locator, expected: (string | RegExp)[]) {
-	await expect
-		.poll(() => {
-			const actual = texts(loc);
-			return (
-				actual.length === expected.length &&
-				expected.every((e, i) =>
-					typeof e === "string" ? actual[i] === e : e.test(actual[i]),
-				)
-			);
-		})
-		.toBe(true);
-}
-
-/** As Playwright's toBeHidden: absent, or present without a box. */
-async function expectHidden(loc: Locator) {
-	await expect
-		.poll(() => {
-			const el = loc.query();
-			return !el || el.getClientRects().length === 0;
-		})
-		.toBe(true);
 }
 
 /** Focuses `loc` and presses `key`, as Playwright's locator.press. */
