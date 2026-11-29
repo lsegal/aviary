@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { isReleaseVersion, releaseNotesURL, shortVersion } from "./version";
 
 it("abbreviates a dev build's commit SHA only", () => {
@@ -26,4 +26,13 @@ it("links release versions to their release notes only (#1405)", () => {
 	expect(releaseNotesURL("dev")).toBe("");
 	expect(releaseNotesURL("")).toBe("");
 	expect(releaseNotesURL("1b5ed321be628789bf30cc775f687291e591bead")).toBe("");
+});
+
+it("flags a server version other than the one the page loaded against", async () => {
+	vi.resetModules();
+	const { noteServerVersion } = await import("./version");
+	expect(noteServerVersion("")).toBe(false);
+	expect(noteServerVersion("v1.0.0")).toBe(false);
+	expect(noteServerVersion("v1.0.0")).toBe(false);
+	expect(noteServerVersion("v1.1.0")).toBe(true);
 });

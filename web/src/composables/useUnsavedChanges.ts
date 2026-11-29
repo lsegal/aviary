@@ -62,7 +62,8 @@ export function answerLeavePrompt(leave: boolean) {
 	resolve?.(leave);
 }
 
-function askToLeave(): Promise<boolean> {
+/** Asks the Leave / Stay prompt; resolves true when the user leaves. */
+export function askToLeave(): Promise<boolean> {
 	// A newer navigation replaces one still waiting; the old one stays put.
 	answerLeavePrompt(false);
 	return new Promise((resolve) => {

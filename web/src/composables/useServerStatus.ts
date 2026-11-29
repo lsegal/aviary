@@ -1,5 +1,6 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import type { AppNotification } from "../lib/notifications";
+import { noteServerVersion } from "../lib/version";
 import { useAuthStore } from "../stores/auth";
 import { useSettingsStore } from "../stores/settings";
 import { applyProjectEvent, type ProjectEvent } from "./projectListStore";
@@ -101,6 +102,9 @@ export function useServerStatus() {
 	const releaseUrl = ref("");
 	const restart = ref<RestartStatus | null>(null);
 	const upgradeDialogOpen = ref(false);
+	// True once the server reports a different version than this page loaded
+	// against: the page runs an old build until it reloads (#1821).
+	const newBuild = ref(false);
 
 	let ws: WebSocket | null = null;
 	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -167,6 +171,7 @@ export function useServerStatus() {
 				const previousVersion = version.value;
 				if (data.version) version.value = data.version;
 				if (data.goos) goos.value = data.goos;
+				if (noteServerVersion(version.value)) newBuild.value = true;
 				if (data.restart) {
 					restart.value = data.restart;
 				} else if (restart.value && restart.value.phase !== "idle") {
@@ -349,6 +354,7 @@ export function useServerStatus() {
 		releaseUrl,
 		restart,
 		upgradeDialogOpen,
+		newBuild,
 		refreshVersionStatus,
 		reconnect,
 		openUpgradeDialog,

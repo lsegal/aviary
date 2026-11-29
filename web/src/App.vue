@@ -10,12 +10,16 @@
       <p class="text-sm text-gray-500 dark:text-gray-400">Server unavailable, reconnecting…</p>
     </div>
   </div>
-  <router-view />
+  <!-- Pull-to-refresh remounts the page, which fetches its data again (#1821). -->
+  <router-view v-slot="{ Component }">
+    <component :is="Component" :key="pageKey" />
+  </router-view>
   <UnsavedChangesDialog />
 </template>
 
 <script setup lang="ts">
 import UnsavedChangesDialog from "./components/UnsavedChangesDialog.vue";
+import { pageKey } from "./lib/pageRefresh";
 import { useAuthStore } from "./stores/auth";
 
 const auth = useAuthStore();

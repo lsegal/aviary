@@ -12,3 +12,17 @@ export function registerServiceWorker(): void {
 			.catch((err) => console.warn("service worker registration failed", err));
 	});
 }
+
+/**
+ * Whether a newer service worker is installed and waiting to take over, so a
+ * reload picks up a new build (#1821).
+ */
+export async function serviceWorkerWaiting(): Promise<boolean> {
+	if (!("serviceWorker" in navigator)) return false;
+	try {
+		const registration = await navigator.serviceWorker.getRegistration();
+		return !!registration?.waiting;
+	} catch {
+		return false;
+	}
+}

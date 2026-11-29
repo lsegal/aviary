@@ -360,7 +360,7 @@
 
     <!-- Only the header's breadcrumb bar stays pinned: its title row slides
          away as the page scrolls (#1437). -->
-    <main ref="mainEl" data-testid="page-main" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <main ref="mainEl" data-testid="page-main" class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <SettingsPageHeader v-if="headerCrumbs.length" :crumbs="headerCrumbs" :back="back" :title-link="titleLink"
         :switcher="leafSwitcher" :identity="pageIdentity(route.path)" :collapsed="headerOffset"
         :compact="compactHeader" :title-hidden="headerTitleHidden" :icon-wide="headerIconWide">
@@ -370,7 +370,18 @@
         <template v-if="$slots.header" #default><slot name="header" /></template>
       </SettingsPageHeader>
       <!-- The page fills what the header leaves. -->
-      <div data-testid="page-body" class="flex min-h-0 flex-1 flex-col">
+      <div data-testid="page-body" class="relative flex min-h-0 flex-1 flex-col">
+        <!-- Pull-to-refresh's indicator follows the finger down from the
+             page's top (#1821). -->
+        <div v-if="pullPhase === 'pulling' || pullPhase === 'refreshing'" data-testid="pull-refresh-indicator"
+          :data-state="pullPhase === 'refreshing' ? 'refreshing' : pullDistance >= PULL_THRESHOLD ? 'armed' : 'pulling'"
+          role="status" :aria-label="pullPhase === 'refreshing' ? 'Refreshing' : 'Pull to refresh'"
+          class="pointer-events-none absolute left-1/2 top-0 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-md dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+          :style="{ transform: `translate(-50%, ${pullDistance - 36}px)`, opacity: Math.min(1, pullDistance / PULL_THRESHOLD) }">
+          <ArrowPathIcon aria-hidden="true" class="h-5 w-5"
+            :class="pullPhase === 'refreshing' ? 'motion-safe:animate-spin' : pullDistance >= PULL_THRESHOLD ? 'text-blue-600 dark:text-blue-400' : ''"
+            :style="pullPhase === 'refreshing' ? undefined : { transform: `rotate(${(pullDistance / PULL_THRESHOLD) * 270}deg)` }" />
+        </div>
         <slot />
       </div>
     </main>
@@ -397,6 +408,7 @@ const systemGroupState = createRouteExpandedGroupState();
 <script setup lang="ts">
 import NoSymbolIcon from "@heroicons/vue/20/solid/NoSymbolIcon";
 import PauseIcon from "@heroicons/vue/20/solid/PauseIcon";
+import ArrowPathIcon from "@heroicons/vue/24/outline/ArrowPathIcon";
 import ArrowUpCircleIcon from "@heroicons/vue/24/outline/ArrowUpCircleIcon";
 import ChevronDoubleLeftIcon from "@heroicons/vue/24/outline/ChevronDoubleLeftIcon";
 import ChevronDoubleRightIcon from "@heroicons/vue/24/outline/ChevronDoubleRightIcon";
@@ -417,6 +429,11 @@ import {
 import { type RouteLocationRaw, useRoute, useRouter } from "vue-router";
 import { useProjectList } from "../composables/useProjects";
 import { useScrollAwayHeader } from "../composables/useScrollAwayHeader";
+import { usePullToRefresh } from "../composables/usePullToRefresh";
+import { askToLeave, hasUnsavedChanges } from "../composables/useUnsavedChanges";
+import { remountPage } from "../lib/pageRefresh";
+import { PULL_THRESHOLD } from "../lib/pullToRefresh";
+import { serviceWorkerWaiting } from "../lib/serviceWorker";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { useChannelDialogs } from "../composables/useChannelDialogs";
 import { channelName, channelPath } from "../lib/channels";
@@ -558,6 +575,7 @@ const {
 	releaseUrl,
 	restart,
 	upgradeDialogOpen,
+	newBuild,
 	reconnect,
 	openUpgradeDialog,
 	triggerUpgrade,
@@ -1160,6 +1178,24 @@ const { offset: headerOffset, reset: showHeader } = useScrollAwayHeader(
 	computed(() => headerCrumbs.value.length > 0 && !props.compactHeader),
 );
 watch(() => route.path, showHeader);
+// Pull-to-refresh, for the installed app, which has no reload button
+// (#1821). It pulls only with the title row fully shown. A new build reloads
+// the page; otherwise the config is fetched again and the page remounts,
+// which fetches its own data and opens a new live connection.
+async function pullRefresh() {
+	if (newBuild.value || (await serviceWorkerWaiting())) {
+		location.reload();
+		return;
+	}
+	if (hasUnsavedChanges.value && !(await askToLeave())) return;
+	if (auth.isLoggedIn) await settingsStore.fetchConfig();
+	remountPage();
+}
+const { phase: pullPhase, distance: pullDistance } = usePullToRefresh(
+	mainEl,
+	() => headerOffset.value === 0,
+	pullRefresh,
+);
 // The leaf's switcher between its sibling projects, tasks, channels or
 // files (#1063).
 const leafSwitcher = useCrumbSwitcher(
