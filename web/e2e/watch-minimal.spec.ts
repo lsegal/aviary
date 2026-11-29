@@ -271,6 +271,7 @@ test("a watch session keeps Settings → Display and Notifications, behind its o
 	await expect(menu.getByRole("menuitem")).toHaveText([
 		"Display",
 		"Notifications",
+		"Reload app",
 	]);
 	await menu.getByTestId("gear-menu-display").click();
 	await expect(page).toHaveURL("/system/display");

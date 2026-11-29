@@ -117,7 +117,7 @@ test("the gear opens a Settings, Restart and Logout menu rather than navigating"
 		.poll(() =>
 			items.elements().map((el) => el.textContent?.replace(/\s+/g, " ").trim()),
 		)
-		.toEqual(["Settings", "Edit sidebar", "Restart", "Logout"]);
+		.toEqual(["Settings", "Edit sidebar", "Reload app", "Restart", "Logout"]);
 	await commands.keyPress("Escape");
 
 	await openGearMenuItem("Settings");

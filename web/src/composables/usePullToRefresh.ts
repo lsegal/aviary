@@ -52,8 +52,12 @@ export function usePullToRefresh(
 		sync();
 	}
 
-	async function onTouchEnd(e: TouchEvent) {
-		const go = gesture.end(e.type === "touchcancel");
+	function onTouchEnd(e: Event) {
+		void release(e.type === "touchcancel");
+	}
+
+	async function release(cancelled: boolean) {
+		const go = gesture.end(cancelled);
 		sync();
 		if (!go) return;
 		try {
@@ -67,8 +71,8 @@ export function usePullToRefresh(
 	const listeners: [string, EventListener, AddEventListenerOptions][] = [
 		["touchstart", onTouchStart as EventListener, { passive: true }],
 		["touchmove", onTouchMove as EventListener, { passive: false }],
-		["touchend", onTouchEnd as EventListener, { passive: true }],
-		["touchcancel", onTouchEnd as EventListener, { passive: true }],
+		["touchend", onTouchEnd, { passive: true }],
+		["touchcancel", onTouchEnd, { passive: true }],
 	];
 
 	onMounted(() => {
