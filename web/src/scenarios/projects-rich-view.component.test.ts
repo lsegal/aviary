@@ -1,7 +1,8 @@
 // Ported from web/e2e/projects.spec.ts (#1636): job cards' rich transcript view.
 import { beforeEach, expect, test } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { reload, renderApp } from "../component-test/app";
+import { expectHidden } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { useJobOutputMode } from "../composables/useJobOutput";
 import { at, jobGetWithEvents, STATUS, setup } from "./projects-fixtures";
@@ -17,21 +18,6 @@ declarePages(
 beforeEach(() => {
 	useJobOutputMode().value = "rich";
 });
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
-
-/** Playwright's toBeHidden: absent, or present but not visible. */
-async function expectHidden(locator: Locator) {
-	await expect.poll(() => isVisible(locator)).toBe(false);
-}
 
 test("job cards show the transcript in a rich view by default, falling back to raw (#769)", async () => {
 	const calls = setup();

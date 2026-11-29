@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, goto, renderApp } from "../component-test/app";
+import { expectTexts } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
@@ -171,18 +172,6 @@ function fileRows() {
 }
 
 const count = (loc: Locator) => () => loc.elements().length;
-
-/** Each matched element's text, whitespace collapsed, equals texts, as
- * Playwright's toHaveText with an array. */
-async function expectTexts(loc: Locator, texts: string[]) {
-	await expect
-		.poll(() =>
-			loc
-				.elements()
-				.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()),
-		)
-		.toEqual(texts);
-}
 
 /** Checks a checkbox, as Playwright's check. */
 async function check(loc: Locator) {

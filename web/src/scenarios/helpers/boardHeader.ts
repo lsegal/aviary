@@ -1,16 +1,7 @@
 // Component-test helper, ported from the Playwright helper of the same name (#1636).
 import { expect } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
-
-/** Playwright's isVisible: attached, with a box, and not hidden. */
-function isVisible(locator: Locator): boolean {
-	const el = locator.query();
-	if (!el) return false;
-	return (
-		el.getClientRects().length > 0 &&
-		getComputedStyle(el).visibility !== "hidden"
-	);
-}
+import { isVisible } from "../../component-test/assertions";
 
 /**
  * A touch tap, as Playwright's locator.tap with hasTouch: touch pointer

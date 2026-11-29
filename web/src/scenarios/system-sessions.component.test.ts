@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
-import { type Locator, page } from "vitest/browser";
+import { page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
+import { expectCount } from "../component-test/assertions";
 import { declarePages } from "../component-test/routes";
 import {
 	mockMCP,
@@ -151,11 +152,6 @@ function row(name: string) {
 	return rows().filter({
 		has: page.getByRole("cell", { name, exact: true }),
 	});
-}
-
-/** Waits until locator matches n elements, as Playwright's toHaveCount. */
-async function expectCount(locator: Locator, n: number) {
-	await expect.poll(() => locator.elements().length).toBe(n);
 }
 
 /** Waits until the rows' first cells read `expected`, in order, as
