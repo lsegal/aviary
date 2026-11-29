@@ -537,3 +537,38 @@ func TestAuthLoginCommandDispatchesByProvider(t *testing.T) {
 		require.EqualError(t, err, `unknown provider "nope"; supported providers: anthropic, openai, gemini, github-copilot`)
 	})
 }
+
+func TestAuthSetRejectsEmptyNameOrValue(t *testing.T) {
+	path := useAuthDir(t)
+
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"empty name", []string{"", "val"}, "name is required"},
+		{"blank name", []string{"   ", "val"}, "name is required"},
+		{"empty value", []string{"k", ""}, "value is required"},
+		{"blank value", []string{"k", "  "}, "value is required"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := runAuthCmd(t, func() error { return authSetCmd.RunE(authSetCmd, tt.args) })
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Empty(t, out)
+		})
+	}
+	_, err := os.Stat(path)
+	assert.True(t, os.IsNotExist(err), "rejected credentials must not be written")
+}
+
+func TestAuthGetReportsEmptyStoredValue(t *testing.T) {
+	path := useAuthDir(t)
+	st, err := authpkg.NewFileStore(path)
+	require.NoError(t, err)
+	require.NoError(t, st.Set("k", ""))
+
+	out, err := runAuthCmd(t, func() error { return authGetCmd.RunE(authGetCmd, []string{"k"}) })
+	require.NoError(t, err)
+	assert.Equal(t, "Credential \"k\" is stored but empty.\n", out)
+}

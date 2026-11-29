@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/lsegal/aviary/internal/auth"
 	"github.com/lsegal/aviary/internal/store"
@@ -29,10 +31,33 @@ func GenerateToken() (string, error) {
 		return "", fmt.Errorf("generating token: %w", err)
 	}
 	tok := tokenPrefix + hex.EncodeToString(b)
-	if err := os.WriteFile(tokenPath(), []byte(tok+"\n"), 0o600); err != nil {
+	if err := writeTokenFile(tokenPath(), tok); err != nil {
 		return "", fmt.Errorf("saving token: %w", err)
 	}
 	return tok, nil
+}
+
+// writeTokenFile replaces the token file atomically, so a running server
+// reloading it never reads a partly written token.
+func writeTokenFile(path, tok string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), tokenFile+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath) //nolint:errcheck
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close() //nolint:errcheck
+		return err
+	}
+	if _, err := tmp.WriteString(tok + "\n"); err != nil {
+		tmp.Close() //nolint:errcheck
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
 }
 
 // LoadOrGenerateToken loads the stored token or generates a new one.
@@ -56,13 +81,65 @@ func LoadOrGenerateToken() (string, bool, error) {
 	return tok, true, nil
 }
 
-// LoadToken returns the stored token, or an error if none is saved.
+// LoadToken returns the stored token, or an error if none is saved, the
+// file is empty, or it cannot be read.
 func LoadToken() (string, error) {
-	data, err := os.ReadFile(tokenPath())
+	path := tokenPath()
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("no token found: run 'aviary serve' first")
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("no token found: run 'aviary serve' first")
+		}
+		return "", fmt.Errorf("reading token: %w", err)
 	}
-	return strings.TrimSpace(string(data)), nil
+	tok := strings.TrimSpace(string(data))
+	if tok == "" {
+		return "", fmt.Errorf("token file %s is empty: run 'aviary token --new' to generate one", path)
+	}
+	return tok, nil
+}
+
+// liveToken is the token a running server accepts. It follows the token
+// file, so `aviary token --new` rotates the token without a restart and the
+// old token stops working.
+type liveToken struct {
+	path string
+
+	mu      sync.Mutex
+	tok     string
+	modTime time.Time
+	size    int64
+}
+
+// newLiveToken starts from initial, the token the server was started with,
+// and takes the token file's current state as already loaded, so only later
+// changes to the file replace it.
+func newLiveToken(path, initial string) *liveToken {
+	l := &liveToken{path: path, tok: initial}
+	if info, err := os.Stat(path); err == nil {
+		l.modTime, l.size = info.ModTime(), info.Size()
+	}
+	return l
+}
+
+// Get returns the current token, rereading the token file when it changed.
+// A missing, unreadable, or empty file keeps the last token.
+func (l *liveToken) Get() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	info, err := os.Stat(l.path)
+	if err != nil || (info.ModTime().Equal(l.modTime) && info.Size() == l.size) {
+		return l.tok
+	}
+	data, err := os.ReadFile(l.path)
+	if err != nil {
+		return l.tok
+	}
+	l.modTime, l.size = info.ModTime(), info.Size()
+	if tok := strings.TrimSpace(string(data)); tok != "" {
+		l.tok = tok
+	}
+	return l.tok
 }
 
 // BearerMiddleware enforces token authentication.
@@ -73,12 +150,18 @@ func LoadToken() (string, error) {
 //   - ?token=<token> query param (for APIs like EventSource that cannot set
 //     custom headers)
 //
-// When authDisabled reports true (server.disable_token_auth), every request
-// is let through without a token.
-func BearerMiddleware(token string, authDisabled func() bool, next http.Handler) http.Handler {
+// currentToken returns the valid token on each request, so a rotated
+// token takes effect at once. When authDisabled reports true
+// (server.disable_token_auth), every request is let through without a token.
+func BearerMiddleware(currentToken func() string, authDisabled func() bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tokenAuthDisabled(authDisabled) {
 			next.ServeHTTP(w, r)
+			return
+		}
+		token := currentToken()
+		if token == "" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
 
@@ -117,7 +200,7 @@ func tokenAuthDisabled(authDisabled func() bool) bool {
 // LoginHandler handles POST /api/login — validates token, sets session cookie.
 // When token authentication is disabled, any login succeeds without setting
 // a session cookie.
-func LoginHandler(token string, authDisabled func() bool) http.HandlerFunc {
+func LoginHandler(currentToken func() string, authDisabled func() bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -144,7 +227,8 @@ func LoginHandler(token string, authDisabled func() bool) http.HandlerFunc {
 		if submitted == "" {
 			submitted = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		}
-		if submitted != token {
+		token := currentToken()
+		if token == "" || submitted != token {
 			http.Error(w, "Invalid token", http.StatusUnauthorized)
 			return
 		}

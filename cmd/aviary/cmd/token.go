@@ -16,7 +16,10 @@ var tokenCmd = &cobra.Command{
 	Long: `Show the current Aviary authentication token, or generate a new one.
 
 The token is used to authenticate with the Aviary web UI and API.
-Run with --new to replace the existing token with a freshly generated one.`,
+Run with --new to replace the existing token with a freshly generated one.
+A running server switches to the new token at once without a restart: the
+old token stops working, and web UI sessions must sign in again.`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		out := cmd.OutOrStdout()
 		if tokenNewFlag {
@@ -26,6 +29,7 @@ Run with --new to replace the existing token with a freshly generated one.`,
 			}
 			_, _ = fmt.Fprintln(out, "New token generated:")
 			_, _ = fmt.Fprintln(out, tok)
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "A running server now accepts only this token; sign in to the web UI again.")
 			return nil
 		}
 

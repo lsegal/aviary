@@ -668,3 +668,25 @@ func TestFileStore_CorruptedJSONNamesPath(t *testing.T) {
 	_, err := NewFileStore(path)
 	assert.ErrorContains(t, err, "credentials file "+path+" is corrupt")
 }
+
+func TestValidateCredential(t *testing.T) {
+	tests := []struct {
+		name, key, value, wantErr string
+	}{
+		{"valid", "openai:default", "sk-1", ""},
+		{"empty name", "", "v", "name is required"},
+		{"blank name", "  \t", "v", "name is required"},
+		{"empty value", "k", "", "value is required"},
+		{"blank value", "k", "   ", "value is required"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateCredential(tt.key, tt.value)
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}

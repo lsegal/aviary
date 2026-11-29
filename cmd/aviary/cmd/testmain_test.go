@@ -9,6 +9,13 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// The CLI end-to-end tests re-run this binary as the aviary CLI and
+	// server; see runCLIProcess.
+	if os.Getenv(cliProcessEnv) == "1" {
+		Execute()
+		os.Exit(0)
+	}
+
 	base, err := os.MkdirTemp("", "aviary-cmd-test-*")
 	if err != nil {
 		panic(err)

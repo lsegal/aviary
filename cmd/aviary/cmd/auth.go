@@ -153,6 +153,9 @@ var authSetCmd = &cobra.Command{
 	Short: "Store a credential (API key or token) by name",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(_ *cobra.Command, args []string) error {
+		if err := authpkg.ValidateCredential(args[0], args[1]); err != nil {
+			return err
+		}
 		st := authStore()
 		if err := st.Set(args[0], args[1]); err != nil {
 			return fmt.Errorf("storing credential: %w", err)
@@ -171,6 +174,10 @@ var authGetCmd = &cobra.Command{
 		val, err := st.Get(args[0])
 		if err != nil {
 			return fmt.Errorf("getting credential: %w", err)
+		}
+		if val == "" {
+			fmt.Printf("Credential %q is stored but empty.\n", args[0])
+			return nil
 		}
 		masked := strings.Repeat("*", min(len(val), 8))
 		fmt.Printf("Credential %q: %s\n", args[0], masked)
