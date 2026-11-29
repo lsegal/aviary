@@ -240,7 +240,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	assert.Contains(t, view, "a/one, b/two")
 	assert.Contains(t, view, "1200")
 
-	m.editCursor = 16
+	m.editCursor = 17
 	m, cmd := pressAgent(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, agentModeList, m.mode)
@@ -278,7 +278,7 @@ func TestAgentMgrEditExistingAgentSaves(t *testing.T) {
 	assert.Equal(t, "p/b", m.textInput.Value())
 	m = typeAgentText(t, m, "p/new")
 
-	m.editCursor = 16
+	m.editCursor = 17
 	m, cmd := pressAgent(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "", m.err)
@@ -317,7 +317,7 @@ func TestAgentMgrSaveValidation(t *testing.T) {
 			m.isNew = tc.isNew
 			m.editIdx = tc.editIdx
 			m.draft = tc.draft
-			m.editCursor = 16
+			m.editCursor = 17
 			m, cmd := pressAgent(t, m, "enter")
 			assert.Nil(t, cmd)
 			assert.Equal(t, agentModeEditMenu, m.mode)
@@ -386,7 +386,7 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 		m.mode = agentModeEditMenu
 		m.isNew = true
 		m.draft = config.AgentConfig{Name: "n", Model: "p/n"}
-		m.editCursor = 16
+		m.editCursor = 17
 		_, cmd := pressAgent(t, m, "enter")
 		require.NotNil(t, cmd)
 		_, ok := cmd().(errMsg)
@@ -404,11 +404,11 @@ func TestAgentMgrEditMenuNavigation(t *testing.T) {
 	for range 30 {
 		m, _ = pressAgent(t, m, "tab")
 	}
-	assert.Equal(t, 17, m.editCursor, "cursor clamps at the Back item")
+	assert.Equal(t, 18, m.editCursor, "cursor clamps at the Back item")
 	m, _ = pressAgent(t, m, "k", "shift+tab")
-	assert.Equal(t, 15, m.editCursor)
+	assert.Equal(t, 16, m.editCursor)
 	m, _ = pressAgent(t, m, "j", "down")
-	assert.Equal(t, 17, m.editCursor)
+	assert.Equal(t, 18, m.editCursor)
 
 	// Back discards the draft and returns to the list.
 	m.draft.Name = "discard-me"
