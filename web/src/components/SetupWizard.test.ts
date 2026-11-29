@@ -583,24 +583,6 @@ describe("Anthropic sign-in", () => {
 		expect(selectorValue(w)).toBe("anthropic/claude-sonnet-5-5");
 	});
 
-	it("reports start and completion errors", async () => {
-		authFn("startAnthropic").mockRejectedValueOnce(new Error("popup blocked"));
-		const w = await mountWizard();
-		await choose(w, "Anthropic");
-		await button(w, "Sign in with Anthropic").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("popup blocked");
-
-		authRef<string>("anthropicUrl").value = "https://claude.ai/oauth";
-		authRef<string>("anthropicCode").value = "bad";
-		authFn("completeAnthropic").mockRejectedValueOnce("invalid code");
-		await flushPromises();
-		await button(w, "Complete sign-in").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("invalid code");
-		expect(w.text()).toContain("Connect Anthropic");
-	});
-
 	it("shows progress labels while busy", async () => {
 		let release!: () => void;
 		authFn("startAnthropic").mockImplementation(
@@ -619,118 +601,7 @@ describe("Anthropic sign-in", () => {
 	});
 });
 
-describe("OpenAI sign-in", () => {
-	it("shows the callback countdown and completes", async () => {
-		authFn("startOpenAI").mockImplementation(async () => {
-			authRef<string>("openAIUrl").value = "https://auth.openai.com/x";
-			authRef<string>("openAICallbackUrl").value = "http://localhost:1455/cb";
-			authRef<number>("openAIRemainingSeconds").value = 125;
-		});
-		const w = await mountWizard();
-		await choose(w, "OpenAI");
-		expect(w.text()).toContain("Connect OpenAI");
-		expect(w.text()).toContain("Supports Plus/Pro Subscription plans!");
-		await button(w, "Sign in with OpenAI").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("http://localhost:1455/cb");
-		expect(w.text()).toContain("Callback expires in 2:05.");
-
-		await button(w, "I've authorized - Continue").trigger("click");
-		await flushPromises();
-		expect(authFn("completeOpenAI")).toHaveBeenCalled();
-		expect(w.text()).toContain("Create your first agent");
-		expect(selectorValue(w)).toBe("openai-codex/gpt-6.2-astra");
-	});
-
-	it("disables completion once the callback times out", async () => {
-		authRef<string>("openAIUrl").value = "https://auth.openai.com/x";
-		const w = await mountWizard();
-		await choose(w, "OpenAI");
-		// Selecting a provider clears earlier OAuth state through the stub,
-		// which is a no-op here, so the URL stays.
-		authRef<boolean>("openAITimedOut").value = true;
-		await flushPromises();
-		expect(w.text()).toContain("This OpenAI callback timed out");
-		expect(button(w, "Timed out").attributes("disabled")).toBeDefined();
-		authRef<boolean>("openAITimedOut").value = false;
-		authRef<number | null>("openAIRemainingSeconds").value = null;
-		await flushPromises();
-		expect(w.text()).toContain("Callback expires in .");
-	});
-
-	it("reports start and completion errors", async () => {
-		authFn("startOpenAI").mockRejectedValueOnce(new Error("port 1455 busy"));
-		const w = await mountWizard();
-		await choose(w, "OpenAI");
-		await button(w, "Sign in with OpenAI").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("port 1455 busy");
-
-		authRef<string>("openAIUrl").value = "https://auth.openai.com/x";
-		authFn("completeOpenAI").mockRejectedValueOnce("not authorized yet");
-		await flushPromises();
-		await button(w, "I've authorized - Continue").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("not authorized yet");
-	});
-});
-
 describe("Google sign-in", () => {
-	it("shows the Gemini callback countdown and completes", async () => {
-		authFn("startGemini").mockImplementation(async () => {
-			authRef<string>("geminiUrl").value = "https://accounts.google.com/x";
-			authRef<string>("geminiCallbackUrl").value =
-				"http://localhost:45289/oauth2callback";
-			authRef<number>("geminiRemainingSeconds").value = 65;
-		});
-		const w = await mountWizard();
-		await choose(w, "Google (Gemini)");
-		expect(w.text()).toContain("Connect Google (Gemini)");
-		await button(w, "Sign in with Gemini").trigger("click");
-		await flushPromises();
-		expect(authFn("startGemini")).toHaveBeenCalled();
-		expect(w.get('a[href="https://accounts.google.com/x"]').text()).toBe(
-			"https://accounts.google.com/x",
-		);
-		expect(w.text()).toContain("http://localhost:45289/oauth2callback");
-		expect(w.text()).toContain("Callback expires in 1:05.");
-
-		await button(w, "I've authorized - Continue").trigger("click");
-		await flushPromises();
-		expect(authFn("completeGemini")).toHaveBeenCalled();
-		expect(w.text()).toContain("Create your first agent");
-		expect(selectorValue(w)).toBe("google-gemini/gemini-3.5-flash");
-	});
-
-	it("disables completion once the Gemini callback times out", async () => {
-		authRef<string>("geminiUrl").value = "https://accounts.google.com/x";
-		const w = await mountWizard();
-		await choose(w, "Google (Gemini)");
-		authRef<boolean>("geminiTimedOut").value = true;
-		await flushPromises();
-		expect(w.text()).toContain(
-			"This Gemini callback timed out. Start over to reopen port 45289.",
-		);
-		expect(button(w, "Timed out").attributes("disabled")).toBeDefined();
-	});
-
-	it("reports Gemini start and completion errors", async () => {
-		authFn("startGemini").mockRejectedValueOnce(new Error("port 45289 busy"));
-		const w = await mountWizard();
-		await choose(w, "Google (Gemini)");
-		await button(w, "Sign in with Gemini").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("port 45289 busy");
-
-		authRef<string>("geminiUrl").value = "https://accounts.google.com/x";
-		authFn("completeGemini").mockRejectedValueOnce("not authorized yet");
-		await flushPromises();
-		await button(w, "I've authorized - Continue").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("not authorized yet");
-		expect(w.text()).toContain("Connect Google (Gemini)");
-	});
-
 	it("switches between the sign-in and API key methods", async () => {
 		const w = await mountWizard();
 		await choose(w, "Google (Gemini)");
@@ -826,22 +697,196 @@ describe("GitHub Copilot sign-in", () => {
 		await flushPromises();
 		expect(writeText).not.toHaveBeenCalled();
 	});
+});
 
-	it("reports start and completion errors", async () => {
-		authFn("startCopilot").mockRejectedValueOnce(new Error("rate limited"));
-		const w = await mountWizard();
-		await choose(w, "GitHub Copilot");
-		await button(w, "Sign in with GitHub").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("rate limited");
+// Sign-in steps shared by the OAuth providers. Each row names the provider's
+// auth functions, refs, labels and messages so the same test covers all of
+// them.
+describe("OAuth sign-in", () => {
+	type ErrorRow = {
+		name: string;
+		choice: string;
+		startFn: string;
+		completeFn: string;
+		signInLabel: string;
+		completeLabel: string;
+		startError: string;
+		completeError: string;
+		/** Refs to set so the completion button shows, by auth ref name. */
+		completionRefs: Record<string, string>;
+		/** Text that shows the wizard stayed on the provider step. */
+		staysOn?: string;
+	};
 
-		authRef<string>("copilotUserCode").value = "ABCD-1234";
-		authFn("completeCopilot").mockRejectedValueOnce("expired_token");
-		await flushPromises();
-		await button(w, "I've authorized - Continue").trigger("click");
-		await flushPromises();
-		expect(w.text()).toContain("expired_token");
-	});
+	const errorRows: ErrorRow[] = [
+		{
+			name: "Anthropic",
+			choice: "Anthropic",
+			startFn: "startAnthropic",
+			completeFn: "completeAnthropic",
+			signInLabel: "Sign in with Anthropic",
+			completeLabel: "Complete sign-in",
+			startError: "popup blocked",
+			completeError: "invalid code",
+			completionRefs: {
+				anthropicUrl: "https://claude.ai/oauth",
+				anthropicCode: "bad",
+			},
+			staysOn: "Connect Anthropic",
+		},
+		{
+			name: "OpenAI",
+			choice: "OpenAI",
+			startFn: "startOpenAI",
+			completeFn: "completeOpenAI",
+			signInLabel: "Sign in with OpenAI",
+			completeLabel: "I've authorized - Continue",
+			startError: "port 1455 busy",
+			completeError: "not authorized yet",
+			completionRefs: { openAIUrl: "https://auth.openai.com/x" },
+		},
+		{
+			name: "Gemini",
+			choice: "Google (Gemini)",
+			startFn: "startGemini",
+			completeFn: "completeGemini",
+			signInLabel: "Sign in with Gemini",
+			completeLabel: "I've authorized - Continue",
+			startError: "port 45289 busy",
+			completeError: "not authorized yet",
+			completionRefs: { geminiUrl: "https://accounts.google.com/x" },
+			staysOn: "Connect Google (Gemini)",
+		},
+		{
+			name: "Copilot",
+			choice: "GitHub Copilot",
+			startFn: "startCopilot",
+			completeFn: "completeCopilot",
+			signInLabel: "Sign in with GitHub",
+			completeLabel: "I've authorized - Continue",
+			startError: "rate limited",
+			completeError: "expired_token",
+			completionRefs: { copilotUserCode: "ABCD-1234" },
+		},
+	];
+
+	it.each(errorRows)(
+		"reports $name start and completion errors",
+		async (row) => {
+			authFn(row.startFn).mockRejectedValueOnce(new Error(row.startError));
+			const w = await mountWizard();
+			await choose(w, row.choice);
+			await button(w, row.signInLabel).trigger("click");
+			await flushPromises();
+			expect(w.text()).toContain(row.startError);
+
+			for (const [name, value] of Object.entries(row.completionRefs)) {
+				authRef<string>(name).value = value;
+			}
+			authFn(row.completeFn).mockRejectedValueOnce(row.completeError);
+			await flushPromises();
+			await button(w, row.completeLabel).trigger("click");
+			await flushPromises();
+			expect(w.text()).toContain(row.completeError);
+			if (row.staysOn) expect(w.text()).toContain(row.staysOn);
+		},
+	);
+
+	type CallbackRow = {
+		name: string;
+		choice: string;
+		prefix: "openAI" | "gemini";
+		startFn: string;
+		completeFn: string;
+		signInLabel: string;
+		url: string;
+		callbackUrl: string;
+		remainingSeconds: number;
+		expiresText: string;
+		introTexts: string[];
+		expectedModel: string;
+		timeoutText: string;
+	};
+
+	const callbackRows: CallbackRow[] = [
+		{
+			name: "OpenAI",
+			choice: "OpenAI",
+			prefix: "openAI",
+			startFn: "startOpenAI",
+			completeFn: "completeOpenAI",
+			signInLabel: "Sign in with OpenAI",
+			url: "https://auth.openai.com/x",
+			callbackUrl: "http://localhost:1455/cb",
+			remainingSeconds: 125,
+			expiresText: "Callback expires in 2:05.",
+			introTexts: ["Connect OpenAI", "Supports Plus/Pro Subscription plans!"],
+			expectedModel: "openai-codex/gpt-6.2-astra",
+			timeoutText: "This OpenAI callback timed out",
+		},
+		{
+			name: "Gemini",
+			choice: "Google (Gemini)",
+			prefix: "gemini",
+			startFn: "startGemini",
+			completeFn: "completeGemini",
+			signInLabel: "Sign in with Gemini",
+			url: "https://accounts.google.com/x",
+			callbackUrl: "http://localhost:45289/oauth2callback",
+			remainingSeconds: 65,
+			expiresText: "Callback expires in 1:05.",
+			introTexts: ["Connect Google (Gemini)"],
+			expectedModel: "google-gemini/gemini-3.5-flash",
+			timeoutText:
+				"This Gemini callback timed out. Start over to reopen port 45289.",
+		},
+	];
+
+	it.each(callbackRows)(
+		"shows the $name callback countdown and completes",
+		async (row) => {
+			authFn(row.startFn).mockImplementation(async () => {
+				authRef<string>(`${row.prefix}Url`).value = row.url;
+				authRef<string>(`${row.prefix}CallbackUrl`).value = row.callbackUrl;
+				authRef<number>(`${row.prefix}RemainingSeconds`).value =
+					row.remainingSeconds;
+			});
+			const w = await mountWizard();
+			await choose(w, row.choice);
+			for (const text of row.introTexts) expect(w.text()).toContain(text);
+			await button(w, row.signInLabel).trigger("click");
+			await flushPromises();
+			expect(authFn(row.startFn)).toHaveBeenCalled();
+			expect(w.get(`a[href="${row.url}"]`).text()).toBe(row.url);
+			expect(w.text()).toContain(row.callbackUrl);
+			expect(w.text()).toContain(row.expiresText);
+
+			await button(w, "I've authorized - Continue").trigger("click");
+			await flushPromises();
+			expect(authFn(row.completeFn)).toHaveBeenCalled();
+			expect(w.text()).toContain("Create your first agent");
+			expect(selectorValue(w)).toBe(row.expectedModel);
+		},
+	);
+
+	it.each(callbackRows)(
+		"disables $name completion once the callback times out",
+		async (row) => {
+			authRef<string>(`${row.prefix}Url`).value = row.url;
+			const w = await mountWizard();
+			await choose(w, row.choice);
+			// Selecting a provider clears earlier OAuth state through the stub,
+			// which is a no-op here, so the URL stays.
+			authRef<boolean>(`${row.prefix}TimedOut`).value = true;
+			await flushPromises();
+			expect(w.text()).toContain(row.timeoutText);
+			expect(button(w, "Timed out").attributes("disabled")).toBeDefined();
+			authRef<boolean>(`${row.prefix}TimedOut`).value = false;
+			authRef<number | null>(`${row.prefix}RemainingSeconds`).value = null;
+			await flushPromises();
+			expect(w.text()).toContain("Callback expires in .");
+		},
+	);
 });
 
 describe("self-hosted providers", () => {
