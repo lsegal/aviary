@@ -2,11 +2,7 @@ import { expect, test } from "vitest";
 import { currentURL, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { route } from "../component-test/server";
-import {
-	backLink,
-	breadcrumb,
-	mockSettings,
-} from "./settings-header.fixtures";
+import { backLink, breadcrumb, mockSettings } from "./settings-header.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

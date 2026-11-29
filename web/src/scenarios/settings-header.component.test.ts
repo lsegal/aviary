@@ -3,12 +3,7 @@ import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, goBack, goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { expectSettingsHeader } from "./helpers/settingsHeader";
-import {
-	backLink,
-	breadcrumb,
-	mockSettings,
-	NOW,
-} from "./settings-header.fixtures";
+import { backLink, breadcrumb, mockSettings } from "./settings-header.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

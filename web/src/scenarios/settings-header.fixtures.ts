@@ -3,7 +3,7 @@
 import { page } from "vitest/browser";
 import { mockMCP } from "../component-test/server";
 
-export const NOW = new Date().toISOString();
+const NOW = new Date().toISOString();
 
 /** Mocks agent "Aviary" with channel "signal", task "release-aviary" and project o/r. */
 export function mockSettings() {
