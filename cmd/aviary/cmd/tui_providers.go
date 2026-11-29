@@ -38,8 +38,13 @@ type providerMgrModel struct {
 	keyInput  textinput.Model
 	codeInput textinput.Model
 	baseInput textinput.Model
-	message   string
-	err       string
+	// secrets are the extra secret names in the auth store, shown after the
+	// providers like the web UI's Extra Secrets table.
+	secrets          []string
+	secretNameInput  textinput.Model
+	secretValueInput textinput.Model
+	message          string
+	err              string
 }
 
 func newProviderMgrModel(cfg *config.Config, cfgPath string, st authpkg.Store) providerMgrModel {
@@ -47,7 +52,16 @@ func newProviderMgrModel(cfg *config.Config, cfgPath string, st authpkg.Store) p
 	key.EchoMode = textinput.EchoPassword
 	code := newInput("Authorization code", "")
 	base := newInput("Base URI", "")
-	return providerMgrModel{store: st, cfg: cfg, cfgPath: cfgPath, keyInput: key, codeInput: code, baseInput: base}
+	secretName := newInput("Name (e.g. brave_api_key)", "")
+	secretValue := newInput("Value", "")
+	secretValue.EchoMode = textinput.EchoPassword
+	m := providerMgrModel{
+		store: st, cfg: cfg, cfgPath: cfgPath,
+		keyInput: key, codeInput: code, baseInput: base,
+		secretNameInput: secretName, secretValueInput: secretValue,
+	}
+	m.refreshSecrets()
+	return m
 }
 
 func (m providerMgrModel) Init() tea.Cmd { return nil }
@@ -65,6 +79,10 @@ func (m providerMgrModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateOAuth(msg)
 		case "endpoint":
 			return m.updateEndpoint(msg)
+		case "secretadd":
+			return m.updateSecretAdd(msg)
+		case "secretdelete":
+			return m.updateSecretDelete(msg)
 		}
 	}
 	return m, nil
@@ -79,10 +97,21 @@ func (m providerMgrModel) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.cursor--
 		}
 	case "down", "j":
-		if m.cursor < len(tuiProviders)-1 {
+		if m.cursor < m.rowCount()-1 {
 			m.cursor++
 		}
+	case "d", "delete", "backspace":
+		if _, ok := m.selectedSecret(); ok {
+			m.mode = "secretdelete"
+		}
 	case "enter", " ":
+		if _, ok := m.selectedSecret(); ok {
+			m.mode = "secretdelete"
+			return m, nil
+		}
+		if m.addSecretSelected() {
+			return m.startAddSecret()
+		}
 		if tuiProviders[m.cursor].requiresBase {
 			m.mode = "endpoint"
 			m.baseInput.SetValue(strings.TrimSpace(m.currentBaseURI(tuiProviders[m.cursor].id)))
@@ -261,6 +290,10 @@ func (m providerMgrModel) View() string {
 		b.WriteString("\n\n")
 		b.WriteString(m.keyInput.View())
 		b.WriteString("\n\n" + tuiHelpStyle.Render("Tab switch field · Enter save · Esc back"))
+	case "secretadd":
+		m.writeSecretAdd(&b)
+	case "secretdelete":
+		m.writeSecretDelete(&b)
 	}
 	if m.message != "" {
 		b.WriteString("\n" + tuiSuccessStyle.Render(m.message))
@@ -280,7 +313,8 @@ func (m providerMgrModel) writeProviderList(b *strings.Builder) {
 		}
 		b.WriteString(tuiCursor(i == m.cursor) + " " + name + "  " + m.providerState(p) + "\n")
 	}
-	b.WriteString("\n" + tuiHelpStyle.Render("Enter configure · ↑/↓ navigate · Esc/q quit"))
+	m.writeSecretList(b)
+	b.WriteString("\n" + tuiHelpStyle.Render("Enter configure/add · d remove secret · ↑/↓ navigate · Esc/q quit"))
 }
 
 // providerState describes how a provider is connected: by endpoint for ones
