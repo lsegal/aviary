@@ -130,7 +130,6 @@ func (m *Manager) buildRunner(name string, ac *config.AgentConfig, cfg *config.C
 		Name:      name,
 		Model:     effectiveModel,
 		Fallbacks: effectiveFallbacks,
-		State:     domain.AgentStateIdle,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}
@@ -267,7 +266,7 @@ func (m *Manager) List() []*domain.Agent {
 	out := make([]*domain.Agent, 0, len(m.runners))
 	for _, name := range m.order {
 		if r, ok := m.runners[name]; ok {
-			out = append(out, r.Agent())
+			out = append(out, r.Snapshot())
 		}
 	}
 	return out
