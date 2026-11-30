@@ -42,8 +42,10 @@ func (w *agentEventWriter) progress(message string) bool {
 }
 
 // finish prints what the run left: its last message, and the tool's result
-// when no event carried it, as a server that streams no events sends.
-func (w *agentEventWriter) finish(result string, isError bool) {
+// when no event carried it, as a server that streams no events sends. It
+// reports whether the run failed: the tool's result was an error, or the run
+// streamed an error event.
+func (w *agentEventWriter) finish(result string, isError bool) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.flushText()
@@ -53,6 +55,7 @@ func (w *agentEventWriter) finish(result string, isError bool) {
 	case !isError && !w.messages && strings.TrimSpace(result) != "":
 		w.write(mcp.AgentRunEvent{Type: "message", Text: result})
 	}
+	return isError || w.errors
 }
 
 func (w *agentEventWriter) flushText() {
