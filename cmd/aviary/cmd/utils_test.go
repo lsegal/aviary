@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // ── parseInt ─────────────────────────────────────────────────────────────────
@@ -183,19 +185,48 @@ func TestRunDoctor_MissingConfig(t *testing.T) {
 }
 
 func TestRunDoctor_InvalidYAML(t *testing.T) {
+	out, code := runDoctorWithConfig(t, ": invalid: yaml: [")
+	assert.Equal(t, 1, code)
+	// The parse error is reported once, under Config, and the sections that
+	// do not need the config still run before the summary.
+	assert.Contains(t, out, "Config\n──────\n  [ERROR] parsing config ")
+	assert.Equal(t, 1, strings.Count(out, "parsing config"))
+	assert.Contains(t, out, "\nCode Loop agents\n")
+	assert.Contains(t, out, "\nBrowser profile\n")
+	assert.NotContains(t, out, "\nValidation\n")
+	assert.Contains(t, out, "\n1 error(s), 0 warning(s)\n")
+}
+
+func TestRunDoctor_MissingConfigCountsItsWarning(t *testing.T) {
+	out, code := runDoctorWithConfig(t, "")
+	assert.Zero(t, code)
+	assert.Contains(t, out, "  [WARN] file not found; using built-in defaults")
+	assert.Contains(t, out, "\n0 error(s), 1 warning(s)\n")
+}
+
+// runDoctorWithConfig runs the doctor, without its version check, against a
+// config file holding content, or no file when content is empty, and returns
+// its output and the exit status it asked for.
+func runDoctorWithConfig(t *testing.T, content string) (string, int) {
+	t.Helper()
 	base := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", base)
+	t.Setenv("AVIARY_CONFIG_BASE_DIR", "")
 	store.SetDataDir(base + "/aviary")
 	t.Cleanup(func() { store.SetDataDir("") })
-	err := store.EnsureDirs()
-	assert.NoError(t, err)
+	require.NoError(t, store.EnsureDirs())
 
-	cfgPath := filepath.Join(base, "bad.yaml")
-	_ = os.WriteFile(cfgPath, []byte(": invalid: yaml: ["), 0o600)
-	cfgFile = cfgPath
-	t.Cleanup(func() { cfgFile = "" })
+	cfgPath := filepath.Join(base, "aviary.yaml")
+	if content != "" {
+		require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+	}
+	prevCfg, prevDisable, prevExit := cfgFile, doctorDisableVersion, doctorExit
+	cfgFile, doctorDisableVersion = cfgPath, true
+	code := 0
+	doctorExit = func(c int) { code = c }
+	t.Cleanup(func() { cfgFile, doctorDisableVersion, doctorExit = prevCfg, prevDisable, prevExit })
 
-	err = runDoctor(nil, nil)
-	assert.Error(t, err)
-
+	out, err := captureStdout(t, func() error { return runDoctor(nil, nil) })
+	require.NoError(t, err)
+	return out, code
 }

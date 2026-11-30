@@ -41,7 +41,7 @@ func doctorOutput(t *testing.T, fn func()) string {
 
 func TestWriteDoctorAgents(t *testing.T) {
 	out := doctorOutput(t, func() { writeDoctorAgents(&config.Config{}, "/work") })
-	assert.Equal(t, "Configured agents\n─────────────────\n  (none)\n", out)
+	assert.Equal(t, "\nConfigured agents\n─────────────────\n  (none)\n", out)
 
 	cfg := &config.Config{Agents: []config.AgentConfig{
 		{Name: "plain"},
@@ -50,13 +50,55 @@ func TestWriteDoctorAgents(t *testing.T) {
 	}}
 	out = doctorOutput(t, func() { writeDoctorAgents(cfg, "/work") })
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	require.Len(t, lines, 5)
+	require.Len(t, lines, 6)
 	assert.NotContains(t, out, "(none)")
 	// An agent with no model, preset or directory reports the defaults and
 	// the doctor's own working directory.
-	assert.Regexp(t, `^  plain\s+model=\(default\)\s+permissions=standard  dir=/work$`, lines[2])
-	assert.Regexp(t, `^  tuned\s+model=anthropic/claude-x\s+permissions=full  dir=/elsewhere$`, lines[3])
-	assert.Regexp(t, `^  blank-preset\s+model=\(default\)\s+permissions=standard  dir=/work$`, lines[4])
+	assert.Regexp(t, `^  plain\s+model=\(default\)\s+permissions=standard  dir=/work$`, lines[3])
+	assert.Regexp(t, `^  tuned\s+model=anthropic/claude-x\s+permissions=full  dir=/elsewhere$`, lines[4])
+	assert.Regexp(t, `^  blank-preset\s+model=\(default\)\s+permissions=standard  dir=/work$`, lines[5])
+}
+
+func TestWriteDoctorSection_UnderlinesToTitleLength(t *testing.T) {
+	for _, title := range []string{"Config", "Code Loop agents", "Model credentials"} {
+		out := doctorOutput(t, func() { writeDoctorSection(title) })
+		assert.Equal(t, "\n"+title+"\n"+strings.Repeat("─", len(title))+"\n", out)
+	}
+}
+
+func TestWriteDoctorConfig(t *testing.T) {
+	dir := t.TempDir()
+	yaml := filepath.Join(dir, "aviary.yaml")
+
+	t.Run("missing file is one counted warning", func(t *testing.T) {
+		var nerrs, nwarns int
+		out := doctorOutput(t, func() { nerrs, nwarns = writeDoctorConfig(yaml, nil) })
+		assert.Zero(t, nerrs)
+		assert.Equal(t, 1, nwarns)
+		assert.Contains(t, out, "Config\n──────\n  [WARN] file not found; using built-in defaults\n")
+	})
+
+	t.Run("aviary.yml beside a missing aviary.yaml counts as found", func(t *testing.T) {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "aviary.yml"), nil, 0o600))
+		t.Cleanup(func() { _ = os.Remove(filepath.Join(dir, "aviary.yml")) })
+		var nerrs, nwarns int
+		out := doctorOutput(t, func() { nerrs, nwarns = writeDoctorConfig(yaml, nil) })
+		assert.Zero(t, nerrs)
+		assert.Zero(t, nwarns)
+		assert.Contains(t, out, "  [OK] loaded\n")
+	})
+
+	t.Run("parse error is one counted error without a doubled prefix", func(t *testing.T) {
+		require.NoError(t, os.WriteFile(yaml, []byte("agents: [\n"), 0o600))
+		_, loadErr := config.Load(yaml)
+		require.Error(t, loadErr)
+		var nerrs, nwarns int
+		out := doctorOutput(t, func() { nerrs, nwarns = writeDoctorConfig(yaml, loadErr) })
+		assert.Equal(t, 1, nerrs)
+		assert.Zero(t, nwarns)
+		assert.Contains(t, out, "  [ERROR] parsing config "+yaml+": yaml: line 1:")
+		assert.Equal(t, 1, strings.Count(out, "parsing config"))
+	})
 }
 
 func TestWriteDoctorValidation(t *testing.T) {
@@ -75,6 +117,17 @@ func TestWriteDoctorValidation(t *testing.T) {
 	assert.Contains(t, out, "  [ERROR] server.port: port 70000 is out of range")
 	assert.Contains(t, out, "  [WARN] agents[0].model: no model configured")
 	assert.NotContains(t, out, "(no issues)")
+}
+
+func TestWriteDoctorValidation_LeavesModelCredentialsToTheirSection(t *testing.T) {
+	cfg := config.Default()
+	cfg.Agents = []config.AgentConfig{{Name: "a", Model: "anthropic/claude-x"}}
+	missing := func(string) (string, error) { return "", errors.New("not found") }
+	var nerrs, nwarns int
+	out := doctorOutput(t, func() { nerrs, nwarns = writeDoctorValidation(&cfg, missing) })
+	assert.Zero(t, nerrs)
+	assert.Zero(t, nwarns)
+	assert.NotContains(t, out, "not found in auth store")
 }
 
 func TestWriteDoctorOrphans(t *testing.T) {
@@ -161,6 +214,23 @@ func TestWriteDoctorModelCredentials(t *testing.T) {
 		assert.Regexp(t, `(?m)^  openai\s+\[ERROR\] 401 unauthorized$`, out)
 		assert.NotContains(t, out, "(no models configured)")
 		assert.ElementsMatch(t, []string{"anthropic/claude-x", "openai/gpt-x"}, *pinged)
+	})
+
+	t.Run("sorted, aligned, and unknown providers skipped", func(t *testing.T) {
+		pinged := stubPing(t, func(string) error { return nil })
+		cfg := &config.Config{Agents: []config.AgentConfig{
+			{Name: "c", Model: "openai/gpt-x"},
+			{Name: "b", Model: "nosuchprovider/x"},
+			{Name: "a", Model: "anthropic/claude-x"},
+		}}
+		var nerrs int
+		out := doctorOutput(t, func() { nerrs = writeDoctorModelCredentials(cfg, nil) })
+		assert.Zero(t, nerrs)
+		assert.Equal(t, "\nModel credentials\n─────────────────\n"+
+			"  anthropic      [OK]\n"+
+			"  nosuchprovider [SKIP] unknown provider; see Validation\n"+
+			"  openai         [OK]\n", out)
+		assert.Equal(t, []string{"anthropic/claude-x", "openai/gpt-x"}, *pinged)
 	})
 
 	t.Run("credentials come from the auth store without the auth prefix", func(t *testing.T) {
@@ -263,12 +333,12 @@ func TestWriteDoctorCodeLoopAgents(t *testing.T) {
 	var nerrs int
 	out := doctorOutput(t, func() { nerrs = writeDoctorCodeLoopAgents(registry, nil) })
 	assert.Zero(t, nerrs)
-	assert.Contains(t, out, "Code Loop agents\n───────────────\n")
+	assert.Contains(t, out, "Code Loop agents\n────────────────\n")
 	assert.Contains(t, out, "unavailable for Code Loop:")
 
 	out = doctorOutput(t, func() { nerrs = writeDoctorCodeLoopAgents(nil, errors.New("bad cli_definitions")) })
 	assert.Equal(t, 1, nerrs)
-	assert.Equal(t, "\nCode Loop agents\n───────────────\n  [ERROR] bad cli_definitions\n", out)
+	assert.Equal(t, "\nCode Loop agents\n────────────────\n  [ERROR] bad cli_definitions\n", out)
 }
 
 func TestWriteDoctorBrowserProfile(t *testing.T) {

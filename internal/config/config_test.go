@@ -412,6 +412,14 @@ func TestValidate(t *testing.T) {
 
 	})
 
+	t.Run("SkipModelCredentials leaves model credentials unchecked", func(t *testing.T) {
+		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: "anthropic/claude-sonnet-4-5"}}}
+		missing := func(string) (string, error) { return "", os.ErrNotExist }
+		require.True(t, hasIssue(Validate(cfg, missing), `credential "anthropic:default" not found`))
+		issues := ValidateWith(cfg, missing, ValidateOptions{SkipModelCredentials: true})
+		assert.False(t, hasIssue(issues, "not found in auth store"))
+	})
+
 	t.Run("anthropic oauth token satisfies credential check", func(t *testing.T) {
 		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: "anthropic/claude-sonnet-4-5"}}}
 		issues := Validate(cfg, func(key string) (string, error) {
