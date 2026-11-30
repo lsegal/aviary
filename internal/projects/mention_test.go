@@ -105,9 +105,7 @@ func startPolledRunWith(t *testing.T, allowed []string, selfLogin string, config
 	if configure != nil {
 		configure(w)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stopEngine := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(runLoopWait):
@@ -126,8 +124,7 @@ func startPolledRunWith(t *testing.T, allowed []string, selfLogin string, config
 		time.Sleep(time.Millisecond)
 	}
 	stop := func() {
-		cancel()
-		if err := <-done; err != nil {
+		if err := stopEngine(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -250,9 +247,7 @@ func TestWebhookDirectMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 		Issues: src, Runner: runner, UseWebhooks: true, Events: events,
 		fallbackInterval: time.Hour, Identity: "SELF", Comments: comments,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(time.Second):
@@ -279,8 +274,7 @@ func TestWebhookDirectMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("direct mention on the pull request did not dispatch the issue it closes")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -655,12 +649,9 @@ func TestWebhookLoginMentionDispatchesWithoutInstanceMention(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), UseWebhooks: true, Events: events,
 		Issues: src, Runner: runner, Identity: "SELF", SelfLogin: "bot", AllowedCommenters: []string{"lsegal"}, Comments: comments,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	defer func() {
-		cancel()
-		if err := <-done; err != nil {
+		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
 	}()

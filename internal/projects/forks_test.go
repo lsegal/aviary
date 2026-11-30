@@ -92,16 +92,13 @@ func runForkDispatch(t *testing.T, source *fakeForkSource) (Issue, []string, str
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: source, Runner: runner, Out: logs, UI: reporter,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	var got Issue
 	select {
 	case got = <-runner.issues:
 	case <-time.After(500 * time.Millisecond):
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	reporter.mu.Lock()

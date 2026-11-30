@@ -57,17 +57,14 @@ func startQueueEngineWith(t *testing.T, runner *queueRunner, dir string, concurr
 		Issues:    source,
 		Runner:    runner, UI: &snapshotReporter{},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stopEngine := startEngine(t, w)
 	stopped := false
 	stop := func() {
 		if stopped {
 			return
 		}
 		stopped = true
-		cancel()
-		if err := <-done; err != nil {
+		if err := stopEngine(); err != nil {
 			t.Error(err)
 		}
 	}

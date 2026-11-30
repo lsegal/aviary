@@ -229,10 +229,8 @@ func TestEngineRunsUnseenIssuesWithLimit(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{{Number: 1}, {Number: 2}}, {{Number: 1}, {Number: 2}, {Number: 3}, {Number: 4}}}}
 	r := &fakeRunner{release: make(chan struct{})}
 	logs := &syncBuffer{}
-	ctx, cancel := context.WithCancel(context.Background())
 	w := &Engine{Repo: "o/r", Interval: time.Millisecond, Concurrency: 2, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs}
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	time.Sleep(20 * time.Millisecond)
 	close(r.release)
 	deadline := time.Now().Add(time.Second)
@@ -245,8 +243,7 @@ func TestEngineRunsUnseenIssuesWithLimit(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -270,10 +267,8 @@ func TestEngineDispatchesUnansweredDiscussions(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{}}}
 	r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 1)}
 	logs := &syncBuffer{}
-	ctx, cancel := context.WithCancel(context.Background())
 	w := &Engine{Repo: target, Interval: time.Millisecond, Concurrency: 2, StatePath: filepath.Join(dir, "state"), Issues: src, Discussions: ds, Runner: r, Out: logs}
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case number := <-r.dispatched:
 		if number != 9 {
@@ -282,8 +277,7 @@ func TestEngineDispatchesUnansweredDiscussions(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("discussion was not dispatched")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -322,9 +316,7 @@ func TestEngineRetriesWebhookRefreshUntilIssueIsIndexed(t *testing.T) {
 		fallbackInterval: time.Hour,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	sendWebhookEvent(t, events, WebhookEvent{Kind: "issues", Action: "opened", IssueNumber: 7})
 
@@ -348,8 +340,7 @@ func TestEngineRetriesWebhookRefreshUntilIssueIsIndexed(t *testing.T) {
 		t.Fatal("webhook retries did not dispatch the delayed issue")
 	}
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -366,9 +357,7 @@ func TestEngineRespondsImmediatelyToOwnershipAskWebhook(t *testing.T) {
 		fallbackInterval: time.Hour, Identity: "SELF", Comments: comments,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case n := <-runner.dispatched:
@@ -404,8 +393,7 @@ func TestEngineRespondsImmediatelyToOwnershipAskWebhook(t *testing.T) {
 	}
 
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -421,9 +409,7 @@ func TestEngineDispatchesDirectIdentityMention(t *testing.T) {
 		fallbackInterval: time.Hour, Identity: "SELF",
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(time.Second):
@@ -440,8 +426,7 @@ func TestEngineDispatchesDirectIdentityMention(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("direct identity mention did not redispatch issue")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -460,10 +445,7 @@ func TestEngineRetriesPendingDirectMentionAfterIssueListLag(t *testing.T) {
 		fallbackInterval: time.Hour, Identity: "SELF",
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(time.Second):
@@ -488,8 +470,7 @@ func TestEngineRetriesPendingDirectMentionAfterIssueListLag(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("pending direct mention was not retried after an empty issue list")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -505,9 +486,7 @@ func TestEngineIgnoresDirectMentionFromDisallowedCommenter(t *testing.T) {
 		fallbackInterval: time.Hour, Identity: "SELF", AllowedCommenters: []string{"trusted"},
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(time.Second):
@@ -521,8 +500,7 @@ func TestEngineIgnoresDirectMentionFromDisallowedCommenter(t *testing.T) {
 		t.Fatalf("mention from a disallowed commenter should not redispatch issue, got #%d", n)
 	case <-time.After(300 * time.Millisecond):
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -544,9 +522,7 @@ func TestEngineReactsToDirectMentionEvenWhenUnauthorized(t *testing.T) {
 		Comments: comments,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(time.Second):
@@ -573,8 +549,7 @@ func TestEngineReactsToDirectMentionEvenWhenUnauthorized(t *testing.T) {
 	if len(reactions) != 1 || reactions[0] != (fakeReaction{Repo: "o/r", CommentID: 42, Content: "eyes"}) {
 		t.Fatalf("reactions = %#v, want a single eyes reaction on comment 42", reactions)
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -591,9 +566,7 @@ func TestEngineIgnoresDirectMentionThatIsNotTheLastComment(t *testing.T) {
 		fallbackInterval: time.Hour, Identity: "SELF", Comments: comments,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(time.Second):
@@ -612,8 +585,7 @@ func TestEngineIgnoresDirectMentionThatIsNotTheLastComment(t *testing.T) {
 		t.Fatalf("a stale mention buried under a newer comment should not redispatch issue, got #%d", n)
 	case <-time.After(300 * time.Millisecond):
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -639,9 +611,7 @@ func TestEngineStopsAgentWhenOriginatingWorkCloses(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -661,8 +631,7 @@ func TestEngineStopsAgentWhenOriginatingWorkCloses(t *testing.T) {
 	for time.Now().Before(deadline) {
 		state, err := loadWorkState(statePath)
 		if err == nil && state[7].Status == "failed" {
-			cancel()
-			if err := <-done; err != nil {
+			if err := stop(); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(logs.String(), "stopping agent: issue #7 was closed without a merge") || !strings.Contains(logs.String(), "work closed by user") {
@@ -672,8 +641,7 @@ func TestEngineStopsAgentWhenOriginatingWorkCloses(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	<-done
+	_ = stop()
 	t.Fatalf("closed originating work did not stop the agent:\n%s", logs.String())
 }
 
@@ -689,9 +657,7 @@ func TestEngineDoesNotCancelRunWithoutCompetingClaim(t *testing.T) {
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 		Comments: comments, Identity: "SELF",
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	<-runner.sessions
 
@@ -700,13 +666,11 @@ func TestEngineDoesNotCancelRunWithoutCompetingClaim(t *testing.T) {
 
 	state, err := loadWorkState(statePath)
 	if err != nil || state[7].Status != "active" {
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatalf("expected issue to remain active with no competing claim, state=%v err=%v", state, err)
 	}
 
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -859,10 +823,7 @@ func TestEngineCancelsRunAndRemovesCheckoutWhenAnotherInstanceClaimsIssue(t *tes
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 		Comments: comments, Identity: "SELF",
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	<-runner.sessions
 
@@ -872,8 +833,7 @@ func TestEngineCancelsRunAndRemovesCheckoutWhenAnotherInstanceClaimsIssue(t *tes
 	for time.Now().Before(deadline) {
 		state, err := loadWorkState(statePath)
 		if err == nil && state[7].Status == "failed" {
-			cancel()
-			if err := <-done; err != nil {
+			if err := stop(); err != nil {
 				t.Fatal(err)
 			}
 			if _, statErr := os.Stat(checkoutDir); !os.IsNotExist(statErr) {
@@ -886,8 +846,7 @@ func TestEngineCancelsRunAndRemovesCheckoutWhenAnotherInstanceClaimsIssue(t *tes
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	<-done
+	_ = stop()
 	t.Fatalf("competing claim did not stop the agent:\n%s", logs.String())
 }
 
@@ -903,9 +862,7 @@ func TestEngineIgnoresCompetingClaimFromSameIdentity(t *testing.T) {
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 		Comments: comments, Identity: "SELF",
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	<-runner.sessions
 
@@ -917,13 +874,11 @@ func TestEngineIgnoresCompetingClaimFromSameIdentity(t *testing.T) {
 
 	state, err := loadWorkState(statePath)
 	if err != nil || state[7].Status != "active" {
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatalf("expected issue to remain active despite own-identity claim, state=%v err=%v", state, err)
 	}
 
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1043,9 +998,7 @@ func TestEngineKeepsPollingProjectTargetsInWebhookMode(t *testing.T) {
 		fallbackInterval: time.Millisecond,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -1053,16 +1006,14 @@ func TestEngineKeepsPollingProjectTargetsInWebhookMode(t *testing.T) {
 		calls := src.calls
 		src.mu.Unlock()
 		if calls >= 2 {
-			cancel()
-			if err := <-done; err != nil {
+			if err := stop(); err != nil {
 				t.Fatal(err)
 			}
 			return
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	<-done
+	_ = stop()
 	t.Fatal("project target did not receive a second poll")
 }
 
@@ -1083,9 +1034,7 @@ func TestEnginePeriodicPollResyncsRepositoryIssueInWebhookMode(t *testing.T) {
 		fallbackInterval: time.Millisecond,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -1094,16 +1043,14 @@ func TestEnginePeriodicPollResyncsRepositoryIssueInWebhookMode(t *testing.T) {
 		r.mu.Unlock()
 		if reflect.DeepEqual(got, []int{7}) {
 			close(r.release)
-			cancel()
-			if err := <-done; err != nil {
+			if err := stop(); err != nil {
 				t.Fatal(err)
 			}
 			return
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	<-done
+	_ = stop()
 	t.Fatal("periodic poll did not resync stale completed repository issue")
 }
 
@@ -1115,12 +1062,9 @@ func TestEngineShowsAgentOutputInJobSnapshot(t *testing.T) {
 		Runner: fakeOutputRunner{}, UI: reporter,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	time.Sleep(30 * time.Millisecond)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1145,12 +1089,9 @@ func TestEnginePreservesAgentMetadataAfterCompletion(t *testing.T) {
 		Runner: fakeOutputRunner{reported: AgentSession{ID: "session-1", CheckoutDirectory: checkout}}, UI: reporter,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	time.Sleep(30 * time.Millisecond)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1176,12 +1117,9 @@ func TestEngineIncludesAgentSpecInJobSnapshot(t *testing.T) {
 		Runner: &fakeSessionRunner{agent: "claude/opus:low", sessions: make(chan AgentSession, 1)}, UI: reporter,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	time.Sleep(30 * time.Millisecond)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1210,9 +1148,7 @@ func TestEngineTreatsPreexistingUnseenIssuesAsNew(t *testing.T) {
 		StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		r.mu.Lock()
@@ -1224,8 +1160,7 @@ func TestEngineTreatsPreexistingUnseenIssuesAsNew(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	close(r.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1246,14 +1181,11 @@ func TestEngineUpdatesProjectStatus(t *testing.T) {
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, ProjectStatus: "Todo"}}}}, Runner: r, Status: status,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	time.Sleep(20 * time.Millisecond)
 	close(r.release)
 	time.Sleep(20 * time.Millisecond)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	status.mu.Lock()
@@ -1290,14 +1222,11 @@ func TestEngineDispatchSkipsIssueOnStatusUpdateFailureWithoutAbortingOthers(t *t
 		Repo: "o/r", Interval: time.Hour, Concurrency: 2,
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7}, {Number: 8}}}}, Runner: r, Status: status, Out: logs,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	time.Sleep(20 * time.Millisecond)
 	close(r.release)
 	time.Sleep(20 * time.Millisecond)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -1340,9 +1269,7 @@ func TestEngineInitialPollFailureIsNotFatal(t *testing.T) {
 	r := &fakeRunner{release: make(chan struct{})}
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: 10 * time.Millisecond, Concurrency: 1, Issues: src, Runner: r, Out: logs}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		r.mu.Lock()
@@ -1352,15 +1279,13 @@ func TestEngineInitialPollFailureIsNotFatal(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			cancel()
-			<-done
+			_ = stop()
 			t.Fatal("issue was never dispatched after the initial poll failure")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	close(r.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(logs.String(), "initial poll #1 error") {
@@ -1376,9 +1301,7 @@ func TestPollLoggingIsQuietWhileNothingChanges(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{}}}
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Millisecond, Concurrency: 1, Issues: src, Runner: &fakeRunner{release: make(chan struct{})}, Out: logs}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		src.mu.Lock()
@@ -1388,14 +1311,12 @@ func TestPollLoggingIsQuietWhileNothingChanges(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			cancel()
-			<-done
+			_ = stop()
 			t.Fatalf("only %d poll(s) ran", calls)
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	out := logs.String()
@@ -1418,20 +1339,16 @@ func TestRepeatedPollFailureIsLoggedOnce(t *testing.T) {
 	src := &erroringThenSucceedingSource{failN: 3, batches: [][]Issue{{}}}
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Millisecond, Concurrency: 1, Issues: src, Runner: &fakeRunner{release: make(chan struct{})}, Out: logs}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	deadline := time.Now().Add(2 * time.Second)
 	for !strings.Contains(logs.String(), "the failure reported above is resolved") {
 		if time.Now().After(deadline) {
-			cancel()
-			<-done
+			_ = stop()
 			t.Fatalf("the poll never recovered: %q", logs.String())
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	out := logs.String()
@@ -1518,10 +1435,7 @@ func TestEngineReclaimsStrandedInProgressProjectItem(t *testing.T) {
 		StatePath: filepath.Join(dir, "state.json"), Issues: src, Runner: runner, Out: logs,
 		Comments: comments, Identity: "SELF", ownershipWait: func(context.Context) bool { return true },
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case got := <-runner.dispatched:
@@ -1529,8 +1443,7 @@ func TestEngineReclaimsStrandedInProgressProjectItem(t *testing.T) {
 			t.Fatalf("dispatched issue #%d, want #7", got)
 		}
 	case <-time.After(5 * time.Second):
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatalf("stranded in-progress project item was never reclaimed:\n%s", logs.String())
 	}
 
@@ -1549,8 +1462,7 @@ func TestEngineReclaimsStrandedInProgressProjectItem(t *testing.T) {
 	}
 
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1571,21 +1483,16 @@ func TestEngineStandsDownOnStrandedProjectItemStillOwned(t *testing.T) {
 			return true
 		},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case got := <-runner.dispatched:
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatalf("issue #%d was dispatched despite another instance owning it", got)
 	case <-time.After(200 * time.Millisecond):
 	}
 
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(logs.String(), "ownership claimed by another instance; standing down") {
@@ -2312,9 +2219,7 @@ func TestEngineResumesPersistedSessionWithOriginalAgent(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7}}}}, Runner: runner,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case got := <-runner.sessions:
@@ -2324,8 +2229,7 @@ func TestEngineResumesPersistedSessionWithOriginalAgent(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("persisted session was not resumed")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2342,9 +2246,7 @@ func TestEngineReclaimsFailedPersistedSession(t *testing.T) {
 		Repo: "lsegal/aviary", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 167}}}}, Runner: runner,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case got := <-runner.sessions:
@@ -2354,8 +2256,7 @@ func TestEngineReclaimsFailedPersistedSession(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("failed persisted session was not reclaimed")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2372,9 +2273,7 @@ func TestEnginePersistsSessionReportedByCodex(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7}}}}, Runner: runner,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case session := <-runner.sessions:
@@ -2388,16 +2287,14 @@ func TestEnginePersistsSessionReportedByCodex(t *testing.T) {
 	for time.Now().Before(deadline) {
 		state, err := loadWorkState(statePath)
 		if err == nil && state[7].SessionID == "codex-session" && state[7].Agent == "codex" && state[7].CheckoutDirectory == checkout {
-			cancel()
-			if err := <-done; err != nil {
+			if err := stop(); err != nil {
 				t.Fatal(err)
 			}
 			return
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	<-done
+	_ = stop()
 	t.Fatal("Codex session ID was not persisted")
 }
 
@@ -2457,17 +2354,14 @@ func TestEngineRestartKeepsRemovedProjectsRecords(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{{Number: 8, Repository: "o/s", Target: "o/s"}}}}
 	r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 1)}
 	w := &Engine{Targets: []string{"o/s"}, Interval: time.Hour, Concurrency: 1, StatePath: statePath, Issues: src, Runner: r}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-r.dispatched:
 	case <-time.After(5 * time.Second):
 		t.Fatal("o/s#8 was not dispatched")
 	}
 	close(r.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := store.ReadJSON[map[string]workState](statePath)
@@ -2559,10 +2453,7 @@ func TestEngineSkipsRefreshForIrrelevantWebhookDeliveries(t *testing.T) {
 		UseWebhooks: true, Events: events, fallbackInterval: time.Hour,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	waitForCalls := func(want int) {
 		t.Helper()
@@ -2595,8 +2486,7 @@ func TestEngineSkipsRefreshForIrrelevantWebhookDeliveries(t *testing.T) {
 		t.Fatalf("list calls = %d, want 2 (initial poll plus the relevant delivery)", calls)
 	}
 	close(r.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2621,10 +2511,7 @@ func TestEngineResumesFailedReferencedWorkWhenPullRequestCloses(t *testing.T) {
 		Issues: src, Runner: runner, UseWebhooks: true, Events: events, fallbackInterval: time.Hour,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	sendWebhookEvent(t, events, WebhookEvent{Kind: "pull_request", Action: "closed", Repository: "o/r", MentionedIssues: []int{7}})
 
@@ -2636,8 +2523,7 @@ func TestEngineResumesFailedReferencedWorkWhenPullRequestCloses(t *testing.T) {
 	case <-time.After(runLoopWait):
 		t.Fatal("closed pull request did not immediately resume referenced work")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2663,10 +2549,7 @@ func TestEngineNegotiatesReferencedWorkWhenPullRequestCloses(t *testing.T) {
 		Comments: comments, Identity: "SELF", ownershipWait: func(context.Context) bool { return true },
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	sendWebhookEvent(t, events, WebhookEvent{Kind: "pull_request", Action: "closed", Repository: "o/r", MentionedIssues: []int{7}})
 
@@ -2693,8 +2576,7 @@ func TestEngineNegotiatesReferencedWorkWhenPullRequestCloses(t *testing.T) {
 	}
 
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2712,10 +2594,7 @@ func TestEngineStopsWebhookFollowUpOnceIssueIsObserved(t *testing.T) {
 		UseWebhooks: true, Events: events, fallbackInterval: time.Hour,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	sendWebhookEvent(t, events, WebhookEvent{Kind: "issues", Action: "opened", Repository: "o/r", IssueNumber: 1})
 
@@ -2738,8 +2617,7 @@ func TestEngineStopsWebhookFollowUpOnceIssueIsObserved(t *testing.T) {
 		t.Fatalf("list calls = %d, want 2 (initial poll plus the webhook refresh)", calls)
 	}
 	close(r.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2762,10 +2640,7 @@ func TestEngineKeepsWebhookFollowUpWhenAnotherDeliveryArrives(t *testing.T) {
 		UseWebhooks: true, Events: events,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	sendWebhookEvent(t, events, WebhookEvent{Kind: "issues", Action: "opened", IssueNumber: 1})
 	time.Sleep(10 * time.Millisecond)
@@ -2787,8 +2662,7 @@ func TestEngineKeepsWebhookFollowUpWhenAnotherDeliveryArrives(t *testing.T) {
 				t.Fatalf("runner received issues %v, want [1 2] in some order", got)
 			}
 			close(r.release)
-			cancel()
-			if err := <-done; err != nil {
+			if err := stop(); err != nil {
 				t.Fatal(err)
 			}
 			return
@@ -2807,10 +2681,7 @@ func TestEngineReloadsChangedStateAfterDebounce(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{{Number: 1}}, {{Number: 1}, {Number: 2}}}}
 	r := &fakeRunner{release: make(chan struct{})}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath, Issues: src, Runner: r}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	waitForListCalls(t, src, 1)
 	// Let the initial poll finish persisting its baseline before editing it.
@@ -2835,8 +2706,7 @@ func TestEngineReloadsChangedStateAfterDebounce(t *testing.T) {
 			if !reflect.DeepEqual(got, []int{1, 2}) {
 				t.Fatalf("dispatched issues = %v, want [1 2]", got)
 			}
-			cancel()
-			if err := <-done; err != nil {
+			if err := stop(); err != nil {
 				t.Fatal(err)
 			}
 			return
@@ -2865,9 +2735,7 @@ func TestEnginePersistsSessionIDAfterCompletion(t *testing.T) {
 		StatePath: statePath, Issues: src, Runner: r,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	var active workState
 	deadline := time.Now().Add(time.Second)
@@ -2880,8 +2748,7 @@ func TestEnginePersistsSessionIDAfterCompletion(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	if active.SessionID == "" {
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatal("active session ID was not persisted")
 	}
 	close(r.release)
@@ -2896,8 +2763,7 @@ func TestEnginePersistsSessionIDAfterCompletion(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	if completed.SessionID != active.SessionID {
@@ -3035,10 +2901,7 @@ func TestEngineRedispatchesProjectItemMovedBackToTodoAfterCompletion(t *testing.
 		Repo: "https://github.com/users/o/projects/3", Interval: time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: r, Out: logs,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	const waitTimeout = 10 * time.Second
 	awaitDispatch := func(label string) {
@@ -3049,8 +2912,7 @@ func TestEngineRedispatchesProjectItemMovedBackToTodoAfterCompletion(t *testing.
 				t.Fatalf("%s: dispatched issue #%d, want #7", label, got)
 			}
 		case <-time.After(waitTimeout):
-			cancel()
-			<-done
+			_ = stop()
 			t.Fatalf("timed out waiting for %s", label)
 		}
 	}
@@ -3061,8 +2923,7 @@ func TestEngineRedispatchesProjectItemMovedBackToTodoAfterCompletion(t *testing.
 	r.allow <- struct{}{}
 	awaitDispatch("redispatch after completion")
 
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	if want := "reset stale local completed state"; !strings.Contains(logs.String(), want) {
@@ -3130,9 +2991,7 @@ func TestEngineDoesNotDispatchBlockedIssue(t *testing.T) {
 		Issues: src, Runner: runner, Out: logs,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -3147,14 +3006,12 @@ func TestEngineDoesNotDispatchBlockedIssue(t *testing.T) {
 
 	select {
 	case got := <-runner.dispatched:
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatalf("dispatched blocked issue #%d", got)
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(logs.String(), "issue #7 not picked up: depends on #12 (open)") {
@@ -3174,21 +3031,17 @@ func TestEngineDoesNotDispatchIssueWithSubIssues(t *testing.T) {
 		Issues: src, Runner: runner, Out: logs,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	time.Sleep(50 * time.Millisecond)
 	select {
 	case got := <-runner.dispatched:
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatalf("dispatched issue with sub-issues #%d", got)
 	default:
 	}
 
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(logs.String(), "issue #7 not picked up: has sub-issues") {
@@ -3242,10 +3095,7 @@ func TestEngineDispatchesProjectBoardChangeBeforeFallbackPoll(t *testing.T) {
 		Projects: board, fallbackInterval: time.Hour, probeInterval: time.Millisecond,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case number := <-r.dispatched:
@@ -3256,8 +3106,7 @@ func TestEngineDispatchesProjectBoardChangeBeforeFallbackPoll(t *testing.T) {
 		t.Fatal("board-only project change was not dispatched before the fallback poll")
 	}
 	close(r.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -3272,10 +3121,7 @@ func TestEngineSkipsPollWhileProjectBoardIsUnchanged(t *testing.T) {
 		UseWebhooks: true, Projects: board, fallbackInterval: time.Hour, probeInterval: time.Millisecond,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && board.callCount() < 10 {
@@ -3285,8 +3131,7 @@ func TestEngineSkipsPollWhileProjectBoardIsUnchanged(t *testing.T) {
 	src.mu.Lock()
 	calls := src.calls
 	src.mu.Unlock()
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	if probes < 10 {
@@ -3386,18 +3231,14 @@ func TestEngineReconcilesWebhooksOnPeriodicPoll(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-reconciled:
 	case <-time.After(time.Second):
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatal("periodic poll did not reconcile webhooks")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -3524,9 +3365,7 @@ func TestEngineAnswersOwnershipAskOnItsPullRequest(t *testing.T) {
 		fallbackInterval: time.Hour, Identity: "SELF", Comments: comments,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case n := <-runner.dispatched:
@@ -3559,8 +3398,7 @@ func TestEngineAnswersOwnershipAskOnItsPullRequest(t *testing.T) {
 	}
 
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -3582,9 +3420,7 @@ func TestEngineIgnoresOwnershipAskOnAnotherInstancesPullRequest(t *testing.T) {
 		fallbackInterval: time.Hour, Identity: "SELF", Comments: comments,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case <-runner.dispatched:
@@ -3604,8 +3440,7 @@ func TestEngineIgnoresOwnershipAskOnAnotherInstancesPullRequest(t *testing.T) {
 	}
 
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -3634,10 +3469,7 @@ func TestEngineReleasesClaimWhenDispatchIsSkippedAfterHandshake(t *testing.T) {
 		Status: alwaysFailingStatuser{}, Comments: comments, Identity: "SELF",
 		ownershipWait: func(context.Context) bool { return true },
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	// A 5-second deadline here turned a stalled goroutine into a spurious
 	// failure on a loaded CI runner, the same failure mode
@@ -3680,8 +3512,7 @@ func TestEngineReleasesClaimWhenDispatchIsSkippedAfterHandshake(t *testing.T) {
 	)
 
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -3714,10 +3545,7 @@ func TestEngineKeepsPollingWhileAHandoffWaitsOutItsGraceWindow(t *testing.T) {
 			}
 		},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	// Issue #8 is discovered and dispatched while #7's handshake is still
 	// blocked inside its grace window.
@@ -3727,8 +3555,7 @@ func TestEngineKeepsPollingWhileAHandoffWaitsOutItsGraceWindow(t *testing.T) {
 			t.Fatalf("dispatched issue #%d first, want #8 while #7 is still negotiating", got)
 		}
 	case <-time.After(5 * time.Second):
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatalf("polling stopped while the handoff waited out its grace window:\n%s", logs.String())
 	}
 
@@ -3749,14 +3576,12 @@ func TestEngineKeepsPollingWhileAHandoffWaitsOutItsGraceWindow(t *testing.T) {
 			t.Fatalf("dispatched issue #%d, want #7 once its handshake settled", got)
 		}
 	case <-time.After(5 * time.Second):
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatalf("the reclaimed issue was never dispatched:\n%s", logs.String())
 	}
 
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -3770,12 +3595,9 @@ func TestEnginePublishesLastPollTime(t *testing.T) {
 	}
 
 	before := time.Now()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	time.Sleep(30 * time.Millisecond)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3942,11 +3764,8 @@ func TestEngineDoesNotStarveAQuietDiscussionTargetBehindABusyOne(t *testing.T) {
 	src := &targetIssueSource{issues: map[string][]Issue{}}
 	r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 32)}
 	logs := &syncBuffer{}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	w := &Engine{Targets: []string{busyTarget, quietTarget}, Interval: time.Millisecond, Concurrency: 2, StatePath: filepath.Join(dir, "state"), Issues: src, Discussions: ds, Runner: r, Out: logs}
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	// The runner blocks, so only Concurrency discussions are ever started.
 	// Both targets must be represented in them: before issue #467 the busy
 	// target's backlog filled every slot and the quiet one was never reached.
@@ -3969,8 +3788,7 @@ func TestEngineDoesNotStarveAQuietDiscussionTargetBehindABusyOne(t *testing.T) {
 		t.Fatalf("expected one discussion from each target, got %v", first)
 	}
 	close(r.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -3987,11 +3805,8 @@ func TestEngineDoesNotStarveAQuietTargetBehindABusyOne(t *testing.T) {
 	}}
 	r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 32)}
 	logs := &syncBuffer{}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	w := &Engine{Targets: []string{"o/a", "o/b"}, Interval: time.Millisecond, Concurrency: 2, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs}
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	// The runner blocks, so only Concurrency issues are ever started. Both
 	// targets must be represented in them: before issue #464 the busy target
 	// filled every slot and the quiet one was never reached.
@@ -4014,8 +3829,7 @@ func TestEngineDoesNotStarveAQuietTargetBehindABusyOne(t *testing.T) {
 		t.Fatalf("expected one issue from each target, got %v", first)
 	}
 	close(r.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -4440,12 +4254,9 @@ func runHeldPullRequestToCompletion(t *testing.T, src *fakeClosureSource, runner
 		Repo: "o/r", Interval: time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	t.Cleanup(func() {
-		cancel()
-		<-done
+		_ = stop()
 	})
 	first := waitForSession(t, runner.sessions)
 	waitForPaused(t, statePath, 7, core.PausedPullRequest)

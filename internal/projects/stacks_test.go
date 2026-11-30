@@ -81,17 +81,14 @@ func runBlockedIssuePoll(t *testing.T, source IssueSource) (int, string) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: source, Runner: runner, Out: logs,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	got := 0
 	select {
 	case got = <-runner.dispatched:
 	case <-time.After(200 * time.Millisecond):
 	}
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	return got, logs.String()

@@ -19,12 +19,9 @@ func runFailingEngine(t *testing.T, src *fakePausingSource, interval time.Durati
 		Repo: "o/r", Interval: interval, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: killedRunner{}, UI: reporter, Out: &syncBuffer{}, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	t.Cleanup(func() {
-		cancel()
-		<-done
+		_ = stop()
 	})
 	return reporter
 }

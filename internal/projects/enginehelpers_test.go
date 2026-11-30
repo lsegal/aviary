@@ -13,14 +13,14 @@ import (
 func startEngine(t *testing.T, w *Engine) (stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	runDone := make(chan error, 1)
+	go func() { runDone <- w.Run(ctx) }()
 	var once sync.Once
 	var runErr error
 	stop = func() error {
 		once.Do(func() {
 			cancel()
-			runErr = <-done
+			runErr = <-runDone
 		})
 		return runErr
 	}

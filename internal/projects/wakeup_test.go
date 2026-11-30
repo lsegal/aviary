@@ -432,12 +432,9 @@ func TestEngineWaitsAndResumesAConfiguredCLIsWakeup(t *testing.T) {
 		Issues: src, Runner: runner, Active: &activeAgents{}, Out: &syncBuffer{}, UI: reporter,
 		closureInterval: time.Millisecond, wakeupDelayOverride: 200 * time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	t.Cleanup(func() {
-		cancel()
-		<-done
+		_ = stop()
 	})
 
 	first := waitForSession(t, runner.sessions)
