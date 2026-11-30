@@ -36,14 +36,8 @@ func TestEngineUpdatesJobProgressAsChecklistChanges(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1,
 		Issues: src, Runner: runner, UI: reporter, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		close(runner.release)
-		<-done
-	}()
+	t.Cleanup(func() { close(runner.release) })
+	startEngine(t, w)
 
 	latest := func() JobSnapshot {
 		reporter.mu.Lock()
@@ -91,14 +85,8 @@ func TestEngineRecordsPullRequestOpenedOncePerJob(t *testing.T) {
 		Issues: src, Runner: runner, UI: reporter, Transcripts: newTranscriptStore(""),
 		closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		close(runner.release)
-		<-done
-	}()
+	t.Cleanup(func() { close(runner.release) })
+	startEngine(t, w)
 
 	latest := func() JobSnapshot {
 		reporter.mu.Lock()

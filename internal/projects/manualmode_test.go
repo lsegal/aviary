@@ -54,31 +54,6 @@ func newManualSource() *manualSource {
 	return src
 }
 
-func runEngine(t *testing.T, w *Engine) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	var runErr error
-	go func() {
-		runErr = w.Run(ctx)
-		close(stopped)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-stopped
-	})
-	readyCtx, readyCancel := context.WithTimeout(context.Background(), runLoopWait)
-	defer readyCancel()
-	if err := w.checkReady(readyCtx); err != nil {
-		select {
-		case <-stopped:
-			t.Fatalf("run stopped before it was ready: %v", runErr)
-		default:
-		}
-		t.Fatal(err)
-	}
-}
-
 func waitFor(t *testing.T, what string, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(runLoopWait)

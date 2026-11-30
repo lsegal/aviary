@@ -43,13 +43,10 @@ func TestJobOutputWriteDoesNotWaitOnQuotaReader(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	defer func() {
 		close(release)
-		cancel()
-		if err := <-done; err != nil {
+		if err := stop(); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -79,9 +76,7 @@ func TestPublishShowsCachedQuotaReadings(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		reporter.mu.Lock()
@@ -96,14 +91,12 @@ func TestPublishShowsCachedQuotaReadings(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			cancel()
-			<-done
+			_ = stop()
 			t.Fatal("no snapshot showed the cached quota reading")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }

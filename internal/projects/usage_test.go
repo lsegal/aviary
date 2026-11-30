@@ -43,13 +43,7 @@ func TestEngineRecordsProjectRunWallTimeAndFailure(t *testing.T) {
 		Repo: "O/R", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7}}}}, Runner: failingRunner{}, RecordUsage: usage.record,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && len(usage.snapshot()) < 2 {

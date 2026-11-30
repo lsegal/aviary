@@ -42,12 +42,9 @@ func startCapacityEngine(t *testing.T, concurrency int, issues []Issue) (*Engine
 		Issues: &fakeSource{batches: [][]Issue{issues}}, Runner: runner, Out: logs,
 		Comments: comments, Identity: "SELF", Status: statuses,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	t.Cleanup(func() {
-		cancel()
-		<-done
+		_ = stop()
 	})
 	return w, runner, comments, statuses, logs, statePath
 }

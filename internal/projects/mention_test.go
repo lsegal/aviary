@@ -105,9 +105,7 @@ func startPolledRunWith(t *testing.T, allowed []string, selfLogin string, config
 	if configure != nil {
 		configure(w)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stopEngine := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(runLoopWait):
@@ -126,8 +124,7 @@ func startPolledRunWith(t *testing.T, allowed []string, selfLogin string, config
 		time.Sleep(time.Millisecond)
 	}
 	stop := func() {
-		cancel()
-		if err := <-done; err != nil {
+		if err := stopEngine(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -250,9 +247,7 @@ func TestWebhookDirectMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 		Issues: src, Runner: runner, UseWebhooks: true, Events: events,
 		fallbackInterval: time.Hour, Identity: "SELF", Comments: comments,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(time.Second):
@@ -279,8 +274,7 @@ func TestWebhookDirectMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("direct mention on the pull request did not dispatch the issue it closes")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -324,13 +318,7 @@ func TestEngineRelaysPullRequestCommentsIntoTheSameSession(t *testing.T) {
 				Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
 				Comments: comments, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
 			}
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan error, 1)
-			go func() { done <- w.Run(ctx) }()
-			defer func() {
-				cancel()
-				<-done
-			}()
+			runEngine(t, w)
 
 			first := waitForSession(t, runner.sessions)
 			for _, comment := range test.ignored {
@@ -374,13 +362,7 @@ func TestPolledPullRequestMentionReachesTheRunInProgress(t *testing.T) {
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Hour,
 		Comments: comments, Mentions: mentions, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	first := waitForSession(t, runner.sessions)
 	body := "@/aviary:SELF I said not to drop Linux support"
@@ -418,13 +400,7 @@ func TestPolledDirectMentionLogsWhyItWaits(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: &fakeRunner{}, Out: logs, Comments: comments, Mentions: mentions, Identity: "SELF",
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	body := "@/aviary:SELF please look"
 	comments.inject("o/r", 99, Comment{Body: body, Author: "lsegal", CreatedAt: time.Now()})
@@ -673,12 +649,9 @@ func TestWebhookLoginMentionDispatchesWithoutInstanceMention(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), UseWebhooks: true, Events: events,
 		Issues: src, Runner: runner, Identity: "SELF", SelfLogin: "bot", AllowedCommenters: []string{"lsegal"}, Comments: comments,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	defer func() {
-		cancel()
-		if err := <-done; err != nil {
+		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
 	}()

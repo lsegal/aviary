@@ -239,9 +239,7 @@ func TestEngineReportsTunnelHealthToTheDashboards(t *testing.T) {
 		UseWebhooks: true, fallbackInterval: 5 * time.Millisecond, UI: reporter,
 		Webhooks: s.reconcile, WebhookOnline: s.online,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	deadline := time.Now().Add(2 * time.Second)
 	var states []bool
 	for time.Now().Before(deadline) {
@@ -258,8 +256,7 @@ func TestEngineReportsTunnelHealthToTheDashboards(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	if len(states) < 3 || !states[0] || states[1] || !states[2] {

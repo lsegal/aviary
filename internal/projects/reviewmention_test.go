@@ -97,13 +97,7 @@ func TestPolledReviewMentionIsSkippedWithAReason(t *testing.T) {
 				Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 				Issues: src, Runner: runner, Out: logs, Comments: comments, Mentions: mentions, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
 			}
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan error, 1)
-			go func() { done <- w.Run(ctx) }()
-			defer func() {
-				cancel()
-				<-done
-			}()
+			runEngine(t, w)
 			select {
 			case <-runner.dispatched:
 			case <-time.After(runLoopWait):
@@ -139,9 +133,7 @@ func startWebhookMentionRun(t *testing.T) (*fakeRunner, *fakeCommentClient, chan
 		Issues: src, Runner: runner, UseWebhooks: true, Events: events, Out: logs,
 		fallbackInterval: time.Hour, Identity: "SELF", Comments: comments, AllowedCommenters: []string{"lsegal"},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stopEngine := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(runLoopWait):
@@ -160,8 +152,7 @@ func startWebhookMentionRun(t *testing.T) (*fakeRunner, *fakeCommentClient, chan
 		time.Sleep(time.Millisecond)
 	}
 	stop := func() {
-		cancel()
-		if err := <-done; err != nil {
+		if err := stopEngine(); err != nil {
 			t.Fatal(err)
 		}
 	}

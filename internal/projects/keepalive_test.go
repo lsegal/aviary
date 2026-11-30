@@ -71,12 +71,9 @@ func startKeepaliveEngine(t *testing.T, runner *endingTurnRunner, src *fakeClosu
 		Issues: src, Runner: runner, Active: &activeAgents{}, Out: logs, UI: reporter,
 		closureInterval: closureInterval,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	t.Cleanup(func() {
-		cancel()
-		<-done
+		_ = stop()
 	})
 	return w, reporter, logs, statePath
 }

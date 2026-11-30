@@ -42,13 +42,7 @@ func TestEnginePausesADependencyBlockedIssueUntilItsBlockerCloses(t *testing.T) 
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)
 	if !slices.Equal(paused.WaitingOn, []string{"#12"}) {
@@ -79,13 +73,7 @@ func TestEngineForgetsAPausedBlockedIssueThatClosed(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: io.Discard, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForPaused(t, statePath, 7, core.PausedBlocked)
 	// The issue was closed: it drops out of the open issues the poll lists,
@@ -181,13 +169,7 @@ func TestEngineDispatchesPausedPullRequestWorkWithNothingToWaitOn(t *testing.T) 
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForSession(t, runner.sessions)
 	if !strings.Contains(logs.String(), "issue #7 unpaused: it has no open pull request and nothing blocks it; dispatching it") {
@@ -234,13 +216,7 @@ func TestEngineWebUIRetriesPausedWork(t *testing.T) {
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 				Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 			}
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan error, 1)
-			go func() { done <- w.Run(ctx) }()
-			defer func() {
-				cancel()
-				<-done
-			}()
+			runEngine(t, w)
 
 			deadline := time.Now().Add(5 * time.Second)
 			for !strings.Contains(logs.String(), "issue #7 paused: ") {
@@ -255,7 +231,7 @@ func TestEngineWebUIRetriesPausedWork(t *testing.T) {
 			default:
 			}
 
-			if err := w.handleJobAction(ctx, jobAction{Action: "retry", Target: "o/r", Number: 7}); err != nil {
+			if err := w.handleJobAction(t.Context(), jobAction{Action: "retry", Target: "o/r", Number: 7}); err != nil {
 				t.Fatalf("retrying paused work failed: %v\n%s", err, logs)
 			}
 			session := waitForSession(t, runner.sessions)
@@ -285,13 +261,7 @@ func TestEngineWebUIRetryKeepsPauseWhenNothingIsRequeued(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	deadline := time.Now().Add(5 * time.Second)
 	for !strings.Contains(logs.String(), "issue #7 paused: ") {
@@ -301,7 +271,7 @@ func TestEngineWebUIRetryKeepsPauseWhenNothingIsRequeued(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	// The retry's poll no longer lists the issue, so nothing can rerun it.
-	err := w.handleJobAction(ctx, jobAction{Action: "retry", Target: "o/r", Number: 7})
+	err := w.handleJobAction(t.Context(), jobAction{Action: "retry", Target: "o/r", Number: 7})
 	if err == nil || !strings.Contains(err.Error(), "stays paused") {
 		t.Fatalf("retry error = %v, want it to report the job stays paused", err)
 	}
@@ -370,13 +340,7 @@ func TestEngineWakesPausedWorkTheDispatchListNoLongerHas(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond, pausedInterval: 20 * time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	select {
 	case <-src.hydrateCh:
@@ -411,13 +375,7 @@ func TestEngineWatchesPausedWorkOnItsOwnInterval(t *testing.T) {
 		Issues: src, Runner: runner, Out: io.Discard, closureInterval: time.Millisecond,
 		UseWebhooks: true, fallbackInterval: time.Hour, reapInterval: time.Hour, pausedInterval: 20 * time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	for range 3 {
 		select {

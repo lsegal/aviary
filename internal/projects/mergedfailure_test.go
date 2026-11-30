@@ -56,13 +56,7 @@ func TestEngineCompletesAFailedRunWhosePullRequestMerged(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForWorkStatus(t, statePath, 7, "completed")
 	if !strings.Contains(logs.String(), "issue #7 run ended with an error, but pull request #15 merged and closed the issue; completing it") {
@@ -87,13 +81,7 @@ func TestEngineCompletesFailedWorkWhenItsPullRequestMergesLater(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: teardownFailingRunner{runs: make(chan int, 4)}, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForReads(t, src, 7, 3)
 	if state, err := loadWorkState(statePath); err != nil || state[7].Status != "failed" {
@@ -123,13 +111,7 @@ func TestEngineKeepsFailedWorkWhosePullRequestClosedUnmerged(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: teardownFailingRunner{runs: make(chan int, 4)}, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForPolls(t, src.fakeSource, 5)
 	if state, err := loadWorkState(statePath); err != nil || state[7].Status != "failed" {

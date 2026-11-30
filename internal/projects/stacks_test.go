@@ -81,17 +81,14 @@ func runBlockedIssuePoll(t *testing.T, source IssueSource) (int, string) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: source, Runner: runner, Out: logs,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	got := 0
 	select {
 	case got = <-runner.dispatched:
 	case <-time.After(200 * time.Millisecond):
 	}
 	close(runner.release)
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 	return got, logs.String()
@@ -240,13 +237,7 @@ func TestEnginePausesAStackedPullRequestWaitingOnItsBlocker(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "paused")
@@ -278,13 +269,7 @@ func TestEnginePausesAHeldPullRequestThatIsNotStackedOnItsPullRequest(t *testing
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForSession(t, runner.sessions)
 	waitForPaused(t, statePath, 7, core.PausedPullRequest)
@@ -299,13 +284,7 @@ func TestEngineRedispatchesAPausedIssueOnceItsBlockerMerges(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	first := waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "paused")

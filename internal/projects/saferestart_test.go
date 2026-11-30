@@ -78,9 +78,7 @@ func TestEngineResumesSafeRestartJobInItsSessionWithTheNotice(t *testing.T) {
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7}}}}, Runner: runner,
 		RestartNotice: m.restartNotice,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case got := <-runner.sessions:
@@ -93,8 +91,7 @@ func TestEngineResumesSafeRestartJobInItsSessionWithTheNotice(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the checkpointed job was not resumed")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -108,9 +105,7 @@ func TestEngineHeldForRestartDispatchesNothingUntilReleased(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: source, Runner: runner, Held: held.Load,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	select {
 	case got := <-runner.sessions:
@@ -131,8 +126,7 @@ func TestEngineHeldForRestartDispatchesNothingUntilReleased(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("releasing the hold did not dispatch the waiting issue")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }

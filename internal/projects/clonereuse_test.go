@@ -222,13 +222,7 @@ func TestEngineHandsAFinishedJobsCloneToTheNextJob(t *testing.T) {
 		checkpointGit: git,
 	}
 	w.SetTempDirs([]string{root})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	select {
 	case session := <-runner.sessions:
