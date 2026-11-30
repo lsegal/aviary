@@ -732,6 +732,14 @@ func (p ProjectModel) String() string {
 	return p.Model + " (" + p.Source + ")"
 }
 
+// IsSavedProject reports whether target is a saved project, listed under
+// an agent's projects in aviary.yaml, rather than only a runtime watch.
+func (m *Manager) IsSavedProject(target string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Contains(config.AgentProjectsConfig(m.list).Targets(), strings.TrimSpace(target))
+}
+
 // ProjectModels returns the effective job model of every watched target.
 func (m *Manager) ProjectModels() map[string]ProjectModel {
 	m.mu.Lock()

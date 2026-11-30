@@ -215,6 +215,23 @@ func (d *Doctor) Probe(ctx context.Context, name string) Report {
 	return report
 }
 
+// ProbeAuth reports only the sign-in state of one CLI, without the version,
+// quota and model probes Probe also runs: SignedIn or SignedOut from the
+// definition's own auth probe, SignedOut when the CLI is not installed, and
+// Unknown when the definition declares no auth probe.
+func (d *Doctor) ProbeAuth(ctx context.Context, name string) string {
+	definition, ok := d.Registry.Lookup(name)
+	if !ok {
+		return Unknown
+	}
+	path, err := d.LookPath(definition.Binary)
+	if err != nil {
+		return SignedOut
+	}
+	state, _ := d.probeAuth(ctx, definition, path, "")
+	return state
+}
+
 // probeVersion reads the CLI's version and says whether it clears the
 // definition's declared minimum. An unreadable version is reported as unknown
 // rather than as too old, matching how a dispatch treats it.

@@ -197,6 +197,30 @@ func ValidateModelOverride(models ModelsConfig, prefix, model string, fallbacks 
 	return nil
 }
 
+// ModelOverrideProviders returns the CLI providers, in order without
+// duplicates, of a model override and its fallbacks, such as claude for
+// claude/opus.
+func ModelOverrideProviders(models ModelsConfig, list []string) []string {
+	registry := cliRegistry(models)
+	var providers []string
+	for _, model := range normalizeProjectModels(models, list) {
+		spec, isCLI := cliModelSpec(registry, model)
+		if !isCLI {
+			continue
+		}
+		provider, _, _ := strings.Cut(spec, "/")
+		provider, _, _ = strings.Cut(provider, ":")
+		if provider = strings.TrimSpace(provider); provider != "" && !slices.Contains(providers, provider) {
+			providers = append(providers, provider)
+		}
+	}
+	return providers
+}
+
+// CLIRegistry returns the CLI providers models names: the built-in
+// definitions overlaid with models.cli_definitions.
+func CLIRegistry(models ModelsConfig) *clidefs.Registry { return cliRegistry(models) }
+
 // cliModelSpec returns the job spec of a CLI provider model: cli/claude/opus
 // and claude/opus are both the spec claude/opus. It reports false for any
 // other model, which runs on an Aviary agent instead.

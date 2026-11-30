@@ -94,6 +94,9 @@ type projectAddArgs struct {
 	// Mode overrides the shared projects mode for this project.
 	// Mode sets or clears the project's own mode override.
 	Mode string `json:"mode,omitempty" jsonschema:"This project's own mode, overriding the shared projects mode: watch picks up open issues matching the filter; manual never searches for issues, so only work queued on demand, scheduled project tasks and agent tools start jobs. Empty or inherit follows the shared projects mode"`
+	// Model and Fallbacks set the project's own job models.
+	Model     string   `json:"model,omitempty" jsonschema:"This project's own job model, a CLI provider model such as claude/opus or codex/gpt-5, overriding the shared projects model and the owning agent's model for its jobs. The provider must be installed and signed in. Empty inherits"`
+	Fallbacks []string `json:"fallbacks,omitempty" jsonschema:"This project's own fallback models, tried in order when model's quota runs out or its provider fails; only with model"`
 	// Reports opts a saved project in to job reports.
 	Reports *config.ProjectReportsConfig `json:"reports,omitempty" jsonschema:"Send this project's job events (merged, failed, waiting) through an Aviary agent's channels; leave out for no reports"`
 	// Settings overrides the shared projects settings for a runtime watch.
@@ -108,6 +111,11 @@ type projectUpdateArgs struct {
 	ResetFilter bool `json:"reset_filter,omitempty" jsonschema:"Remove this project's own filter so it uses the shared projects filter again"`
 	// FinishedTTL sets or clears the project's own finished_ttl.
 	FinishedTTL string `json:"finished_ttl,omitempty" jsonschema:"How long this project's done and failed jobs stay on the board and in the job store before they expire, overriding the shared projects.finished_ttl for this project only: a duration such as 336h, 14d or 2w, 0 to keep them until cleared, or inherit to follow the shared value again"`
+	// Model, Fallbacks and Inherit set or clear the saved project's own job
+	// models.
+	Model     string   `json:"model,omitempty" jsonschema:"This saved project's own job model, a CLI provider model such as claude/opus or codex/gpt-5, overriding the shared projects model and the owning agent's model for its new jobs and retries; running jobs keep theirs. The provider must be installed and signed in"`
+	Fallbacks []string `json:"fallbacks,omitempty" jsonschema:"This saved project's own fallback models, tried in order when model's quota runs out or its provider fails; only with model, and replacing the saved list"`
+	Inherit   bool     `json:"inherit,omitempty" jsonschema:"Remove this saved project's own model and fallbacks so its jobs inherit the shared projects model or the owning agent's again"`
 	Mode        string `json:"mode,omitempty" jsonschema:"This project's own mode, overriding the shared projects mode for this project only: watch to pick up open issues matching the filter, manual to stop searching for issues so only work queued on demand, scheduled project tasks and agent tools start jobs, or inherit to remove the override and follow the shared projects mode again. Picking the shared mode itself also removes the override. Jobs already in flight carry on either way, and switching to watch checks for issues right away"`
 }
 
@@ -428,7 +436,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 		Name:        "project_add",
 		Description: "Watch a project: a repository, GitHub Project board, or Discussions board. Saved to the owning agent's projects in aviary.yaml unless runtime is set",
 		Annotations: mutatingTool,
-	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args projectAddArgs) (*sdkmcp.CallToolResult, struct{}, error) {
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args projectAddArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
 			target := strings.TrimSpace(args.Target)
 			if target == "" {
@@ -445,6 +453,15 @@ func registerProjectTools(s *sdkmcp.Server) {
 				watch := projects.Watch{Targets: []string{target}, Agent: strings.TrimSpace(args.Agent)}
 				if mode != "" {
 					watch.Modes = map[string]string{target: mode}
+				}
+				if strings.TrimSpace(args.Model) != "" || len(args.Fallbacks) > 0 {
+					if args.Settings == nil {
+						args.Settings = &config.ProjectsConfig{}
+					}
+					if strings.TrimSpace(args.Settings.Model) != "" || len(args.Settings.Fallbacks) > 0 {
+						return nil, errors.New("pass model and fallbacks or settings.model and settings.fallbacks, not both")
+					}
+					args.Settings.Model, args.Settings.Fallbacks = args.Model, args.Fallbacks
 				}
 				if args.Settings != nil {
 					cfg, err := config.Load("")
@@ -485,14 +502,28 @@ func registerProjectTools(s *sdkmcp.Server) {
 			if i < 0 {
 				return nil, fmt.Errorf("agent %q is not configured", agent)
 			}
-			project := config.ProjectConfig{Target: target, Reports: args.Reports, Mode: mode}
+			model, fallbacks := strings.TrimSpace(args.Model), trimModels(args.Fallbacks)
+			var warnings []string
+			if model != "" || len(fallbacks) > 0 {
+				if warnings, err = validateProjectModelOverride(ctx, cfg, model, fallbacks); err != nil {
+					return nil, err
+				}
+			}
+			project := config.ProjectConfig{Target: target, Reports: args.Reports, Mode: mode, Model: model, Fallbacks: fallbacks}
 			cfg.Agents[i].Projects = append(cfg.Agents[i].Projects, project)
 			if err := config.Save("", cfg); err != nil {
 				return nil, err
 			}
 			m.ReconcileInBackground(cfg)
 			effective, source := cfg.Projects.ModeFor(mode)
-			return map[string]any{"target": target, "agent": agent, "saved": true, "mode": effective, "mode_source": source}, nil
+			result := map[string]any{"target": target, "agent": agent, "saved": true, "mode": effective, "mode_source": source}
+			if model != "" {
+				result["model"], result["fallbacks"] = model, fallbacks
+			}
+			if len(warnings) > 0 {
+				result["warnings"] = warnings
+			}
+			return result, nil
 		})
 	})
 
@@ -514,7 +545,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "project_update",
-		Description: "Change one watched Code Loop project. filter sets the project's own issue search filter, replacing the shared projects filter for this project only, after checking it against GitHub; reset_filter removes it. mode switches it between watch and manual (no issue searches; only queued work, scheduled project tasks and agent tools start jobs). finished_ttl sets how long its done and failed jobs are kept, or inherit follows the shared value. A saved project's changes are written to its entry in aviary.yaml, a runtime watch's last until the watch stops. The project is checked for work right away",
+		Description: "Change one watched Code Loop project. filter sets the project's own issue search filter, replacing the shared projects filter for this project only, after checking it against GitHub; reset_filter removes it. mode switches it between watch and manual (no issue searches; only queued work, scheduled project tasks and agent tools start jobs). finished_ttl sets how long its done and failed jobs are kept, or inherit follows the shared value. model and fallbacks set a saved project's own job models (installed, signed-in CLI providers), applying to new jobs and retries; inherit removes them. A saved project's changes are written to its entry in aviary.yaml, a runtime watch's last until the watch stops. The project is checked for work right away",
 		Annotations: mutatingTool,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args projectUpdateArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
@@ -699,7 +730,8 @@ func registerProjectTools(s *sdkmcp.Server) {
 
 // updateProject is project_update: it sets or resets a project's own issue
 // filter and sets or resets its mode override, on its runtime watch when it has one and
-// otherwise on its saved entry, then checks the project for work.
+// otherwise on its saved entry, sets or clears a saved project's own model
+// and fallbacks, then checks the project for work.
 func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateArgs) (map[string]any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
@@ -709,11 +741,30 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	setMode := strings.TrimSpace(args.Mode) != ""
 	setFilter := args.ResetFilter || filter != ""
 	setTTL := strings.TrimSpace(args.FinishedTTL) != ""
+	model, fallbacks := strings.TrimSpace(args.Model), trimModels(args.Fallbacks)
+	setModel := args.Inherit || model != "" || len(fallbacks) > 0
 	switch {
 	case args.ResetFilter && filter != "":
 		return nil, errors.New("pass filter or reset_filter, not both")
-	case !setFilter && !setMode && !setTTL:
-		return nil, errors.New("nothing to change: pass filter, reset_filter, mode or finished_ttl")
+	case args.Inherit && (model != "" || len(fallbacks) > 0):
+		return nil, errors.New("pass model and fallbacks or inherit, not both")
+	case !setFilter && !setMode && !setTTL && !setModel:
+		return nil, errors.New("nothing to change: pass filter, reset_filter, mode, finished_ttl, model, fallbacks or inherit")
+	}
+	var warnings []string
+	if setModel {
+		if !m.IsSavedProject(target) {
+			return nil, fmt.Errorf("%s is not a saved project; a runtime watch takes its model from settings.model in project_add", target)
+		}
+		if !args.Inherit {
+			cfg, err := config.Load("")
+			if err != nil {
+				return nil, err
+			}
+			if warnings, err = validateProjectModelOverride(ctx, cfg, model, fallbacks); err != nil {
+				return nil, err
+			}
+		}
 	}
 	ttl, err := config.NormalizeFinishedTTLOverride(args.FinishedTTL)
 	if err != nil {
@@ -762,7 +813,8 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	}
 	if runtime {
 		result["runtime"] = true
-	} else {
+	}
+	if !runtime || setModel {
 		cfg, err := config.Load("")
 		if err != nil {
 			return nil, err
@@ -774,6 +826,13 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 					continue
 				}
 				found = true
+				if setModel {
+					// Inherit clears both.
+					cfg.Agents[i].Projects[j].Model, cfg.Agents[i].Projects[j].Fallbacks = model, fallbacks
+				}
+				if runtime {
+					continue
+				}
 				if setFilter {
 					cfg.Agents[i].Projects[j].Filter = override
 				}
@@ -803,5 +862,25 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	result["issue_filter"] = m.IssueFilter(target)
 	result["mode"], result["mode_source"] = m.ProjectMode(target)
 	result["finished_ttl"], result["finished_ttl_source"] = m.ProjectFinishedTTL(target)
+	if setModel {
+		if model, ok := m.ProjectModels()[target]; ok {
+			result["model"], result["fallbacks"], result["model_source"] = model.Model, model.Fallbacks, model.Source
+		}
+	}
+	if len(warnings) > 0 {
+		result["warnings"] = warnings
+	}
 	return result, nil
+}
+
+// trimModels trims each model of a fallbacks list and drops empty ones,
+// returning nil when none is left.
+func trimModels(models []string) []string {
+	var out []string
+	for _, model := range models {
+		if model = strings.TrimSpace(model); model != "" {
+			out = append(out, model)
+		}
+	}
+	return out
 }
