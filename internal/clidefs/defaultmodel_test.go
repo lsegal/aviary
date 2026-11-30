@@ -40,7 +40,9 @@ func TestDefaultModelConfigValidation(t *testing.T) {
 		"priority without modelsJSON": func(d *Definition) { d.Doctor.ModelsJSON = "" },
 		"config without configHome":   func(d *Definition) { d.ConfigHome = nil },
 		"config without key":          func(d *Definition) { d.Doctor.DefaultModelConfig = &DefaultModelConfig{File: "config.toml"} },
-		"config of unknown format":    func(d *Definition) { d.Doctor.DefaultModelConfig = &DefaultModelConfig{File: "config.yaml", Key: "model"} },
+		"config of unknown format": func(d *Definition) {
+			d.Doctor.DefaultModelConfig = &DefaultModelConfig{File: "config.yaml", Key: "model"}
+		},
 	} {
 		definition := codex()
 		mutate(&definition)

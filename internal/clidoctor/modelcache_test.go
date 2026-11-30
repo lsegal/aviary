@@ -172,7 +172,9 @@ func TestModelCacheServesFreshEntries(t *testing.T) {
 	cache := NewModelCache(time.Hour)
 	doctor := fake.doctor(cache)
 	first := doctor.Probe(context.Background(), "codex")
-	fake.set(func(f *fakeCodex) { f.catalog = []byte(`{"models":[{"slug":"gpt-7","visibility":"list","priority":1}]}`) })
+	fake.set(func(f *fakeCodex) {
+		f.catalog = []byte(`{"models":[{"slug":"gpt-7","visibility":"list","priority":1}]}`)
+	})
 	second := doctor.Probe(context.Background(), "codex")
 	if fake.catalogCalls() != 1 {
 		t.Errorf("catalog asked %d times, want once", fake.catalogCalls())
@@ -193,7 +195,9 @@ func TestModelCacheRefreshesStaleEntriesInBackground(t *testing.T) {
 	doctor := fake.doctor(cache)
 	doctor.Probe(context.Background(), "codex")
 
-	fake.set(func(f *fakeCodex) { f.catalog = []byte(`{"models":[{"slug":"gpt-7","visibility":"list","priority":1}]}`) })
+	fake.set(func(f *fakeCodex) {
+		f.catalog = []byte(`{"models":[{"slug":"gpt-7","visibility":"list","priority":1}]}`)
+	})
 	now = now.Add(2 * time.Hour)
 	stale := doctor.Probe(context.Background(), "codex")
 	if stale.Models[0] != "codex/gpt-6-astra" {

@@ -226,6 +226,12 @@ Complete the GitHub Copilot login after the user has authorized the device code 
 
 The providers reached through a CLI: for every CLI definition (the built-ins plus `models.cli_definitions`), whether it is installed and where, its version, sign-in state, quota, and the models it reports. A CLI that is not installed is still listed, with `installed: false` and `status: "missing"`. Settings → Providers & Authentication and Code Loop both read this list. Read-only, and allowed by the `standard` and `minimal` presets. CLI: `aviary models clis`.
 
-**Arguments:** none.
+Each CLI's listed models are kept for 12 hours, per CLI version and sign-in, and a list past that is served while a background probe replaces it. `models` puts `defaultModel` first: the model Aviary passes, or the CLI's own configured default when the definition leaves the choice to the CLI. When the CLI cannot list its models, `models` is the definition's built-in list and `modelNote` says so.
+
+**Arguments:**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `refresh_models` | boolean | no | Ask every CLI for its models again instead of serving the cached lists, as Settings' **Refresh models** does. |
 
 **Returns:** `{ "clis": [{ "name", "installed", "binary", "path", "version", "versionNote", "auth", "quota", "tracksQuota", "quotaError", "models", "modelNote", "defaultModel", "projectsNote", "status" }] }`, where `status` is `ok`, `warn` (installed but signed out, too old, or with stale skills) or `missing`.
