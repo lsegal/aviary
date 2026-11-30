@@ -552,7 +552,9 @@ test("a project's own job models override its agent's and can inherit again", as
 		},
 	]);
 
-	await page.getByTestId("project-models-inherit").click();
+	// No inherit option (#1905): clearing the model inherits again.
+	expect(card.getByText("Inherit from agent").elements()).toHaveLength(0);
+	await card.getByRole("button", { name: "Clear selection" }).click();
 	await expect.element(source).toMatchTextContent("Inherited from coder");
 	await expect
 		.element(models.nth(0))

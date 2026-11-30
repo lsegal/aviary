@@ -63,17 +63,13 @@
 			<div class="space-y-3 p-4">
 				<div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400" data-testid="project-models-source">
 					<template v-if="!selectedModels.model">Inherited from {{ inheritedFrom }}</template>
-					<template v-else>
-						Overridden for this project
-						<button type="button" data-testid="project-models-inherit" class="text-blue-600 hover:underline dark:text-blue-400"
-							@click="setModels('', [])">Inherit from agent</button>
-					</template>
+					<template v-else>Overridden for this project. Clear the model to go back to {{ inheritedFrom }}.</template>
 				</div>
 				<div class="grid gap-4 sm:grid-cols-2">
 					<label class="block">
 						<span :class="LABEL">Model</span>
 						<ModelSelector :model-value="selectedModels.model" :options="cliModelOptions" data-field="project_model"
-							:placeholder="`Inherit (${inheritedModel || 'none'})`" empty-text="No installed, signed-in CLI provider has this model"
+							:placeholder="inheritedModel || 'No model'" empty-text="No installed, signed-in CLI provider has this model"
 							@update:model-value="setModels(String($event ?? ''), selectedModels.fallbacks)" />
 					</label>
 					<label class="block">
@@ -84,8 +80,8 @@
 					</label>
 				</div>
 				<p class="text-xs text-gray-500 dark:text-gray-400">Models of installed CLI providers, tried in order when
-					quota runs out or the provider fails. New jobs and retries use them; running jobs keep the model they
-					started on.</p>
+					quota runs out or the provider fails. Leave the model empty to inherit. New jobs and retries use them;
+					running jobs keep the model they started on.</p>
 			</div>
 		</section>
 
