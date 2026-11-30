@@ -342,7 +342,7 @@ func withDefault(definition clidefs.Definition, listing modelListing) modelListi
 		return listing
 	}
 	qualified := definition.Name + "/" + model
-	ordered := make([]string, 0, len(listing.Models)+1)
+	ordered := make([]string, 0, len(listing.Models))
 	found := false
 	for _, m := range listing.Models {
 		if m == qualified {
