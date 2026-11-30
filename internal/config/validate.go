@@ -38,6 +38,7 @@ func Validate(cfg *Config, authGet func(key string) (string, error)) []Issue {
 		checkedAuth: map[string]bool{},
 		models:      cfg.Models,
 	}
+	v.issues = append(v.issues, cfg.unknownFields...)
 	v.checkServer(cfg.Server)
 	v.checkAgents(cfg.Agents, cfg.Models)
 	v.checkModels(cfg.Models)
