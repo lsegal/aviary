@@ -26,7 +26,9 @@ func TestAgentEventWriterJoinsTextIntoMessages(t *testing.T) {
 	if !w.progress(`{"type":"done"}`) {
 		t.Fatal("done was not reported as the last message")
 	}
-	w.finish("Reading the file.\nIt says hi.", false)
+	if w.finish("Reading the file.\nIt says hi.", false) {
+		t.Fatal("a successful run reported as failed")
+	}
 	want := `{"type":"message","text":"Reading the file."}
 {"type":"tool_call","id":"call_1","name":"file_read","input":{"path":"a"}}
 {"type":"tool_result","id":"call_1","name":"file_read","output":"hi"}
@@ -41,11 +43,17 @@ func TestAgentEventWriterJoinsTextIntoMessages(t *testing.T) {
 // the tool's result.
 func TestAgentEventWriterFallsBackToTheResult(t *testing.T) {
 	var out strings.Builder
-	(&agentEventWriter{out: &out}).finish("hello", false)
-	(&agentEventWriter{out: &out}).finish("agent \"x\" not found", true)
+	if (&agentEventWriter{out: &out}).finish("hello", false) {
+		t.Fatal("a successful result reported as failed")
+	}
+	if !(&agentEventWriter{out: &out}).finish("agent \"x\" not found", true) {
+		t.Fatal("an error result not reported as failed")
+	}
 	errored := &agentEventWriter{out: &out}
 	errored.progress(`{"type":"error","text":"boom"}`)
-	errored.finish("boom", true)
+	if !errored.finish("boom", true) {
+		t.Fatal("a streamed error not reported as failed")
+	}
 	want := `{"type":"message","text":"hello"}
 {"type":"error","text":"agent \"x\" not found"}
 {"type":"error","text":"boom"}
