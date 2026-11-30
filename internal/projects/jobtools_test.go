@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"errors"
 	"path"
 	"strings"
 	"testing"
@@ -75,4 +76,81 @@ func TestSkillsPreferJobToolsAndFallBackToGH(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(data), "Aviary's MCP tools are available", name)
 	}
+}
+
+func TestSetJobToolServerStoresTheServer(t *testing.T) {
+	m := newTestManager(t)
+	assert.Nil(t, m.jobToolServer.Load(), "a new manager serves no job tools")
+
+	var served []JobScope
+	m.SetJobToolServer(func(scope JobScope) (JobMCP, error) {
+		served = append(served, scope)
+		return JobMCP{URL: "http://127.0.0.1:1/mcp", Token: "t"}, nil
+	})
+	stored := m.jobToolServer.Load()
+	require.NotNil(t, stored)
+
+	r := CommandRunner{Repo: "o/r", JobTools: *stored}
+	args, _, release := r.jobTools(builtinDefinition(t, "claude"), Issue{Number: 3, Target: "o/r"})
+	release()
+	require.Len(t, served, 1)
+	assert.Equal(t, 3, served[0].Number)
+	assert.Contains(t, args, "--mcp-config")
+}
+
+func TestJobToolsDefaultsTheTargetToTheRunnerRepo(t *testing.T) {
+	var scopes []JobScope
+	r := CommandRunner{Repo: "owner/default", JobTools: func(scope JobScope) (JobMCP, error) {
+		scopes = append(scopes, scope)
+		return JobMCP{URL: "http://127.0.0.1:1/mcp", Token: "t"}, nil
+	}}
+	args, _, release := r.jobTools(builtinDefinition(t, "claude"), Issue{Number: 7})
+	release() // a server without Release still yields a callable release
+	require.Len(t, scopes, 1)
+	assert.Equal(t, "owner/default", scopes[0].Repository)
+	assert.Contains(t, args, "--mcp-config")
+}
+
+func TestJobToolsServeNothingWhenTheServerFails(t *testing.T) {
+	r := CommandRunner{Repo: "o/r", JobTools: func(JobScope) (JobMCP, error) {
+		return JobMCP{}, errors.New("no listener")
+	}}
+	args, env, release := r.jobTools(builtinDefinition(t, "claude"), Issue{Number: 5, Target: "o/r"})
+	assert.Nil(t, args)
+	assert.Nil(t, env)
+	require.NotNil(t, release)
+	release()
+}
+
+func TestJobToolsReleaseTheServerWhenTheCLICannotTakeIt(t *testing.T) {
+	released := 0
+	r := CommandRunner{Repo: "o/r", JobTools: func(JobScope) (JobMCP, error) {
+		// No token, so the CLI cannot be handed the server.
+		return JobMCP{URL: "http://127.0.0.1:1/mcp", Release: func() { released++ }}, nil
+	}}
+	args, env, release := r.jobTools(builtinDefinition(t, "claude"), Issue{Number: 5, Target: "o/r"})
+	assert.Nil(t, args)
+	assert.Nil(t, env)
+	assert.Equal(t, 0, released, "the server is not released before the run ends")
+	release()
+	assert.Equal(t, 1, released)
+}
+
+func TestLogJobToolsLogsOnlyRunsThatCalledTools(t *testing.T) {
+	m := newTestManager(t)
+	recordLogs(t, m)
+
+	m.LogJobTools(JobScope{Repository: "o/r", Number: 1})
+	m.LogJobTools(JobScope{Repository: "o/r", Number: 2, Stats: &JobToolStats{}})
+	lines, _ := m.logsSince(0, 0)
+	assert.Empty(t, lines, "runs without stats or tool calls log nothing")
+
+	stats := &JobToolStats{}
+	stats.Calls.Store(4)
+	stats.REST.Store(3)
+	stats.Comments.Store(2)
+	stats.Cached.Store(1)
+	m.LogJobTools(JobScope{Repository: "o/r", Number: 9, Stats: stats})
+	lines, _ = m.logsSince(0, 0)
+	assert.Equal(t, []string{"Code Loop job o/r#9 GitHub reads over MCP: 4 tool calls, 3 gh REST calls, 2 comment reads, 1 answered from cache"}, lines)
 }
