@@ -259,7 +259,7 @@ func TestRecoverCheckpoints_SkipsLivePrompt(t *testing.T) {
 
 	// A server stop interrupts the prompt; the runner that replaces it owns
 	// none of its predecessor's checkpoints and recovers this one.
-	runner.Stop()
+	runner.Interrupt()
 	runner.Wait()
 	provider := &sequenceProvider{}
 	next := newTestRunner(m, "agent_live", "live", provider)
@@ -313,7 +313,7 @@ func TestRunnerCheckpoint_KeptOnServerStop(t *testing.T) {
 	assert.Equal(t, 1, checkpointCount("agent_stop"), "checkpoint should exist while prompt is running")
 
 	// Stop the runner (server-initiated stop).
-	runner.Stop()
+	runner.Interrupt()
 	runner.Wait()
 
 	assert.Equal(t, 1, checkpointCount("agent_stop"), "checkpoint should be kept after server stop")
