@@ -33,10 +33,25 @@ type Issue struct {
 // authGet, if non-nil, is called to look up credentials from the auth store
 // (key is the part after "auth:", e.g. "anthropic:default" or "slack_bot_token").
 func Validate(cfg *Config, authGet func(key string) (string, error)) []Issue {
+	return ValidateWith(cfg, authGet, ValidateOptions{})
+}
+
+// ValidateOptions adjusts which checks ValidateWith runs.
+type ValidateOptions struct {
+	// SkipModelCredentials leaves out the check that each model's provider
+	// credential is in the auth store, for callers such as the doctor that
+	// verify model credentials on their own and must not report the same
+	// missing credential twice.
+	SkipModelCredentials bool
+}
+
+// ValidateWith is Validate with opts applied.
+func ValidateWith(cfg *Config, authGet func(key string) (string, error), opts ValidateOptions) []Issue {
 	v := &validator{
-		authGet:     authGet,
-		checkedAuth: map[string]bool{},
-		models:      cfg.Models,
+		authGet:              authGet,
+		checkedAuth:          map[string]bool{},
+		models:               cfg.Models,
+		skipModelCredentials: opts.SkipModelCredentials,
 	}
 	v.checkServer(cfg.Server)
 	v.checkAgents(cfg.Agents, cfg.Models)
@@ -55,6 +70,8 @@ type validator struct {
 	authGet     func(string) (string, error)
 	checkedAuth map[string]bool // tracks auth keys already reported to avoid duplicate errors
 	models      ModelsConfig
+	// skipModelCredentials leaves model provider credentials unchecked.
+	skipModelCredentials bool
 }
 
 func (v *validator) errorf(field, format string, args ...any) {
@@ -484,7 +501,7 @@ func CLIBackends(cfg *Config) []cliagent.Backend {
 // checkAuthCredential checks that key is present in the auth store.
 // Errors for the same key are only reported once regardless of how many agents reference it.
 func (v *validator) checkAuthCredential(field, key, hint string) {
-	if v.authGet == nil || v.checkedAuth[key] {
+	if v.authGet == nil || v.skipModelCredentials || v.checkedAuth[key] {
 		return
 	}
 	v.checkedAuth[key] = true
@@ -500,7 +517,7 @@ func (v *validator) checkAuthCredential(field, key, hint string) {
 // Deduplication is based on the combination of both keys.
 func (v *validator) checkAuthCredentialEither(field, oauthKey, apiKey, hint string) {
 	dedupKey := oauthKey + "|" + apiKey
-	if v.authGet == nil || v.checkedAuth[dedupKey] {
+	if v.authGet == nil || v.skipModelCredentials || v.checkedAuth[dedupKey] {
 		return
 	}
 	v.checkedAuth[dedupKey] = true
