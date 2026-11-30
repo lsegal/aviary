@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
 	"github.com/lsegal/aviary/internal/browser"
@@ -140,7 +141,7 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 
 	_, _ = fmt.Fprintf(os.Stdout, "\n%d error(s), %d warning(s)\n", nerrs, nwarns)
 	if !doctorDisableVersion {
-		if err := maybeRunDoctorVersionCheck(); err != nil {
+		if err := maybeRunDoctorVersionCheck(doctorCanPrompt(nerrs)); err != nil {
 			return err
 		}
 	}
@@ -148,6 +149,26 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 		doctorExit(1)
 	}
 	return nil
+}
+
+// doctorCanPrompt reports whether the doctor may offer to upgrade: only when
+// it found no errors, and both stdin and stdout are terminals, so the
+// question is visible and someone can answer it. Output piped to tee or a
+// clipboard, or a run without a terminal, gets a hint instead.
+func doctorCanPrompt(nerrs int) bool {
+	return nerrs == 0 && doctorInteractive()
+}
+
+// doctorInteractive reports whether stdin and stdout are both terminals. It
+// is a variable so tests can stand in for a terminal.
+var doctorInteractive = func() bool {
+	return isTerminal(os.Stdin.Fd()) && isTerminal(os.Stdout.Fd())
+}
+
+// isTerminal reports whether fd is a terminal, including a Cygwin or MSYS
+// pseudo-terminal on Windows.
+func isTerminal(fd uintptr) bool {
+	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
 }
 
 // writeDoctorSection prints a blank line followed by title underlined to its

@@ -329,12 +329,14 @@ models:
       auth: auth:anthropic:default
     openai:
       auth: auth:openai:default
-    gemini:
+    google:
       auth: auth:gemini:default
     github-copilot:
       auth: auth:github-copilot:default
     meta:
       auth: auth:meta:default
+    ollama:
+      base_uri: http://gpu-box.local:11434
   defaults:
     model: anthropic/claude-sonnet-4-6
     fallbacks:
@@ -347,13 +349,27 @@ models:
 | Field | Type | Description |
 | --- | --- | --- |
 | `providers.<name>.auth` | string | Credential reference in the form `auth:<key>` (see `aviary auth set`) |
+| `providers.<name>.base_uri` | string | Endpoint override for the `meta`, `vllm` and `ollama` providers; other providers ignore it. Defaults: `meta` `https://api.meta.ai/v1`, `vllm` `http://127.0.0.1:8000`, `ollama` `http://127.0.0.1:11434`. For `vllm` and `ollama`, `/v1` is added when the URI has no path |
 | `defaults.model` | string | Default model used by agents that do not specify one |
 | `defaults.fallbacks` | []string | Default fallback models used by agents that do not specify their own |
 | `cli_definitions` | map | CLI definitions by agent name: field-by-field overrides of the built-ins (`codex`, `claude`, `gemini`, `muse`, `opencode`, `cline`, `agy`; `null` drops a field) and new CLIs. Settings → Providers & Authentication and Code Loop both read the CLIs from here; a `binary` override (a path, or a name looked up on `PATH`) is the executable the doctor reports and the one Code Loop jobs run. `wakeup` declares how a CLI signals a deferred turn; see [Deferred turns](/guide/projects#deferred-turns). The schema is in [CLI provider definitions](/reference/cli-definitions) |
 
-**Supported providers:** `anthropic`, `openai`, `gemini`, `github-copilot`, `meta`
+**Supported providers:** `anthropic`, `openai`, `openai-codex`, `google`, `google-gemini`, `github-copilot`, `meta`, `vllm`, `ollama`
 
-`meta` serves the Muse models (`meta/muse-spark-1.3` and the rest of the lineup) straight from Meta's Model API with an API key, so they work without the `muse` CLI installed. Store the key with `aviary auth set meta:default <your-api-key>`; `providers.meta.base_uri` overrides the default `https://api.meta.ai/v1`.
+`google` uses a Gemini API key (`auth:gemini:default`); `google-gemini` and `openai-codex` use the OAuth logins from `aviary auth login gemini` and `aviary auth login openai`. `vllm` and `ollama` reach local OpenAI-compatible servers, with optional `auth`.
+
+Provider settings live under `models.providers`; a top-level `providers:` block is not read. To use an Ollama server on another host:
+
+```yaml
+models:
+  providers:
+    ollama:
+      base_uri: http://gpu-box.local:11434 # becomes http://gpu-box.local:11434/v1
+  defaults:
+    model: ollama/llama3.3
+```
+
+`meta` serves the Muse models (`meta/muse-spark-1.3` and the rest of the lineup) straight from Meta's Model API with an API key, so they work without the `muse` CLI installed. Store the key with `aviary auth set meta:default <your-api-key>`; `models.providers.meta.base_uri` overrides the default `https://api.meta.ai/v1`.
 
 ---
 
