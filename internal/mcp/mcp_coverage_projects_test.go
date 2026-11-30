@@ -88,15 +88,8 @@ func TestProjectTools_NilDeps(t *testing.T) {
 func TestProjectTools_SchemasAndHints(t *testing.T) {
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test"}, nil)
 	registerProjectTools(server)
-	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "client"}, nil)
-	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
-	ctx := context.Background()
-	_, err := server.Connect(ctx, serverTransport, nil)
-	require.NoError(t, err)
-	session, err := client.Connect(ctx, clientTransport, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = session.Close() })
-	listed, err := session.ListTools(ctx, nil)
+	session := connectInMemoryMCP(t, server)
+	listed, err := session.ListTools(context.Background(), nil)
 	require.NoError(t, err)
 	tools := map[string]*sdkmcp.Tool{}
 	for _, tool := range listed.Tools {
