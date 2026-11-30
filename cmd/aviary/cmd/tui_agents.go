@@ -69,6 +69,13 @@ const (
 	projFieldReportsAgent
 	projFieldReportsTargets
 	projFieldReportsEvents
+	projFieldModel
+	projFieldFallbacks
+	projFieldMergeModel
+	projFieldMergeFallbacks
+	projFieldDiscussModel
+	projFieldDiscussFallbacks
+	projFieldUnblockModel
 )
 
 // Agent edit menu item indices.
@@ -406,7 +413,9 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 		return agentModeChannelEdit
 	case taskFieldText:
 		return agentModeTaskEdit
-	case projFieldTarget, projFieldFilter, projFieldFinishedTTL, projFieldReportsAgent, projFieldReportsTargets, projFieldReportsEvents:
+	case projFieldTarget, projFieldFilter, projFieldFinishedTTL, projFieldReportsAgent, projFieldReportsTargets, projFieldReportsEvents,
+		projFieldModel, projFieldFallbacks, projFieldMergeModel, projFieldMergeFallbacks,
+		projFieldDiscussModel, projFieldDiscussFallbacks, projFieldUnblockModel:
 		return agentModeProjectEdit
 	default:
 		return agentModeEditMenu

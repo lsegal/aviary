@@ -22,8 +22,13 @@ const (
 	projFieldIdxReportsAgent
 	projFieldIdxReportsTargets
 	projFieldIdxReportsEvents
-	projFieldIdxSave
-	projFieldIdxBack
+	projFieldIdxModels // first of the job model rows, projectModelRows
+)
+
+// projFieldIdxSave and projFieldIdxBack follow the job model rows.
+var (
+	projFieldIdxSave = projFieldIdxModels + len(projectModelRows())
+	projFieldIdxBack = projFieldIdxSave + 1
 )
 
 // projectModeChoices are the values the Mode field cycles through; empty
@@ -31,7 +36,11 @@ const (
 var projectModeChoices = []string{"", config.ProjectModeWatch, config.ProjectModeManual}
 
 func (m agentMgrModel) projectFieldLabels() []string {
-	return []string{"Target", "Issue filter", "Mode", "Keep finished", "Reports agent", "Reports targets", "Reports events", "Save", "Back"}
+	labels := []string{"Target", "Issue filter", "Mode", "Keep finished", "Reports agent", "Reports targets", "Reports events"}
+	for _, row := range projectModelRows() {
+		labels = append(labels, row.label())
+	}
+	return append(labels, "Save", "Back")
 }
 
 func (m agentMgrModel) projectFieldValues() []string {
@@ -43,7 +52,7 @@ func (m agentMgrModel) projectFieldValues() []string {
 	if events == "" && reports.Enabled() {
 		events = "all"
 	}
-	return []string{
+	values := []string{
 		m.project.Target,
 		fallback(strings.Join(m.project.Filter, " "), "shared filter"),
 		fallback(m.project.Mode, "shared mode"),
@@ -51,9 +60,11 @@ func (m agentMgrModel) projectFieldValues() []string {
 		reports.Agent,
 		strings.Join(reports.Targets, ", "),
 		events,
-		"save",
-		"back",
 	}
+	for _, row := range projectModelRows() {
+		values = append(values, m.displayModelRow(row))
+	}
+	return append(values, "save", "back")
 }
 
 func (m agentMgrModel) updateProjects(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -94,6 +105,7 @@ func (m agentMgrModel) updateProjects(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.project.Reports = &config.ProjectReportsConfig{Agent: r.Agent, Targets: slices.Clone(r.Targets), Events: slices.Clone(r.Events)}
 		}
 		m.project.Filter = slices.Clone(m.project.Filter)
+		cloneProjectModels(&m.project)
 		m.fieldCursor = 0
 		m.err = ""
 		m.mode = agentModeProjectEdit
@@ -109,6 +121,10 @@ func (m agentMgrModel) activateProjectField() (tea.Model, tea.Cmd) {
 	reports := m.project.Reports
 	if reports == nil {
 		reports = &config.ProjectReportsConfig{}
+	}
+	if i := m.fieldCursor - projFieldIdxModels; i >= 0 && i < len(projectModelRows()) {
+		row := projectModelRows()[i]
+		return m.openTextEditor(row.target(), row.value(m.project), m.modelRowHint(row))
 	}
 	switch m.fieldCursor {
 	case projFieldIdxTarget:
@@ -162,7 +178,7 @@ func (m *agentMgrModel) applyProjectTextEdit(value string) bool {
 		events := splitCSV(strings.ToLower(value))
 		reports().Events = events
 	default:
-		return false
+		return m.applyProjectModelEdit(value)
 	}
 	return true
 }
@@ -200,6 +216,11 @@ func (m agentMgrModel) saveEditedProject() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if project.FinishedTTL, err = config.NormalizeFinishedTTLOverride(project.FinishedTTL); err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	project.Fallbacks, project.MergeFallbacks, project.DiscussFallbacks = slices.Clone(project.Fallbacks), slices.Clone(project.MergeFallbacks), slices.Clone(project.DiscussFallbacks)
+	if err = m.checkedProjectModels(&project); err != nil {
 		m.err = err.Error()
 		return m, nil
 	}
