@@ -67,20 +67,48 @@ type projectKindModel struct {
 	Clear     bool
 }
 
+// projectKindModelArgs holds the per-kind model arguments that project_add
+// and project_update share.
+type projectKindModelArgs struct {
+	MergeModel       string
+	MergeFallbacks   []string
+	DiscussModel     string
+	DiscussFallbacks []string
+	UnblockModel     string
+}
+
+// projectKindModelArg is one kind's model and fallbacks as passed.
+type projectKindModelArg struct {
+	kind      string
+	model     string
+	fallbacks []string
+}
+
+// perKind lists the merge, discuss and unblock arguments in that order.
+func (a projectKindModelArgs) perKind() []projectKindModelArg {
+	return []projectKindModelArg{
+		{config.ProjectJobKindMerge, a.MergeModel, a.MergeFallbacks},
+		{config.ProjectJobKindDiscuss, a.DiscussModel, a.DiscussFallbacks},
+		{"unblock", a.UnblockModel, nil},
+	}
+}
+
+// passed reports whether any per-kind model or fallback was passed.
+func (a projectKindModelArgs) passed() bool {
+	for _, arg := range a.perKind() {
+		if strings.TrimSpace(arg.model) != "" || len(trimModels(arg.fallbacks)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // projectKindModelChanges reads the per-kind model arguments of project_add
 // and project_update. A model of inherit clears that kind's model and
 // fallbacks when allowInherit is set; fallbacks need their model.
-func projectKindModelChanges(allowInherit bool, mergeModel string, mergeFallbacks []string, discussModel string, discussFallbacks []string, unblockModel string) ([]projectKindModel, error) {
+func projectKindModelChanges(allowInherit bool, args projectKindModelArgs) ([]projectKindModel, error) {
 	var changes []projectKindModel
-	for _, arg := range []struct {
-		kind      string
-		model     string
-		fallbacks []string
-	}{
-		{config.ProjectJobKindMerge, mergeModel, mergeFallbacks},
-		{config.ProjectJobKindDiscuss, discussModel, discussFallbacks},
-		{"unblock", unblockModel, nil},
-	} {
+	for _, arg := range args.perKind() {
 		model, fallbacks := strings.TrimSpace(arg.model), trimModels(arg.fallbacks)
 		switch {
 		case allowInherit && strings.EqualFold(model, "inherit"):

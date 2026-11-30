@@ -459,7 +459,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 			if err != nil {
 				return nil, err
 			}
-			kindChanges, err := projectKindModelChanges(false, args.MergeModel, args.MergeFallbacks, args.DiscussModel, args.DiscussFallbacks, args.UnblockModel)
+			kindChanges, err := projectKindModelChanges(false, args.kindModelArgs())
 			if err != nil {
 				return nil, err
 			}
@@ -786,7 +786,7 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 		return nil, errors.New("pass filter or reset_filter, not both")
 	case args.Inherit && (model != "" || len(fallbacks) > 0):
 		return nil, errors.New("pass model and fallbacks or inherit, not both")
-	case !setFilter && !setMode && !setTTL && !setModel && !hasProjectKindModelArgs(args):
+	case !anyProjectUpdateArg(setFilter, setMode, setTTL, setModel, args.kindModelArgs().passed()):
 		return nil, errors.New("nothing to change: pass filter, reset_filter, mode, finished_ttl, model, fallbacks, inherit, merge_model, discuss_model or unblock_model")
 	}
 	var warnings []string
@@ -804,7 +804,7 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 			}
 		}
 	}
-	kindChanges, err := projectKindModelChanges(true, args.MergeModel, args.MergeFallbacks, args.DiscussModel, args.DiscussFallbacks, args.UnblockModel)
+	kindChanges, err := projectKindModelChanges(true, args.kindModelArgs())
 	if err != nil {
 		return nil, err
 	}
@@ -942,12 +942,20 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	return result, nil
 }
 
-// hasProjectKindModelArgs reports whether project_update was passed any
-// per-kind model argument.
-func hasProjectKindModelArgs(args projectUpdateArgs) bool {
-	return strings.TrimSpace(args.MergeModel) != "" || len(trimModels(args.MergeFallbacks)) > 0 ||
-		strings.TrimSpace(args.DiscussModel) != "" || len(trimModels(args.DiscussFallbacks)) > 0 ||
-		strings.TrimSpace(args.UnblockModel) != ""
+// anyProjectUpdateArg reports whether project_update was asked to change
+// anything.
+func anyProjectUpdateArg(changes ...bool) bool {
+	return slices.Contains(changes, true)
+}
+
+// kindModelArgs returns project_add's per-kind model arguments.
+func (a projectAddArgs) kindModelArgs() projectKindModelArgs {
+	return projectKindModelArgs{a.MergeModel, a.MergeFallbacks, a.DiscussModel, a.DiscussFallbacks, a.UnblockModel}
+}
+
+// kindModelArgs returns project_update's per-kind model arguments.
+func (a projectUpdateArgs) kindModelArgs() projectKindModelArgs {
+	return projectKindModelArgs{a.MergeModel, a.MergeFallbacks, a.DiscussModel, a.DiscussFallbacks, a.UnblockModel}
 }
 
 // trimModels trims each model of a fallbacks list and drops empty ones,
