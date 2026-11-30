@@ -436,7 +436,10 @@ func registerAgentTools(s *sdkmcp.Server) {
 		}
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
-				return text(buf.String())
+				// A stopped run is not a success: say so, keeping any partial
+				// reply, so callers such as aviary agent run exit non-zero.
+				slog.Info("mcp: tool stopped", "component", "chat", "tool", "agent_run", "agent", args.Name)
+				return agentRunStoppedResult(buf.String()), struct{}{}, nil
 			}
 			slog.Error("mcp: tool failed", "component", "chat", "tool", "agent_run", "agent", args.Name, "err", err)
 			return &sdkmcp.CallToolResult{
@@ -3340,4 +3343,17 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 	}
 
 	return nil, struct{}{}, fmt.Errorf("unexpected error locating task %q", args.Task)
+}
+
+// agentRunStoppedResult is agent_run's result for a run that was stopped
+// before it finished, carrying whatever partial reply it streamed.
+func agentRunStoppedResult(partial string) *sdkmcp.CallToolResult {
+	msg := "agent run stopped"
+	if strings.TrimSpace(partial) != "" {
+		msg = partial + "\n\n" + msg
+	}
+	return &sdkmcp.CallToolResult{
+		IsError: true,
+		Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: msg}},
+	}
 }
