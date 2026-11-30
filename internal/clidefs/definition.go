@@ -10,10 +10,14 @@ package clidefs
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/lsegal/aviary/internal/version"
 )
@@ -585,6 +589,17 @@ type Doctor struct {
 	// command and an agent that prints a JSON-RPC response per line. It needs
 	// Models, and it replaces the line reading ModelPattern does.
 	ModelsJSON string `json:"modelsJSON,omitempty"`
+	// ModelsPriorityJSON names the numeric field of each array element
+	// ModelsJSON walks that ranks the CLI's models, lowest first -- "priority"
+	// for `codex debug models`. The list is reported in that order, so the
+	// model the CLI prefers comes first. It needs ModelsJSON.
+	ModelsPriorityJSON string `json:"modelsPriorityJSON,omitempty"`
+	// DefaultModelConfig is where the CLI's own configuration names the model
+	// it runs when none is passed, for a definition that leaves the default to
+	// the CLI: a top-level key of a TOML or JSON file in the config home. The
+	// report names that model as the default, so what it shows is what the
+	// CLI will run rather than a value aviary froze. It needs configHome.
+	DefaultModelConfig *DefaultModelConfig `json:"defaultModelConfig,omitempty"`
 	// ModelPattern narrows what counts as a model in that output, for a
 	// command that decorates its list. Only a line the expression matches is
 	// a model, and its first capture group, when it has one, is the model id.
@@ -609,6 +624,56 @@ type Doctor struct {
 	// diagnostic, so a CLI that hangs is abandoned and reported as unknown
 	// rather than allowed to hold the whole listing up.
 	Timeout string `json:"timeout,omitempty"`
+}
+
+// DefaultModelConfig names the file in a CLI's config home, and the
+// top-level key in it, that hold the CLI's configured default model.
+type DefaultModelConfig struct {
+	File string `json:"file"`
+	Key  string `json:"key"`
+}
+
+// validate rejects a blank file or key, and a file aviary cannot parse.
+func (c DefaultModelConfig) validate() error {
+	if strings.TrimSpace(c.File) == "" || strings.TrimSpace(c.Key) == "" {
+		return fmt.Errorf(`field "doctor.defaultModelConfig" needs both "file" and "key"`)
+	}
+	switch strings.ToLower(filepath.Ext(c.File)) {
+	case ".toml", ".json":
+		return nil
+	}
+	return fmt.Errorf(`field "doctor.defaultModelConfig.file": %q must be a .toml or .json file`, c.File)
+}
+
+// ConfiguredModel is the default model the CLI's own configuration names, read
+// from the file doctor.defaultModelConfig points at in the user's config home.
+// It is empty when the definition declares no such file, or the file is
+// missing, unreadable or does not set the key: none of those is an error,
+// only a CLI that has not been told a default.
+func (d Definition) ConfiguredModel() string {
+	spec := d.Doctor.DefaultModelConfig
+	if spec == nil || d.ConfigHome == nil {
+		return ""
+	}
+	home, err := d.ConfigHome.Home()
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(home, spec.File))
+	if err != nil {
+		return ""
+	}
+	settings := map[string]any{}
+	if strings.EqualFold(filepath.Ext(spec.File), ".toml") {
+		err = toml.Unmarshal(data, &settings)
+	} else {
+		err = json.Unmarshal(data, &settings)
+	}
+	if err != nil {
+		return ""
+	}
+	model, _ := settings[spec.Key].(string)
+	return strings.TrimSpace(model)
 }
 
 // DefaultDoctorTimeout bounds one probe when the definition names none.
@@ -739,7 +804,7 @@ func matchModel(expr *regexp.Regexp, candidate string) (string, bool) {
 // and every line otherwise.
 func (d Doctor) modelCandidates(output string) []string {
 	if path := strings.TrimSpace(d.ModelsJSON); path != "" {
-		return valuesFromJSON(path, output)
+		return rankedValuesFromJSON(path, strings.TrimSpace(d.ModelsPriorityJSON), output)
 	}
 	return strings.Split(output, "\n")
 }
@@ -802,6 +867,12 @@ func (d Doctor) validateDependentFields() error {
 	}
 	if hasBlank(d.ModelsStdin) {
 		return fmt.Errorf(`field "doctor.modelsStdin" cannot contain an empty line`)
+	}
+	if strings.TrimSpace(d.ModelsPriorityJSON) != "" && strings.TrimSpace(d.ModelsJSON) == "" {
+		return fmt.Errorf(`field "doctor.modelsPriorityJSON" is only meaningful alongside "doctor.modelsJSON"`)
+	}
+	if d.DefaultModelConfig != nil {
+		return d.DefaultModelConfig.validate()
 	}
 	return nil
 }
@@ -968,6 +1039,7 @@ func (d Definition) Validate() error {
 		func() error { return d.Levels.validate("levels") },
 		func() error { return d.Models.validate("models") },
 		d.validateDefaultModel,
+		d.validateDefaultModelConfig,
 		d.validateApproval,
 		d.validateExtraDir,
 		d.validatePermissions,
@@ -1119,6 +1191,13 @@ func (d Definition) validateMissingSession() error {
 func (d Definition) validateDefaultModel() error {
 	if model := strings.TrimSpace(d.DefaultModel); model != "" && !d.AcceptsModel(model) {
 		return fmt.Errorf(`field "defaultModel": %q is not one this agent accepts; %s`, model, d.ModelError())
+	}
+	return nil
+}
+
+func (d Definition) validateDefaultModelConfig() error {
+	if d.Doctor.DefaultModelConfig != nil && d.ConfigHome == nil {
+		return fmt.Errorf(`field "doctor.defaultModelConfig" is only meaningful alongside "configHome"`)
 	}
 	return nil
 }

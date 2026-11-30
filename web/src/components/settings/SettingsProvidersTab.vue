@@ -121,7 +121,10 @@
 														}}</span>
 													</summary>
 													<ul class="mt-1 space-y-0.5 font-mono text-[11px] text-gray-500 dark:text-gray-400">
-														<li v-for="m in cli.models" :key="m">{{ m }}</li>
+														<li v-for="m in cli.models" :key="m" :data-default="isDefaultModel(cli, m) || undefined">{{ m
+														}}<span v-if="isDefaultModel(cli, m)"
+																class="ml-1 rounded bg-gray-100 px-1 font-sans text-[10px] text-gray-500 dark:bg-gray-800 dark:text-gray-400">default</span>
+														</li>
 													</ul>
 													<div v-if="cli.modelNote" class="mt-1 text-[11px] text-gray-400 dark:text-gray-500">{{ cli.modelNote }}
 													</div>
@@ -200,7 +203,11 @@
 						</p>
 						<button type="button" data-testid="providers-check-again"
 							class="mt-2 text-xs text-gray-400 hover:text-gray-600 disabled:opacity-50 dark:text-gray-500 dark:hover:text-gray-300"
-							:disabled="cliRefreshing" @click="refreshCLIProviders">↻ Check CLIs again</button>
+							:disabled="cliRefreshing" @click="refreshCLIProviders()">↻ Check CLIs again</button>
+						<button type="button" data-testid="providers-refresh-models"
+							title="Ask every CLI for its models again instead of using the cached lists"
+							class="ml-3 mt-2 text-xs text-gray-400 hover:text-gray-600 disabled:opacity-50 dark:text-gray-500 dark:hover:text-gray-300"
+							:disabled="cliRefreshing" @click="refreshCLIProviders({ refreshModels: true })">↻ Refresh models</button>
 
 						<!-- Anthropic two-step OAuth inline form -->
 						<div v-if="anthropicUrl" class="mt-3 space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700">
@@ -369,6 +376,7 @@
 import { computed, defineComponent, inject, ref, toRefs, watch } from "vue";
 import { useProviderStatus } from "../../composables/useProviderAuth";
 import {
+	type CLIProvider,
 	type CLIStatus,
 	cliAuthLabel,
 	cliStatusLabel,
@@ -512,6 +520,10 @@ export default defineComponent({
 		const missingCLIs = computed(() =>
 			cliProviders.value.filter((cli) => cli.status === "missing"),
 		);
+		// The model the CLI runs when none is named; core lists it first.
+		function isDefaultModel(cli: CLIProvider, model: string): boolean {
+			return !!cli.defaultModel && model === `${cli.name}/${cli.defaultModel}`;
+		}
 
 		const exposed = {
 			...context,
@@ -522,6 +534,7 @@ export default defineComponent({
 			providerAddLabel,
 			installedCLIs,
 			missingCLIs,
+			isDefaultModel,
 			cliRefreshing: cliStatus.refreshing,
 			cliError: cliStatus.error,
 			refreshCLIProviders: cliStatus.refresh,

@@ -771,14 +771,17 @@ func TestDefaultModelHasToBeOneTheAgentAccepts(t *testing.T) {
 // model, and that the agents whose catalogs are per-account name
 // none rather than a model id aviary cannot promise every account has.
 //
-// The five ids here were each read out of the CLI's own catalog rather than
+// The four ids here were each read out of the CLI's own catalog rather than
 // guessed. gemini's list is built inside the CLI rather than
-// fetched for the account, so a flash id can be promised the way codex's and
-// claude's can; agy's is fetched, but every id it offers except the Claude and
+// fetched for the account, so a flash id can be promised the way claude's
+// can; agy's is fetched, but every id it offers except the Claude and
 // GPT-OSS ones ends in its own reasoning level. muse's catalog is fetched too,
 // but Meta publishes one lineup for every Model API key and recommends
 // muse-spark-1.3 for new work, which is what issue #419 asked muse to
-// default to. cline and opencode name none deliberately: they route to
+// default to. codex names none since issue #1914: its catalog is fetched for
+// the account, which did not list the gpt-6.1-terra aviary had frozen and
+// refuses unlisted ids, so the model its own config.toml names runs instead,
+// and the doctor reports that one. cline and opencode name none deliberately: they route to
 // whatever provider the account configured, so any id aviary wrote down here
 // would fail the dispatch outright on an account that does not have it --
 // strictly worse than letting the CLI choose. See
@@ -787,7 +790,7 @@ func TestDefaultModelHasToBeOneTheAgentAccepts(t *testing.T) {
 func TestBuiltinDefaultModelsAreMidTier(t *testing.T) {
 	registry := MustBuiltin()
 	for name, want := range map[string]string{
-		"codex":    "gpt-6.1-terra",
+		"codex":    "",
 		"claude":   "sonnet",
 		"gemini":   "gemini-3.5-flash",
 		"agy":      "claude-sonnet-4-6",

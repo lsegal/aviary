@@ -560,7 +560,9 @@
 		"since",
 		"timeout_seconds"
 	],
-	"provider_cli_list": [],
+	"provider_cli_list": [
+		"refresh_models"
+	],
 	"server_restart": [
 		"cancel",
 		"force",

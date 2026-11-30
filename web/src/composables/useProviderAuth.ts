@@ -427,13 +427,28 @@ function readCLIProviderCache(): CLIProvider[] | null {
 export function useProviderStatus({ refreshOnMount = true } = {}) {
 	const { callTool } = useMCP();
 
-	function refresh(): Promise<void> {
-		if (cliProvidersInflight) return cliProvidersInflight;
+	/**
+	 * Re-reads the CLI providers. Model lists come from a cache core keeps
+	 * for hours; refreshModels asks every CLI for its models again, as
+	 * Settings' Refresh models does.
+	 */
+	function refresh({ refreshModels = false } = {}): Promise<void> {
+		if (cliProvidersInflight) {
+			// A plain refresh can share the one in flight; a model refresh
+			// must not be answered from the cache that one is reading.
+			if (!refreshModels) return cliProvidersInflight;
+			return cliProvidersInflight.then(() => refresh({ refreshModels }));
+		}
 		cliProvidersRefreshing.value = true;
 		cliProvidersInflight = (async () => {
 			try {
 				const clis = normalizeCLIList(
-					parseToolJSON(await callTool("provider_cli_list", {})),
+					parseToolJSON(
+						await callTool(
+							"provider_cli_list",
+							refreshModels ? { refresh_models: true } : {},
+						),
+					),
 				);
 				cliProviders.value = clis;
 				cliProvidersError.value = "";

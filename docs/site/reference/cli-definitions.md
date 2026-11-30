@@ -11,7 +11,7 @@ This page is the reference for that schema. To see how a definition is used in t
 | Name | CLI | Levels | Default model | Session | Output | Quota | skills.sh target |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `claude` | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `low`, `medium`, `high` | `sonnet` | Aviary assigns the ID | `stream-json` | `claude` | `claude-code` |
-| `codex` | [Codex CLI](https://developers.openai.com/codex/cli/) | `low`, `medium`, `high` | `gpt-6.1-terra` | captured from its output | `codex-json` | `codex` | `codex` |
+| `codex` | [Codex CLI](https://developers.openai.com/codex/cli/) | `low`, `medium`, `high` | none: its `config.toml` model | captured from its output | `codex-json` | `codex` | `codex` |
 | `gemini` | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | none (`[]`) | `gemini-3.5-flash` | Aviary assigns the ID | `gemini-json` | none | `gemini-cli` |
 | `muse` | [Meta Muse Code](https://dev.meta.ai/docs/muse-code) | `none` through `ultra` | `muse-spark-1.3` | Aviary assigns the ID | `jsonl` | none | `universal` |
 | `opencode` | [opencode](https://opencode.ai) | `low`, `medium`, `high` | none (per-account catalog) | none | `jsonl` | none | `opencode` |
@@ -113,7 +113,7 @@ Most CLIs default to their largest model, which is the wrong thing to spend a qu
 
 The value must be one `models` admits when that list names values. An override that narrows `models` on a built-in must name a `defaultModel` the narrowed list allows, or drop the inherited one with `defaultModel: null`.
 
-Leaving it out renders no `{model}` and lets the CLI decide. That is deliberate for `opencode` and `cline`, whose catalogs are fetched for the signed-in account: an id written into the definition would fail every dispatch on an account that cannot reach it. A default also leaves the level to `{level}`: `agy` uses `claude-sonnet-4-6`, the mid-tier id in its catalog with no reasoning level spelled into the id, so its `--effort` flag is the only thing that names one.
+Leaving it out renders no `{model}` and lets the CLI decide. That is deliberate for `codex`, `opencode` and `cline`, whose catalogs are fetched for the signed-in account: an id written into the definition would fail every dispatch on an account that cannot reach it. Codex refuses a model its account catalog does not list, so the report names the model codex's own `config.toml` sets as the default, or else the first model it ranks, through `doctor.defaultModelConfig` and `doctor.modelsPriorityJSON`. A default also leaves the level to `{level}`: `agy` uses `claude-sonnet-4-6`, the mid-tier id in its catalog with no reasoning level spelled into the id, so its `--effort` flag is the only thing that names one.
 
 ### `args`
 
@@ -367,12 +367,16 @@ The CLI report can answer most questions from the definition. The two it cannot 
 | `doctor.models` | The argv that lists models, one per line or as JSON. |
 | `doctor.modelPattern` | A regexp narrowing which lines are models; its first capture group, when it has one, is the id. |
 | `doctor.modelsJSON` | Where the ids are in JSON output, with `[]` walking an array and `[key=value]` walking only matching elements, such as `models[visibility=list].slug`. |
+| `doctor.modelsPriorityJSON` | The numeric field of each element `modelsJSON` walks that ranks the models, lowest first, such as `priority`. The list is reported in that order. |
+| `doctor.defaultModelConfig` | `{"file": "config.toml", "key": "model"}`: a top-level key of a TOML or JSON file in `configHome` naming the CLI's own default model. With no `defaultModel`, the report names that model as the default, and failing that the first model of a ranked list. |
 | `doctor.modelsStdin` | Lines written to the models command's stdin, for a CLI that only answers over a stdio protocol. The probe stops reading at the first reply that carries models. |
-| `doctor.knownModels` | Models the definition carries for a CLI that cannot be asked, reported as known rather than validated. |
+| `doctor.knownModels` | Models the definition carries for a CLI that cannot be asked, reported as known rather than validated. With `doctor.models`, they are the fallback shown, as "could not list from &lt;name&gt;; showing built-in list", when the CLI's listing fails. |
 | `doctor.modelsNote` | Replaces the label on the models field, such as the caveat on a known list. |
 | `doctor.timeout` | Bounds one probe (`20s`). A hung CLI is reported as unknown. |
 
 A probe must be non-interactive and change nothing. A CLI whose only sign-in check starts a device-code flow has no usable probe and is better left undeclared, so the report says the state is unknown. Without `doctor.auth`, a CLI whose quota could be read is reported as signed in. A probe that ran and listed nothing is reported as one that could not list, naming the command, not as a CLI that accepts anything.
+
+The report puts the default model first. When a `defaultModel` is missing from the list the CLI gives, the report says so instead of adding it. The server keeps each CLI's listed models for 12 hours, keyed by the CLI's version and sign-in, so a new version or a different sign-in lists again at once. A list past its 12 hours is still served while a background probe replaces it. **Refresh models** in Settings → Providers & Authentication, or `provider_cli_list` with `refresh_models`, lists every CLI again.
 
 ## Tutorial: adding a CLI Aviary has never heard of
 

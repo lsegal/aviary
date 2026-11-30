@@ -84,13 +84,16 @@ func StatusOf(report Report) Status {
 
 // Statuses probes every CLI provider -- the built-ins overlaid with
 // definitions, the models: section's cli_definitions -- for install, version,
-// sign-in, quota and models.
-func Statuses(ctx context.Context, definitions map[string]any) ([]Status, error) {
+// sign-in, quota and models. The models cache, when set, serves discovered
+// model lists between calls.
+func Statuses(ctx context.Context, definitions map[string]any, models *ModelCache) ([]Status, error) {
 	registry, err := clidefs.FromConfig(definitions)
 	if err != nil {
 		return nil, err
 	}
-	return New(registry).Statuses(ctx), nil
+	doctor := New(registry)
+	doctor.ModelCache = models
+	return doctor.Statuses(ctx), nil
 }
 
 // Statuses probes every CLI the doctor's registry defines and reports each

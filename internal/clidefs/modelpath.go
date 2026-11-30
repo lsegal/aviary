@@ -3,6 +3,7 @@ package clidefs
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -141,17 +142,26 @@ func (step modelStep) selects(element any) bool {
 // catalog, and each line separately after that, for an agent that answers in
 // JSON-RPC and prints a response per line among its own logging.
 func valuesFromJSON(expr, output string) []string {
+	return rankedValuesFromJSON(expr, "", output)
+}
+
+// rankedValuesFromJSON is valuesFromJSON for a catalog that ranks its rows:
+// when rankKey is set, the values come back ordered by the number in that
+// field of the array element each one was read from, lowest first, which is
+// how `codex debug models` says which model it prefers. A value with no rank
+// keeps its place after every ranked one.
+func rankedValuesFromJSON(expr, rankKey, output string) []string {
 	path, err := parseModelPath(expr)
 	if err != nil {
 		return nil
 	}
 	var document any
 	if err := json.Unmarshal([]byte(output), &document); err == nil {
-		if models := path.extract(document); len(models) > 0 {
-			return models
+		if values := path.extractRanked(document, rankKey, rankedValue{}); len(values) > 0 {
+			return sortRanked(values)
 		}
 	}
-	models := make([]string, 0, 16)
+	values := make([]rankedValue, 0, 16)
 	for _, line := range strings.Split(output, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if !strings.HasPrefix(trimmed, "{") {
@@ -161,7 +171,76 @@ func valuesFromJSON(expr, output string) []string {
 		if err := json.Unmarshal([]byte(trimmed), &value); err != nil {
 			continue
 		}
-		models = append(models, path.extract(value)...)
+		values = append(values, path.extractRanked(value, rankKey, rankedValue{})...)
 	}
-	return models
+	return sortRanked(values)
+}
+
+// rankedValue is one value a path ended on, with the rank of the array
+// element it was read from when that element carried one.
+type rankedValue struct {
+	text   string
+	rank   float64
+	ranked bool
+}
+
+// extractRanked is extract that also carries rankKey's number down from the
+// innermost array element that has one.
+func (p modelPath) extractRanked(value any, rankKey string, inherited rankedValue) []rankedValue {
+	if len(p) == 0 {
+		texts := modelPath(nil).extract(value)
+		out := make([]rankedValue, 0, len(texts))
+		for _, text := range texts {
+			out = append(out, rankedValue{text: text, rank: inherited.rank, ranked: inherited.ranked})
+		}
+		return out
+	}
+	step, rest := p[0], p[1:]
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+	next, ok := object[step.field]
+	if !ok {
+		return nil
+	}
+	if !step.each {
+		return rest.extractRanked(next, rankKey, inherited)
+	}
+	elements, ok := next.([]any)
+	if !ok {
+		return nil
+	}
+	values := make([]rankedValue, 0, len(elements))
+	for _, element := range elements {
+		if !step.selects(element) {
+			continue
+		}
+		rank := inherited
+		if rankKey != "" {
+			if fields, ok := element.(map[string]any); ok {
+				if number, ok := fields[rankKey].(float64); ok {
+					rank = rankedValue{rank: number, ranked: true}
+				}
+			}
+		}
+		values = append(values, rest.extractRanked(element, rankKey, rank)...)
+	}
+	return values
+}
+
+// sortRanked orders the values by rank, stably, with unranked values last.
+func sortRanked(values []rankedValue) []string {
+	sort.SliceStable(values, func(i, j int) bool {
+		a, b := values[i], values[j]
+		if a.ranked != b.ranked {
+			return a.ranked
+		}
+		return a.ranked && a.rank < b.rank
+	})
+	texts := make([]string, len(values))
+	for i, value := range values {
+		texts[i] = value.text
+	}
+	return texts
 }
