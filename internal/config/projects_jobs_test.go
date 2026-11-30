@@ -252,3 +252,66 @@ func TestSavedProjectModelRoundTripsThroughAviaryYAML(t *testing.T) {
 	require.Len(t, loaded.Agents, 1)
 	assert.Equal(t, cfg.Agents[0].Projects, loaded.Agents[0].Projects)
 }
+
+// A saved project's merge_model, discuss_model and unblock_model are listed
+// only for the projects that set them, and their providers count toward
+// the project's skills (#1909).
+func TestSavedProjectKindModels(t *testing.T) {
+	cfg := &Config{
+		Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/sonnet", Projects: AgentProjectsConfig{
+			{Target: "o/own", Model: "codex/gpt-5", MergeModel: "claude:haiku", MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: "gemini/gemini-3.5-flash", UnblockModel: "claude/opus"},
+			{Target: "o/inherits", MergeFallbacks: nil},
+		}}},
+	}
+	saved := AgentProjectsConfig(cfg.ProjectList())
+	assert.Equal(t, map[string][]string{"o/own": {"claude:haiku", "codex/gpt-5"}}, saved.KindModels(ProjectJobKindMerge))
+	assert.Equal(t, map[string][]string{"o/own": {"gemini/gemini-3.5-flash"}}, saved.KindModels(ProjectJobKindDiscuss))
+	assert.Equal(t, map[string]string{"o/own": "claude/opus"}, saved.UnblockModels())
+	assert.Nil(t, ProjectConfig{MergeFallbacks: []string{"claude/opus"}}.KindModels(ProjectJobKindMerge), "fallbacks without a model inherit")
+	assert.Nil(t, ProjectConfig{MergeModel: "claude/opus"}.KindModels("issue"))
+
+	assert.Equal(t, []string{"claude/haiku", "codex/gpt-5"}, ModelOverrideSpecs(cfg.Models, saved.KindModels(ProjectJobKindMerge)["o/own"]))
+	assert.Equal(t, []string{"claude/opus"}, ModelOverrideSpecs(cfg.Models, []string{"cli/claude/opus", "claude/opus", "anthropic/claude-sonnet-5-5"}), "duplicates and API models drop out")
+	assert.Equal(t, "from project merge_model", ProjectKindModelSource(ProjectJobKindMerge))
+
+	assert.Equal(t, []string{"claude", "codex", "gemini"}, ProjectCLIProviders(cfg, "coder", "o/own", nil),
+		"the skills check covers the per-kind models")
+	assert.Equal(t, []string{"claude"}, ProjectCLIProviders(cfg, "coder", "o/inherits", nil))
+}
+
+func TestValidateSavedProjectKindModels(t *testing.T) {
+	fakeCLIOnPath(t, "claude")
+	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus", Projects: AgentProjectsConfig{
+		{Target: "o/a", MergeModel: "claude/haiku", MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: "anthropic/claude-sonnet-5-5", UnblockModel: "claude:opus"},
+		{Target: "o/b", DiscussFallbacks: []string{"claude/opus"}, UnblockModel: "codex/gpt-5"},
+	}}}}
+	errors := map[string]string{}
+	for _, issue := range Validate(cfg, nil) {
+		if issue.Level == LevelError {
+			errors[issue.Field] = issue.Message
+		}
+	}
+	assert.Contains(t, errors["agents[0].projects[0].merge_fallbacks[0]"], "the codex CLI is not installed")
+	assert.Contains(t, errors["agents[0].projects[0].discuss_model"], "not a model of a provider reached through a CLI")
+	assert.Contains(t, errors["agents[0].projects[1].discuss_fallbacks"], "discuss_fallbacks apply only with discuss_model set")
+	assert.Contains(t, errors["agents[0].projects[1].unblock_model"], "the codex CLI is not installed")
+	assert.NotContains(t, errors, "agents[0].projects[0].merge_model")
+	assert.NotContains(t, errors, "agents[0].projects[0].unblock_model")
+}
+
+func TestSavedProjectKindModelsRoundTripThroughAviaryYAML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus", Projects: AgentProjectsConfig{
+		{Target: "o/r", MergeModel: "claude/haiku", MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: "codex/gpt-5", UnblockModel: "claude/opus"},
+	}}}}
+	require.NoError(t, Save(path, cfg))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	for _, line := range []string{"merge_model: claude/haiku", "merge_fallbacks:", "discuss_model: codex/gpt-5", "unblock_model: claude/opus"} {
+		assert.Contains(t, string(data), line)
+	}
+	loaded, err := Load(path)
+	require.NoError(t, err)
+	require.Len(t, loaded.Agents, 1)
+	assert.Equal(t, cfg.Agents[0].Projects, loaded.Agents[0].Projects)
+}

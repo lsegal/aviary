@@ -387,7 +387,7 @@ func (w *Engine) runUnblockRound(ctx context.Context, stuck []stuckJob, history 
 	for _, item := range stuck {
 		spec, err := w.unblockSpecFor(item.Job.Target)
 		if err != nil {
-			w.logf("stuck-job watchdog cannot run the unblock agent for %s: %v", item.Key, err)
+			w.logf("stuck-job watchdog cannot run the unblock agent: %v; skipping %s", err, item.Key)
 			continue
 		}
 		key := spec.String()
