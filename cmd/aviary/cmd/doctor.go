@@ -54,6 +54,8 @@ var (
 	doctorPingModel   = func(ctx context.Context, factory *llm.Factory, model string) error {
 		return factory.PingModel(ctx, model)
 	}
+	// doctorExit ends the process with the doctor's exit status.
+	doctorExit = os.Exit
 )
 
 func init() {
@@ -143,7 +145,7 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 		}
 	}
 	if nerrs > 0 {
-		os.Exit(1)
+		doctorExit(1)
 	}
 	return nil
 }
