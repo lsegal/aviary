@@ -18,12 +18,14 @@ import (
 const windowClosedPolls = 3
 
 // These are variables so tests need not spend real seconds on them or stand up
-// a DevTools WebSocket: windowPollInterval is how often the open pages are read,
+// a DevTools WebSocket: windowReadyTimeout bounds the wait for the browser to
+// come up, windowPollInterval is how often the open pages are read,
 // windowReadTimeout bounds one read, windowStopTimeout bounds a clean shutdown
 // before the process is killed, windowCloseFailedGrace is the shorter wait when
 // the shutdown request itself failed, and closeBrowser asks the browser to shut
 // down.
 var (
+	windowReadyTimeout     = aviarybrowser.OwnedReadyTimeout
 	windowPollInterval     = 500 * time.Millisecond
 	windowReadTimeout      = 5 * time.Second
 	windowStopTimeout      = 10 * time.Second
@@ -97,7 +99,7 @@ func (w *openWindow) run(ctx context.Context, profile string) error {
 		case <-readyCtx.Done():
 		}
 	}()
-	wsURL, err := aviarybrowser.WaitForReady(readyCtx, w.baseURL, aviarybrowser.OwnedReadyTimeout, aviarybrowser.OwnedReadyInterval)
+	wsURL, err := aviarybrowser.WaitForReady(readyCtx, w.baseURL, windowReadyTimeout, aviarybrowser.OwnedReadyInterval)
 	if err != nil {
 		select {
 		case <-w.Exited():
