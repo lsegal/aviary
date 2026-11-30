@@ -460,3 +460,29 @@ func TestMuseFallsBackToItsKnownLineup(t *testing.T) {
 		t.Errorf("default model = %q, want muse-spark-1.3", signedOut.DefaultModel)
 	}
 }
+
+// TestDoctorProbeAuthOnlyAsksForTheSignIn checks ProbeAuth answers from the
+// auth probe alone: signed out for a missing CLI, unknown for a CLI with no
+// auth probe, and the probe's answer otherwise.
+func TestDoctorProbeAuthOnlyAsksForTheSignIn(t *testing.T) {
+	signedIn := true
+	auth := func(string) (string, bool) { return "ok", signedIn }
+	doctor := stubDoctor(t, map[string]bool{"probed": true, "silent": true}, noProbe, auth, noProbe, map[string]string{"silent": "week 40% left"})
+	ctx := context.Background()
+	if got := doctor.ProbeAuth(ctx, "probed"); got != SignedIn {
+		t.Errorf("probed = %q, want %q", got, SignedIn)
+	}
+	signedIn = false
+	if got := doctor.ProbeAuth(ctx, "probed"); got != SignedOut {
+		t.Errorf("probed = %q, want %q", got, SignedOut)
+	}
+	if got := doctor.ProbeAuth(ctx, "silent"); got != Unknown {
+		t.Errorf("silent = %q, want %q: ProbeAuth reads no quota", got, Unknown)
+	}
+	if got := doctor.ProbeAuth(ctx, "declared"); got != SignedOut {
+		t.Errorf("declared = %q, want %q for a missing CLI", got, SignedOut)
+	}
+	if got := doctor.ProbeAuth(ctx, "nosuch"); got != Unknown {
+		t.Errorf("nosuch = %q, want %q for an unknown provider", got, Unknown)
+	}
+}

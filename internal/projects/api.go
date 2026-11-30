@@ -179,11 +179,50 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 	}
 	status["agents"] = allAgentSpecs(settings)
 	// Each project's effective job model and where it comes from, such as
-	// "claude/opus (project override)" or "claude/sonnet (from agent bot)".
+	// "codex/gpt-5 (from project)", "claude/opus (project override)" or
+	// "claude/sonnet (from agent bot)".
 	status["models"] = models
 	status["model_labels"] = projectModelLabels(models)
-	status["clis"] = statusCLIs(allAgentSpecs(settings), snapshot.Quotas)
+	status["clis"] = statusCLIs(targetAgentSpecs(settings, targets), scopedQuotas(settings, targets, snapshot.Quotas))
 	return status
+}
+
+// targetAgentSpecs lists the agent specs the jobs of targets run on, in
+// fallback order, so a board scoped to projects shows the providers of
+// their own effective models (issue #1905). With no targets, or none with
+// specs of their own, it lists every spec the settings may dispatch to.
+func targetAgentSpecs(s engineSettings, targets []string) []string {
+	var specs []string
+	for _, target := range targets {
+		for _, spec := range s.TargetAgents[target] {
+			if !slices.Contains(specs, spec) {
+				specs = append(specs, spec)
+			}
+		}
+	}
+	if len(specs) == 0 {
+		return allAgentSpecs(s)
+	}
+	return specs
+}
+
+// scopedQuotas returns quotas as project_status lists them: every reading
+// for an unscoped status, and only the readings of targets' own providers
+// for a status scoped to projects, so their board does not list providers
+// they never run on.
+func scopedQuotas(s engineSettings, targets []string, quotas map[string]string) map[string]string {
+	if len(targets) == 0 {
+		return quotas
+	}
+	scoped := map[string]string{}
+	for _, spec := range targetAgentSpecs(s, targets) {
+		if name := agentProvider(spec); name != "" {
+			if quota, ok := quotas[name]; ok {
+				scoped[name] = quota
+			}
+		}
+	}
+	return scoped
 }
 
 // projectModelLabels renders each project's effective job model for

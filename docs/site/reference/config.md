@@ -283,7 +283,7 @@ The related MCP tools are [`workflow_entries`](/reference/mcp/browser-and-channe
 
 ### agents[].projects
 
-The [projects](/guide/projects) this agent owns. A project belongs to exactly one agent: it is listed under that agent, its jobs run on that agent's model and fallbacks, and the list is managed on the agent's tab in **Code Loop Settings** (`/projects/settings?agent=<agent>`). Listing the same target under two agents is a validation error. The settings every project runs under are the shared top-level [`projects`](#projects) section, not the agent's.
+The [projects](/guide/projects) this agent owns. A project belongs to exactly one agent: it is listed under that agent, its jobs run on that agent's model and fallbacks unless the project sets its own `model`, and the list is managed on the agent's tab in **Code Loop Settings** (`/projects/settings?agent=<agent>`). Listing the same target under two agents is a validation error. The settings every project runs under are the shared top-level [`projects`](#projects) section, not the agent's.
 
 ```yaml
 agents:
@@ -304,6 +304,8 @@ agents:
 | `[].target` | string | | `owner/repo`, a repository URL, a Project board, or a Discussions board. The agent's model and fallbacks are its jobs' provider and model defaults, in fallback order: a `<cli>/<model>` (or `cli/<cli>/<model>`) model runs jobs on that CLI provider; any other model runs them on the agent itself |
 | `[].filter` | string[] | the shared `projects.filter` | This project's own [issue filter](/guide/projects#issue-filter), replacing the shared `filter` (and `all_issues`) for it alone. Changing it applies to the running engine in place |
 | `[].finished_ttl` | duration | the shared `projects.finished_ttl` | How long this project's done and failed jobs are kept in the [job history](/guide/projects#job-history), overriding the shared value; `inherit` or unset follows it |
+| `[].model` | string | the shared `projects.model`, else the agent's model | This project's own job model, a CLI provider model such as `codex/gpt-5`, overriding the shared `projects.model` and the agent's model for all of its jobs ([Per-project job models](/guide/projects#per-project-job-models)). The CLI must be installed. Unset inherits |
+| `[].fallbacks` | string[] | | This project's own fallback models, tried in order when `model`'s quota runs out; only with `model` set |
 | `[].mode` | string | the shared `projects.mode` | This project's own [mode](/guide/projects#manual-mode), `watch` or `manual`, overriding the shared `mode` for it alone. Leave it out to follow the shared mode. Changing it applies to the running engine in place |
 | `[].reports.agent` | string | | Aviary agent whose channels deliver this project's [reports](/guide/projects#reports); reports are off unless `agent` and `targets` are set |
 | `[].reports.targets` | string[] | | Where reports go, in a scheduled task's target form: `channel:<name>` (one of the reports agent's channels) or `session:<name>` |

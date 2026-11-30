@@ -809,3 +809,65 @@ func TestProjectModelStringNamesItsSource(t *testing.T) {
 		t.Fatalf("String without a model = %q", got)
 	}
 }
+
+// A saved project's own model and fallbacks run its jobs, over the shared
+// projects.model and the owning agent's, and project_status names them as
+// "from project" (#1905).
+func TestManagerSavedProjectModel(t *testing.T) {
+	m := newTestManager(t)
+	cfg := &config.Config{
+		Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/sonnet", Projects: config.AgentProjectsConfig{
+			{Target: "o/own", Model: "codex/gpt-5", Fallbacks: []string{"gemini/pro"}},
+			{Target: "o/inherits"},
+		}}},
+		Projects: config.ProjectsConfig{Model: "claude/opus"},
+	}
+	m.Reconcile(cfg)
+	m.mu.Lock()
+	s, err := m.settingsLocked()
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.TargetAgents["o/own"]; !reflect.DeepEqual(got, []string{"codex/gpt-5", "gemini/pro"}) {
+		t.Fatalf("the project's own models should run its jobs: %v", got)
+	}
+	if got := s.TargetAgents["o/inherits"]; !reflect.DeepEqual(got, []string{"claude/opus"}) {
+		t.Fatalf("a project without its own model takes the shared one: %v", got)
+	}
+	if got := quotaAgentNames(s); !reflect.DeepEqual(got, []string{"codex", "gemini", "claude"}) {
+		t.Fatalf("quota should be read for every project's providers: %v", got)
+	}
+
+	status := m.Status(context.Background(), 0, nil)
+	labels := status["model_labels"].(map[string]string)
+	if labels["o/own"] != "codex/gpt-5 (from project)" || labels["o/inherits"] != "claude/opus (project override)" {
+		t.Fatalf("status labels = %v", labels)
+	}
+	if got := m.ProjectModels()["o/own"]; !reflect.DeepEqual(got.Fallbacks, []string{"gemini/pro"}) || got.Source != config.ProjectModelSourceProject {
+		t.Fatalf("project model = %+v", got)
+	}
+	scoped := m.Status(context.Background(), 0, []string{"o/own"})["clis"].([]StatusCLI)
+	if len(scoped) != 2 || scoped[0].Name != "codex" || scoped[1].Name != "gemini" {
+		t.Fatalf("a project's board should list its own providers: %+v", scoped)
+	}
+
+	// A job on the project runs on its model, falling back down its own list
+	// when the model's quota is spent.
+	quotas := map[string]string{}
+	runner := CommandRunner{Agents: s.Agents, TargetAgents: s.TargetAgents, Quotas: func() map[string]string { return quotas }}
+	if got := runner.AgentNameFor("o/own"); got != "codex/gpt-5" {
+		t.Fatalf("job agent = %q", got)
+	}
+	quotas["codex"] = "week 0% left"
+	if got := runner.AgentNameFor("o/own"); got != "gemini/pro" {
+		t.Fatalf("job agent with codex spent = %q", got)
+	}
+
+	// Clearing the override makes the project inherit again.
+	cfg.Agents[0].Projects[0].Model, cfg.Agents[0].Projects[0].Fallbacks = "", nil
+	m.Reconcile(cfg)
+	if got := m.ProjectModels()["o/own"]; got.String() != "claude/opus (project override)" {
+		t.Fatalf("after inherit = %+v", got)
+	}
+}

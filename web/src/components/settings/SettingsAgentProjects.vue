@@ -42,7 +42,7 @@
 		</section>
 
 		<section :class="CARD">
-			<h3 :class="CARD_HEAD">Jobs run on <span :class="CARD_NOTE" data-testid="job-models-source">{{ overridden ? "The shared job model (project override) in place of " + agentLabel + "'s" : agentLabel + "'s model" }}, then down its fallbacks when quota runs out</span></h3>
+			<h3 :class="CARD_HEAD">Jobs run on <span :class="CARD_NOTE" data-testid="job-models-source">{{ modelsSourceNote }}, then down its fallbacks when quota runs out</span></h3>
 			<div class="space-y-2 p-4">
 				<p v-if="!models.length" class="text-sm text-red-600 dark:text-red-400" data-testid="agent-problem">
 					{{ agentLabel }} has no model a job can run on. Set one on its Settings page.
@@ -55,6 +55,33 @@
 						<span class="text-xs text-gray-500">{{ i === 0 ? "model" : "fallback" }}<template v-if="m.spec.startsWith('aviary/')"> · runs on the agent itself</template></span>
 					</li>
 				</ol>
+			</div>
+		</section>
+
+		<section v-if="selected" :class="CARD" data-testid="agent-project-models">
+			<h3 :class="CARD_HEAD">Job models <span :class="CARD_NOTE">The provider and model {{ selected }}'s jobs run on</span></h3>
+			<div class="space-y-3 p-4">
+				<div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400" data-testid="project-models-source">
+					<template v-if="!selectedModels.model">Inherited from {{ inheritedFrom }}</template>
+					<template v-else>Overridden for this project. Clear the model to go back to {{ inheritedFrom }}.</template>
+				</div>
+				<div class="grid gap-4 sm:grid-cols-2">
+					<label class="block">
+						<span :class="LABEL">Model</span>
+						<ModelSelector :model-value="selectedModels.model" :options="cliModelOptions" data-field="project_model"
+							:placeholder="inheritedModel || 'No model'" empty-text="No installed, signed-in CLI provider has this model"
+							@update:model-value="setModels(String($event ?? ''), selectedModels.fallbacks)" />
+					</label>
+					<label class="block">
+						<span :class="LABEL">Fallbacks</span>
+						<ModelSelector :model-value="selectedModels.fallbacks" :options="cliModelOptions" multiple data-field="project_fallbacks"
+							:placeholder="selectedModels.model ? 'Add fallbacks…' : 'Pick a model first'"
+							@update:model-value="setModels(selectedModels.model, Array.isArray($event) ? $event : [])" />
+					</label>
+				</div>
+				<p class="text-xs text-gray-500 dark:text-gray-400">Models of installed CLI providers, tried in order when
+					quota runs out or the provider fails. Leave the model empty to inherit. New jobs and retries use them;
+					running jobs keep the model they started on.</p>
 			</div>
 		</section>
 
@@ -176,9 +203,11 @@ import {
 	type JobModelsConfig,
 	jobModelOverride,
 	jobModels,
+	jobModelsSource,
 	joinReportTarget,
 	type ProjectReports,
 	projectFinishedTTL,
+	projectJobModels,
 	projectMode,
 	projectOwner,
 	projectTargets,
@@ -187,6 +216,7 @@ import {
 	reportsFromSection,
 	splitReportTarget,
 	withFinishedTTL,
+	withJobModels,
 	withMode,
 	withoutProject,
 	withProject,
@@ -198,6 +228,7 @@ import {
 	projectPath,
 } from "../../lib/projects";
 import { type AgentEntry, useSettingsStore } from "../../stores/settings";
+import ModelSelector from "../ModelSelector.vue";
 import DeleteProjectDialog from "../projects/DeleteProjectDialog.vue";
 import SessionSelect from "../SessionSelect.vue";
 import { AppSelect } from "../ui/select";
@@ -350,9 +381,48 @@ if (
 	selected.value = handedOver;
 }
 
+// The selected project's job models: its own override (#1905), else the
+// shared job model, else the agent's.
 const models = computed(() =>
-	jobModels(props.agent.name, props.config, cliNames.value),
+	jobModels(props.agent.name, props.config, cliNames.value, selected.value),
 );
+const modelsSource = computed(() =>
+	jobModelsSource(
+		props.agent.name,
+		props.config,
+		cliNames.value,
+		selected.value,
+	),
+);
+const modelsSourceNote = computed(() => {
+	if (modelsSource.value === "project")
+		return `${selected.value}'s own model in place of ${agentLabel.value}'s`;
+	if (modelsSource.value === "shared")
+		return `The shared job model (project override) in place of ${agentLabel.value}'s`;
+	return `${agentLabel.value}'s model`;
+});
+const selectedModels = computed(() =>
+	projectJobModels(section.value, selected.value),
+);
+// What the selected project would run on without its own override.
+const inheritedModel = computed(
+	() =>
+		jobModels(props.agent.name, props.config, cliNames.value)[0]?.spec ?? "",
+);
+const inheritedFrom = computed(() =>
+	overridden.value
+		? `the shared job model: ${inheritedModel.value}`
+		: `${agentLabel.value}: ${inheritedModel.value || "no model"}`,
+);
+// Installed, signed-in CLI providers' models, which project jobs can run on.
+const cliModelOptions = computed(() =>
+	(cliStatus.clis.value ?? [])
+		.filter((cli) => cli.installed && cli.auth !== "signed out")
+		.flatMap((cli) => cli.models),
+);
+function setModels(model: string, fallbacks: readonly string[]) {
+	store(withJobModels(section.value, selected.value, model, fallbacks));
+}
 
 // The selected project's effective mode (#1307). Picking the global mode
 // removes the project's override and picking the other stores it (#1461).

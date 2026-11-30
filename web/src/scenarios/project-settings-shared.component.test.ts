@@ -497,3 +497,69 @@ test("projects are added to an agent in its settings", async () => {
 		.element(page.getByRole("button", { name: "Delete lsegal/zvidlib" }))
 		.toBeVisible();
 });
+
+test("a project's own job models override its agent's and can inherit again", async () => {
+	const calls = setup();
+	await renderApp("/projects/settings?agent=coder");
+	const card = page.getByTestId("agent-project-models");
+	const source = page.getByTestId("project-models-source");
+	await expect
+		.element(source)
+		.toMatchTextContent("Inherited from coder: claude/opus");
+
+	// The picker offers installed, signed-in CLI providers' models (#1905).
+	await chooseValue(
+		card.locator('[data-field="project_model"]'),
+		"codex/gpt-5.5",
+	);
+	const fallbacks = card.locator('[data-field="project_fallbacks"]');
+	await fallbacks.click();
+	expect(
+		page
+			.getByRole("listbox")
+			.locator('[role="option"][data-value^="gemini/"]')
+			.elements(),
+	).toHaveLength(0);
+	await page
+		.getByRole("listbox")
+		.locator('[role="option"][data-value="claude/sonnet"]')
+		.click();
+	await commands.keyPress("Escape");
+
+	await expect
+		.element(source)
+		.toMatchTextContent("Overridden for this project");
+	const models = page.getByTestId("job-models").locator("li");
+	await expect.poll(() => count(models)).toBe(2);
+	await expect
+		.element(models.nth(0))
+		.toHaveAttribute("data-spec", "codex/gpt-5.5");
+	await expect
+		.element(models.nth(1))
+		.toHaveAttribute("data-spec", "claude/sonnet");
+	await expect
+		.element(page.getByTestId("job-models-source"))
+		.toMatchTextContent("lsegal/aviary's own model in place of coder's");
+	const yaml = page.getByTestId("agent-project-yaml");
+	await expect.element(yaml).toMatchTextContent("model: codex/gpt-5.5");
+	await saveChanges();
+	await expect.poll(() => calls.config_save?.length).toBe(1);
+	expect(savedProjects(calls, "coder")).toEqual([
+		{
+			target: "lsegal/aviary",
+			model: "codex/gpt-5.5",
+			fallbacks: ["claude/sonnet"],
+		},
+	]);
+
+	// No inherit option (#1905): clearing the model inherits again.
+	expect(card.getByText("Inherit from agent").elements()).toHaveLength(0);
+	await card.getByRole("button", { name: "Clear selection" }).click();
+	await expect.element(source).toMatchTextContent("Inherited from coder");
+	await expect
+		.element(models.nth(0))
+		.toHaveAttribute("data-spec", "claude/opus");
+	await saveChanges();
+	await expect.poll(() => calls.config_save?.length).toBe(2);
+	expect(savedProjects(calls, "coder")).toEqual([{ target: "lsegal/aviary" }]);
+});
