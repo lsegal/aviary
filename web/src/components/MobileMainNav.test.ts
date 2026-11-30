@@ -33,7 +33,13 @@ let wrapper: VueWrapper | null = null;
 
 function items(): MobileNavItem[] {
 	return [
-		{ key: "chat", label: "Chat", to: "/chat", active: true, testid: "nav-chat" },
+		{
+			key: "chat",
+			label: "Chat",
+			to: "/chat",
+			active: true,
+			testid: "nav-chat",
+		},
 		{
 			key: "projects",
 			label: "Projects",
@@ -130,11 +136,15 @@ describe("MobileMainNav", () => {
 		expect(badges[0].text()).toBe("3");
 		expect(badges[0].attributes("aria-label")).toBe("3 running jobs");
 		const [chat, projects, logs] = w.findAll("a");
-		expect(projects.find('[data-testid="project-running-badge"]').exists()).toBe(
-			true,
+		expect(
+			projects.find('[data-testid="project-running-badge"]').exists(),
+		).toBe(true);
+		expect(chat.find('[data-testid="project-running-badge"]').exists()).toBe(
+			false,
 		);
-		expect(chat.find('[data-testid="project-running-badge"]').exists()).toBe(false);
-		expect(logs.find('[data-testid="project-running-badge"]').exists()).toBe(false);
+		expect(logs.find('[data-testid="project-running-badge"]').exists()).toBe(
+			false,
+		);
 	});
 
 	it("navigates when a pill is clicked", async () => {
