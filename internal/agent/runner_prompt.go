@@ -32,6 +32,7 @@ type promptRun struct {
 	isCLI                 bool
 	tokenRefreshAttempted bool
 	usage                 *domain.UsageRecord
+	stopSig               *stopSignal
 	serverStopped         chan struct{}
 	stopped               atomic.Bool
 
@@ -273,11 +274,14 @@ func (p *promptRun) finishCheckpoint() {
 	}
 }
 
-// watchStop cancels the turn when the runner is stopped.
+// watchStop cancels the turn when the runner is stopped. Only a stop by
+// Aviary's own shutdown or restart marks the turn server-stopped.
 func (p *promptRun) watchStop() {
 	select {
-	case <-p.r.stopCh:
-		close(p.serverStopped)
+	case <-p.stopSig.ch:
+		if p.stopSig.interrupted {
+			close(p.serverStopped)
+		}
 		p.cancel()
 	case <-p.ctx.Done():
 	}
@@ -294,7 +298,7 @@ func (p *promptRun) emit(e StreamEvent) {
 		}
 		select {
 		case <-p.serverStopped:
-			e.Interrupted = p.r.wasInterrupted()
+			e.Interrupted = true
 		default:
 		}
 	}

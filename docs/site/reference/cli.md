@@ -344,6 +344,8 @@ Immediately stop all work in progress for an agent.
 aviary agent stop [name]
 ```
 
+The agent stays available afterwards; the next `aviary agent run` starts a fresh turn. A run cut short by the stop prints `agent run stopped` and exits non-zero.
+
 ### aviary agent template-sync
 
 Sync embedded template files into an agent directory. Missing files are added; existing files are preserved.

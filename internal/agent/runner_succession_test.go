@@ -193,3 +193,63 @@ func TestRecoverCheckpoints_DeliversReplyOfStreamedPrompt(t *testing.T) {
 	defer mu.Unlock()
 	assert.Equal(t, []string{"filed it"}, delivered)
 }
+
+func TestRunner_StopLeavesRunnerUsable(t *testing.T) {
+	setTestDataDir(t)
+	m := newTestManager(t)
+	bp := newBlockingProvider()
+	runner := newTestRunner(m, "bot", "bot", bp)
+	stopped := startBlockedPrompt(t, runner, bp, "sess_usable")
+
+	runner.Stop()
+	runner.Wait()
+	require.Len(t, stopped.ofType(StreamEventStop), 1)
+	assert.Equal(t, 0, checkpointCount("bot"), "a requested stop does not keep the turn for recovery")
+
+	// An idle stop must not disable the runner either.
+	runner.Stop()
+
+	provider := &sequenceProvider{responses: [][]llm.Event{{{Type: llm.EventTypeText, Text: "back"}}}}
+	runner.provider = provider
+	next := &eventLog{}
+	runner.Prompt(WithSessionID(context.Background(), "sess_usable"), "again", next.consume)
+	runner.Wait()
+
+	assert.Equal(t, 1, provider.callCount(), "a prompt after a stop reaches the model")
+	assert.Len(t, next.ofType(StreamEventDone), 1)
+	assert.Empty(t, next.ofType(StreamEventStop))
+}
+
+func TestRunner_InterruptRefusesLaterPrompts(t *testing.T) {
+	setTestDataDir(t)
+	m := newTestManager(t)
+	provider := &sequenceProvider{}
+	runner := newTestRunner(m, "bot", "bot", provider)
+
+	runner.Interrupt()
+	log := &eventLog{}
+	runner.Prompt(WithSessionID(context.Background(), "sess_down"), "hello", log.consume)
+	runner.Wait()
+
+	assert.Zero(t, provider.callCount(), "a runner shut down by Aviary takes no new prompts")
+	stops := log.ofType(StreamEventStop)
+	require.Len(t, stops, 1)
+	assert.True(t, stops[0].Interrupted)
+}
+
+func TestManager_Reconcile_RemovedRunnerRefusesPrompts(t *testing.T) {
+	setTestDataDir(t)
+	m := newTestManager(t)
+	provider := &sequenceProvider{}
+	old := newTestRunner(m, "bot", "bot", provider)
+
+	m.Reconcile(&config.Config{})
+	log := &eventLog{}
+	old.Prompt(WithSessionID(context.Background(), "sess_removed"), "hello", log.consume)
+	old.Wait()
+
+	assert.Zero(t, provider.callCount(), "a removed agent's runner takes no new prompts")
+	stops := log.ofType(StreamEventStop)
+	require.Len(t, stops, 1)
+	assert.False(t, stops[0].Interrupted)
+}

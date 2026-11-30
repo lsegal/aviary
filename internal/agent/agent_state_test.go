@@ -73,10 +73,13 @@ func TestAgentRunner_StateIncludesPredecessorPrompts(t *testing.T) {
 	assert.Equal(t, domain.AgentStateIdle, next.State())
 }
 
-// A stopped runner with no prompt in flight reports stopped.
+// A runner shut down by Aviary reports stopped. A stop request leaves the
+// agent usable, so it reports idle again.
 func TestAgentRunner_StateStopped(t *testing.T) {
 	runner := NewAgentRunner(&domain.Agent{ID: "gamma", Name: "gamma"}, nil, &mockProvider{}, nil)
 	require.Equal(t, domain.AgentStateIdle, runner.State())
 	runner.Stop()
+	assert.Equal(t, domain.AgentStateIdle, runner.State(), "a stopped agent still takes prompts")
+	runner.Interrupt()
 	assert.Equal(t, domain.AgentStateStopped, runner.State())
 }
