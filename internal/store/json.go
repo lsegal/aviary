@@ -22,6 +22,10 @@ func ReadJSON[T any](path string) (T, error) {
 	return v, nil
 }
 
+// createTemp creates WriteJSON's temp file; tests replace it to simulate
+// temp-file creation and write failures.
+var createTemp = os.CreateTemp
+
 // WriteJSON marshals v and atomically writes it to path.
 // The write is atomic: data is written to a temp file then renamed.
 // Parent directories are created if they do not exist.
@@ -36,7 +40,7 @@ func WriteJSON(path string, v any) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating dir for %s: %w", path, err)
 	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	tmp, err := createTemp(dir, ".tmp-*")
 	if err != nil {
 		return fmt.Errorf("creating temp file: %w", err)
 	}
