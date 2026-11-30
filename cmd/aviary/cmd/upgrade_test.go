@@ -381,6 +381,61 @@ func captureStdout(t *testing.T, fn func() error) (string, error) {
 	return string(out), runErr
 }
 
+// doctorVersionCheck runs the doctor's version check with allowPrompt.
+func doctorVersionCheck(allowPrompt bool) func() error {
+	return func() error { return maybeRunDoctorVersionCheck(allowPrompt) }
+}
+
+// A doctor that may not prompt (piped output, no terminal, or errors found)
+// reports the upgrade and points at aviary upgrade instead of asking a
+// question it would wait on (#1936).
+func TestDoctorVersionCheckWithoutPromptPrintsHint(t *testing.T) {
+	stubLatestRelease(t, "v0.7.3", "v0.7.5")
+	installs, _ := stubInstall(t)
+	stubServer(t, noServerState)
+	asked := stubPrompt(t, true, nil)
+
+	out, err := captureStdout(t, doctorVersionCheck(false))
+	require.NoError(t, err)
+	assert.Equal(t, "\nVersion check: [WARN] upgrade available v0.7.3 -> v0.7.5\n       Run 'aviary upgrade' to install it.\n", out)
+	assert.Empty(t, *asked)
+	assert.Empty(t, *installs)
+}
+
+// The doctor only offers the upgrade when it found no errors and has a
+// terminal on both ends to ask on.
+func TestDoctorCanPrompt(t *testing.T) {
+	tests := []struct {
+		name        string
+		interactive bool
+		nerrs       int
+		want        bool
+	}{
+		{name: "interactive, no errors", interactive: true, want: true},
+		{name: "interactive, errors", interactive: true, nerrs: 2},
+		{name: "not interactive", interactive: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orig := doctorInteractive
+			t.Cleanup(func() { doctorInteractive = orig })
+			doctorInteractive = func() bool { return tt.interactive }
+			assert.Equal(t, tt.want, doctorCanPrompt(tt.nerrs))
+		})
+	}
+}
+
+// Piped stdout, as in aviary doctor | tee, is not interactive.
+func TestDoctorInteractiveFalseWhenStdoutPiped(t *testing.T) {
+	interactive := true
+	_, err := captureStdout(t, func() error {
+		interactive = doctorInteractive()
+		return nil
+	})
+	require.NoError(t, err)
+	assert.False(t, interactive)
+}
+
 // The doctor judges the install aviary upgrade acts on, so an install
 // already on the latest release is reported up to date with no prompt.
 func TestDoctorVersionCheckUpToDateDoesNotPrompt(t *testing.T) {
@@ -389,7 +444,7 @@ func TestDoctorVersionCheckUpToDateDoesNotPrompt(t *testing.T) {
 	startFakeServer(t, &runningServer{CheckResult: update.CheckResult{InstallType: update.InstallRelease, CurrentVersion: "v0.7.5"}, Executable: executable(t)})
 	asked := stubPrompt(t, true, nil)
 
-	out, err := captureStdout(t, maybeRunDoctorVersionCheck)
+	out, err := captureStdout(t, doctorVersionCheck(true))
 	require.NoError(t, err)
 	assert.Contains(t, out, "Version check: [OK] v0.7.5")
 	assert.Empty(t, *asked)
@@ -406,7 +461,7 @@ func TestDoctorVersionCheckUpgradesTheBinaryItPromptedFor(t *testing.T) {
 	f := startFakeServer(t, &runningServer{CheckResult: update.CheckResult{InstallType: update.InstallRelease, CurrentVersion: "v0.7.5"}, Executable: filepath.Join(t.TempDir(), "aviary")})
 	asked := stubPrompt(t, true, nil)
 
-	out, err := captureStdout(t, maybeRunDoctorVersionCheck)
+	out, err := captureStdout(t, doctorVersionCheck(true))
 	require.NoError(t, err)
 	assert.Contains(t, out, "Version check: [WARN] upgrade available v0.7.3 -> v0.7.5 for "+exe+" (the running server is at v0.7.5)")
 	assert.Equal(t, []string{"Upgrade to v0.7.5 now? [y/N]: "}, *asked)
@@ -425,7 +480,7 @@ func TestDoctorVersionCheckInstallsThePromptedVersion(t *testing.T) {
 	noServer(t)
 	stubPrompt(t, true, func() { stubLatestRelease(t, "v0.7.3", "v0.7.6") })
 
-	out, err := captureStdout(t, maybeRunDoctorVersionCheck)
+	out, err := captureStdout(t, doctorVersionCheck(true))
 	require.NoError(t, err)
 	assert.Contains(t, out, "Upgrading v0.7.3 → v0.7.5")
 	assert.Equal(t, []string{"v0.7.5 " + executable(t)}, *installs)
@@ -1039,7 +1094,7 @@ func TestDoctorVersionCheckWithoutAnUpgradeToOffer(t *testing.T) {
 			tt.stub(t)
 			asked := stubPrompt(t, true, nil)
 			installs, _ := stubInstall(t)
-			out, err := captureStdout(t, maybeRunDoctorVersionCheck)
+			out, err := captureStdout(t, doctorVersionCheck(true))
 			require.NoError(t, err, "the doctor reports a version problem without failing")
 			assert.True(t, strings.HasPrefix(out, tt.want), "output: %q", out)
 			assert.Empty(t, *asked)
@@ -1070,7 +1125,7 @@ func TestDoctorVersionCheckPromptAnswers(t *testing.T) {
 				return tt.answer, tt.promptErr
 			}
 
-			out, err := captureStdout(t, maybeRunDoctorVersionCheck)
+			out, err := captureStdout(t, doctorVersionCheck(true))
 			if tt.promptErr != nil {
 				require.ErrorIs(t, err, tt.promptErr)
 			} else {
