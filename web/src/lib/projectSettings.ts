@@ -34,6 +34,11 @@ export interface ProjectEntry {
 	/** How long the project's done and failed jobs are kept, overriding the
 	 * shared finished_ttl (#1460); unset follows the shared value. */
 	finished_ttl?: string;
+	/** The project's own job model and fallbacks, CLI provider models such
+	 * as claude/opus, overriding the shared job model and the owning agent's
+	 * (#1905); unset inherits them. */
+	model?: string;
+	fallbacks?: string[];
 }
 
 /** The reports form. With enabled false nothing is saved. */
@@ -185,6 +190,20 @@ export function jobModelOverride(
 	cfg: JobModelsConfig | null | undefined,
 	cliProviders: readonly string[] = [],
 ): string[] {
+	return normalizeModelList(
+		cfg?.projects?.model,
+		cfg?.projects?.fallbacks,
+		cliProviders,
+	);
+}
+
+/** A model then its fallbacks, normalized as jobModelOverride does; empty
+ * when the model is unset. */
+function normalizeModelList(
+	model: unknown,
+	fallbacks: unknown,
+	cliProviders: readonly string[],
+): string[] {
 	const normalize = (m: string) => {
 		const v = m.trim();
 		const [provider, ...rest] = v.split(":");
@@ -192,9 +211,65 @@ export function jobModelOverride(
 			? `${provider}/${rest.join(":")}`
 			: v;
 	};
-	const model = normalize(cfg?.projects?.model ?? "");
-	if (!model) return [];
-	return [model, ...strings(cfg?.projects?.fallbacks).map(normalize)];
+	const first = normalize(typeof model === "string" ? model : "");
+	if (!first) return [];
+	return [first, ...strings(fallbacks).map(normalize).filter(Boolean)];
+}
+
+/** A saved project's own job model and fallbacks (#1905); model is "" when
+ * the project inherits. */
+export function projectJobModels(
+	section: AgentProjectsSection | undefined,
+	target: string,
+): { model: string; fallbacks: string[] } {
+	const entry = (section ?? []).find((p) => sameTarget(p.target, target));
+	const model = typeof entry?.model === "string" ? entry.model.trim() : "";
+	return {
+		model,
+		fallbacks: model
+			? strings(entry?.fallbacks)
+					.map((f) => f.trim())
+					.filter(Boolean)
+			: [],
+	};
+}
+
+/** The projects with target's own job model and fallbacks set, or both
+ * removed when model is empty, so the project inherits again. */
+export function withJobModels(
+	section: AgentProjectsSection | undefined,
+	target: string,
+	model: string,
+	fallbacks: readonly string[],
+): AgentProjectsSection {
+	const value = model.trim();
+	const list = fallbacks.map((f) => f.trim()).filter(Boolean);
+	return (section ?? []).map((p) => {
+		if (!sameTarget(p.target, target)) return p;
+		const { model: _m, fallbacks: _f, ...rest } = p;
+		if (!value) return rest;
+		return list.length
+			? { ...rest, model: value, fallbacks: list }
+			: { ...rest, model: value };
+	});
+}
+
+/** Where a project's job models come from, mirroring
+ * config.ProjectModelSource: its own entry, the shared job model, or the
+ * owning agent. */
+export type JobModelsSource = "project" | "shared" | "agent";
+
+export function jobModelsSource(
+	agentName: string,
+	cfg: JobModelsConfig | null | undefined,
+	cliProviders: readonly string[] = [],
+	target = "",
+): JobModelsSource {
+	const agent = (cfg?.agents ?? []).find((a) => a.name === agentName.trim());
+	const own = projectJobModels(agent?.projects, target);
+	if (target && normalizeModelList(own.model, own.fallbacks, cliProviders).length)
+		return "project";
+	return jobModelOverride(cfg, cliProviders).length ? "shared" : "agent";
 }
 
 /**
@@ -259,7 +334,8 @@ export interface JobModel {
 
 /**
  * The models a project owned by agentName runs its jobs on, mirroring
- * config.ProjectJobSpecs: the job model override when projects.model is set,
+ * config.ProjectJobSpecs: target's own model and fallbacks when its entry
+ * sets a model (#1905), else the job model override when projects.model is set,
  * of CLI provider models only, else the agent's model and fallbacks, after
  * models.defaults, each CLI provider model (claude/opus or cli/claude/opus)
  * as its spec. cliProviders names the CLI providers. A model that is not a CLI
@@ -270,13 +346,24 @@ export function jobModels(
 	agentName: string,
 	cfg: JobModelsConfig | null | undefined,
 	cliProviders: readonly string[] = [],
+	target = "",
 ): JobModel[] {
 	const name = agentName.trim();
 	const agent = name
 		? (cfg?.agents ?? []).find((a) => a.name === name)
 		: { name: "" };
 	if (!agent) return [];
-	const override = jobModelOverride(cfg, cliProviders);
+	const own = target
+		? projectJobModels("projects" in agent ? agent.projects : undefined, target)
+		: { model: "", fallbacks: [] };
+	const projectOverride = normalizeModelList(
+		own.model,
+		own.fallbacks,
+		cliProviders,
+	);
+	const override = projectOverride.length
+		? projectOverride
+		: jobModelOverride(cfg, cliProviders);
 	if (override.length) {
 		const out: JobModel[] = [];
 		for (const m of override) {
