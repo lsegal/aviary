@@ -62,6 +62,7 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 	m.mu.Lock()
 	settings, settingsErr := m.settingsLocked()
 	models := m.projectModelsLocked(settings)
+	kindModels := m.projectKindModelsLocked(settings, models)
 	lastError := m.lastError
 	running := m.running != nil
 	m.mu.Unlock()
@@ -183,6 +184,10 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 	// "claude/sonnet (from agent bot)".
 	status["models"] = models
 	status["model_labels"] = projectModelLabels(models)
+	// Each project's merge, discuss and unblock models and where they come
+	// from, such as "claude/haiku (from project merge_model)" (issue #1909).
+	status["kind_models"] = kindModels
+	status["kind_model_labels"] = projectKindModelLabels(kindModels)
 	status["clis"] = statusCLIs(targetAgentSpecs(settings, targets), scopedQuotas(settings, targets, snapshot.Quotas))
 	return status
 }
@@ -194,7 +199,7 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 func targetAgentSpecs(s engineSettings, targets []string) []string {
 	var specs []string
 	for _, target := range targets {
-		for _, spec := range s.TargetAgents[target] {
+		for _, spec := range s.targetSpecs(target) {
 			if !slices.Contains(specs, spec) {
 				specs = append(specs, spec)
 			}
@@ -231,6 +236,19 @@ func projectModelLabels(models map[string]ProjectModel) map[string]string {
 	labels := make(map[string]string, len(models))
 	for target, model := range models {
 		labels[target] = model.String()
+	}
+	return labels
+}
+
+// projectKindModelLabels renders each project's merge, discuss and unblock
+// models for project_status.
+func projectKindModelLabels(models map[string]map[string]ProjectModel) map[string]map[string]string {
+	labels := make(map[string]map[string]string, len(models))
+	for target, kinds := range models {
+		labels[target] = make(map[string]string, len(kinds))
+		for kind, model := range kinds {
+			labels[target][kind] = model.String()
+		}
 	}
 	return labels
 }
@@ -479,7 +497,11 @@ func (m *Manager) GetJob(target string, number, lines, events int) (map[string]a
 	detail["effort"] = job.Effort
 	detail["gh_calls"] = job.GHCalls
 	detail["gh_fallbacks"] = job.GHFallbacks
-	if model, ok := m.ProjectModels()[job.Target]; ok && model.runsOn(job.Agent, job.Model) {
+	model, ok := m.ProjectModels()[job.Target]
+	if kind := projectModelKind(job.Kind); kind != "" {
+		model, ok = m.ProjectKindModels()[job.Target][kind]
+	}
+	if ok && model.runsOn(job.Agent, job.Model) {
 		// A job on its project's models says where they come from; one on a
 		// scheduled task's own model does not.
 		detail["model_source"] = model.Source

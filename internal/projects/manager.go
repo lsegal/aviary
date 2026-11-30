@@ -402,7 +402,12 @@ func (m *Manager) Shutdown() {
 type engineSettings struct {
 	Targets      []string            `json:"targets"`
 	TargetAgents map[string][]string `json:"target_agents"`
-	Agents       []string            `json:"agents"`
+	// KindAgents are the targets whose merge or discuss jobs run on their
+	// own specs, keyed by job kind (config.ProjectJobKindMerge or
+	// config.ProjectJobKindDiscuss) and then target. A target without an
+	// entry runs that kind on TargetAgents.
+	KindAgents map[string]map[string][]string `json:"kind_agents,omitempty"`
+	Agents     []string                       `json:"agents"`
 	// Definitions are core's cli_definitions when the settings were built, so
 	// a change to them restarts the run on the new CLI providers.
 	Definitions map[string]any `json:"definitions"`
@@ -429,7 +434,11 @@ type engineSettings struct {
 	UnblockInterval   time.Duration  `json:"-"`
 	UnblockAgent      string         `json:"-"`
 	UnblockModel      string         `json:"-"`
-	TempDirs          []string       `json:"-"`
+	// UnblockTargets maps each saved project with its own unblock_model to
+	// that model's agent spec, which the watchdog's call for its stuck jobs
+	// runs on in place of UnblockAgent and UnblockModel.
+	UnblockTargets map[string]string `json:"-"`
+	TempDirs       []string          `json:"-"`
 }
 
 // restartKey is the part of the settings a running engine cannot change; the
@@ -458,9 +467,11 @@ func (m *Manager) settingsLocked() (engineSettings, error) {
 	if err != nil {
 		return engineSettings{}, err
 	}
+	kindAgents, unblockTargets := m.kindSpecsLocked(cfg, targets)
 	s := engineSettings{
 		Targets:           targets,
 		TargetAgents:      targetAgents,
+		KindAgents:        kindAgents,
 		Agents:            defaultSpecs,
 		Definitions:       llm.CLIProviderDefinitions(),
 		Interval:          cfg.EffectiveInterval(),
@@ -479,6 +490,7 @@ func (m *Manager) settingsLocked() (engineSettings, error) {
 		UnblockInterval:   defaultUnblockInterval,
 		UnblockAgent:      strings.TrimSpace(cfg.UnblockAgent),
 		UnblockModel:      strings.TrimSpace(cfg.UnblockModel),
+		UnblockTargets:    unblockTargets,
 		TempDirs:          cfg.TempDirs,
 	}
 	if cfg.Webhook != nil {
@@ -692,6 +704,52 @@ func (m *Manager) jobSpecsLocked(settings config.ProjectsConfig, targets []strin
 	return targetAgents, defaultSpecs, nil
 }
 
+// kindSpecsLocked resolves the specs of every saved project's own merge and
+// discuss models, keyed by job kind and then target, and the spec of every
+// saved project's own unblock_model, keyed by target (issue #1909). A
+// project without its own model for a kind has no entry, so that kind
+// inherits its job specs.
+func (m *Manager) kindSpecsLocked(settings config.ProjectsConfig, targets []string) (map[string]map[string][]string, map[string]string) {
+	cfg := m.modelConfigLocked(settings)
+	saved := config.AgentProjectsConfig(m.list)
+	var kindAgents map[string]map[string][]string
+	for _, kind := range config.ProjectJobKinds {
+		models := saved.KindModels(kind)
+		for _, target := range targets {
+			list, ok := models[target]
+			if !ok {
+				continue
+			}
+			specs := config.ModelOverrideSpecs(cfg.Models, list)
+			if len(specs) == 0 {
+				continue
+			}
+			if kindAgents == nil {
+				kindAgents = map[string]map[string][]string{}
+			}
+			if kindAgents[kind] == nil {
+				kindAgents[kind] = map[string][]string{}
+			}
+			kindAgents[kind][target] = specs
+		}
+	}
+	var unblock map[string]string
+	models := saved.UnblockModels()
+	for _, target := range targets {
+		model, ok := models[target]
+		if !ok {
+			continue
+		}
+		if specs := config.ModelOverrideSpecs(cfg.Models, []string{model}); len(specs) > 0 {
+			if unblock == nil {
+				unblock = map[string]string{}
+			}
+			unblock[target] = specs[0]
+		}
+	}
+	return kindAgents, unblock
+}
+
 // modelConfigLocked is the config job models resolve against: the agents,
 // models: and approval: sections with settings, the projects settings the
 // watches leave in force, so projects.model and projects.fallbacks apply.
@@ -766,6 +824,83 @@ func (m *Manager) projectModelsLocked(settings engineSettings) map[string]Projec
 		models[target] = model
 	}
 	return models
+}
+
+// Model kinds project_status reports beside each project's job model: the
+// saved project's own merge, discuss and unblock models.
+const unblockModelKind = "unblock"
+
+// projectKindModelsLocked returns, for every target of settings, the model
+// its merge and discuss jobs and its watchdog unblock call run on, and
+// where each comes from (issue #1909): "from project merge_model" and the
+// like for the project's own, else the project's job model and source for
+// merge and discuss, and the shared unblock settings for unblock.
+func (m *Manager) projectKindModelsLocked(settings engineSettings, models map[string]ProjectModel) map[string]map[string]ProjectModel {
+	shared := sharedUnblockModel(settings)
+	kinds := make(map[string]map[string]ProjectModel, len(settings.Targets))
+	for _, target := range settings.Targets {
+		entry := map[string]ProjectModel{}
+		for _, kind := range config.ProjectJobKinds {
+			specs := settings.KindAgents[kind][target]
+			if len(specs) == 0 {
+				entry[kind] = models[target]
+				continue
+			}
+			entry[kind] = ProjectModel{Model: specs[0], Fallbacks: append([]string{}, specs[1:]...), Source: config.ProjectKindModelSource(kind)}
+		}
+		if spec, ok := settings.UnblockTargets[target]; ok {
+			entry[unblockModelKind] = ProjectModel{Model: spec, Fallbacks: []string{}, Source: config.ProjectKindModelSource(unblockModelKind)}
+		} else {
+			entry[unblockModelKind] = shared
+		}
+		kinds[target] = entry
+	}
+	return kinds
+}
+
+// Sources of the shared unblock model, as project_status reports it.
+const (
+	unblockSourceShared = "shared unblock settings"
+	unblockSourceCoding = "coding agent"
+)
+
+// sharedUnblockModel is the model the watchdog's unblock call runs on for a
+// project without its own unblock_model: projects.unblock_agent with
+// projects.unblock_model, either falling back to the coding agent's.
+func sharedUnblockModel(s engineSettings) ProjectModel {
+	model := ProjectModel{Fallbacks: []string{}, Source: unblockSourceCoding}
+	base := s.UnblockAgent
+	if base != "" || s.UnblockModel != "" {
+		model.Source = unblockSourceShared
+	}
+	if base == "" && len(s.Agents) > 0 {
+		base = s.Agents[0]
+	}
+	if base == "" {
+		return model
+	}
+	spec, err := parseAgentSpec(base)
+	if err != nil {
+		model.Model = base
+		return model
+	}
+	if s.UnblockModel != "" {
+		spec.Model = s.UnblockModel
+	}
+	model.Model = spec.String()
+	return model
+}
+
+// ProjectKindModels returns the merge, discuss and unblock models of every
+// watched target, keyed by target and then kind.
+func (m *Manager) ProjectKindModels() map[string]map[string]ProjectModel {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	settings, err := m.settingsLocked()
+	if err != nil {
+		return map[string]map[string]ProjectModel{}
+	}
+	return m.projectKindModelsLocked(settings, m.projectModelsLocked(settings))
 }
 
 // runsOn reports whether a job running agent with model runs on one of the
@@ -899,6 +1034,7 @@ func (m *Manager) applyLive(run *engineRun, s engineSettings) error {
 		update.AllowedCommenters = &s.AllowedCommenters
 	}
 	run.filters.Set(s.TargetFilters)
+	run.engine.SetUnblockTargets(s.UnblockTargets)
 	// A project switched back to watch mode is searched for work at once.
 	if left := run.manual.Set(s.ManualTargets); len(left) > 0 {
 		m.logf("%s switched to watch mode; checking for issues now", strings.Join(left, ", "))
@@ -968,6 +1104,7 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 		Agents:            s.Agents,
 		Agent:             s.Agents[0],
 		TargetAgents:      s.TargetAgents,
+		KindAgents:        s.KindAgents,
 		Repo:              s.Targets[0],
 		Identity:          m.identity,
 		Approval:          s.Approval,
@@ -1043,6 +1180,7 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 	engine.SetTempDirs(s.TempDirs)
 	engine.SetUnblockInterval(s.UnblockInterval)
 	engine.SetUnblockAgent(unblock)
+	engine.SetUnblockTargets(s.UnblockTargets)
 	run.engine = engine
 	// Once a run's work is checkpointed, its issue's ownership is handed back
 	// so the next instance can pick it up at once (issue #420).
@@ -1197,7 +1335,21 @@ const aviaryAgent = clidefs.Aviary
 func allAgentSpecs(s engineSettings) []string {
 	specs := append([]string(nil), s.Agents...)
 	for _, target := range s.Targets {
-		for _, spec := range s.TargetAgents[target] {
+		for _, spec := range s.targetSpecs(target) {
+			if !slices.Contains(specs, spec) {
+				specs = append(specs, spec)
+			}
+		}
+	}
+	return specs
+}
+
+// targetSpecs lists every agent spec target's jobs may run on: its job
+// specs, then its own merge and discuss specs.
+func (s engineSettings) targetSpecs(target string) []string {
+	specs := append([]string(nil), s.TargetAgents[target]...)
+	for _, kind := range config.ProjectJobKinds {
+		for _, spec := range s.KindAgents[kind][target] {
 			if !slices.Contains(specs, spec) {
 				specs = append(specs, spec)
 			}
@@ -1365,4 +1517,18 @@ func (w logWriter) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+// projectModelKind maps a board job kind to the saved project model kind
+// it runs on: config.ProjectJobKindMerge for merge jobs,
+// config.ProjectJobKindDiscuss for discuss and Discussion jobs, and "" for
+// every other job, which runs on the project's job models.
+func projectModelKind(kind string) string {
+	switch kind {
+	case core.JobKindMerge:
+		return config.ProjectJobKindMerge
+	case core.JobKindDiscuss, core.JobKindDiscussion:
+		return config.ProjectJobKindDiscuss
+	}
+	return ""
 }

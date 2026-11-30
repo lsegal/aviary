@@ -154,6 +154,27 @@ They take the same CLI provider models as the shared override, and win over it a
 
 Set them on the project's **Job models** card in the agent's Code Loop settings, which offers the models of installed, signed-in CLI providers (clear the model to inherit again), with [`project_update`](/reference/mcp/projects#project-update) `model`, `fallbacks` and `inherit`, or with `model` and `fallbacks` on [`project_add`](/reference/mcp/projects#project-add). The tools refuse an unknown provider or a CLI that is not installed or is signed out, and warn when the provider lacks the `gh-fix` skill. `project_status` names the source as `from project`, such as `codex/gpt-5 (from project)`, and the project board's details list the models and quota of the providers that project's jobs run on. Quota and agent slots stay per provider. A change applies to new jobs and retries; a running job keeps the model it started on.
 
+#### Per-skill models
+
+A saved project can also give its merge jobs, its discuss jobs and the stuck-job watchdog models of their own, such as a cheaper model for `gh-safe-merge`:
+
+```yaml
+agents:
+  - name: coder
+    model: claude/opus
+    projects:
+      - target: owner/zvidlib
+        model: codex/gpt-5           # issue (gh-fix) jobs
+        merge_model: claude/haiku    # merge (gh-safe-merge) jobs
+        merge_fallbacks: [codex/gpt-5]
+        discuss_model: claude/sonnet # discuss (gh-discuss) jobs and Discussion threads
+        unblock_model: claude/opus   # the watchdog's call for this project's stuck jobs
+```
+
+`merge_model` and `merge_fallbacks` replace the project's job models (step 3 above, or whatever it inherits) for its merge jobs only, and `discuss_model` and `discuss_fallbacks` for its discuss jobs only; issue jobs and scheduled tasks keep the job models. Leave one out and that kind inherits the job models. `unblock_model` is a single CLI provider model the watchdog runs its unblock call on for this project's stuck jobs, in place of the shared `unblock_agent` and `unblock_model`, which stay the default for every other project; a round with stuck jobs on several unblock models makes one call per model. Each field takes the same CLI provider models and the same checks as `model`.
+
+Set them on the same **Job models** card (clear a field to inherit; there is no separate inherit option), with `merge_model`, `merge_fallbacks`, `discuss_model`, `discuss_fallbacks` and `unblock_model` on [`project_update`](/reference/mcp/projects#project-update) (`inherit` as the model removes it) or [`project_add`](/reference/mcp/projects#project-add). `project_status` reports them in `kind_models` and `kind_model_labels`, such as `claude/haiku (from project merge_model)`, or the inherited model and its source.
+
 Built-in definitions ship for `codex`, `claude`, `gemini`, `muse`, `opencode`, `cline` and `agy`. `aviary/<agent>` runs a job on one of your Aviary agents instead, inside the Aviary server rather than as a child process; for the job's duration its file tools and `exec` may use the job's clone directory without a `permissions.filesystem.allowedPaths` entry (the agent still needs a permissions preset that enables file tools). Override a built-in field by field, or add a new CLI, under `models.cli_definitions`; [CLI provider definitions](/reference/cli-definitions) documents the schema: the CLI providers are core Aviary providers, shared with the rest of Aviary rather than owned by Code Loop. A `null` field drops the built-in's value. To run a CLI installed off `PATH`, set its `binary`, such as `models.cli_definitions.claude.binary: /opt/claude/bin/claude`; Settings → Providers & Authentication then reports it installed at that path, and jobs run the same executable.
 
 Jobs run under the Code Loop [approval mode](/reference/config#approval): `projects.approval_mode`, or `approval.mode` when that is unset (`yolo` means `full`). Each CLI's definition translates the mode into the CLI's own flags at launch, and no CLI settings file is touched. Under the default `auto` mode, Codex runs in its `workspace-write` sandbox with network access, so `gh` and `git push` reach GitHub, and Claude Code runs in `auto` permission mode.

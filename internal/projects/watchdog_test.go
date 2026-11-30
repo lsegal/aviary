@@ -652,3 +652,38 @@ func TestRunUnblockReturnsTheAgentsText(t *testing.T) {
 		t.Fatalf("unknown agent error = %v", err)
 	}
 }
+
+// A project with its own unblock_model gets its own unblock call on that
+// model; the rest share one call on the shared unblock settings (#1909).
+func TestWatchdogRunsAProjectsOwnUnblockModel(t *testing.T) {
+	stuck := []stuckJob{
+		{Key: "o/a#1", Job: JobSnapshot{Target: "o/a", Number: 1, Status: "paused"}, Why: "paused"},
+		{Key: "o/own#2", Job: JobSnapshot{Target: "o/own", Number: 2, Status: "paused"}, Why: "paused"},
+		{Key: "o/b#3", Job: JobSnapshot{Target: "o/b", Number: 3, Status: "paused"}, Why: "paused"},
+	}
+	w := watchdogEngine(newUnblockCalls(), &syncBuffer{})
+	w.SetUnblockAgent(unblockConfig{Agent: "codex", Model: "gpt-5.5"})
+	w.SetUnblockTargets(map[string]string{"o/own": "claude/haiku", "o/blank": " "})
+	var mu sync.Mutex
+	calls := map[string]string{}
+	w.unblockRun = func(_ context.Context, spec agentSpec, prompt string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls[spec.String()] = prompt
+		return "", nil
+	}
+	w.runUnblockRound(context.Background(), stuck, map[string][]string{}, time.Minute)
+	if len(calls) != 2 {
+		t.Fatalf("unblock calls = %v, want one per unblock model", calls)
+	}
+	shared, own := calls["codex/gpt-5.5"], calls["claude/haiku"]
+	if !strings.Contains(shared, "key: o/a#1") || !strings.Contains(shared, "key: o/b#3") || strings.Contains(shared, "o/own#2") {
+		t.Errorf("shared call should cover only the projects without their own unblock_model:\n%s", shared)
+	}
+	if !strings.Contains(own, "key: o/own#2") || strings.Contains(own, "o/a#1") {
+		t.Errorf("the project's own call should cover only its jobs:\n%s", own)
+	}
+	if spec, _ := w.unblockSpecFor("o/blank"); spec.String() != "codex/gpt-5.5" {
+		t.Errorf("a blank per-project model should inherit the shared one, got %s", spec)
+	}
+}

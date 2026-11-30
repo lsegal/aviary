@@ -137,11 +137,35 @@ func (w *Engine) SetUnblockAgent(config unblockConfig) {
 	w.unblockOverride.Store(&config)
 }
 
+// SetUnblockTargets sets the projects whose stuck jobs the unblock call runs
+// on their own agent spec, such as claude/opus, keyed by target.
+func (w *Engine) SetUnblockTargets(targets map[string]string) {
+	copied := make(map[string]string, len(targets))
+	for target, spec := range targets {
+		if spec = strings.TrimSpace(spec); spec != "" {
+			copied[target] = spec
+		}
+	}
+	w.unblockTargets.Store(&copied)
+}
+
 // unblockSpec resolves the agent and model the unblock call runs with: the
 // override when one is set, otherwise the coding agent aviary dispatches jobs
 // to and its model.
 func (w *Engine) unblockSpec() (agentSpec, error) {
 	return w.oneShotSpec(w.unblockSettings())
+}
+
+// unblockSpecFor resolves the unblock call's agent and model for target's
+// stuck jobs: the project's own unblock_model when it has one, otherwise
+// unblockSpec's.
+func (w *Engine) unblockSpecFor(target string) (agentSpec, error) {
+	if targets := w.unblockTargets.Load(); targets != nil {
+		if spec, ok := (*targets)[target]; ok {
+			return parseAgentSpecIn(w.registry(), spec)
+		}
+	}
+	return w.unblockSpec()
 }
 
 // oneShotSpec resolves an out-of-band agent call's override, falling back to
@@ -348,20 +372,43 @@ func detectStuckJobs(jobs []JobSnapshot, baseline map[string]string, history map
 	return stuck
 }
 
-// runUnblockRound makes the round's single unblock agent call, logs what it
-// detected and what the agent did for each item, and records those actions as
-// the items' history for the next round.
+// runUnblockRound logs what the round detected and makes one unblock agent
+// call per unblock model: the shared one, and each project's own
+// unblock_model for that project's jobs (issue #1909).
 func (w *Engine) runUnblockRound(ctx context.Context, stuck []stuckJob, history map[string][]string, interval time.Duration) {
 	described := make([]string, len(stuck))
 	for i, item := range stuck {
 		described[i] = fmt.Sprintf("%s (%s)", item.Key, item.Why)
 	}
 	w.logf("stuck-job watchdog found %d stuck job(s): %s", len(stuck), strings.Join(described, "; "))
-	spec, err := w.unblockSpec()
-	if err != nil {
-		w.logf("stuck-job watchdog cannot run the unblock agent: %v", err)
-		return
+	var order []string
+	groups := map[string][]stuckJob{}
+	specs := map[string]agentSpec{}
+	for _, item := range stuck {
+		spec, err := w.unblockSpecFor(item.Job.Target)
+		if err != nil {
+			w.logf("stuck-job watchdog cannot run the unblock agent: %v; skipping %s", err, item.Key)
+			continue
+		}
+		key := spec.String()
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+			specs[key] = spec
+		}
+		groups[key] = append(groups[key], item)
 	}
+	for _, key := range order {
+		if ctx.Err() != nil {
+			return
+		}
+		w.runUnblockCall(ctx, specs[key], groups[key], history, interval)
+	}
+}
+
+// runUnblockCall makes one unblock agent call on spec for stuck, logs what
+// the agent did for each item, and records those actions as the items'
+// history for the next round.
+func (w *Engine) runUnblockCall(ctx context.Context, spec agentSpec, stuck []stuckJob, history map[string][]string, interval time.Duration) {
 	run := w.unblockRun
 	if run == nil {
 		runner, ok := w.runner().(CommandRunner)

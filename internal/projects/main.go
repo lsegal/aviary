@@ -1424,6 +1424,11 @@ type CommandRunner struct {
 	// a job on that target runs on the first agent whose quota is not used
 	// up. A target without an entry load balances across Agents.
 	TargetAgents map[string][]string
+	// KindAgents are the targets whose merge or discuss jobs run on their
+	// own agent specs, keyed by job kind (config.ProjectJobKindMerge or
+	// config.ProjectJobKindDiscuss) and then target, in fallback order. A
+	// target without an entry runs that kind as AgentNameFor picks.
+	KindAgents map[string]map[string][]string
 	// Quotas reports the latest quota reading of each agent, keyed by agent
 	// name, so dispatch skips an agent with none left. Nil skips nothing.
 	Quotas func() map[string]string
@@ -1874,12 +1879,7 @@ func (r CommandRunner) specForSession(session AgentSession) agentSpec {
 // is never silently dropped.
 func (r CommandRunner) AgentNameFor(target string) string {
 	if specs := r.TargetAgents[target]; len(specs) > 0 {
-		for _, spec := range specs {
-			if !r.quotaExhausted(spec) {
-				return spec
-			}
-		}
-		return specs[0]
+		return r.firstWithQuota(specs)
 	}
 	if len(r.Agents) > 1 && r.Quotas != nil {
 		for range r.Agents {
@@ -1889,6 +1889,27 @@ func (r CommandRunner) AgentNameFor(target string) string {
 		}
 	}
 	return r.AgentName()
+}
+
+// AgentNameForKind returns the agent spec for a new job of kind on target:
+// the first of the target's own specs for that kind whose quota is not used
+// up, or AgentNameFor's pick when the target has none for it (issue #1909).
+func (r CommandRunner) AgentNameForKind(target, kind string) string {
+	if specs := r.KindAgents[kind][target]; len(specs) > 0 {
+		return r.firstWithQuota(specs)
+	}
+	return r.AgentNameFor(target)
+}
+
+// firstWithQuota returns the first spec whose quota is not used up, or the
+// first spec when every one is, so work is never silently dropped.
+func (r CommandRunner) firstWithQuota(specs []string) string {
+	for _, spec := range specs {
+		if !r.quotaExhausted(spec) {
+			return spec
+		}
+	}
+	return specs[0]
 }
 
 // quotaExhausted reports whether the latest quota reading of spec's agent

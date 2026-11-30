@@ -39,6 +39,31 @@ export interface ProjectEntry {
 	 * (#1905); unset inherits them. */
 	model?: string;
 	fallbacks?: string[];
+	/** The project's own models for its merge (gh-safe-merge) and discuss
+	 * (gh-discuss) jobs and for the watchdog's unblock call, in place of
+	 * model for those only (#1909); unset inherits. */
+	merge_model?: string;
+	merge_fallbacks?: string[];
+	discuss_model?: string;
+	discuss_fallbacks?: string[];
+	unblock_model?: string;
+}
+
+/** The job kinds a saved project can give models of their own (#1909):
+ * "" is its job models, which issue jobs run on and the others inherit. */
+export type JobModelKind = "" | "merge" | "discuss" | "unblock";
+
+/** The entry fields of kind's model and fallbacks; unblock has no
+ * fallbacks. */
+function jobModelFields(kind: JobModelKind): {
+	model: string;
+	fallbacks: string | null;
+} {
+	if (!kind) return { model: "model", fallbacks: "fallbacks" };
+	return {
+		model: `${kind}_model`,
+		fallbacks: kind === "unblock" ? null : `${kind}_fallbacks`,
+	};
 }
 
 /** The reports form. With enabled false nothing is saved. */
@@ -178,6 +203,8 @@ export interface JobModelsConfig {
 		fallbacks?: string[];
 		mode?: string;
 		finished_ttl?: string;
+		unblock_agent?: string;
+		unblock_model?: string;
 	};
 }
 
@@ -216,41 +243,53 @@ function normalizeModelList(
 	return [first, ...strings(fallbacks).map(normalize).filter(Boolean)];
 }
 
-/** A saved project's own job model and fallbacks (#1905); model is "" when
- * the project inherits. */
+/** A saved project's own job model and fallbacks (#1905), or with kind its
+ * own merge, discuss or unblock model (#1909); model is "" when the project
+ * inherits. */
 export function projectJobModels(
 	section: AgentProjectsSection | undefined,
 	target: string,
+	kind: JobModelKind = "",
 ): { model: string; fallbacks: string[] } {
+	const fields = jobModelFields(kind);
 	const entry = (section ?? []).find((p) => sameTarget(p.target, target));
-	const model = typeof entry?.model === "string" ? entry.model.trim() : "";
+	const raw = entry?.[fields.model];
+	const model = typeof raw === "string" ? raw.trim() : "";
 	return {
 		model,
-		fallbacks: model
-			? strings(entry?.fallbacks)
-					.map((f) => f.trim())
-					.filter(Boolean)
-			: [],
+		fallbacks:
+			model && fields.fallbacks
+				? strings(entry?.[fields.fallbacks])
+						.map((f) => f.trim())
+						.filter(Boolean)
+				: [],
 	};
 }
 
-/** The projects with target's own job model and fallbacks set, or both
- * removed when model is empty, so the project inherits again. */
+/** The projects with target's own job model and fallbacks set, or with
+ * kind its own merge, discuss or unblock model, or both removed when model
+ * is empty, so the project inherits again. */
 export function withJobModels(
 	section: AgentProjectsSection | undefined,
 	target: string,
 	model: string,
 	fallbacks: readonly string[],
+	kind: JobModelKind = "",
 ): AgentProjectsSection {
+	const fields = jobModelFields(kind);
 	const value = model.trim();
-	const list = fallbacks.map((f) => f.trim()).filter(Boolean);
+	const list = fields.fallbacks
+		? fallbacks.map((f) => f.trim()).filter(Boolean)
+		: [];
 	return (section ?? []).map((p) => {
 		if (!sameTarget(p.target, target)) return p;
-		const { model: _m, fallbacks: _f, ...rest } = p;
+		const rest: ProjectEntry = { ...p };
+		delete rest[fields.model];
+		if (fields.fallbacks) delete rest[fields.fallbacks];
 		if (!value) return rest;
-		return list.length
-			? { ...rest, model: value, fallbacks: list }
-			: { ...rest, model: value };
+		rest[fields.model] = value;
+		if (fields.fallbacks && list.length) rest[fields.fallbacks] = list;
+		return rest;
 	});
 }
 
@@ -896,4 +935,18 @@ export function formatBytes(n: number): string {
 		i++;
 	}
 	return `${v >= 10 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+/** The model the watchdog's unblock call runs on for a project without its
+ * own unblock_model (#1909): the shared unblock agent, with the shared
+ * unblock model in place of its model, either falling back to the coding
+ * agent's; "" when neither is set, meaning the coding agent. */
+export function sharedUnblockModel(
+	cfg: JobModelsConfig | null | undefined,
+): string {
+	const agent = (cfg?.projects?.unblock_agent ?? "").trim();
+	const model = (cfg?.projects?.unblock_model ?? "").trim();
+	if (!agent) return model ? `the coding agent with ${model}` : "";
+	if (!model) return agent;
+	return `${agent.split("/")[0]}/${model}`;
 }

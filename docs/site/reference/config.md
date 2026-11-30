@@ -306,6 +306,11 @@ agents:
 | `[].finished_ttl` | duration | the shared `projects.finished_ttl` | How long this project's done and failed jobs are kept in the [job history](/guide/projects#job-history), overriding the shared value; `inherit` or unset follows it |
 | `[].model` | string | the shared `projects.model`, else the agent's model | This project's own job model, a CLI provider model such as `codex/gpt-5`, overriding the shared `projects.model` and the agent's model for all of its jobs ([Per-project job models](/guide/projects#per-project-job-models)). The CLI must be installed. Unset inherits |
 | `[].fallbacks` | string[] | | This project's own fallback models, tried in order when `model`'s quota runs out; only with `model` set |
+| `[].merge_model` | string | `[].model`, as inherited | The model of this project's merge (`gh-safe-merge`) jobs only, a CLI provider model ([Per-skill models](/guide/projects#per-skill-models)). Unset inherits the project's job models |
+| `[].merge_fallbacks` | string[] | | Fallback models of this project's merge jobs; only with `merge_model` set |
+| `[].discuss_model` | string | `[].model`, as inherited | The model of this project's discuss (`gh-discuss`) jobs only, a CLI provider model. Unset inherits the project's job models |
+| `[].discuss_fallbacks` | string[] | | Fallback models of this project's discuss jobs; only with `discuss_model` set |
+| `[].unblock_model` | string | the shared `projects.unblock_agent` and `projects.unblock_model` | The CLI provider model, such as `claude/opus`, of the stuck-job watchdog's call for this project's jobs |
 | `[].mode` | string | the shared `projects.mode` | This project's own [mode](/guide/projects#manual-mode), `watch` or `manual`, overriding the shared `mode` for it alone. Leave it out to follow the shared mode. Changing it applies to the running engine in place |
 | `[].reports.agent` | string | | Aviary agent whose channels deliver this project's [reports](/guide/projects#reports); reports are off unless `agent` and `targets` are set |
 | `[].reports.targets` | string[] | | Where reports go, in a scheduled task's target form: `channel:<name>` (one of the reports agent's channels) or `session:<name>` |
@@ -499,7 +504,7 @@ projects:
 | `no_changelog` | bool | `false` | Skip changelog entries in `gh-fix` pull requests |
 | `model`, `fallbacks` | string, string[] | the owning agent's | [Job model override](/guide/projects#job-model-override): CLI provider models, such as `claude/opus` or `claude:opus`, that every project's jobs run on in place of the owning agent's model and fallbacks. Each CLI must be installed; `fallbacks` applies only with `model` set |
 | `unblock_interval` | duration | `15m` | How often the stuck-job watchdog runs; `0` turns it off |
-| `unblock_agent`, `unblock_model` | string | the coding agent | Agent spec and model for the watchdog's unblock call |
+| `unblock_agent`, `unblock_model` | string | the coding agent | Agent spec and model for the watchdog's unblock call; a saved project's own [`unblock_model`](#agents-projects) wins for its jobs |
 | `chat_model`, `chat_fallbacks` | string, string[] | `models.defaults` | Model and fallbacks of the built-in `projects` agent behind the board's prompt chat |
 | `temp_dirs` | string[] | system temp | Absolute directories job clones go in, tried in order |
 | `webhook.listen` | string | `:0` | Webhook listener address |

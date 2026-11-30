@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lsegal/aviary/internal/clidoctor"
@@ -21,8 +22,9 @@ var projectProviderAuth = func(ctx context.Context, models config.ModelsConfig, 
 // provider that is installed and not signed out. It returns a warning for
 // each of those providers that lacks a skill project jobs run, such as
 // gh-fix, since the project's jobs would fail on it.
-func validateProjectModelOverride(ctx context.Context, cfg *config.Config, model string, fallbacks []string) ([]string, error) {
-	if err := config.ValidateModelOverride(cfg.Models, "", model, fallbacks); err != nil {
+// prefix names the fields in errors, such as "merge_" for merge_model.
+func validateProjectModelOverride(ctx context.Context, cfg *config.Config, prefix, model string, fallbacks []string) ([]string, error) {
+	if err := config.ValidateModelOverride(cfg.Models, prefix, model, fallbacks); err != nil {
 		return nil, err
 	}
 	providers := config.ModelOverrideProviders(cfg.Models, append([]string{model}, fallbacks...))
@@ -54,4 +56,80 @@ func validateProjectModelOverride(ctx context.Context, cfg *config.Config, model
 		}
 	}
 	return warnings, nil
+}
+
+// projectKindModel is one change to a saved project's merge, discuss or
+// unblock model (issue #1909): set Model and Fallbacks, or Clear both.
+type projectKindModel struct {
+	Kind      string
+	Model     string
+	Fallbacks []string
+	Clear     bool
+}
+
+// projectKindModelChanges reads the per-kind model arguments of project_add
+// and project_update. A model of inherit clears that kind's model and
+// fallbacks when allowInherit is set; fallbacks need their model.
+func projectKindModelChanges(allowInherit bool, mergeModel string, mergeFallbacks []string, discussModel string, discussFallbacks []string, unblockModel string) ([]projectKindModel, error) {
+	var changes []projectKindModel
+	for _, arg := range []struct {
+		kind      string
+		model     string
+		fallbacks []string
+	}{
+		{config.ProjectJobKindMerge, mergeModel, mergeFallbacks},
+		{config.ProjectJobKindDiscuss, discussModel, discussFallbacks},
+		{"unblock", unblockModel, nil},
+	} {
+		model, fallbacks := strings.TrimSpace(arg.model), trimModels(arg.fallbacks)
+		switch {
+		case allowInherit && strings.EqualFold(model, "inherit"):
+			if len(fallbacks) > 0 {
+				return nil, fmt.Errorf("pass %s_model inherit without %s_fallbacks", arg.kind, arg.kind)
+			}
+			changes = append(changes, projectKindModel{Kind: arg.kind, Clear: true})
+		case model == "" && len(fallbacks) > 0:
+			return nil, fmt.Errorf("%s_fallbacks apply only with %s_model set", arg.kind, arg.kind)
+		case model != "":
+			changes = append(changes, projectKindModel{Kind: arg.kind, Model: model, Fallbacks: fallbacks})
+		}
+	}
+	return changes, nil
+}
+
+// validateProjectKindModels checks every change that sets a model as
+// validateProjectModelOverride does, returning their warnings.
+func validateProjectKindModels(ctx context.Context, cfg *config.Config, changes []projectKindModel) ([]string, error) {
+	var warnings []string
+	for _, change := range changes {
+		if change.Clear {
+			continue
+		}
+		found, err := validateProjectModelOverride(ctx, cfg, change.Kind+"_", change.Model, change.Fallbacks)
+		if err != nil {
+			return nil, err
+		}
+		for _, warning := range found {
+			if !slices.Contains(warnings, warning) {
+				warnings = append(warnings, warning)
+			}
+		}
+	}
+	return warnings, nil
+}
+
+// applyProjectKindModel writes one change to a saved project's entry.
+func applyProjectKindModel(project *config.ProjectConfig, change projectKindModel) {
+	model, fallbacks := change.Model, change.Fallbacks
+	if change.Clear {
+		model, fallbacks = "", nil
+	}
+	switch change.Kind {
+	case config.ProjectJobKindMerge:
+		project.MergeModel, project.MergeFallbacks = model, fallbacks
+	case config.ProjectJobKindDiscuss:
+		project.DiscussModel, project.DiscussFallbacks = model, fallbacks
+	default:
+		project.UnblockModel = model
+	}
 }

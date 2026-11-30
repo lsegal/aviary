@@ -239,6 +239,12 @@ type TargetAgentIdentifier interface {
 	AgentNameFor(target string) string
 }
 
+// KindAgentIdentifier picks the agent for a new job of one kind, such as a
+// merge or discuss job, on one target.
+type KindAgentIdentifier interface {
+	AgentNameForKind(target, kind string) string
+}
+
 // UIReporter receives the engine's published state and log lines.
 type UIReporter = core.UIReporter
 
@@ -467,6 +473,9 @@ type Engine struct {
 	unblockResetOnce sync.Once
 	unblockReset     chan struct{}
 	unblockOverride  atomic.Pointer[unblockConfig]
+	// unblockTargets maps each project with its own unblock_model to that
+	// model's agent spec (issue #1909).
+	unblockTargets atomic.Pointer[map[string]string]
 	// unblockRun replaces the unblock agent call in tests.
 	unblockRun func(context.Context, agentSpec, string) (string, error)
 	// unblockTrigger carries unblock rounds the prompt agent asks for into
@@ -4278,7 +4287,7 @@ func (w *Engine) Run(ctx context.Context) error {
 	// (issue #1007). pollDiscussions holds the thread's slot and claim.
 	runDiscussion = func(runCtx context.Context, i Issue) error {
 		key := issueKey(i)
-		session := AgentSession{Agent: w.newJobAgent(i.Target)}
+		session := AgentSession{Agent: w.newJobAgent(i.Target, core.JobKindDiscussion)}
 		if agentAssignsSessionID(session.Agent) {
 			id, err := newSessionID()
 			if err != nil {
@@ -4372,7 +4381,7 @@ func (w *Engine) Run(ctx context.Context) error {
 		key := target + "#" + strconv.Itoa(number)
 		session := AgentSession{Agent: request.session.Agent, Model: request.session.Model}
 		if session.Agent == "" {
-			session.Agent = w.newJobAgent(target)
+			session.Agent = w.newJobAgent(target, core.JobKindSchedule)
 		}
 		spec, _ := parseAgentSpec(session.Agent)
 		jobs[key] = JobSnapshot{Kind: core.JobKindSchedule, ScheduleID: run.TaskID, RunID: run.JobID, Number: number, Target: target, Repository: request.repository, Title: run.Name, Status: "queued", Agent: spec.Name, Model: spec.Model, Effort: spec.Level, Started: time.Now()}
@@ -5180,9 +5189,16 @@ func workStateMatchesRemote(target string, issue Issue, state workState) bool {
 	}
 }
 
-// newJobAgent is the agent spec a new job on target runs on when nothing
-// names one.
-func (w *Engine) newJobAgent(target string) string {
+// newJobAgent is the agent spec a new job of the board kind on target runs
+// on when nothing names one: a merge job on the project's merge models, a
+// discuss or Discussion job on its discuss models, and any other on its job
+// models.
+func (w *Engine) newJobAgent(target, kind string) string {
+	if skillKind := projectModelKind(kind); skillKind != "" {
+		if identified, ok := w.runner().(KindAgentIdentifier); ok {
+			return identified.AgentNameForKind(target, skillKind)
+		}
+	}
 	if identified, ok := w.runner().(TargetAgentIdentifier); ok {
 		return identified.AgentNameFor(target)
 	}

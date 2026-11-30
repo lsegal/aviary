@@ -10,7 +10,7 @@ watch ─► pick up ─► claim ─► clone, branch, draft PR ─► implemen
 
 ## 1. A target is watched
 
-A project is a watched target that belongs to one Aviary agent: a repository (`owner/repo`), a GitHub Project board, or a Discussions board. The agent's model and fallbacks decide which provider the project's jobs run on, unless the project sets [its own job models](/guide/projects#per-project-job-models) or the Code Loop settings set a [job model override](/guide/projects#job-model-override).
+A project is a watched target that belongs to one Aviary agent: a repository (`owner/repo`), a GitHub Project board, or a Discussions board. The agent's model and fallbacks decide which provider the project's jobs run on, unless the project sets [its own job models](/guide/projects#per-project-job-models) (optionally [per skill](/guide/projects#per-skill-models), for merge and discuss jobs and the watchdog) or the Code Loop settings set a [job model override](/guide/projects#job-model-override).
 
 - **Configure:** the agent's tab in **Code Loop Settings** (`/projects/settings?agent=<agent>`), `aviary project add owner/repo --agent coder`, or the agent's `projects:` section in `aviary.yaml` ([`agents[].projects`](/reference/config#agents-projects)). `aviary watch owner/repo` watches a target for the life of the command in an isolated session that never touches your config ([Watch sessions](./projects#watch-sessions)).
 - **Delivery:** `poll` (the default) reads GitHub through `gh` every `interval`; `webhook` adds repository webhooks through an ngrok tunnel and still polls as a fallback.
@@ -113,7 +113,7 @@ The board's **Queue** menu hands open pull requests to `gh-safe-merge`, which ve
 
 - A run that exits while its issue is still open is resumed in the same session, or restarted with a recovery prompt when the session is gone.
 - Resumes back off from 30 seconds to 15 minutes. Four in a row that change nothing on GitHub pause the job until you retry it.
-- The stuck-job watchdog runs every `unblock_interval` (15 minutes) and makes one agent call (`unblock_agent`, `unblock_model`) that unblocks paused and silent jobs. The prompt chat, or the `project_unblock_run` tool, runs a round now.
+- The stuck-job watchdog runs every `unblock_interval` (15 minutes) and makes one agent call (`unblock_agent`, `unblock_model`, or a project's own [`unblock_model`](./projects#per-skill-models), one call per model) that unblocks paused and silent jobs. The prompt chat, or the `project_unblock_run` tool, runs a round now.
 - On shutdown, restart or upgrade, every job's work is committed and pushed first, and the jobs resume afterwards.
 
 See [Keeping jobs moving](./projects#keeping-jobs-moving).

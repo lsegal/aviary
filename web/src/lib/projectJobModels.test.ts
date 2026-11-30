@@ -6,6 +6,7 @@ import {
 	jobModels,
 	jobModelsSource,
 	projectJobModels,
+	sharedUnblockModel,
 	withJobModels,
 } from "./projectSettings";
 
@@ -98,5 +99,82 @@ describe("project job models", () => {
 			target: "o/a",
 			mode: "manual",
 		});
+	});
+});
+
+// A saved project's own merge, discuss and unblock models (#1909).
+describe("project per-kind job models", () => {
+	const section = [
+		{
+			target: "o/own",
+			model: "codex/gpt-5",
+			merge_model: " claude/haiku ",
+			merge_fallbacks: ["codex/gpt-5", " "],
+			discuss_fallbacks: ["claude/opus"],
+			unblock_model: "claude/opus",
+		},
+	];
+
+	it("reads each kind's own model and fallbacks", () => {
+		expect(projectJobModels(section, "o/own", "merge")).toEqual({
+			model: "claude/haiku",
+			fallbacks: ["codex/gpt-5"],
+		});
+		expect(projectJobModels(section, "o/own", "discuss")).toEqual({
+			model: "",
+			fallbacks: [],
+		});
+		expect(projectJobModels(section, "o/own", "unblock")).toEqual({
+			model: "claude/opus",
+			fallbacks: [],
+		});
+		expect(projectJobModels(section, "o/own")).toEqual({
+			model: "codex/gpt-5",
+			fallbacks: [],
+		});
+	});
+
+	it("sets and clears one kind without touching the others", () => {
+		const set = withJobModels(
+			section,
+			"o/own",
+			"gemini/flash",
+			["claude/opus"],
+			"discuss",
+		);
+		expect(set[0]).toMatchObject({
+			model: "codex/gpt-5",
+			merge_model: " claude/haiku ",
+			discuss_model: "gemini/flash",
+			discuss_fallbacks: ["claude/opus"],
+		});
+		const cleared = withJobModels(set, "o/own", "", ["x"], "merge");
+		expect(cleared[0]).not.toHaveProperty("merge_model");
+		expect(cleared[0]).not.toHaveProperty("merge_fallbacks");
+		expect(cleared[0]).toHaveProperty("discuss_model", "gemini/flash");
+		const unblock = withJobModels(
+			cleared,
+			"o/own",
+			"codex/gpt-5",
+			["claude/opus"],
+			"unblock",
+		);
+		expect(unblock[0]).toHaveProperty("unblock_model", "codex/gpt-5");
+		expect(unblock[0]).not.toHaveProperty("unblock_fallbacks");
+	});
+
+	it("describes the shared unblock model", () => {
+		expect(sharedUnblockModel({})).toBe("");
+		expect(sharedUnblockModel({ projects: { unblock_agent: "codex" } })).toBe(
+			"codex",
+		);
+		expect(
+			sharedUnblockModel({
+				projects: { unblock_agent: "claude/sonnet", unblock_model: "opus" },
+			}),
+		).toBe("claude/opus");
+		expect(sharedUnblockModel({ projects: { unblock_model: "opus" } })).toBe(
+			"the coding agent with opus",
+		);
 	});
 });

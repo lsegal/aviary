@@ -97,6 +97,12 @@ type projectAddArgs struct {
 	// Model and Fallbacks set the project's own job models.
 	Model     string   `json:"model,omitempty" jsonschema:"This project's own job model, a CLI provider model such as claude/opus or codex/gpt-5, overriding the shared projects model and the owning agent's model for its jobs. The provider must be installed and signed in. Empty inherits"`
 	Fallbacks []string `json:"fallbacks,omitempty" jsonschema:"This project's own fallback models, tried in order when model's quota runs out or its provider fails; only with model"`
+	// MergeModel and the like set the saved project's per-kind models.
+	MergeModel       string   `json:"merge_model,omitempty" jsonschema:"This saved project's own model for its merge (gh-safe-merge) jobs, a CLI provider model such as claude/haiku, in place of model for those jobs only. The provider must be installed and signed in. Empty inherits model"`
+	MergeFallbacks   []string `json:"merge_fallbacks,omitempty" jsonschema:"Fallback models of this saved project's merge jobs; only with merge_model"`
+	DiscussModel     string   `json:"discuss_model,omitempty" jsonschema:"This saved project's own model for its discuss (gh-discuss) jobs, a CLI provider model, in place of model for those jobs only. The provider must be installed and signed in. Empty inherits model"`
+	DiscussFallbacks []string `json:"discuss_fallbacks,omitempty" jsonschema:"Fallback models of this saved project's discuss jobs; only with discuss_model"`
+	UnblockModel     string   `json:"unblock_model,omitempty" jsonschema:"The CLI provider model, such as claude/opus, of the stuck-job watchdog's call for this saved project's jobs, in place of the shared unblock_agent and unblock_model. Empty inherits them"`
 	// Reports opts a saved project in to job reports.
 	Reports *config.ProjectReportsConfig `json:"reports,omitempty" jsonschema:"Send this project's job events (merged, failed, waiting) through an Aviary agent's channels; leave out for no reports"`
 	// Settings overrides the shared projects settings for a runtime watch.
@@ -115,8 +121,15 @@ type projectUpdateArgs struct {
 	// models.
 	Model     string   `json:"model,omitempty" jsonschema:"This saved project's own job model, a CLI provider model such as claude/opus or codex/gpt-5, overriding the shared projects model and the owning agent's model for its new jobs and retries; running jobs keep theirs. The provider must be installed and signed in"`
 	Fallbacks []string `json:"fallbacks,omitempty" jsonschema:"This saved project's own fallback models, tried in order when model's quota runs out or its provider fails; only with model, and replacing the saved list"`
-	Inherit   bool     `json:"inherit,omitempty" jsonschema:"Remove this saved project's own model and fallbacks so its jobs inherit the shared projects model or the owning agent's again"`
-	Mode      string   `json:"mode,omitempty" jsonschema:"This project's own mode, overriding the shared projects mode for this project only: watch to pick up open issues matching the filter, manual to stop searching for issues so only work queued on demand, scheduled project tasks and agent tools start jobs, or inherit to remove the override and follow the shared projects mode again. Picking the shared mode itself also removes the override. Jobs already in flight carry on either way, and switching to watch checks for issues right away"`
+	Inherit   bool     `json:"inherit,omitempty" jsonschema:"Remove this saved project's own model and fallbacks so its jobs inherit the shared projects model or the owning agent's again. Leaves merge_model, discuss_model and unblock_model alone"`
+	// MergeModel and the like set or clear the saved project's per-kind
+	// models; inherit as a model clears it.
+	MergeModel       string   `json:"merge_model,omitempty" jsonschema:"This saved project's own model for its merge (gh-safe-merge) jobs, a CLI provider model such as claude/haiku, in place of model for those jobs only; inherit removes it and merge_fallbacks so merge jobs run on the project's job models again. The provider must be installed and signed in"`
+	MergeFallbacks   []string `json:"merge_fallbacks,omitempty" jsonschema:"Fallback models of this saved project's merge jobs, replacing the saved list; only with merge_model"`
+	DiscussModel     string   `json:"discuss_model,omitempty" jsonschema:"This saved project's own model for its discuss (gh-discuss) jobs, a CLI provider model, in place of model for those jobs only; inherit removes it and discuss_fallbacks. The provider must be installed and signed in"`
+	DiscussFallbacks []string `json:"discuss_fallbacks,omitempty" jsonschema:"Fallback models of this saved project's discuss jobs, replacing the saved list; only with discuss_model"`
+	UnblockModel     string   `json:"unblock_model,omitempty" jsonschema:"The CLI provider model, such as claude/opus, of the stuck-job watchdog's call for this saved project's jobs, in place of the shared unblock_agent and unblock_model; inherit removes it. The provider must be installed and signed in"`
+	Mode             string   `json:"mode,omitempty" jsonschema:"This project's own mode, overriding the shared projects mode for this project only: watch to pick up open issues matching the filter, manual to stop searching for issues so only work queued on demand, scheduled project tasks and agent tools start jobs, or inherit to remove the override and follow the shared projects mode again. Picking the shared mode itself also removes the override. Jobs already in flight carry on either way, and switching to watch checks for issues right away"`
 }
 
 type projectJobClearArgs struct {
@@ -446,9 +459,16 @@ func registerProjectTools(s *sdkmcp.Server) {
 			if err != nil {
 				return nil, err
 			}
+			kindChanges, err := projectKindModelChanges(false, args.MergeModel, args.MergeFallbacks, args.DiscussModel, args.DiscussFallbacks, args.UnblockModel)
+			if err != nil {
+				return nil, err
+			}
 			if args.Runtime {
 				if args.Reports != nil {
 					return nil, errors.New("reports apply only to a saved project")
+				}
+				if len(kindChanges) > 0 {
+					return nil, errors.New("merge_model, discuss_model and unblock_model apply only to a saved project")
 				}
 				watch := projects.Watch{Targets: []string{target}, Agent: strings.TrimSpace(args.Agent)}
 				if mode != "" {
@@ -505,11 +525,23 @@ func registerProjectTools(s *sdkmcp.Server) {
 			model, fallbacks := strings.TrimSpace(args.Model), trimModels(args.Fallbacks)
 			var warnings []string
 			if model != "" || len(fallbacks) > 0 {
-				if warnings, err = validateProjectModelOverride(ctx, cfg, model, fallbacks); err != nil {
+				if warnings, err = validateProjectModelOverride(ctx, cfg, "", model, fallbacks); err != nil {
 					return nil, err
 				}
 			}
+			kindWarnings, err := validateProjectKindModels(ctx, cfg, kindChanges)
+			if err != nil {
+				return nil, err
+			}
+			for _, warning := range kindWarnings {
+				if !slices.Contains(warnings, warning) {
+					warnings = append(warnings, warning)
+				}
+			}
 			project := config.ProjectConfig{Target: target, Reports: args.Reports, Mode: mode, Model: model, Fallbacks: fallbacks}
+			for _, change := range kindChanges {
+				applyProjectKindModel(&project, change)
+			}
 			cfg.Agents[i].Projects = append(cfg.Agents[i].Projects, project)
 			if err := config.Save("", cfg); err != nil {
 				return nil, err
@@ -519,6 +551,12 @@ func registerProjectTools(s *sdkmcp.Server) {
 			result := map[string]any{"target": target, "agent": agent, "saved": true, "mode": effective, "mode_source": source}
 			if model != "" {
 				result["model"], result["fallbacks"] = model, fallbacks
+			}
+			for _, change := range kindChanges {
+				result[change.Kind+"_model"] = change.Model
+				if change.Kind != "unblock" {
+					result[change.Kind+"_fallbacks"] = change.Fallbacks
+				}
 			}
 			if len(warnings) > 0 {
 				result["warnings"] = warnings
@@ -545,7 +583,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "project_update",
-		Description: "Change one watched Code Loop project. filter sets the project's own issue search filter, replacing the shared projects filter for this project only, after checking it against GitHub; reset_filter removes it. mode switches it between watch and manual (no issue searches; only queued work, scheduled project tasks and agent tools start jobs). finished_ttl sets how long its done and failed jobs are kept, or inherit follows the shared value. model and fallbacks set a saved project's own job models (installed, signed-in CLI providers), applying to new jobs and retries; inherit removes them. A saved project's changes are written to its entry in aviary.yaml, a runtime watch's last until the watch stops. The project is checked for work right away",
+		Description: "Change one watched Code Loop project. filter sets the project's own issue search filter, replacing the shared projects filter for this project only, after checking it against GitHub; reset_filter removes it. mode switches it between watch and manual (no issue searches; only queued work, scheduled project tasks and agent tools start jobs). finished_ttl sets how long its done and failed jobs are kept, or inherit follows the shared value. model and fallbacks set a saved project's own job models (installed, signed-in CLI providers), applying to new jobs and retries; inherit removes them. merge_model, discuss_model and unblock_model give its merge jobs, discuss jobs and watchdog unblock call their own models in place of model; inherit as one of them removes it. A saved project's changes are written to its entry in aviary.yaml, a runtime watch's last until the watch stops. The project is checked for work right away",
 		Annotations: mutatingTool,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args projectUpdateArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
@@ -748,8 +786,8 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 		return nil, errors.New("pass filter or reset_filter, not both")
 	case args.Inherit && (model != "" || len(fallbacks) > 0):
 		return nil, errors.New("pass model and fallbacks or inherit, not both")
-	case !setFilter && !setMode && !setTTL && !setModel:
-		return nil, errors.New("nothing to change: pass filter, reset_filter, mode, finished_ttl, model, fallbacks or inherit")
+	case !setFilter && !setMode && !setTTL && !setModel && !hasProjectKindModelArgs(args):
+		return nil, errors.New("nothing to change: pass filter, reset_filter, mode, finished_ttl, model, fallbacks, inherit, merge_model, discuss_model or unblock_model")
 	}
 	var warnings []string
 	if setModel {
@@ -761,8 +799,31 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 			if err != nil {
 				return nil, err
 			}
-			if warnings, err = validateProjectModelOverride(ctx, cfg, model, fallbacks); err != nil {
+			if warnings, err = validateProjectModelOverride(ctx, cfg, "", model, fallbacks); err != nil {
 				return nil, err
+			}
+		}
+	}
+	kindChanges, err := projectKindModelChanges(true, args.MergeModel, args.MergeFallbacks, args.DiscussModel, args.DiscussFallbacks, args.UnblockModel)
+	if err != nil {
+		return nil, err
+	}
+	setKindModels := len(kindChanges) > 0
+	if setKindModels {
+		if !m.IsSavedProject(target) {
+			return nil, fmt.Errorf("%s is not a saved project; merge_model, discuss_model and unblock_model apply to saved projects only", target)
+		}
+		cfg, err := config.Load("")
+		if err != nil {
+			return nil, err
+		}
+		found, err := validateProjectKindModels(ctx, cfg, kindChanges)
+		if err != nil {
+			return nil, err
+		}
+		for _, warning := range found {
+			if !slices.Contains(warnings, warning) {
+				warnings = append(warnings, warning)
 			}
 		}
 	}
@@ -814,7 +875,7 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	if runtime {
 		result["runtime"] = true
 	}
-	if !runtime || setModel {
+	if !runtime || setModel || setKindModels {
 		cfg, err := config.Load("")
 		if err != nil {
 			return nil, err
@@ -829,6 +890,9 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 				if setModel {
 					// Inherit clears both.
 					cfg.Agents[i].Projects[j].Model, cfg.Agents[i].Projects[j].Fallbacks = model, fallbacks
+				}
+				for _, change := range kindChanges {
+					applyProjectKindModel(&cfg.Agents[i].Projects[j], change)
 				}
 				if runtime {
 					continue
@@ -867,10 +931,23 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 			result["model"], result["fallbacks"], result["model_source"] = model.Model, model.Fallbacks, model.Source
 		}
 	}
+	if setModel || setKindModels {
+		if kinds, ok := m.ProjectKindModels()[target]; ok {
+			result["kind_models"] = kinds
+		}
+	}
 	if len(warnings) > 0 {
 		result["warnings"] = warnings
 	}
 	return result, nil
+}
+
+// hasProjectKindModelArgs reports whether project_update was passed any
+// per-kind model argument.
+func hasProjectKindModelArgs(args projectUpdateArgs) bool {
+	return strings.TrimSpace(args.MergeModel) != "" || len(trimModels(args.MergeFallbacks)) > 0 ||
+		strings.TrimSpace(args.DiscussModel) != "" || len(trimModels(args.DiscussFallbacks)) > 0 ||
+		strings.TrimSpace(args.UnblockModel) != ""
 }
 
 // trimModels trims each model of a fallbacks list and drops empty ones,

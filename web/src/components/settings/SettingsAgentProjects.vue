@@ -82,6 +82,30 @@
 				<p class="text-xs text-gray-500 dark:text-gray-400">Models of installed CLI providers, tried in order when
 					quota runs out or the provider fails. Leave the model empty to inherit. New jobs and retries use them;
 					running jobs keep the model they started on.</p>
+				<div v-for="row in kindRows" :key="row.kind" class="border-t border-gray-200 pt-3 dark:border-gray-800"
+					:data-testid="`project-${row.kind}-models`">
+					<div class="mb-2 flex flex-wrap items-baseline gap-2">
+						<span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ row.title }}</span>
+						<span class="text-xs text-gray-500 dark:text-gray-400" :data-testid="`project-${row.kind}-models-source`">
+							{{ row.models.model ? "Overridden for these jobs." : `Inherited from ${row.inheritedFrom}` }}
+						</span>
+					</div>
+					<div class="grid gap-4 sm:grid-cols-2">
+						<label class="block">
+							<span :class="LABEL">Model</span>
+							<ModelSelector :model-value="row.models.model" :options="cliModelOptions" :data-field="`project_${row.kind}_model`"
+								:placeholder="row.placeholder" empty-text="No installed, signed-in CLI provider has this model"
+								@update:model-value="setModels(String($event ?? ''), row.models.fallbacks, row.kind)" />
+						</label>
+						<label v-if="row.kind !== 'unblock'" class="block">
+							<span :class="LABEL">Fallbacks</span>
+							<ModelSelector :model-value="row.models.fallbacks" :options="cliModelOptions" multiple
+								:data-field="`project_${row.kind}_fallbacks`"
+								:placeholder="row.models.model ? 'Add fallbacks…' : 'Pick a model first'"
+								@update:model-value="setModels(row.models.model, Array.isArray($event) ? $event : [], row.kind)" />
+						</label>
+					</div>
+				</div>
 			</div>
 		</section>
 
@@ -200,6 +224,7 @@ import {
 	globalFinishedTTL,
 	globalProjectMode,
 	isListed,
+	type JobModelKind,
 	type JobModelsConfig,
 	jobModelOverride,
 	jobModels,
@@ -214,6 +239,7 @@ import {
 	REPORT_EVENTS,
 	reportsError,
 	reportsFromSection,
+	sharedUnblockModel,
 	splitReportTarget,
 	withFinishedTTL,
 	withJobModels,
@@ -420,9 +446,54 @@ const cliModelOptions = computed(() =>
 		.filter((cli) => cli.installed && cli.auth !== "signed out")
 		.flatMap((cli) => cli.models),
 );
-function setModels(model: string, fallbacks: readonly string[]) {
-	store(withJobModels(section.value, selected.value, model, fallbacks));
+function setModels(
+	model: string,
+	fallbacks: readonly string[],
+	kind: JobModelKind = "",
+) {
+	store(withJobModels(section.value, selected.value, model, fallbacks, kind));
 }
+// The selected project's own merge, discuss and unblock models (#1909): an
+// empty model inherits the project's job model, or for unblock the shared
+// unblock settings.
+const kindRows = computed(() => {
+	const jobModel = selectedModels.value.model || inheritedModel.value;
+	const jobFrom = selectedModels.value.model
+		? `this project's model: ${jobModel}`
+		: inheritedFrom.value;
+	const unblock = sharedUnblockModel(props.config);
+	const rows: {
+		kind: Exclude<JobModelKind, "">;
+		title: string;
+		inheritedFrom: string;
+		placeholder: string;
+	}[] = [
+		{
+			kind: "merge",
+			title: "Merge jobs (gh-safe-merge)",
+			inheritedFrom: jobFrom,
+			placeholder: jobModel || "No model",
+		},
+		{
+			kind: "discuss",
+			title: "Discuss jobs (gh-discuss)",
+			inheritedFrom: jobFrom,
+			placeholder: jobModel || "No model",
+		},
+		{
+			kind: "unblock",
+			title: "Stuck-job watchdog",
+			inheritedFrom: unblock
+				? `the shared unblock setting: ${unblock}`
+				: "the coding agent",
+			placeholder: unblock || "The coding agent",
+		},
+	];
+	return rows.map((row) => ({
+		...row,
+		models: projectJobModels(section.value, selected.value, row.kind),
+	}));
+});
 
 // The selected project's effective mode (#1307). Picking the global mode
 // removes the project's override and picking the other stores it (#1461).

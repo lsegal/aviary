@@ -106,6 +106,12 @@ const (
 	ProjectModelSourceDefaults = "from models.defaults"
 )
 
+// ProjectKindModelSource is the source of a saved project's own model for
+// one job kind or for the watchdog, such as "from project merge_model".
+func ProjectKindModelSource(kind string) string {
+	return "from project " + kind + "_model"
+}
+
 // ProjectModelSource says where the models of ProjectJobSpecs come from:
 // "from project" for the project's own override, "project override" for the
 // shared projects.model, "from agent <name>", or "from models.defaults" for
@@ -217,6 +223,20 @@ func ModelOverrideProviders(models ModelsConfig, list []string) []string {
 	return providers
 }
 
+// ModelOverrideSpecs returns the job specs, in order without duplicates, of
+// a model override and its fallbacks, such as claude/opus for cli/claude/opus
+// or claude:opus. Models that are not CLI provider models are dropped.
+func ModelOverrideSpecs(models ModelsConfig, list []string) []string {
+	registry := cliRegistry(models)
+	var specs []string
+	for _, model := range normalizeProjectModels(models, list) {
+		if spec, isCLI := cliModelSpec(registry, model); isCLI && !slices.Contains(specs, spec) {
+			specs = append(specs, spec)
+		}
+	}
+	return specs
+}
+
 // CLIRegistry returns the CLI providers models names: the built-in
 // definitions overlaid with models.cli_definitions.
 func CLIRegistry(models ModelsConfig) *clidefs.Registry { return cliRegistry(models) }
@@ -260,8 +280,9 @@ func ProjectModelSpec(cfg *Config, agentName, model string) (spec, override stri
 // fallbacks when its entry sets a model, else projects.model and
 // projects.fallbacks when model is set, else models, when non-nil, in place of the agent's
 // saved model and fallbacks, as ProjectJobSpecs maps them), the Code
-// Loop chat agent's model and fallbacks, the unblock agent, and the model of
-// every scheduled task targeting the project.
+// Loop chat agent's model and fallbacks, the unblock agent, the project's
+// own merge, discuss and unblock models, and the model of every scheduled
+// task targeting the project.
 func ProjectCLIProviders(cfg *Config, agentName, target string, models []string) []string {
 	registry := cliRegistry(cfg.Models)
 	var providers []string
@@ -281,7 +302,14 @@ func ProjectCLIProviders(cfg *Config, agentName, target string, models []string)
 		}
 	}
 	target = strings.TrimSpace(target)
-	project := AgentProjectsConfig(cfg.ProjectList()).Models()[target]
+	saved := AgentProjectsConfig(cfg.ProjectList())
+	for _, kind := range ProjectJobKinds {
+		addModels(normalizeProjectModels(cfg.Models, saved.KindModels(kind)[target]))
+	}
+	if model := saved.UnblockModels()[target]; model != "" {
+		addModels([]string{NormalizeProjectModel(cfg.Models, model)})
+	}
+	project := saved.Models()[target]
 	if override, _, ok := projectModelOverride(cfg, project); ok {
 		addModels(override)
 	} else if models != nil {

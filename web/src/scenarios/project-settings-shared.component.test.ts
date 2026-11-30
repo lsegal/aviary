@@ -563,3 +563,59 @@ test("a project's own job models override its agent's and can inherit again", as
 	await expect.poll(() => calls.config_save?.length).toBe(2);
 	expect(savedProjects(calls, "coder")).toEqual([{ target: "lsegal/aviary" }]);
 });
+
+test("a project's merge, discuss and unblock models override its job model and can inherit again", async () => {
+	const calls = setup();
+	await renderApp("/projects/settings?agent=coder");
+	const merge = page.getByTestId("project-merge-models");
+	const unblock = page.getByTestId("project-unblock-models");
+	await expect
+		.element(page.getByTestId("project-merge-models-source"))
+		.toMatchTextContent("Inherited from coder: claude/opus");
+	await expect
+		.element(page.getByTestId("project-unblock-models-source"))
+		.toMatchTextContent("Inherited from the coding agent");
+	// The watchdog takes a model only, no fallbacks (#1909).
+	expect(
+		unblock.locator('[data-field="project_unblock_fallbacks"]').elements(),
+	).toHaveLength(0);
+
+	await chooseValue(
+		merge.locator('[data-field="project_merge_model"]'),
+		"codex/gpt-5.5",
+	);
+	await chooseValue(
+		unblock.locator('[data-field="project_unblock_model"]'),
+		"claude/sonnet",
+	);
+	await expect
+		.element(page.getByTestId("project-merge-models-source"))
+		.toMatchTextContent("Overridden for these jobs");
+	// Issue jobs stay on the agent's model.
+	await expect
+		.element(page.getByTestId("project-models-source"))
+		.toMatchTextContent("Inherited from coder: claude/opus");
+	await expect
+		.element(page.getByTestId("job-models").locator("li").nth(0))
+		.toHaveAttribute("data-spec", "claude/opus");
+	await saveChanges();
+	await expect.poll(() => calls.config_save?.length).toBe(1);
+	expect(savedProjects(calls, "coder")).toEqual([
+		{
+			target: "lsegal/aviary",
+			merge_model: "codex/gpt-5.5",
+			unblock_model: "claude/sonnet",
+		},
+	]);
+
+	// Clearing a kind's model inherits again; there is no inherit option.
+	await merge.getByRole("button", { name: "Clear selection" }).click();
+	await expect
+		.element(page.getByTestId("project-merge-models-source"))
+		.toMatchTextContent("Inherited from coder");
+	await saveChanges();
+	await expect.poll(() => calls.config_save?.length).toBe(2);
+	expect(savedProjects(calls, "coder")).toEqual([
+		{ target: "lsegal/aviary", unblock_model: "claude/sonnet" },
+	]);
+});

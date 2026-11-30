@@ -113,6 +113,28 @@
                       "items": { "type": "string" },
                       "description": "This project's fallback models, tried in order when model's quota runs out. Apply only with model set."
                     },
+                    "merge_model": {
+                      "type": "string",
+                      "description": "The model of this project's merge (gh-safe-merge) jobs, a CLI provider model such as claude/opus. Overrides model for merge jobs only. Empty inherits model."
+                    },
+                    "merge_fallbacks": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "description": "Fallback models of this project's merge jobs. Apply only with merge_model set."
+                    },
+                    "discuss_model": {
+                      "type": "string",
+                      "description": "The model of this project's discuss (gh-discuss) jobs, a CLI provider model such as claude/opus. Overrides model for discuss jobs only. Empty inherits model."
+                    },
+                    "discuss_fallbacks": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "description": "Fallback models of this project's discuss jobs. Apply only with discuss_model set."
+                    },
+                    "unblock_model": {
+                      "type": "string",
+                      "description": "The CLI provider model, such as claude/opus, of the stuck-job watchdog's call for this project's jobs. Empty inherits the shared projects.unblock_agent and projects.unblock_model."
+                    },
                     "reports": {
                       "type": "object",
                       "additionalProperties": false,

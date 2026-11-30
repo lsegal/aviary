@@ -871,3 +871,86 @@ func TestManagerSavedProjectModel(t *testing.T) {
 		t.Fatalf("after inherit = %+v", got)
 	}
 }
+
+// A saved project's merge_model and discuss_model run its merge and discuss
+// jobs while its issue jobs stay on model, and its unblock_model reaches the
+// watchdog; project_status names each with its source (#1909).
+func TestManagerSavedProjectKindModels(t *testing.T) {
+	m := newTestManager(t)
+	cfg := &config.Config{
+		Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/sonnet", Projects: config.AgentProjectsConfig{
+			{Target: "o/own", Model: "codex/gpt-5", MergeModel: "claude/haiku", MergeFallbacks: []string{"gemini/pro"}, DiscussModel: "gemini/flash", UnblockModel: "claude:opus"},
+			{Target: "o/inherits"},
+		}}},
+		Projects: config.ProjectsConfig{UnblockAgent: "codex", UnblockModel: "gpt-5.5"},
+	}
+	m.Reconcile(cfg)
+	m.mu.Lock()
+	s, err := m.settingsLocked()
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.TargetAgents["o/own"]; !reflect.DeepEqual(got, []string{"codex/gpt-5"}) {
+		t.Fatalf("issue jobs should stay on the project's model: %v", got)
+	}
+	if got := s.KindAgents[config.ProjectJobKindMerge]["o/own"]; !reflect.DeepEqual(got, []string{"claude/haiku", "gemini/pro"}) {
+		t.Fatalf("merge specs = %v", got)
+	}
+	if got := s.KindAgents[config.ProjectJobKindDiscuss]["o/own"]; !reflect.DeepEqual(got, []string{"gemini/flash"}) {
+		t.Fatalf("discuss specs = %v", got)
+	}
+	if _, ok := s.KindAgents[config.ProjectJobKindMerge]["o/inherits"]; ok {
+		t.Fatal("a project without merge_model should have no merge specs of its own")
+	}
+	if !reflect.DeepEqual(s.UnblockTargets, map[string]string{"o/own": "claude/opus"}) {
+		t.Fatalf("unblock targets = %v", s.UnblockTargets)
+	}
+	if got := quotaAgentNames(s); !reflect.DeepEqual(got, []string{"codex", "claude", "gemini"}) {
+		t.Fatalf("quota should be read for the per-kind providers too: %v", got)
+	}
+
+	// Each job kind picks its own specs, down its own fallbacks.
+	quotas := map[string]string{}
+	runner := CommandRunner{Agents: s.Agents, TargetAgents: s.TargetAgents, KindAgents: s.KindAgents, Quotas: func() map[string]string { return quotas }}
+	w := &Engine{Runner: runner}
+	for kind, want := range map[string]string{core.JobKindIssue: "codex/gpt-5", core.JobKindMerge: "claude/haiku", core.JobKindDiscuss: "gemini/flash", core.JobKindDiscussion: "gemini/flash", core.JobKindSchedule: "codex/gpt-5"} {
+		if got := w.newJobAgent("o/own", kind); got != want {
+			t.Errorf("%s job agent = %q, want %q", kind, got, want)
+		}
+	}
+	if got := w.newJobAgent("o/inherits", core.JobKindMerge); got != "claude/sonnet" {
+		t.Errorf("a merge job without merge_model should inherit the job model, got %q", got)
+	}
+	quotas["claude"] = "week 0% left"
+	if got := runner.AgentNameForKind("o/own", config.ProjectJobKindMerge); got != "gemini/pro" {
+		t.Errorf("merge job agent with claude spent = %q", got)
+	}
+	if specs := (&Engine{Runner: runner}).configuredAgents(); !slices.Contains(specs, "claude/haiku") || !slices.Contains(specs, "gemini/flash") {
+		t.Errorf("resumed merge and discuss jobs should stay configured: %v", specs)
+	}
+
+	status := m.Status(context.Background(), 0, nil)
+	labels := status["kind_model_labels"].(map[string]map[string]string)
+	want := map[string]map[string]string{
+		"o/own":      {"merge": "claude/haiku (from project merge_model)", "discuss": "gemini/flash (from project discuss_model)", "unblock": "claude/opus (from project unblock_model)"},
+		"o/inherits": {"merge": "claude/sonnet (from agent Aviary)", "discuss": "claude/sonnet (from agent Aviary)", "unblock": "codex/gpt-5.5 (shared unblock settings)"},
+	}
+	if !reflect.DeepEqual(labels, want) {
+		t.Fatalf("kind model labels = %v", labels)
+	}
+	scoped := m.Status(context.Background(), 0, []string{"o/own"})["clis"].([]StatusCLI)
+	if len(scoped) != 3 {
+		t.Fatalf("a project's board should list its per-kind providers: %+v", scoped)
+	}
+
+	// Clearing the fields makes every kind inherit again.
+	cfg.Agents[0].Projects[0].MergeModel, cfg.Agents[0].Projects[0].MergeFallbacks = "", nil
+	cfg.Agents[0].Projects[0].DiscussModel, cfg.Agents[0].Projects[0].UnblockModel = "", ""
+	cfg.Projects = config.ProjectsConfig{}
+	m.Reconcile(cfg)
+	kinds := m.ProjectKindModels()["o/own"]
+	if kinds["merge"].String() != "codex/gpt-5 (from project)" || kinds["discuss"].String() != "codex/gpt-5 (from project)" || kinds["unblock"].String() != "codex/gpt-5 (coding agent)" {
+		t.Fatalf("after inherit = %+v", kinds)
+	}
+}
