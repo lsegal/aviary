@@ -107,7 +107,7 @@ func TestDoctorE2E_NoConfigFile(t *testing.T) {
 
 	res := e.runDoctor(t, nil, "--disable-version-check")
 	assert.Zero(t, res.code, res.String())
-	assert.Contains(t, res.stdout, "[WARN] config: file not found; using built-in defaults")
+	assert.Contains(t, res.stdout, "Config\n──────\n  [WARN] file not found; using built-in defaults\n")
 }
 
 func TestDoctorE2E_NoConfigFileWarningCounted(t *testing.T) {

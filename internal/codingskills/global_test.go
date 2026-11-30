@@ -53,13 +53,13 @@ func TestInstallOnFirstLaunchRunsOnce(t *testing.T) {
 	npx.err = errors.New("offline")
 	m.InstallOnFirstLaunch(context.Background(), dir)
 	require.Len(t, npx.calls, 1)
-	_, err := os.Stat(filepath.Join(dir, firstLaunchMarker))
+	_, err := os.Stat(filepath.Join(dir, FirstLaunchMarker))
 	assert.True(t, os.IsNotExist(err), "a failed install is retried on the next start")
 
 	npx.err = nil
 	m.InstallOnFirstLaunch(context.Background(), dir)
 	require.Len(t, npx.calls, 5)
-	_, err = os.Stat(filepath.Join(dir, firstLaunchMarker))
+	_, err = os.Stat(filepath.Join(dir, FirstLaunchMarker))
 	require.NoError(t, err)
 
 	m.InstallOnFirstLaunch(context.Background(), dir)
