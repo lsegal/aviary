@@ -133,9 +133,7 @@ describe("AgentFileList", () => {
 		await flushPromises();
 		expect(fakes.load).toHaveBeenCalledTimes(2);
 		expect(fakes.load).toHaveBeenLastCalledWith("other");
-		expect(rows(w).map((r) => r.attributes("data-file"))).toEqual([
-			"todo.md",
-		]);
+		expect(rows(w).map((r) => r.attributes("data-file"))).toEqual(["todo.md"]);
 	});
 
 	it("logs a failed load", async () => {
@@ -179,19 +177,19 @@ describe("AgentFileList", () => {
 		);
 	});
 
-	it.each([
-		"AGENTS.md",
-		"memory.md",
-	])("locks the actions of built-in %s", async (name) => {
-		const w = await mountList();
-		for (const key of ["edit", "delete"]) {
-			const button = action(w, name, key);
-			expect(button.attributes("disabled")).toBeDefined();
-			expect(button.attributes("title")).toBe(
-				"Built-in files cannot be renamed or deleted",
-			);
-		}
-	});
+	it.each(["AGENTS.md", "memory.md"])(
+		"locks the actions of built-in %s",
+		async (name) => {
+			const w = await mountList();
+			for (const key of ["edit", "delete"]) {
+				const button = action(w, name, key);
+				expect(button.attributes("disabled")).toBeDefined();
+				expect(button.attributes("title")).toBe(
+					"Built-in files cannot be renamed or deleted",
+				);
+			}
+		},
+	);
 
 	it("offers Edit and Delete for an editable file", async () => {
 		const w = await mountList();
