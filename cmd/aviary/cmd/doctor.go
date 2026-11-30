@@ -239,6 +239,11 @@ func writeDoctorModelCredentials(cfg *config.Config, getSecret func(string) (str
 	factory := llm.NewFactory(func(ref string) (string, error) {
 		key := strings.TrimPrefix(ref, "auth:")
 		return getSecret(key)
+	}).WithProviderOptionsResolver(func(provider string) (llm.ProviderOptions, bool) {
+		// Ping each provider where the server would reach it, such as a
+		// vLLM or Ollama endpoint at its configured base_uri.
+		pc, ok := cfg.Models.Providers[strings.TrimSpace(provider)]
+		return llm.ProviderOptions{Auth: pc.Auth, BaseURI: pc.BaseURI}, ok
 	})
 	providerModels := config.UniqueProviderModels(cfg)
 	if len(providerModels) == 0 {
