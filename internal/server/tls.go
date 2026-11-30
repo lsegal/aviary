@@ -70,6 +70,16 @@ func loadOrGenerate(t config.TLSConfig, regenerate bool) (tls.Certificate, error
 	return generateSelfSigned(certFile, keyFile, t)
 }
 
+// Cert lock timing and the lock opener are variables so tests can shorten
+// the wait and simulate lock failures.
+var (
+	certLockTimeout = 15 * time.Second
+	certLockPoll    = 100 * time.Millisecond
+	openCertLock    = func(name string) (*os.File, error) {
+		return os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	}
+)
+
 // lockCerts serializes self-signed cert generation across processes, such as
 // the dev server and the Vite dev cert helper starting together, so they
 // never write a mismatched cert and key.
@@ -78,9 +88,9 @@ func lockCerts(dir string) (func(), error) {
 		return nil, fmt.Errorf("creating cert dir: %w", err)
 	}
 	lock := filepath.Join(dir, ".lock")
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(certLockTimeout)
 	for {
-		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := openCertLock(lock)
 		if err == nil {
 			_ = f.Close()
 			return func() { _ = os.Remove(lock) }, nil
@@ -96,7 +106,7 @@ func lockCerts(dir string) (func(), error) {
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("timed out waiting for cert lock %s", lock)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(certLockPoll)
 	}
 }
 
