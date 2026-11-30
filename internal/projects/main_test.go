@@ -790,7 +790,8 @@ func TestAgentFlagAccumulatesValues(t *testing.T) {
 	}
 	// Each accumulated spec carries the managed default its definition
 	// declares, so the flag's string form is what a resumed run parses back.
-	if want := "claude/" + claudeDefaultModel + ",codex/" + codexDefaultModel; got.String() != want {
+	// codex declares none: its own configuration picks the model (#1914).
+	if want := "claude/" + claudeDefaultModel + ",codex"; got.String() != want {
 		t.Fatalf("agents = %q, want %q", got.String(), want)
 	}
 }

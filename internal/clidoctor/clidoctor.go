@@ -135,6 +135,10 @@ type Doctor struct {
 	// field empty.
 	Quota      func(ctx context.Context, name, binary string) (string, error)
 	SkillsNote func(name string) string
+	// ModelCache, when set, serves each CLI's discovered model list between
+	// reports instead of asking the CLI every time. nil asks every time,
+	// which is what a one-shot `aviary doctor` wants.
+	ModelCache *ModelCache
 }
 
 // New builds the doctor that talks to the real machine, reading quota and
@@ -208,7 +212,8 @@ func (d *Doctor) Probe(ctx context.Context, name string) Report {
 		report.Quota, report.QuotaErr = d.Quota(ctx, name, path)
 	}
 	report.Auth, report.AuthDetail = d.probeAuth(ctx, definition, path, report.Quota)
-	report.Models, report.ModelNote = d.probeModels(ctx, definition, path)
+	listing := d.listModels(ctx, definition, path, report)
+	report.Models, report.ModelNote, report.DefaultModel = listing.Models, listing.Note, listing.Default
 	if definition.SkillsTarget() != "" && d.SkillsNote != nil {
 		report.SkillsNote = d.SkillsNote(name)
 	}
@@ -272,27 +277,105 @@ func (d *Doctor) probeAuth(ctx context.Context, definition clidefs.Definition, b
 	return Unknown, ""
 }
 
-// probeModels lists the models the CLI accepts, preferring what it says over
+// modelListing is what the doctor reports about one CLI's models: the fully
+// qualified names, the note that qualifies them, the default model aviary or
+// the CLI runs when none is named, and whether the list came from the CLI.
+type modelListing struct {
+	Models     []string
+	Note       string
+	Default    string
+	Discovered bool
+}
+
+// FallbackModelsNote labels the built-in list a definition carries when its
+// CLI was asked for its models and could not answer.
+func FallbackModelsNote(name string) string {
+	return "could not list from " + name + "; showing built-in list"
+}
+
+// probeModels lists the models the CLI accepts, before withDefault settles
+// the default, preferring what it says over
 // what the definition declares: a provider-agnostic CLI's model list is
 // whatever it is configured with today, which no static allow-list can keep
 // up with.
-func (d *Doctor) probeModels(ctx context.Context, definition clidefs.Definition, binary string) ([]string, string) {
+func (d *Doctor) probeModels(ctx context.Context, definition clidefs.Definition, binary string) modelListing {
 	argv := definition.Doctor.ModelsArgv(binary)
 	if len(argv) == 0 {
-		return declaredModels(definition)
+		models, note := declaredModels(definition)
+		return modelListing{Models: models, Note: note}
 	}
 	out, ok := d.Run(ctx, argv, definition.Doctor, definition.Doctor.ModelsStdinLines(binary))
 	if models := definition.Doctor.ModelsFrom(string(out)); ok && len(models) > 0 {
-		return Qualify(definition.Name, models), ""
+		return modelListing{Models: Qualify(definition.Name, models), Discovered: true}
 	}
 	// A probe that ran and listed nothing is as unanswered as one that failed:
 	// a CLI signed out of its provider prints a handshake and no catalog, and
 	// reporting that as "any model the CLI accepts" would hide the reason.
 	models, note := declaredModels(definition)
-	if len(models) == 0 && strings.TrimSpace(definition.Doctor.ModelsNote) == "" {
+	switch {
+	case len(definition.Doctor.KnownModels) > 0 && !definition.Models.Declared():
+		note = FallbackModelsNote(definition.Name)
+	case len(models) == 0 && strings.TrimSpace(definition.Doctor.ModelsNote) == "":
 		note = "could not be listed by " + strings.Join(argv, " ")
 	}
-	return models, note
+	return modelListing{Models: models, Note: note}
+}
+
+// withDefault settles which model the listing names as the default and puts
+// it first. A model aviary passes on every dispatch (defaultModel) is the
+// default because it is what runs; a definition that leaves the choice to the
+// CLI reports the model the CLI's own configuration names, and failing that
+// the first model the CLI listed when the CLI ranks its list
+// (doctor.modelsPriorityJSON), which is the one it prefers. A
+// built-in fallback list never supplies a default: nothing says the CLI
+// would pick its first entry.
+func withDefault(definition clidefs.Definition, listing modelListing) modelListing {
+	model := strings.TrimSpace(definition.DefaultModel)
+	if model == "" {
+		model = definition.ConfiguredModel()
+	}
+	if model == "" && listing.Discovered && len(listing.Models) > 0 && strings.TrimSpace(definition.Doctor.ModelsPriorityJSON) != "" {
+		model = strings.TrimPrefix(listing.Models[0], definition.Name+"/")
+	}
+	listing.Default = model
+	if model == "" {
+		return listing
+	}
+	qualified := definition.Name + "/" + model
+	ordered := make([]string, 0, len(listing.Models)+1)
+	found := false
+	for _, m := range listing.Models {
+		if m == qualified {
+			found = true
+			continue
+		}
+		ordered = append(ordered, m)
+	}
+	switch {
+	case found:
+		listing.Models = append([]string{qualified}, ordered...)
+	case listing.Discovered && model == strings.TrimSpace(definition.DefaultModel):
+		// aviary's own default is missing from what the CLI says it takes:
+		// the definition is stale, and the report says so rather than adding
+		// a model the CLI did not list.
+		listing.Note = joinNotes(listing.Note, "default "+model+" is not among the models "+definition.Name+" lists")
+	case listing.Discovered || len(listing.Models) > 0:
+		// The CLI's configured model runs whether or not its catalog lists
+		// it, so it leads the list it is the default of.
+		listing.Models = append([]string{qualified}, ordered...)
+	}
+	return listing
+}
+
+// joinNotes joins two notes with a semicolon, skipping an empty one.
+func joinNotes(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + "; " + b
 }
 
 // declaredModels is what the definition alone can say about a CLI's models:

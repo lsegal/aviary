@@ -432,7 +432,8 @@ func builtinDoctor(t *testing.T, name string, run func(argv []string) ([]byte, b
 
 // TestMuseFallsBackToItsKnownLineup checks the built-in muse definition reports
 // the live model/list answer when its CLI gives one, and the published lineup
-// it carries when the CLI is signed out and answers with no catalog.
+// it carries, labelled as the built-in fallback, when the CLI is signed out
+// and answers with no catalog.
 func TestMuseFallsBackToItsKnownLineup(t *testing.T) {
 	live := builtinDoctor(t, "muse", func(argv []string) ([]byte, bool) {
 		if len(argv) > 1 && argv[1] == "serve" {
@@ -453,8 +454,8 @@ func TestMuseFallsBackToItsKnownLineup(t *testing.T) {
 	if !slices.Contains(signedOut.Models, "muse/muse-spark-1.3") || !slices.Contains(signedOut.Models, "muse/muse-ember-1.0") {
 		t.Errorf("signed-out models = %v, want the known Muse lineup", signedOut.Models)
 	}
-	if signedOut.ModelNote != KnownModelsNote {
-		t.Errorf("signed-out models note = %q, want %q", signedOut.ModelNote, KnownModelsNote)
+	if want := FallbackModelsNote("muse"); signedOut.ModelNote != want {
+		t.Errorf("signed-out models note = %q, want %q", signedOut.ModelNote, want)
 	}
 	if signedOut.DefaultModel != "muse-spark-1.3" {
 		t.Errorf("default model = %q, want muse-spark-1.3", signedOut.DefaultModel)
@@ -484,5 +485,37 @@ func TestDoctorProbeAuthOnlyAsksForTheSignIn(t *testing.T) {
 	}
 	if got := doctor.ProbeAuth(ctx, "nosuch"); got != Unknown {
 		t.Errorf("nosuch = %q, want %q for an unknown provider", got, Unknown)
+	}
+}
+
+// TestStaleDefaultIsFlagged checks a definition default the CLI's own list
+// leaves out is reported with a note rather than silently presented as one
+// of the CLI's models.
+func TestStaleDefaultIsFlagged(t *testing.T) {
+	report := builtinDoctor(t, "muse", func(argv []string) ([]byte, bool) {
+		if len(argv) > 1 && argv[1] == "serve" {
+			return []byte(`{"id":1,"result":{"models":[{"modelId":"muse-spark-1.4"}]}}`), true
+		}
+		return nil, false
+	}).Probe(context.Background(), "muse")
+	if report.ModelNote != "default muse-spark-1.3 is not among the models muse lists" {
+		t.Errorf("note = %q", report.ModelNote)
+	}
+	if strings.Join(report.Models, ",") != "muse/muse-spark-1.4" {
+		t.Errorf("models = %v, want only what the CLI listed", report.Models)
+	}
+}
+
+// TestListedDefaultComesFirst checks a definition default the CLI lists is
+// moved to the front of the list.
+func TestListedDefaultComesFirst(t *testing.T) {
+	report := builtinDoctor(t, "agy", func(argv []string) ([]byte, bool) {
+		if len(argv) > 1 && argv[1] == "models" {
+			return []byte("gemini-4-hydrogen-high\tGemini\nclaude-sonnet-4-6\tClaude\n"), true
+		}
+		return nil, false
+	}).Probe(context.Background(), "agy")
+	if got := strings.Join(report.Models, ","); got != "agy/claude-sonnet-4-6,agy/gemini-4-hydrogen-high" {
+		t.Errorf("models = %q, want the default first", got)
 	}
 }
