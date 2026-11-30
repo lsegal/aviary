@@ -178,3 +178,77 @@ func exeName(name string) string {
 	}
 	return name
 }
+
+// A saved project's own model and fallbacks win over the shared
+// projects.model and the owning agent's (#1905).
+func TestSavedProjectModelWinsOverSharedAndAgent(t *testing.T) {
+	cfg := &Config{
+		Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/sonnet", Fallbacks: []string{"gemini/gemini-3.5-flash"},
+			Projects: AgentProjectsConfig{
+				{Target: "o/own", Model: "codex:gpt-5", Fallbacks: []string{"claude/opus", " "}},
+				{Target: "o/inherits"},
+			}}},
+	}
+	saved := AgentProjectsConfig(cfg.ProjectList()).Models()
+	assert.Equal(t, map[string][]string{"o/own": {"codex:gpt-5", "claude/opus", " "}}, saved, "only projects with a model are listed")
+
+	assert.Equal(t, []string{"codex/gpt-5", "claude/opus"}, ProjectJobSpecs(cfg, "coder", saved["o/own"]))
+	assert.Equal(t, "from project", ProjectModelSource(cfg, "coder", saved["o/own"]))
+	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", saved["o/inherits"]), "a project without a model inherits the agent's")
+	assert.Equal(t, "from agent coder", ProjectModelSource(cfg, "coder", saved["o/inherits"]))
+
+	cfg.Projects.Model = "gemini/gemini-3.5-pro"
+	assert.Equal(t, []string{"codex/gpt-5", "claude/opus"}, ProjectJobSpecs(cfg, "coder", saved["o/own"]), "the project's own model wins over the shared one")
+	assert.Equal(t, "from project", ProjectModelSource(cfg, "coder", saved["o/own"]))
+	assert.Equal(t, []string{"gemini/gemini-3.5-pro"}, ProjectJobSpecs(cfg, "coder", saved["o/inherits"]), "a project without a model takes the shared one")
+	assert.Equal(t, "project override", ProjectModelSource(cfg, "coder", saved["o/inherits"]))
+
+	assert.Equal(t, []string{"claude", "codex"}, ProjectCLIProviders(cfg, "coder", "o/own", []string{"gemini/gemini-3.5-flash"}),
+		"the skills check follows the project's own models")
+	assert.Equal(t, []string{"codex", "claude"}, ModelOverrideProviders(cfg.Models, saved["o/own"]))
+
+	// Fallbacks without a model override nothing.
+	assert.Equal(t, []string{"gemini/gemini-3.5-pro"}, ProjectJobSpecs(cfg, "coder", []string{"", "claude/opus"}))
+}
+
+func TestValidateSavedProjectModel(t *testing.T) {
+	fakeCLIOnPath(t, "claude")
+	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus", Projects: AgentProjectsConfig{
+		{Target: "o/a", Model: "claude/opus", Fallbacks: []string{"codex/gpt-5"}},
+		{Target: "o/b", Fallbacks: []string{"claude/opus"}},
+		{Target: "o/c", Model: "anthropic/claude-sonnet-5-5"},
+		{Target: "o/d", Model: "claude:sonnet"},
+	}}}}
+	errors := map[string]string{}
+	for _, issue := range Validate(cfg, nil) {
+		if issue.Level == LevelError {
+			errors[issue.Field] = issue.Message
+		}
+	}
+	assert.Contains(t, errors["agents[0].projects[0].fallbacks[0]"], "the codex CLI is not installed")
+	assert.Contains(t, errors["agents[0].projects[1].fallbacks"], "only with model set")
+	assert.Contains(t, errors["agents[0].projects[2].model"], "not a model of a provider reached through a CLI")
+	assert.NotContains(t, errors, "agents[0].projects[0].model")
+	assert.NotContains(t, errors, "agents[0].projects[3].model")
+
+	assert.ErrorContains(t, ValidateModelOverride(ModelsConfig{}, "", "", []string{"claude/opus"}), "fallbacks apply only with model set")
+	assert.NoError(t, ValidateModelOverride(ModelsConfig{}, "", "claude/opus", nil))
+}
+
+// The override is saved in the project's entry under its agent and read
+// back unchanged.
+func TestSavedProjectModelRoundTripsThroughAviaryYAML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus", Projects: AgentProjectsConfig{
+		{Target: "o/r", Model: "codex/gpt-5", Fallbacks: []string{"claude/opus"}},
+		{Target: "o/inherits"},
+	}}}}
+	require.NoError(t, Save(path, cfg))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "model: codex/gpt-5")
+	loaded, err := Load(path)
+	require.NoError(t, err)
+	require.Len(t, loaded.Agents, 1)
+	assert.Equal(t, cfg.Agents[0].Projects, loaded.Agents[0].Projects)
+}

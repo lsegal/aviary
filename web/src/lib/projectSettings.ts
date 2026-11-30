@@ -267,7 +267,10 @@ export function jobModelsSource(
 ): JobModelsSource {
 	const agent = (cfg?.agents ?? []).find((a) => a.name === agentName.trim());
 	const own = projectJobModels(agent?.projects, target);
-	if (target && normalizeModelList(own.model, own.fallbacks, cliProviders).length)
+	if (
+		target &&
+		normalizeModelList(own.model, own.fallbacks, cliProviders).length
+	)
 		return "project";
 	return jobModelOverride(cfg, cliProviders).length ? "shared" : "agent";
 }

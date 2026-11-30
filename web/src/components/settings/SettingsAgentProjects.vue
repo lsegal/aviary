@@ -211,8 +211,8 @@ import {
 	joinReportTarget,
 	type ProjectReports,
 	projectFinishedTTL,
-	projectMode,
 	projectJobModels,
+	projectMode,
 	projectOwner,
 	projectTargets,
 	REPORT_EVENTS,
@@ -391,7 +391,12 @@ const models = computed(() =>
 	jobModels(props.agent.name, props.config, cliNames.value, selected.value),
 );
 const modelsSource = computed(() =>
-	jobModelsSource(props.agent.name, props.config, cliNames.value, selected.value),
+	jobModelsSource(
+		props.agent.name,
+		props.config,
+		cliNames.value,
+		selected.value,
+	),
 );
 const modelsSourceNote = computed(() => {
 	if (modelsSource.value === "project")
@@ -405,7 +410,8 @@ const selectedModels = computed(() =>
 );
 // What the selected project would run on without its own override.
 const inheritedModel = computed(
-	() => jobModels(props.agent.name, props.config, cliNames.value)[0]?.spec ?? "",
+	() =>
+		jobModels(props.agent.name, props.config, cliNames.value)[0]?.spec ?? "",
 );
 const inheritedFrom = computed(() =>
 	overridden.value
