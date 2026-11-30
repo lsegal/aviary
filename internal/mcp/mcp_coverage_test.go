@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -185,6 +186,18 @@ func TestAgentAdd_Update_Delete(t *testing.T) {
 	assert.True(t, strings.Contains(out, "templates synced"))
 
 	toolCallContains(t, d, "agent_template_sync", map[string]any{"agent": ""}, "required")
+
+	// agent_template_sync rejects unknown and path-like names without
+	// creating anything on disk.
+	for _, name := range []string{"nosuch", "../../escaped"} {
+		toolCallContains(t, d, "agent_template_sync", map[string]any{"agent": name}, fmt.Sprintf("agent %q not found", name))
+		assert.NoDirExists(t, store.AgentDir(name))
+	}
+
+	// The built-in Code Loop agent is a known agent.
+	out, err = d.CallTool(context.Background(), "agent_template_sync", map[string]any{"agent": config.ProjectsAgentName})
+	assert.NoError(t, err)
+	assert.True(t, strings.Contains(out, "templates synced"))
 
 	// agent_update with empty name
 	toolCallContains(t, d, "agent_update", map[string]any{"name": ""}, "required")
