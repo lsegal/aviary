@@ -111,3 +111,93 @@ func TestProjectAddSavesAProjectsOwnModel(t *testing.T) {
 	assert.Equal(t, config.ProjectConfig{Target: "o/r", Model: "codex:gpt-5"}, saved.Agents[0].Projects[0])
 	assert.Equal(t, "codex/gpt-5 (from project)", m.ProjectModels()["o/r"].String())
 }
+
+// project_update saves merge_model, discuss_model and unblock_model beside
+// model, each validated like model, project_status reports them with their
+// sources, and inherit as a value removes one without touching the others
+// (#1909).
+func TestProjectUpdateSetsAndInheritsPerKindModels(t *testing.T) {
+	d, m := setupProjects(t)
+	home := stubProjectModelProviders(t, []string{"claude", "codex"}, nil)
+	installSkill(t, home, ".claude/skills", "")
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus",
+		Projects: config.AgentProjectsConfig{{Target: "o/a", Model: "claude/sonnet"}, {Target: "o/b"}}}}}
+	require.NoError(t, config.Save("", cfg))
+	m.Reconcile(cfg)
+
+	updated := callJSON(t, d, "project_update", map[string]any{"target": "o/a", "merge_model": "codex:gpt-5", "merge_fallbacks": []string{"claude/haiku"}, "discuss_model": "claude/haiku", "unblock_model": "claude/opus"})
+	assert.Equal(t, true, updated["saved"])
+	assert.Equal(t, []any{"gh-fix is not installed for codex, so this project's jobs fail on it; install it with coding_skills_install"}, updated["warnings"])
+	kinds := updated["kind_models"].(map[string]any)
+	assert.Equal(t, map[string]any{"model": "codex/gpt-5", "fallbacks": []any{"claude/haiku"}, "source": "from project merge_model"}, kinds["merge"])
+
+	saved, err := config.Load("")
+	require.NoError(t, err)
+	project := saved.Agents[0].Projects[0]
+	assert.Equal(t, "claude/sonnet", project.Model, "model is left alone")
+	assert.Equal(t, "codex:gpt-5", project.MergeModel)
+	assert.Equal(t, []string{"claude/haiku"}, project.MergeFallbacks)
+	assert.Equal(t, "claude/haiku", project.DiscussModel)
+	assert.Equal(t, "claude/opus", project.UnblockModel)
+
+	status := callJSON(t, d, "project_status", map[string]any{})
+	labels := status["kind_model_labels"].(map[string]any)
+	assert.Equal(t, map[string]any{"merge": "codex/gpt-5 (from project merge_model)", "discuss": "claude/haiku (from project discuss_model)", "unblock": "claude/opus (from project unblock_model)"}, labels["o/a"])
+	assert.Equal(t, "claude/opus (from agent Aviary)", labels["o/b"].(map[string]any)["merge"], "other projects inherit")
+	assert.Equal(t, map[string]any{"o/a": "claude/sonnet (from project)", "o/b": "claude/opus (from agent Aviary)"}, status["model_labels"], "issue jobs stay on model")
+
+	reset := callJSON(t, d, "project_update", map[string]any{"target": "o/a", "merge_model": "inherit"})
+	assert.Equal(t, map[string]any{"model": "claude/sonnet", "fallbacks": []any{}, "source": "from project"}, reset["kind_models"].(map[string]any)["merge"],
+		"merge jobs inherit the project's model again")
+	saved, err = config.Load("")
+	require.NoError(t, err)
+	project = saved.Agents[0].Projects[0]
+	assert.Empty(t, project.MergeModel)
+	assert.Empty(t, project.MergeFallbacks)
+	assert.Equal(t, "claude/haiku", project.DiscussModel, "inheriting one kind leaves the others")
+
+	callJSON(t, d, "project_update", map[string]any{"target": "o/a", "inherit": true})
+	saved, err = config.Load("")
+	require.NoError(t, err)
+	assert.Empty(t, saved.Agents[0].Projects[0].Model)
+	assert.Equal(t, "claude/opus", saved.Agents[0].Projects[0].UnblockModel, "inherit leaves the per-kind models alone")
+}
+
+func TestProjectUpdateRejectsAnUnusablePerKindModel(t *testing.T) {
+	d, m := setupProjects(t)
+	stubProjectModelProviders(t, []string{"claude", "codex"}, map[string]string{"codex": clidoctor.SignedOut})
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus", Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
+	require.NoError(t, config.Save("", cfg))
+	m.Reconcile(cfg)
+	before := readFile(t, config.DefaultPath())
+
+	toolCallContains(t, d, "project_update", map[string]any{"target": "o/a", "merge_model": "nosuch/model"}, `merge_model: model "nosuch/model" names unknown provider "nosuch"`)
+	toolCallContains(t, d, "project_update", map[string]any{"target": "o/a", "discuss_model": "gemini/gemini-3.5-pro"}, "the gemini CLI is not installed")
+	toolCallContains(t, d, "project_update", map[string]any{"target": "o/a", "unblock_model": "codex/gpt-5"}, "the codex CLI is not signed in")
+	toolCallContains(t, d, "project_update", map[string]any{"target": "o/a", "merge_model": "claude/opus", "merge_fallbacks": []string{"codex/gpt-5"}}, "the codex CLI is not signed in")
+	toolCallContains(t, d, "project_update", map[string]any{"target": "o/a", "discuss_model": "anthropic/claude-sonnet-5-5"}, "not a model of a provider reached through a CLI")
+	toolCallContains(t, d, "project_update", map[string]any{"target": "o/a", "merge_fallbacks": []string{"claude/opus"}}, "merge_fallbacks apply only with merge_model set")
+	toolCallContains(t, d, "project_update", map[string]any{"target": "o/a", "merge_model": "inherit", "merge_fallbacks": []string{"claude/opus"}}, "without merge_fallbacks")
+	toolCallContains(t, d, "project_update", map[string]any{"target": "o/none", "unblock_model": "claude/opus"}, "not a saved project")
+	assert.Equal(t, before, readFile(t, config.DefaultPath()), "a rejected model is never saved")
+}
+
+func TestProjectAddSavesPerKindModels(t *testing.T) {
+	d, m := setupProjects(t)
+	stubProjectModelProviders(t, []string{"claude", "codex"}, nil)
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus"}}}
+	require.NoError(t, config.Save("", cfg))
+	m.Reconcile(cfg)
+
+	toolCallContains(t, d, "project_add", map[string]any{"target": "o/x", "agent": "Aviary", "discuss_model": "nosuch/m"}, `unknown provider "nosuch"`)
+	toolCallContains(t, d, "project_add", map[string]any{"target": "o/x", "runtime": true, "merge_model": "claude/opus"}, "apply only to a saved project")
+	added := callJSON(t, d, "project_add", map[string]any{"target": "o/r", "agent": "Aviary", "merge_model": "codex/gpt-5", "unblock_model": "claude/haiku"})
+	assert.Equal(t, true, added["saved"])
+	assert.Equal(t, "codex/gpt-5", added["merge_model"])
+	assert.Equal(t, "claude/haiku", added["unblock_model"])
+	saved, err := config.Load("")
+	require.NoError(t, err)
+	require.Len(t, saved.Agents[0].Projects, 1)
+	assert.Equal(t, config.ProjectConfig{Target: "o/r", MergeModel: "codex/gpt-5", UnblockModel: "claude/haiku"}, saved.Agents[0].Projects[0])
+	assert.Equal(t, "codex/gpt-5 (from project merge_model)", m.ProjectKindModels()["o/r"]["merge"].String())
+}

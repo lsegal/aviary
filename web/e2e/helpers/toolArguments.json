@@ -311,13 +311,18 @@
 	"ping": [],
 	"project_add": [
 		"agent",
+		"discuss_fallbacks",
+		"discuss_model",
 		"fallbacks",
+		"merge_fallbacks",
+		"merge_model",
 		"mode",
 		"model",
 		"reports",
 		"runtime",
 		"settings",
-		"target"
+		"target",
+		"unblock_model"
 	],
 	"project_check": [
 		"agent",
@@ -534,14 +539,19 @@
 		"target"
 	],
 	"project_update": [
+		"discuss_fallbacks",
+		"discuss_model",
 		"fallbacks",
 		"filter",
 		"finished_ttl",
 		"inherit",
+		"merge_fallbacks",
+		"merge_model",
 		"mode",
 		"model",
 		"reset_filter",
-		"target"
+		"target",
+		"unblock_model"
 	],
 	"project_wait_for": [
 		"events",
