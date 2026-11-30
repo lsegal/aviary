@@ -9,28 +9,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// misspelledConfig is the reproduction from #1937.
+// misspelledConfig is the reproduction from #1937, with typos the misspell
+// linter does not flag.
 const misspelledConfig = `server:
   port: 47391
   disable_token_auth: true
 agents:
   - name: bot
-    modle: openai/gpt-5
-    permisions:
+    modell: openai/gpt-5
+    permisssions:
       preset: minimal
     task:
       - name: nightly
         schedule: "0 3 * * *"
-modles:
+modelz:
   defaults: []
 `
 
 func TestUnknownFieldsReportsMisspelledKeys(t *testing.T) {
 	assert.Equal(t, []Issue{
-		{LevelWarning, "agents[0].modle", `unknown field (did you mean "model"?)`},
-		{LevelWarning, "agents[0].permisions", `unknown field (did you mean "permissions"?)`},
+		{LevelWarning, "agents[0].modell", `unknown field (did you mean "model"?)`},
+		{LevelWarning, "agents[0].permisssions", `unknown field (did you mean "permissions"?)`},
 		{LevelWarning, "agents[0].task", `unknown field (did you mean "tasks"?)`},
-		{LevelWarning, "modles", `unknown field (did you mean "models"?)`},
+		{LevelWarning, "modelz", `unknown field (did you mean "models"?)`},
 	}, UnknownFields([]byte(misspelledConfig)))
 }
 
@@ -102,6 +103,6 @@ func TestValidateIncludesUnknownFieldsFromLoad(t *testing.T) {
 	assert.Nil(t, cfg.Agents[0].Permissions, "the misspelled block is not applied")
 
 	issues := Validate(cfg, nil)
-	assert.Contains(t, issues, Issue{LevelWarning, "agents[0].permisions", `unknown field (did you mean "permissions"?)`})
-	assert.Contains(t, issues, Issue{LevelWarning, "modles", `unknown field (did you mean "models"?)`})
+	assert.Contains(t, issues, Issue{LevelWarning, "agents[0].permisssions", `unknown field (did you mean "permissions"?)`})
+	assert.Contains(t, issues, Issue{LevelWarning, "modelz", `unknown field (did you mean "models"?)`})
 }

@@ -109,6 +109,8 @@ The `System information` block starts with the Aviary version and an `Install ty
 - `dev build from the source checkout at <dir>`: a dev build that found its checkout, which upgrades with `git pull`.
 - `dev build without a source checkout`: a dev build with no checkout to pull, such as `go run` without `AVIARY_CHECKOUT`, or a dev build inside Docker.
 
+The `Validation` block warns about every key in `aviary.yaml` that matches no setting, naming its path and, for a likely typo, the setting it probably meant, such as `[WARN] agents[0].permisions: unknown field (did you mean "permissions"?)`. Aviary ignores those keys, so a misspelled block such as `permisions` leaves the default in effect. They are warnings rather than errors so a config written for a newer version still loads; `aviary serve` prints the same warnings at startup.
+
 When the server is running, a `Startup` line summarizes its latest boot: total boot time, when `/mcp` became ready, any subsystems still initializing, and the slowest phases.
 
 The `Orphaned sessions` block lists task and channel sessions whose task, workflow or channel was deleted without releasing them, which would otherwise show under Chats as if their owner still existed. Each counts as a warning. `--fix` archives them as regular chats titled `<name> (archived)`.

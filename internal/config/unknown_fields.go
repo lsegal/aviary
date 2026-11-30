@@ -17,7 +17,7 @@ var extraYAMLKeys = map[reflect.Type][]string{
 
 // UnknownFields reports every mapping key in the YAML document data that
 // does not correspond to a field of Config, as warnings whose Field is the
-// key's path (for example "agents[0].permisions"). Unknown keys are warnings
+// key's path (for example "agents[0].tsks"). Unknown keys are warnings
 // rather than errors so a config written for a newer version still loads.
 func UnknownFields(data []byte) []Issue {
 	var doc yaml.Node
