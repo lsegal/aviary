@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 )
 
+// createTempFile creates RewriteJSONL's temp file; tests replace it to
+// exercise the direct-write fallback.
+var createTempFile = os.CreateTemp
+
 // AppendJSONL marshals v as a single JSON line and appends it to path.
 // The file (and any parent directories) are created if they do not exist.
 func AppendJSONL(path string, v any) error {
@@ -76,7 +80,7 @@ func RewriteJSONL[T any](path string, entries []T) error {
 		return fmt.Errorf("creating dir for %s: %w", path, err)
 	}
 	// Write to temp file in same directory, then rename for atomicity.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-rewrite-*")
+	tmp, err := createTempFile(filepath.Dir(path), ".tmp-rewrite-*")
 	if err != nil {
 		// Fallback: write directly if temp dir creation fails.
 		return rewriteDirect(path, entries)
