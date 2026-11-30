@@ -334,7 +334,6 @@ func TestAgentE2E_StoppedRunIsReported(t *testing.T) {
 }
 
 func TestAgentE2E_ListShowsRunningState(t *testing.T) {
-	skipUntilFixed(t, 1941)
 	e := newAgentEnv(t, "bot")
 	assert.Equal(t, "idle", e.agentStates(t)["bot"])
 
@@ -378,7 +377,6 @@ func TestAgentE2E_JSONOutputSuccess(t *testing.T) {
 }
 
 func TestAgentE2E_JSONOutputFailureExitsOne(t *testing.T) {
-	skipUntilFixed(t, 1942)
 	e := newAgentEnv(t, "bot")
 	e.model.setMode(modelFail)
 
@@ -391,7 +389,6 @@ func TestAgentE2E_JSONOutputFailureExitsOne(t *testing.T) {
 }
 
 func TestAgentE2E_TemplateSyncUnknownAgent(t *testing.T) {
-	skipUntilFixed(t, 1943)
 	e := newAgentEnv(t, "bot")
 
 	res := e.run(t, "agent", "template-sync", "nosuch")
