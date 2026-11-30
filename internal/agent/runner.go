@@ -47,6 +47,9 @@ type AgentRunner struct {
 	approval clidefs.ApprovalMode
 	mu       sync.Mutex
 	active   sync.WaitGroup
+	// running counts the prompts in flight, which active cannot report.
+	// Guarded by mu.
+	running int
 	// canceled is set once the runner is shut down or its agent removed;
 	// it takes no new prompts after that. A stop request leaves it unset.
 	// Guarded by mu.
@@ -170,11 +173,17 @@ func (r *AgentRunner) promptCore(ctx context.Context, req promptRequest) {
 		return
 	}
 	r.active.Add(1)
+	r.running++
 	stop := r.stopSig
 	r.mu.Unlock()
 
 	go func() {
 		defer r.active.Done()
+		defer func() {
+			r.mu.Lock()
+			r.running--
+			r.mu.Unlock()
+		}()
 		p := &promptRun{r: r, promptRequest: req, stopSig: stop}
 		p.run(ctx)
 	}()
@@ -1185,6 +1194,31 @@ func (r *AgentRunner) succeed(predecessor *AgentRunner) {
 
 // Agent returns the domain agent.
 func (r *AgentRunner) Agent() *domain.Agent { return r.agent }
+
+// State reports whether the agent is running a prompt, including one still
+// finishing on a runner it replaced, idle, or stopped.
+func (r *AgentRunner) State() domain.AgentState {
+	r.mu.Lock()
+	running, canceled, predecessor := r.running, r.canceled, r.predecessor
+	r.mu.Unlock()
+	switch {
+	case running > 0:
+		return domain.AgentStateRunning
+	case canceled:
+		return domain.AgentStateStopped
+	case predecessor != nil && predecessor.State() == domain.AgentStateRunning:
+		return domain.AgentStateRunning
+	default:
+		return domain.AgentStateIdle
+	}
+}
+
+// Snapshot returns a copy of the domain agent with its current State.
+func (r *AgentRunner) Snapshot() *domain.Agent {
+	a := *r.agent
+	a.State = r.State()
+	return &a
+}
 
 // Config returns the agent's config snapshot.
 func (r *AgentRunner) Config() *config.AgentConfig { return r.cfg }

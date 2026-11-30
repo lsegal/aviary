@@ -492,10 +492,12 @@ func resolveUpgradeTarget(check update.CheckResult, requested string, forced boo
 }
 
 // maybeRunDoctorVersionCheck reports whether this binary's install, the one
-// aviary upgrade acts on, has an upgrade, and offers to apply it. Accepting
-// applies the upgrade from the same check, so what the prompt names is what
-// gets installed.
-func maybeRunDoctorVersionCheck() error {
+// aviary upgrade acts on, has an upgrade, and offers to apply it when
+// allowPrompt is set. Accepting applies the upgrade from the same check, so
+// what the prompt names is what gets installed. Without allowPrompt it only
+// points at aviary upgrade, so a piped or scripted doctor never blocks on a
+// question nobody can see.
+func maybeRunDoctorVersionCheck(allowPrompt bool) error {
 	check, err := upgradeCheck("")
 	if err != nil && check.LatestVersion == "" {
 		fmt.Printf("\nVersion check: [WARN] %v\n", err)
@@ -514,6 +516,10 @@ func maybeRunDoctorVersionCheck() error {
 	}
 
 	fmt.Printf("\nVersion check: [WARN] upgrade available %s -> %s%s\n", check.CurrentVersion, check.LatestVersion, doctorUpgradeTarget(check))
+	if !allowPrompt {
+		fmt.Println("       Run 'aviary upgrade' to install it.")
+		return nil
+	}
 	answer, err := promptYesNo(fmt.Sprintf("Upgrade to %s now? [y/N]: ", check.LatestVersion))
 	if err != nil {
 		return err

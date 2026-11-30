@@ -113,6 +113,8 @@ When the server is running, a `Startup` line summarizes its latest boot: total b
 
 The `Orphaned sessions` block lists task and channel sessions whose task, workflow or channel was deleted without releasing them, which would otherwise show under Chats as if their owner still existed. Each counts as a warning. `--fix` archives them as regular chats titled `<name> (archived)`.
 
+The `Version check` line reports whether a newer release is available. It offers to upgrade on the spot only when the doctor found no errors and both stdin and stdout are terminals. When output is piped, as in `aviary doctor | tee report.txt`, or there is no terminal, it prints a hint to run `aviary upgrade` instead of prompting.
+
 The `Browser profile` block reports the lock on the browser `profile_directory`. When a running Aviary instance holds it, the block names that instance: its PID, host, start time, config directory, and DevTools endpoint. Stop that instance to free the profile. The lock is held by the operating system, so it never outlives the process that took it. A lock record left by a run that exited is cleared when the doctor runs.
 
 ```
@@ -329,7 +331,7 @@ With a single agent, `aviary agent run "hello"` sends `hello` to it; with `--fil
 | `--file <path>` | | Read the prompt from a file instead of inline |
 | `--bare` | `false` | Run without any system prompt, rules, memory, or tool preamble |
 | `--history` | `true` | Include prior session history in the prompt |
-| `--output-format <format>` | `text` | `text` prints the reply; `json` prints one JSON event per line as the run goes: `message`, `tool_call`, `tool_result` (paired by `id`), `file_change`, `media`, and `error` |
+| `--output-format <format>` | `text` | `text` prints the reply; `json` prints one JSON event per line as the run goes: `message`, `tool_call`, `tool_result` (paired by `id`), `file_change`, `media`, and `error`. A failed run prints its `error` event on stdout, nothing on stderr, and exits with status 1 |
 | `--workdir <dir>` | | Grant the run's file tools and `exec` this directory for the run only, without a `permissions.filesystem.allowedPaths` entry |
 
 ### aviary agent stop
