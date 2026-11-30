@@ -46,7 +46,7 @@ Send a message to an agent and stream the response. This is the primary tool for
 | `include_tool_progress` | bool | | Emit tool-call events in MCP progress notifications (for streaming UIs) |
 | `workdir` | string | | Absolute directory the run's file tools and `exec` may use for this call only, without a `permissions.filesystem.allowedPaths` entry; relative paths and `exec`'s default `cwd` resolve against it |
 
-**Returns:** The agent's full text response. On error, returns an error result with `isError: true`.
+**Returns:** The agent's full text response. On error, returns an error result with `isError: true`. A run stopped before it finishes (by `agent_stop`, `session_stop`, or a stop message) also returns `isError: true`, with any partial reply followed by `agent run stopped`.
 
 **Streaming:** When the caller provides an MCP progress token, text chunks and (optionally) tool events are emitted as `ProgressNotification` messages before the final result is returned. Tool events are prefixed `[tool]`; media URLs are prefixed `[media]`.
 
@@ -56,7 +56,7 @@ Send a message to an agent and stream the response. This is the primary tool for
 
 ## agent_stop
 
-Immediately cancel all work in progress for an agent across all sessions.
+Immediately cancel all work in progress for an agent across all sessions. The agent stays available: the next `agent_run` starts a fresh turn.
 
 **Arguments:**
 

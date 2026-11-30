@@ -266,8 +266,8 @@ func TestToolsCoreStopCommandsCancelARunningTurn(t *testing.T) {
 	assert.Contains(t, tcCall(t, d, "agent_run", map[string]any{"name": "bot", "session": "work", "message": "Stop"}),
 		fmt.Sprintf("stopped session %q", sess.ID))
 	out := waitDone(done)
-	assert.NotContains(t, out, "transport error")
-	assert.NotContains(t, out, "context canceled", "a stopped run is not reported as a failure")
+	assert.Contains(t, out, "agent run stopped", "a stopped run tells the caller it was stopped")
+	assert.NotContains(t, out, "context canceled", "a stopped run is not reported as an internal failure")
 
 	done = run()
 	tcWaitStarted(t, model)
@@ -904,4 +904,37 @@ func TestToolsCoreScheduleTaskDefaultRoutes(t *testing.T) {
 	chanCtx := agent.WithChannelSession(context.Background(), "slack", "unknown", "C1")
 	schedule(chanCtx, "from-unknown-channel")
 	assert.Equal(t, "", taskTarget("from-unknown-channel"), "a channel the agent does not have is not a route")
+}
+
+func TestToolsCoreAgentStopLeavesAgentUsable(t *testing.T) {
+	d, model := tcSetupModelAgent(t)
+
+	// Stopping an idle agent must not disable it.
+	assert.Contains(t, tcCall(t, d, "agent_stop", map[string]any{"name": "bot"}), `agent "bot" stopped`)
+	assert.Equal(t, "hello world", tcCall(t, d, "agent_run", map[string]any{"name": "bot", "message": "hi"}))
+
+	// Stopping a run in flight ends it as stopped, and the next run works.
+	model.setMode("block")
+	done := make(chan string, 1)
+	go func() {
+		out, isError, err := d.CallToolWithProgress(context.Background(), "agent_run",
+			map[string]any{"name": "bot", "message": "long job"}, func(string) bool { return false })
+		if err != nil {
+			out = "transport error: " + err.Error()
+		} else if !isError {
+			out = "not an error: " + out
+		}
+		done <- out
+	}()
+	tcWaitStarted(t, model)
+	tcCall(t, d, "agent_stop", map[string]any{"name": "bot"})
+	select {
+	case out := <-done:
+		assert.Equal(t, "agent run stopped", out, "a stopped run is reported as stopped, not as an empty success")
+	case <-time.After(15 * time.Second):
+		t.Fatal("agent_run did not return after agent_stop")
+	}
+
+	model.setMode("text")
+	assert.Equal(t, "hello world", tcCall(t, d, "agent_run", map[string]any{"name": "bot", "message": "again"}))
 }
