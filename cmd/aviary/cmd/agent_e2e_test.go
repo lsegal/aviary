@@ -281,7 +281,6 @@ func (e *agentEnv) requireReply(t *testing.T, res cliResult, msg string) {
 }
 
 func TestAgentE2E_RunAfterIdleStop(t *testing.T) {
-	skipUntilFixed(t, 1940)
 	e := newAgentEnv(t, "bot")
 
 	e.requireReply(t, e.mustRun(t, "agent", "run", "bot", "first"), "first")
@@ -299,7 +298,6 @@ func TestAgentE2E_RunAfterIdleStop(t *testing.T) {
 }
 
 func TestAgentE2E_RunAfterStopInFlight(t *testing.T) {
-	skipUntilFixed(t, 1940)
 	e := newAgentEnv(t, "bot")
 
 	e.model.setMode(modelBlock)
@@ -321,7 +319,6 @@ func TestAgentE2E_RunAfterStopInFlight(t *testing.T) {
 }
 
 func TestAgentE2E_StoppedRunIsReported(t *testing.T) {
-	skipUntilFixed(t, 1940)
 	e := newAgentEnv(t, "bot")
 
 	e.model.setMode(modelBlock)
