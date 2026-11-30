@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lsegal/aviary/internal/codingskills"
 	internalmcp "github.com/lsegal/aviary/internal/mcp"
 )
 
@@ -51,13 +52,16 @@ func (e *cliEnv) dataDir() string { return filepath.Join(e.configHome, "aviary")
 func (e *cliEnv) serverURL() string { return "http://localhost:" + strconv.Itoa(e.port) }
 
 // newCLIEnv creates a config home with a plain-HTTP server config on a free
-// port.
+// port. It is marked as past its first launch, or a server would run
+// `npx skills add --global` against the real home, a process that on Windows
+// outlives the server and keeps the data dir from being removed.
 func newCLIEnv(t *testing.T) *cliEnv {
 	t.Helper()
 	e := &cliEnv{configHome: t.TempDir(), port: freePort(t)}
 	require.NoError(t, os.MkdirAll(e.dataDir(), 0o750))
 	cfg := fmt.Sprintf("server:\n  port: %d\n  no_tls: true\n  auto_update: false\n", e.port)
 	require.NoError(t, os.WriteFile(filepath.Join(e.dataDir(), "aviary.yaml"), []byte(cfg), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(e.dataDir(), codingskills.FirstLaunchMarker), nil, 0o600))
 	return e
 }
 
@@ -139,7 +143,6 @@ func (e *cliEnv) startServer(t *testing.T) {
 		if t.Failed() {
 			t.Logf("aviary serve output:\n%s", out.String())
 		}
-		removeAfterExit(t, e.dataDir())
 	})
 
 	deadline := time.Now().Add(60 * time.Second)
@@ -158,24 +161,6 @@ func (e *cliEnv) startServer(t *testing.T) {
 			t.Fatalf("aviary serve did not start:\n%s", out.String())
 		}
 		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// removeAfterExit removes dir, retrying while Windows still holds files a
-// killed process had open; otherwise t.TempDir's own cleanup fails the test.
-func removeAfterExit(t *testing.T, dir string) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		err := os.RemoveAll(dir)
-		if err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Logf("removing %s after aviary serve exited: %v", dir, err)
-			return
-		}
-		time.Sleep(200 * time.Millisecond)
 	}
 }
 

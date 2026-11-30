@@ -16,9 +16,9 @@ import (
 // directory, which Aviary and the CLIs that read .agents/skills discover.
 const universalTarget = "universal"
 
-// firstLaunchMarker is the file in the Aviary config directory whose presence
+// FirstLaunchMarker is the file in the Aviary config directory whose presence
 // means the first-launch install already ran.
-const firstLaunchMarker = ".coding-skills-installed"
+const FirstLaunchMarker = ".coding-skills-installed"
 
 // InstallGlobal installs every skill Aviary ships globally with `npx skills
 // add --global`: into ~/.agents/skills and the skills directory of every CLI
@@ -67,7 +67,7 @@ func (m *Manager) InstallGlobal(ctx context.Context) (Result, error) {
 // configDir, and records that it did, so a later start skips it. A failed
 // install is logged and retried on the next start.
 func (m *Manager) InstallOnFirstLaunch(ctx context.Context, configDir string) {
-	marker := filepath.Join(configDir, firstLaunchMarker)
+	marker := filepath.Join(configDir, FirstLaunchMarker)
 	if _, err := os.Stat(marker); err == nil {
 		return
 	}
