@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick, ref } from "vue";
+import { nextTick, ref } from "vue";
 import { formatTokenCount, MODEL_CATALOG } from "../constants/models";
 import type { CLIProvider } from "../lib/cliProviders";
 import SystemModelsView from "./SystemModelsView.vue";

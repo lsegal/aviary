@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computed, defineComponent, h, ref } from "vue";
+import { computed, ref } from "vue";
 import type { LogEntry, LogLevel } from "../composables/useLogs";
 import LogsView from "./LogsView.vue";
 import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";

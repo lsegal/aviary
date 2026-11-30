@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, reactive } from "vue";
+import { reactive } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { UsageSession } from "../stores/usage";
 import UsageView from "./UsageView.vue";

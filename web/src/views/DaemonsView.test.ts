@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h } from "vue";
 import DaemonsView from "./DaemonsView.vue";
 import { AppLayoutStub } from "./viewTestStubs";
 

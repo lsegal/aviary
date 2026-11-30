@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, reactive, ref } from "vue";
+import { defineComponent, reactive, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { Agent } from "../stores/agents";
 import type { DoctorIssue, Job } from "../stores/overview";

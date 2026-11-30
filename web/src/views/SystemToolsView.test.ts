@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h } from "vue";
 import type { MCPToolInfo } from "../composables/useMCP";
 import { toolRunStorageKey } from "../lib/systemToolFields";
 import SystemToolsView from "./SystemToolsView.vue";
