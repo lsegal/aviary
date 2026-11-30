@@ -13,7 +13,7 @@ The sidebar has two top-level sections:
 - **Agents** — always expanded, listing every configured agent, with **+ Add Agent** at the end. Each agent's pages open under it: **Chats**, **Code Loop**, **Channels**, **Scheduled Tasks**, **Files** and **Agent Settings**. Moving from one agent to another keeps you on the same page.
 - **System** — the instance's overview, and under it the instance's own pages: **Usage**, **Tools**, **Skills**, **Sessions**, **Models**, **Logs** and **Daemons**. The section starts collapsed; the overview lists every System page as a card.
 
-The **gear** at the bottom left opens a menu of **Settings**, **Edit sidebar**, **Restart** (a safe restart that waits for running jobs) and **Logout**.
+The **gear** at the bottom left opens a menu of **Settings**, **Edit sidebar**, **Reload app** (reloads the page, for the installed app, which has no reload button of its own), **Restart** (a safe restart that waits for running jobs) and **Logout**.
 
 On narrow screens the sidebar becomes a row of buttons along the top: one per agent plus **System**, or, with a single agent, that agent's pages plus **System**. The current section's pages, projects, tasks or channels show in a second row below it. Both rows stay on one line and scroll sideways instead of wrapping.
 
@@ -35,6 +35,15 @@ Some pages add a row of stat chips below the header, such as a task's run counts
 With the sidebar collapsed to its icon rail, hovering or focusing an icon that has subpages opens a flyout listing them: another agent's icon lists its pages, **System** lists the System pages, and an agent page's icon lists its projects, tasks, channels or files.
 
 On a project, task, channel or file page, the breadcrumb's current crumb has a caret that opens a switcher, like GitHub's repository switcher: a search box over that page's siblings, so you can jump straight to another project, task, channel or file. `Alt+S` (`⌥S` on a Mac) opens it from anywhere on the page.
+
+### Pull to refresh
+
+On a touch screen, pull the page down from its top to refresh it. The installed app has no browser reload button, so this and the gear menu's **Reload app** are how you refresh it or pick up a new build. Mouse and trackpad input never start a pull.
+
+- A pull starts only when the page, and whatever list is under your finger, is scrolled all the way to the top, with the page's title row fully shown. It doesn't start in a dialog, menu or text field, while a field has focus, or while text is selected.
+- An indicator follows your finger down. Once it has been pulled far enough it arms, turning blue; release it then to refresh, or push it back up before letting go to cancel.
+- When a new build is available (an updated service worker is waiting, or the server reports a different version), the pull reloads the app. Otherwise it fetches the current page's data again and reconnects the live connection, without reloading.
+- When an editor on the page has unsaved changes, the unsaved-changes prompt appears first, and the refresh happens only if you choose to leave.
 
 ### Reconnecting
 
@@ -137,7 +146,7 @@ Your own display preferences. Every change applies at once, with no Save button,
 - **Sidebar** — the [Edit sidebar](#edit-sidebar) lists.
 - **Reset to defaults** — restores the default text size, theme and sidebar.
 
-An `aviary watch` session's gear menu has only **Display** and **Notifications**, and Settings shows only those tabs.
+An `aviary watch` session's gear menu has only **Display**, **Notifications** and **Reload app**, and Settings shows only the Display and Notifications tabs.
 
 ### Settings → Notifications (`/system/notifications`)
 
