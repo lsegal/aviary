@@ -116,6 +116,18 @@ type ProjectConfig struct {
 	// model. Empty Model inherits them.
 	Model     string   `yaml:"model,omitempty" json:"model,omitempty"`
 	Fallbacks []string `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
+	// MergeModel and MergeFallbacks override Model and Fallbacks for this
+	// project's merge (gh-safe-merge) jobs only, and DiscussModel and
+	// DiscussFallbacks for its discuss (gh-discuss) jobs only. An empty
+	// model inherits the project's job models.
+	MergeModel       string   `yaml:"merge_model,omitempty" json:"merge_model,omitempty"`
+	MergeFallbacks   []string `yaml:"merge_fallbacks,omitempty" json:"merge_fallbacks,omitempty"`
+	DiscussModel     string   `yaml:"discuss_model,omitempty" json:"discuss_model,omitempty"`
+	DiscussFallbacks []string `yaml:"discuss_fallbacks,omitempty" json:"discuss_fallbacks,omitempty"`
+	// UnblockModel is the CLI provider model, such as claude/opus, of the
+	// stuck-job watchdog's call for this project's jobs. Empty inherits the
+	// shared projects.unblock_agent and projects.unblock_model.
+	UnblockModel string `yaml:"unblock_model,omitempty" json:"unblock_model,omitempty"`
 	// Reports sends this project's job lifecycle events through an Aviary
 	// agent's channels. Unset means no reports.
 	Reports *ProjectReportsConfig `yaml:"reports,omitempty" json:"reports,omitempty"`
@@ -466,6 +478,68 @@ func (p AgentProjectsConfig) Models() map[string][]string {
 		}
 		if _, ok := models[target]; !ok {
 			models[target] = append([]string{project.Model}, project.Fallbacks...)
+		}
+	}
+	return models
+}
+
+// Job kinds a saved project can give models of their own, as
+// ProjectConfig.KindModels and AgentProjectsConfig.KindModels take them.
+const (
+	ProjectJobKindMerge   = "merge"
+	ProjectJobKindDiscuss = "discuss"
+)
+
+// ProjectJobKinds lists the job kinds with per-kind model overrides.
+var ProjectJobKinds = []string{ProjectJobKindMerge, ProjectJobKindDiscuss}
+
+// KindModels returns the project's own model followed by its fallbacks for
+// jobs of kind, as written, or nil when that kind's model is empty, so its
+// jobs inherit the project's job models.
+func (p ProjectConfig) KindModels(kind string) []string {
+	var model string
+	var fallbacks []string
+	switch kind {
+	case ProjectJobKindMerge:
+		model, fallbacks = p.MergeModel, p.MergeFallbacks
+	case ProjectJobKindDiscuss:
+		model, fallbacks = p.DiscussModel, p.DiscussFallbacks
+	}
+	if strings.TrimSpace(model) == "" {
+		return nil
+	}
+	return append([]string{model}, fallbacks...)
+}
+
+// KindModels maps every project with its own model for jobs of kind to that
+// model followed by its fallbacks, as written.
+func (p AgentProjectsConfig) KindModels(kind string) map[string][]string {
+	models := map[string][]string{}
+	for _, project := range p {
+		target := strings.TrimSpace(project.Target)
+		list := project.KindModels(kind)
+		if target == "" || list == nil {
+			continue
+		}
+		if _, ok := models[target]; !ok {
+			models[target] = list
+		}
+	}
+	return models
+}
+
+// UnblockModels maps every project with its own unblock_model to it, as
+// written.
+func (p AgentProjectsConfig) UnblockModels() map[string]string {
+	models := map[string]string{}
+	for _, project := range p {
+		target := strings.TrimSpace(project.Target)
+		model := strings.TrimSpace(project.UnblockModel)
+		if target == "" || model == "" {
+			continue
+		}
+		if _, ok := models[target]; !ok {
+			models[target] = model
 		}
 	}
 	return models
