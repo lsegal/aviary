@@ -223,6 +223,20 @@ func ModelOverrideProviders(models ModelsConfig, list []string) []string {
 	return providers
 }
 
+// ModelOverrideSpecs returns the job specs, in order without duplicates, of
+// a model override and its fallbacks, such as claude/opus for cli/claude/opus
+// or claude:opus. Models that are not CLI provider models are dropped.
+func ModelOverrideSpecs(models ModelsConfig, list []string) []string {
+	registry := cliRegistry(models)
+	var specs []string
+	for _, model := range normalizeProjectModels(models, list) {
+		if spec, isCLI := cliModelSpec(registry, model); isCLI && !slices.Contains(specs, spec) {
+			specs = append(specs, spec)
+		}
+	}
+	return specs
+}
+
 // CLIRegistry returns the CLI providers models names: the built-in
 // definitions overlaid with models.cli_definitions.
 func CLIRegistry(models ModelsConfig) *clidefs.Registry { return cliRegistry(models) }

@@ -534,7 +534,7 @@ func (l *queueLoop) run(runCtx context.Context, item queuedJob) {
 			default:
 			}
 		}()
-		session := AgentSession{Agent: w.newJobAgent(item.Target)}
+		session := AgentSession{Agent: w.newJobAgent(item.Target, item.kind())}
 		if agentAssignsSessionID(session.Agent) {
 			session.ID, runErr = newSessionID()
 		}

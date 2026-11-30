@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/clidefs"
+	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/projects/core"
 )
@@ -384,6 +385,21 @@ func (w *Engine) configuredAgents() []string {
 		for _, spec := range runner.TargetAgents[target] {
 			if !slices.Contains(specs, spec) {
 				specs = append(specs, spec)
+			}
+		}
+	}
+	// A project's own merge and discuss models (issue #1909).
+	for _, kind := range config.ProjectJobKinds {
+		kindTargets := make([]string, 0, len(runner.KindAgents[kind]))
+		for target := range runner.KindAgents[kind] {
+			kindTargets = append(kindTargets, target)
+		}
+		sort.Strings(kindTargets)
+		for _, target := range kindTargets {
+			for _, spec := range runner.KindAgents[kind][target] {
+				if !slices.Contains(specs, spec) {
+					specs = append(specs, spec)
+				}
 			}
 		}
 	}
