@@ -119,7 +119,7 @@ A project's jobs run on the agent that owns it. The agent's model and fallbacks 
 
 ### Job model override
 
-`model` and `fallbacks` in the shared `projects:` settings replace the owning agent's model and fallbacks for every project's jobs. They are models of providers reached through a CLI, such as `claude/opus` (or the shorthand `claude:opus`), tried in order; the CLI of each must be installed, and an unknown provider or a CLI that is not installed is rejected when the settings are saved, by `project_add`, and by `aviary watch`. With `model` empty, jobs run on the owning agent's models as described above, and `fallbacks` alone overrides nothing:
+`model` and `fallbacks` in the shared `projects:` settings replace the owning agent's model and fallbacks for every project's jobs that does not set [its own](#per-project-job-models). They are models of providers reached through a CLI, such as `claude/opus` (or the shorthand `claude:opus`), tried in order; the CLI of each must be installed, and an unknown provider or a CLI that is not installed is rejected when the settings are saved, by `project_add`, and by `aviary watch`. With `model` empty, jobs run on the owning agent's models as described above, and `fallbacks` alone overrides nothing:
 
 ```yaml
 projects:
@@ -128,6 +128,31 @@ projects:
 ```
 
 Code Loop settings has a picker for both, offering the installed CLI providers' models. `project_status` reports each project's effective job model and its source, such as `claude/opus (project override)` or `claude/sonnet (from agent coder)`, and a job's detail shows the same source for a job running on its project's models. The `gh-fix` skills check and the quota display follow the override. The override changes only jobs' models: `chat_model`, `chat_fallbacks` and `unblock_model` keep their own meaning, and a scheduled task's own `model` still wins for its runs.
+
+### Per-project job models
+
+A saved project can pick its own job model and fallbacks, so one agent's projects can run on different providers, such as one repository on `codex/gpt-5` and another on `claude/opus`. Set `model` and `fallbacks` on the project's entry under its agent:
+
+```yaml
+agents:
+  - name: coder
+    model: claude/opus
+    projects:
+      - target: owner/zvidlib
+        model: codex/gpt-5
+        fallbacks: [claude/opus]
+      - target: owner/aviary   # runs on coder's models
+```
+
+They take the same CLI provider models as the shared override, and win over it and over the agent's models for every job of the project: issue (`gh-fix`), merge (`gh-safe-merge`) and discuss (`gh-discuss`) jobs alike, falling back down the project's own list when quota runs out or a provider fails. Leaving `model` out inherits, as before. From highest to lowest, a job runs on:
+
+1. a model named for that one job, such as the `model` of a `gh-create` run;
+2. a scheduled task's own `model`, for its runs;
+3. the project's own `model` and `fallbacks`;
+4. the shared `projects.model` and `projects.fallbacks`;
+5. the owning agent's model and fallbacks, after `models.defaults`.
+
+Set them on the project's **Job models** card in the agent's Code Loop settings, which offers the models of installed, signed-in CLI providers and an **Inherit from agent** link, with [`project_update`](/reference/mcp/projects#project-update) `model`, `fallbacks` and `inherit`, or with `model` and `fallbacks` on [`project_add`](/reference/mcp/projects#project-add). The tools refuse an unknown provider or a CLI that is not installed or is signed out, and warn when the provider lacks the `gh-fix` skill. `project_status` names the source as `from project`, such as `codex/gpt-5 (from project)`, and the project board's details list the models and quota of the providers that project's jobs run on. Quota and agent slots stay per provider. A change applies to new jobs and retries; a running job keeps the model it started on.
 
 Built-in definitions ship for `codex`, `claude`, `gemini`, `muse`, `opencode`, `cline` and `agy`. `aviary/<agent>` runs a job on one of your Aviary agents instead, inside the Aviary server rather than as a child process; for the job's duration its file tools and `exec` may use the job's clone directory without a `permissions.filesystem.allowedPaths` entry (the agent still needs a permissions preset that enables file tools). Override a built-in field by field, or add a new CLI, under `models.cli_definitions`; [CLI provider definitions](/reference/cli-definitions) documents the schema: the CLI providers are core Aviary providers, shared with the rest of Aviary rather than owned by Code Loop. A `null` field drops the built-in's value. To run a CLI installed off `PATH`, set its `binary`, such as `models.cli_definitions.claude.binary: /opt/claude/bin/claude`; Settings → Providers & Authentication then reports it installed at that path, and jobs run the same executable.
 

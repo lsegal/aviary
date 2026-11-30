@@ -65,7 +65,7 @@ type projectTaskCreateArgs struct {
 	Project    string `json:"project" jsonschema:"The watched project (owner/repo) the task runs a Code Loop job on"`
 	Name       string `json:"name,omitempty" jsonschema:"A short task name, such as weekly-seo; generated from the prompt when left out"`
 	Content    string `json:"content" jsonschema:"The prompt each run gives the project's agent in a fresh clone of the project"`
-	Model      string `json:"model,omitempty" jsonschema:"Model override for its runs, such as claude/opus; leave out for the project's agent's model"`
+	Model      string `json:"model,omitempty" jsonschema:"Model override for its runs, such as claude/opus; leave out for the project's job model"`
 	SendTo     string `json:"send_to,omitempty" jsonschema:"Where each run's output goes: leave out for default routing, or silent, session:<name>, channel:<channel name>, or codeloop:<project>#<number>"`
 	Precompile *bool  `json:"precompile,omitempty" jsonschema:"Compile a script beside the prompt that runs instead of the model while the prompt is deterministic; defaults to scheduler.precompute_tasks"`
 	DryRun     bool   `json:"dry_run,omitempty" jsonschema:"Validate and preview the task without saving it"`
@@ -78,7 +78,7 @@ type projectTaskUpdateArgs struct {
 	NewName    *string `json:"new_name,omitempty" jsonschema:"Rename the task"`
 	NewProject *string `json:"new_project,omitempty" jsonschema:"Move the task to another watched project"`
 	Content    *string `json:"content,omitempty" jsonschema:"The new prompt"`
-	Model      *string `json:"model,omitempty" jsonschema:"The new model override; empty uses the project's agent's model"`
+	Model      *string `json:"model,omitempty" jsonschema:"The new model override; empty uses the project's job model"`
 	SendTo     *string `json:"send_to,omitempty" jsonschema:"Where each run's output goes; empty for default routing"`
 	Precompile *bool   `json:"precompile,omitempty" jsonschema:"Turn the precompiled script on or off"`
 	Enabled    *bool   `json:"enabled,omitempty" jsonschema:"false pauses the task, true resumes it"`
