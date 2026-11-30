@@ -311,3 +311,96 @@ func TestIntegration_JSONLRoundTrip(t *testing.T) {
 	assert.Equal(t, 3, len(final))
 
 }
+
+// blockingFile creates a regular file and returns a path beneath it, so any
+// attempt to create that path's parent directory fails on every platform.
+func blockingFile(t *testing.T) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(file, "sub", "data.jsonl")
+}
+
+// TestAppendJSONL_ParentIsFile verifies AppendJSONL reports a directory
+// creation error when the parent path runs through a regular file.
+func TestAppendJSONL_ParentIsFile(t *testing.T) {
+	p := blockingFile(t)
+	err := AppendJSONL(p, jsonlItem{ID: "x"})
+	assert.ErrorContains(t, err, "creating dir for "+p)
+}
+
+// TestAppendJSONL_TargetIsDir verifies AppendJSONL reports an open error when
+// the target path is an existing directory.
+func TestAppendJSONL_TargetIsDir(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "dir.jsonl")
+	assert.NoError(t, os.Mkdir(p, 0o700))
+
+	err := AppendJSONL(p, jsonlItem{ID: "x"})
+	assert.ErrorContains(t, err, "opening "+p)
+	info, statErr := os.Stat(p)
+	assert.NoError(t, statErr)
+	assert.True(t, info.IsDir())
+}
+
+// TestRewriteJSONL_ParentIsFile verifies RewriteJSONL reports a directory
+// creation error when the parent path runs through a regular file.
+func TestRewriteJSONL_ParentIsFile(t *testing.T) {
+	p := blockingFile(t)
+	err := RewriteJSONL(p, []jsonlItem{{ID: "x"}})
+	assert.ErrorContains(t, err, "creating dir for "+p)
+}
+
+// TestRewriteJSONL_TempFallback verifies RewriteJSONL writes the file
+// directly when the temp file cannot be created.
+func TestRewriteJSONL_TempFallback(t *testing.T) {
+	orig := createTempFile
+	t.Cleanup(func() { createTempFile = orig })
+	createTempFile = func(string, string) (*os.File, error) {
+		return nil, os.ErrPermission
+	}
+
+	dir := t.TempDir()
+	p := filepath.Join(dir, "fallback.jsonl")
+	assert.NoError(t, os.WriteFile(p, []byte(`{"id":"old"}`+"\n"), 0o600))
+
+	err := RewriteJSONL(p, []jsonlItem{{ID: "a", Score: 1}, {ID: "b", Score: 2}})
+	assert.NoError(t, err)
+
+	items, err := ReadJSONL[jsonlItem](p)
+	assert.NoError(t, err)
+	assert.Equal(t, []jsonlItem{{ID: "a", Score: 1}, {ID: "b", Score: 2}}, items)
+	assertNoRewriteTemps(t, dir)
+}
+
+// TestRewriteJSONL_RenameError verifies RewriteJSONL reports a rename error
+// and removes its temp file when the target is an existing directory.
+func TestRewriteJSONL_RenameError(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "target.jsonl")
+	assert.NoError(t, os.Mkdir(p, 0o700))
+	assert.NoError(t, os.WriteFile(filepath.Join(p, "keep"), []byte("x"), 0o600))
+
+	err := RewriteJSONL(p, []jsonlItem{{ID: "x"}})
+	assert.ErrorContains(t, err, "renaming")
+	assertNoRewriteTemps(t, dir)
+	_, statErr := os.Stat(filepath.Join(p, "keep"))
+	assert.NoError(t, statErr, "existing directory contents must be untouched")
+}
+
+// TestRewriteJSONL_EncodeErrorRemovesTemp verifies the encode-error path does
+// not leave its temp file behind.
+func TestRewriteJSONL_EncodeErrorRemovesTemp(t *testing.T) {
+	dir := t.TempDir()
+	err := RewriteJSONL(filepath.Join(dir, "x.jsonl"), []chan int{make(chan int)})
+	assert.ErrorContains(t, err, "encoding entry")
+	assertNoRewriteTemps(t, dir)
+}
+
+func assertNoRewriteTemps(t *testing.T, dir string) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, ".tmp-rewrite-*"))
+	assert.NoError(t, err)
+	assert.Empty(t, matches)
+}
