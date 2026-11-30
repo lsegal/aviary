@@ -3,13 +3,13 @@ import Cog6ToothIcon from "@heroicons/vue/24/outline/Cog6ToothIcon";
 import DocumentDuplicateIcon from "@heroicons/vue/24/outline/DocumentDuplicateIcon";
 import PauseCircleIcon from "@heroicons/vue/24/outline/PauseCircleIcon";
 import PlayCircleIcon from "@heroicons/vue/24/outline/PlayCircleIcon";
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, reactive } from "vue";
-import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import { flushPromises, type VueWrapper } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { reactive } from "vue";
+import type { Router } from "vue-router";
 import type { AgentTask, AppConfig } from "../../stores/settings";
 import AgentTaskList from "./AgentTaskList.vue";
-import type { SidebarItemAction } from "./types";
+import { mountSidebarList, sidebarRows } from "./testSupport";
 
 // #1876: the sidebar's task list under an agent. The settings store, task
 // pause and item dialogs are faked; the "…" menu is stubbed to one button per
@@ -36,36 +36,6 @@ vi.mock("../../stores/settings", async (importOriginal) => ({
 	useSettingsStore: () => fakes.settings,
 }));
 
-const MenuStub = defineComponent({
-	name: "SidebarItemMenu",
-	props: {
-		label: { type: String, required: true },
-		actions: { type: Array as () => SidebarItemAction[], required: true },
-		testid: { type: String, required: true },
-	},
-	emits: ["select"],
-	setup(props, { emit }) {
-		return () =>
-			h(
-				"div",
-				{ "data-testid": props.testid },
-				props.actions.map((a) =>
-					h(
-						"button",
-						{
-							type: "button",
-							"data-action": a.key,
-							"data-danger": a.danger ? "true" : undefined,
-							disabled: a.disabled,
-							onClick: () => emit("select", a.key),
-						},
-						a.label,
-					),
-				),
-			);
-	},
-});
-
 function config(tasks: Partial<AgentTask>[]): AppConfig {
 	return {
 		agents: [
@@ -75,40 +45,17 @@ function config(tasks: Partial<AgentTask>[]): AppConfig {
 	} as unknown as AppConfig;
 }
 
-let wrapper: VueWrapper | undefined;
 let router: Router;
 
-async function mountList(path = "/", agent = "bot") {
-	router = createRouter({
-		history: createMemoryHistory(),
-		routes: [{ path: "/:rest(.*)*", component: { render: () => null } }],
-	});
-	await router.push(path);
-	await router.isReady();
-	wrapper = mount(AgentTaskList, {
-		props: { agent },
-		attachTo: document.body,
-		global: { plugins: [router], stubs: { SidebarItemMenu: MenuStub } },
-	});
-	await flushPromises();
-	return wrapper;
-}
+const { rows, row, pick, actions } = sidebarRows("task");
 
-function rows(w: VueWrapper) {
-	return w.findAll('[data-testid="task-row"]');
-}
-function row(w: VueWrapper, name: string) {
-	return w.get(`[data-testid="task-row"][data-task="${name}"]`);
-}
-function actions(w: VueWrapper, name: string): SidebarItemAction[] {
-	const menu = w
-		.findAllComponents(MenuStub)
-		.find((m) => m.props("label") === name);
-	return menu?.props("actions") as SidebarItemAction[];
-}
-async function pick(w: VueWrapper, name: string, key: string) {
-	await row(w, name).get(`button[data-action="${key}"]`).trigger("click");
-	await flushPromises();
+async function mountTasks(path?: string, agent?: string) {
+	let wrapper: VueWrapper;
+	({ wrapper, router } = await mountSidebarList(AgentTaskList, {
+		path,
+		agent,
+	}));
+	return wrapper;
 }
 
 beforeEach(() => {
@@ -127,15 +74,9 @@ beforeEach(() => {
 	});
 });
 
-afterEach(() => {
-	wrapper?.unmount();
-	wrapper = undefined;
-	vi.restoreAllMocks();
-});
-
 describe("AgentTaskList", () => {
 	it("lists named, non-workflow tasks with paused ones last in config order", async () => {
-		const w = await mountList();
+		const w = await mountTasks();
 		expect(rows(w).map((r) => r.attributes("data-task"))).toEqual([
 			"beta",
 			"gamma id",
@@ -154,7 +95,7 @@ describe("AgentTaskList", () => {
 	});
 
 	it("marks paused tasks with an icon, tooltip and muted label", async () => {
-		const w = await mountList();
+		const w = await mountTasks();
 		const alpha = row(w, "alpha");
 		expect(alpha.attributes("data-paused")).toBe("true");
 		expect(alpha.find('[data-testid="task-row-paused"]').exists()).toBe(true);
@@ -173,7 +114,7 @@ describe("AgentTaskList", () => {
 	])("shows the empty state for %s", async (_label, agents) => {
 		fakes.settings.config =
 			agents === null ? null : ({ agents } as unknown as AppConfig);
-		const w = await mountList();
+		const w = await mountTasks();
 		expect(rows(w)).toHaveLength(0);
 		expect(w.text()).toContain("No tasks yet");
 	});
@@ -183,7 +124,7 @@ describe("AgentTaskList", () => {
 		["run", "/agents/bot/tasks/gamma%20id/runs/r1"],
 		["settings", "/agents/bot/tasks?task=gamma%20id"],
 	])("highlights the task whose %s is showing", async (_label, path) => {
-		const w = await mountList(path);
+		const w = await mountTasks(path);
 		expect(row(w, "gamma id").get("a").classes()).toContain("font-semibold");
 		expect(row(w, "beta").get("a").classes()).not.toContain("font-semibold");
 
@@ -194,7 +135,7 @@ describe("AgentTaskList", () => {
 
 	it("offers Pause or Resume by state and disables it while pending", async () => {
 		fakes.isPending.mockImplementation((_a, t) => t === "beta");
-		const w = await mountList();
+		const w = await mountTasks();
 		const toggle = (name: string) =>
 			row(w, name).get('button[data-action="toggle"]');
 		expect(toggle("alpha").text()).toBe("Resume");
@@ -223,7 +164,7 @@ describe("AgentTaskList", () => {
 	});
 
 	it("toggles a task to the opposite state", async () => {
-		const w = await mountList();
+		const w = await mountTasks();
 		await pick(w, "alpha", "toggle");
 		expect(fakes.setTaskEnabled).toHaveBeenLastCalledWith("bot", "alpha", true);
 		await pick(w, "beta", "toggle");
@@ -232,7 +173,7 @@ describe("AgentTaskList", () => {
 	});
 
 	it("opens the task's settings", async () => {
-		const w = await mountList();
+		const w = await mountTasks();
 		await pick(w, "gamma id", "settings");
 		expect(router.currentRoute.value.path).toBe("/agents/bot/tasks");
 		expect(router.currentRoute.value.query).toEqual({ task: "gamma id" });
@@ -240,7 +181,7 @@ describe("AgentTaskList", () => {
 	});
 
 	it("opens the create dialog to duplicate a task", async () => {
-		const w = await mountList();
+		const w = await mountTasks();
 		await pick(w, "beta", "duplicate");
 		expect(fakes.open).toHaveBeenCalledWith({
 			kind: "task",
@@ -252,7 +193,7 @@ describe("AgentTaskList", () => {
 	});
 
 	it("opens the delete dialog", async () => {
-		const w = await mountList();
+		const w = await mountTasks();
 		await pick(w, "delta", "delete");
 		expect(fakes.open).toHaveBeenCalledWith({
 			kind: "task",
