@@ -95,7 +95,7 @@ func (m *Manager) Reconcile(cfg *config.Config) {
 	m.mu.Unlock()
 
 	for _, runner := range removed {
-		runner.Stop()
+		runner.retire()
 	}
 	for _, runner := range runners {
 		runner.SetApproval(approval)

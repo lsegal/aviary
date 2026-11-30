@@ -828,7 +828,7 @@ func TestAgentRunner_StopAndAccessors(t *testing.T) {
 	cfg := &config.AgentConfig{Name: "myagent", Model: "anthropic/claude"}
 	runner := NewAgentRunner(a, cfg, nil, nil)
 
-	runner.Stop()
+	runner.Interrupt()
 	typCh := make(chan StreamEventType, 1)
 	runner.Prompt(context.Background(), "hi", func(e StreamEvent) { typCh <- e.Type })
 	select {

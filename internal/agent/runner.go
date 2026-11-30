@@ -47,10 +47,13 @@ type AgentRunner struct {
 	approval clidefs.ApprovalMode
 	mu       sync.Mutex
 	active   sync.WaitGroup
-	// canceled is set once Aviary itself stops the runner for a shutdown or
-	// restart; the runner takes no new prompts after that. A stop request
-	// leaves it unset. Guarded by mu.
+	// canceled is set once the runner is shut down or its agent removed;
+	// it takes no new prompts after that. A stop request leaves it unset.
+	// Guarded by mu.
 	canceled bool
+	// interrupted is set when Aviary's own shutdown or restart canceled the
+	// runner. Guarded by mu.
+	interrupted bool
 	// predecessor is the runner r replaced on a config change, still
 	// finishing its in-flight prompts. Stop and Wait reach it too. Guarded
 	// by mu.
@@ -159,9 +162,10 @@ func (r *AgentRunner) promptCore(ctx context.Context, req promptRequest) {
 		return
 	}
 	if r.canceled {
+		interrupted := r.interrupted
 		r.mu.Unlock()
 		for _, c := range req.consumers {
-			c(StreamEvent{Type: StreamEventStop, AgentID: r.agent.ID, Interrupted: true})
+			c(StreamEvent{Type: StreamEventStop, AgentID: r.agent.ID, Interrupted: interrupted})
 		}
 		return
 	}
@@ -1113,22 +1117,29 @@ func newStopSignal() *stopSignal { return &stopSignal{ch: make(chan struct{})} }
 // Stop cancels all in-flight prompts for this agent, including those of a
 // runner it replaced. The runner stays usable: prompts sent after Stop run
 // normally.
-func (r *AgentRunner) Stop() { r.stop(false) }
+func (r *AgentRunner) Stop() { r.stop(false, false) }
 
 // Interrupt stops the runner for Aviary's own shutdown or restart rather
 // than a stop request. Its prompts' stop events are marked Interrupted, their
 // checkpoints are kept for recovery, and the runner takes no new prompts.
-func (r *AgentRunner) Interrupt() { r.stop(true) }
+func (r *AgentRunner) Interrupt() { r.stop(true, true) }
 
-func (r *AgentRunner) stop(interrupted bool) {
+// retire stops the runner of an agent removed from the config. Like a stop
+// request it marks no stop Interrupted, but the runner takes no new prompts.
+func (r *AgentRunner) retire() { r.stop(false, true) }
+
+// stop cancels the prompts in flight. A permanent stop also refuses every
+// later prompt; otherwise the runner keeps taking new ones.
+func (r *AgentRunner) stop(interrupted, permanent bool) {
 	r.mu.Lock()
 	predecessor := r.predecessor
 	if !r.canceled {
 		sig := r.stopSig
 		sig.interrupted = interrupted
 		close(sig.ch)
-		if interrupted {
+		if permanent {
 			r.canceled = true
+			r.interrupted = interrupted
 		} else {
 			r.stopSig = newStopSignal()
 		}
@@ -1136,7 +1147,7 @@ func (r *AgentRunner) stop(interrupted bool) {
 	}
 	r.mu.Unlock()
 	if predecessor != nil {
-		predecessor.stop(interrupted)
+		predecessor.stop(interrupted, permanent)
 	}
 }
 

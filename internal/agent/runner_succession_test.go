@@ -236,3 +236,20 @@ func TestRunner_InterruptRefusesLaterPrompts(t *testing.T) {
 	require.Len(t, stops, 1)
 	assert.True(t, stops[0].Interrupted)
 }
+
+func TestManager_Reconcile_RemovedRunnerRefusesPrompts(t *testing.T) {
+	setTestDataDir(t)
+	m := newTestManager(t)
+	provider := &sequenceProvider{}
+	old := newTestRunner(m, "bot", "bot", provider)
+
+	m.Reconcile(&config.Config{})
+	log := &eventLog{}
+	old.Prompt(WithSessionID(context.Background(), "sess_removed"), "hello", log.consume)
+	old.Wait()
+
+	assert.Zero(t, provider.callCount(), "a removed agent's runner takes no new prompts")
+	stops := log.ofType(StreamEventStop)
+	require.Len(t, stops, 1)
+	assert.False(t, stops[0].Interrupted)
+}
