@@ -703,12 +703,9 @@ func TestEngineWebUIStopWaitsForTheAgentToExitAndReservesTheIssue(t *testing.T) 
 		Issues: src, Runner: runner, Out: logs, UseWebhooks: true, Events: events,
 		fallbackInterval: time.Hour, Identity: "SELF",
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	defer func() {
-		cancel()
-		if err := <-done; err != nil {
+		if err := stop(); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -719,7 +716,7 @@ func TestEngineWebUIStopWaitsForTheAgentToExitAndReservesTheIssue(t *testing.T) 
 	}
 
 	stopped := make(chan error, 1)
-	go func() { stopped <- w.handleJobAction(ctx, jobAction{Action: "stop", Target: "o/r", Number: 7}) }()
+	go func() { stopped <- w.handleJobAction(t.Context(), jobAction{Action: "stop", Target: "o/r", Number: 7}) }()
 	select {
 	case err := <-stopped:
 		close(runner.exit)
@@ -778,14 +775,11 @@ func TestEngineWebUIRetriesActiveWork(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	<-runner.sessions
-	if err := w.handleJobAction(ctx, jobAction{Action: "retry", Target: "o/r", Number: 7}); err != nil {
-		cancel()
-		<-done
+	if err := w.handleJobAction(t.Context(), jobAction{Action: "retry", Target: "o/r", Number: 7}); err != nil {
+		_ = stop()
 		t.Fatal(err)
 	}
 	select {
@@ -794,15 +788,13 @@ func TestEngineWebUIRetriesActiveWork(t *testing.T) {
 			t.Fatal("retry did not rerun the existing gh-fix session")
 		}
 	case <-time.After(2 * time.Second):
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatal("retry did not rerun gh-fix")
 	}
 	if !strings.Contains(logs.String(), "retry requested from web UI; stopping and rerunning gh-fix") {
 		t.Fatalf("action intent was not logged:\n%s", logs.String())
 	}
-	cancel()
-	if err := <-done; err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2856,9 +2848,7 @@ func TestEngineRequeuesStaleRepositoryWorkState(t *testing.T) {
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 				Issues: &fakeSource{batches: [][]Issue{{{Number: 7}}}}, Runner: r, Out: logs,
 			}
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan error, 1)
-			go func() { done <- w.Run(ctx) }()
+			stop := startEngine(t, w)
 
 			deadline := time.Now().Add(time.Second)
 			for time.Now().Before(deadline) {
@@ -2867,8 +2857,7 @@ func TestEngineRequeuesStaleRepositoryWorkState(t *testing.T) {
 				r.mu.Unlock()
 				if reflect.DeepEqual(dispatched, []int{7}) {
 					close(r.release)
-					cancel()
-					if err := <-done; err != nil {
+					if err := stop(); err != nil {
 						t.Fatal(err)
 					}
 					if want := "reset stale local " + status + " state"; !strings.Contains(logs.String(), want) {
@@ -2878,9 +2867,8 @@ func TestEngineRequeuesStaleRepositoryWorkState(t *testing.T) {
 				}
 				time.Sleep(time.Millisecond)
 			}
-			cancel()
+			_ = stop()
 			close(r.release)
-			<-done
 			t.Fatalf("open repository issue with %s local state was not requeued", status)
 		})
 	}
@@ -3251,10 +3239,7 @@ func TestEngineReapsOnItsOwnTickerWhenPollingIsSlow(t *testing.T) {
 		fallbackInterval: time.Hour, reapInterval: time.Millisecond,
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() { cancel(); <-done }()
+	startEngine(t, w)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -3273,9 +3258,7 @@ func TestEngineReapsOnItsOwnTickerWhenPollingIsSlow(t *testing.T) {
 // invocation, then stops the loop and returns that invocation.
 func runEngineUntilAgentInvoked(t *testing.T, w *Engine, log string) string {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	invoked := false
 	for deadline := time.Now().Add(5 * time.Second); !invoked && time.Now().Before(deadline); {
 		data, err := os.ReadFile(log)
@@ -3283,8 +3266,7 @@ func runEngineUntilAgentInvoked(t *testing.T, w *Engine, log string) string {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	cancel()
-	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+	if err := stop(); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if !invoked {
@@ -4519,13 +4501,8 @@ func TestEngineCommentRelayDedupSurvivesRestart(t *testing.T) {
 			Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 			Comments: comments, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan error, 1)
-		go func() { done <- w.Run(ctx) }()
-		return func() {
-			cancel()
-			<-done
-		}
+		stopEngine := startEngine(t, w)
+		return func() { _ = stopEngine() }
 	}
 
 	runner := &fakeSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}

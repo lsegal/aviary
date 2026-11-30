@@ -59,16 +59,13 @@ func startRelayEngine(t *testing.T, runner *relayRunner, targets []string, discu
 		Issues:    &fakeSource{batches: [][]Issue{{}}}, Discussions: discussions,
 		Runner: runner, UI: &snapshotReporter{}, Transcripts: newTranscriptStore(""),
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
+		if err := stop(); err != nil {
 			t.Error(err)
 		}
 	})
-	return w, ctx
+	return w, t.Context()
 }
 
 func waitForJob(t *testing.T, w *Engine, target string, number int, ok func(JobSnapshot) bool) JobSnapshot {

@@ -303,18 +303,14 @@ func TestEngineApplySettingsChangesTheWatchdog(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{}}}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Registry: clidefs.MustBuiltin(), Out: &syncBuffer{}}
 	w.SetUnblockInterval(defaultUnblockInterval)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	defer func() {
-		cancel()
-		<-done
+		_ = stop()
 	}()
 	var snapshot SettingsSnapshot
 	var err error
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if snapshot, err = w.CurrentSettings(ctx); err == nil {
+		if snapshot, err = w.CurrentSettings(t.Context()); err == nil {
 			break
 		}
 	}
@@ -325,7 +321,7 @@ func TestEngineApplySettingsChangesTheWatchdog(t *testing.T) {
 		t.Fatalf("default watchdog settings = %+v", snapshot)
 	}
 	interval, agent, model := "10m", "codex", "gpt-5.5"
-	snapshot, err = w.ApplySettings(ctx, SettingsUpdate{UnblockInterval: &interval, UnblockAgent: &agent, UnblockModel: &model})
+	snapshot, err = w.ApplySettings(t.Context(), SettingsUpdate{UnblockInterval: &interval, UnblockAgent: &agent, UnblockModel: &model})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,11 +332,11 @@ func TestEngineApplySettingsChangesTheWatchdog(t *testing.T) {
 		t.Fatalf("unblock spec after update = %s", spec)
 	}
 	bad := "10s"
-	if _, err := w.ApplySettings(ctx, SettingsUpdate{UnblockInterval: &bad}); err == nil {
+	if _, err := w.ApplySettings(t.Context(), SettingsUpdate{UnblockInterval: &bad}); err == nil {
 		t.Error("a 10s watchdog interval was accepted")
 	}
 	unknown := "nope"
-	if _, err := w.ApplySettings(ctx, SettingsUpdate{UnblockAgent: &unknown}); err == nil {
+	if _, err := w.ApplySettings(t.Context(), SettingsUpdate{UnblockAgent: &unknown}); err == nil {
 		t.Error("an unknown unblock agent was accepted")
 	}
 }
@@ -355,17 +351,14 @@ func TestRunWatchdogCoversASilentRunningJob(t *testing.T) {
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: &syncBuffer{}, unblockRun: calls.run}
 	w.SetUnblockAgent(unblockConfig{Agent: "claude"})
 	w.SetUnblockInterval(40 * time.Millisecond)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	<-r.dispatched
 	calls.await(t, 1)
 	if prompt := calls.prompt(0); !strings.Contains(prompt, "key: o/r#7") || !strings.Contains(prompt, "title: Silent") {
 		t.Errorf("unblock call does not cover the silent job:\n%s", prompt)
 	}
 	close(r.release)
-	cancel()
-	<-done
+	_ = stop()
 }
 
 // TestWatchdogLogsAFailedUnblockCallsOutput covers a call that exits non-zero:

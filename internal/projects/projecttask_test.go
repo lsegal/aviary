@@ -43,16 +43,13 @@ func startScheduledEngine(t *testing.T, runner *scheduledRunner) (*Engine, conte
 		Issues: &fakeSource{batches: [][]Issue{{}}},
 		Runner: runner, UI: &snapshotReporter{},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
+		if err := stop(); err != nil {
 			t.Error(err)
 		}
 	})
-	return w, ctx
+	return w, t.Context()
 }
 
 func scheduledJob(w *Engine, number int) (JobSnapshot, bool) {

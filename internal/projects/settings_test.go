@@ -94,21 +94,17 @@ func TestEngineApplySettingsConcurrencyTakesEffectLive(t *testing.T) {
 	r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 2)}
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Millisecond, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	<-r.dispatched
 	select {
 	case <-r.dispatched:
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatal("second issue dispatched before concurrency was raised")
 	case <-time.After(20 * time.Millisecond):
 	}
 
-	snapshot, err := w.ApplySettings(ctx, SettingsUpdate{Concurrency: intPtr(2)})
+	snapshot, err := w.ApplySettings(t.Context(), SettingsUpdate{Concurrency: intPtr(2)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,13 +114,11 @@ func TestEngineApplySettingsConcurrencyTakesEffectLive(t *testing.T) {
 	select {
 	case <-r.dispatched:
 	case <-time.After(time.Second):
-		cancel()
-		<-done
+		_ = stop()
 		t.Fatal("second issue was not dispatched after raising concurrency")
 	}
 	close(r.release)
-	cancel()
-	<-done
+	_ = stop()
 }
 
 func TestEngineApplySettingsReadyStateAndAllowedCommenters(t *testing.T) {
@@ -134,12 +128,10 @@ func TestEngineApplySettingsReadyStateAndAllowedCommenters(t *testing.T) {
 	defer close(r.release)
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs, ReadyState: "Ready"}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	commenters := []string{"alice", "bob"}
-	snapshot, err := w.ApplySettings(ctx, SettingsUpdate{ReadyState: strPtr("Todo"), AllowedCommenters: &commenters})
+	snapshot, err := w.ApplySettings(t.Context(), SettingsUpdate{ReadyState: strPtr("Todo"), AllowedCommenters: &commenters})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,21 +142,17 @@ func TestEngineApplySettingsReadyStateAndAllowedCommenters(t *testing.T) {
 		t.Fatalf("allowedCommenters = %v", snapshot.AllowedCommenters)
 	}
 
-	cancel()
-	<-done
+	_ = stop()
 }
 
 func TestEngineApplySettingsNoMergeChangesNewDispatches(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{}}}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &syncBuffer{}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	noMerge := true
-	snapshot, err := w.ApplySettings(ctx, SettingsUpdate{NoMerge: &noMerge})
+	snapshot, err := w.ApplySettings(t.Context(), SettingsUpdate{NoMerge: &noMerge})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,8 +162,7 @@ func TestEngineApplySettingsNoMergeChangesNewDispatches(t *testing.T) {
 	if !w.runner().(CommandRunner).NoMerge {
 		t.Fatal("runner noMerge = false, want true")
 	}
-	cancel()
-	<-done
+	_ = stop()
 }
 
 func TestEngineApplySettingsAutoUpdate(t *testing.T) {
@@ -183,12 +170,9 @@ func TestEngineApplySettingsAutoUpdate(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{}}}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &syncBuffer{}}
 	w.autoUpdate.Store(true)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
-	snapshot, err := w.ApplySettings(ctx, SettingsUpdate{})
+	snapshot, err := w.ApplySettings(t.Context(), SettingsUpdate{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,28 +180,24 @@ func TestEngineApplySettingsAutoUpdate(t *testing.T) {
 		t.Fatal("snapshot autoUpdate = false, want the default true")
 	}
 	off := false
-	snapshot, err = w.ApplySettings(ctx, SettingsUpdate{AutoUpdate: &off})
+	snapshot, err = w.ApplySettings(t.Context(), SettingsUpdate{AutoUpdate: &off})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if snapshot.AutoUpdate || w.autoUpdate.Load() {
 		t.Fatalf("after turning off: snapshot=%t live=%t", snapshot.AutoUpdate, w.autoUpdate.Load())
 	}
-	cancel()
-	<-done
+	_ = stop()
 }
 
 func TestEngineApplySettingsNoChangelogChangesNewDispatches(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{}}}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &syncBuffer{}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	noChangelog := true
-	snapshot, err := w.ApplySettings(ctx, SettingsUpdate{NoChangelog: &noChangelog})
+	snapshot, err := w.ApplySettings(t.Context(), SettingsUpdate{NoChangelog: &noChangelog})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,31 +207,26 @@ func TestEngineApplySettingsNoChangelogChangesNewDispatches(t *testing.T) {
 	if !w.runner().(CommandRunner).NoChangelog {
 		t.Fatal("runner noChangelog = false, want true")
 	}
-	cancel()
-	<-done
+	_ = stop()
 }
 
 func TestEngineApplySettingsAllowedCommentersChangesNewDispatches(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{}}}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex", AllowedCommenters: []string{"alice"}}, Out: &syncBuffer{}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
 	if got := w.runner().(CommandRunner).AllowedCommenters; !reflect.DeepEqual(got, []string{"alice"}) {
 		t.Fatalf("runner allowed commenters before = %v, want [alice]", got)
 	}
 	allowed := []string{"bob", "carol"}
-	if _, err := w.ApplySettings(ctx, SettingsUpdate{AllowedCommenters: &allowed}); err != nil {
+	if _, err := w.ApplySettings(t.Context(), SettingsUpdate{AllowedCommenters: &allowed}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.runner().(CommandRunner).AllowedCommenters; !reflect.DeepEqual(got, allowed) {
 		t.Fatalf("runner allowed commenters = %v, want %v", got, allowed)
 	}
-	cancel()
-	<-done
+	_ = stop()
 }
 
 func TestEngineApplySettingsReadyStateDefaultReflectsUnsetFallback(t *testing.T) {
@@ -261,11 +236,9 @@ func TestEngineApplySettingsReadyStateDefaultReflectsUnsetFallback(t *testing.T)
 	defer close(r.release)
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
-	snapshot, err := w.CurrentSettings(ctx)
+	snapshot, err := w.CurrentSettings(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +249,7 @@ func TestEngineApplySettingsReadyStateDefaultReflectsUnsetFallback(t *testing.T)
 		t.Fatalf("readyStateDefault = %q, want %q", snapshot.ReadyStateDefault, "Todo")
 	}
 
-	snapshot, err = w.ApplySettings(ctx, SettingsUpdate{ReadyState: strPtr("Ready")})
+	snapshot, err = w.ApplySettings(t.Context(), SettingsUpdate{ReadyState: strPtr("Ready")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,8 +257,7 @@ func TestEngineApplySettingsReadyStateDefaultReflectsUnsetFallback(t *testing.T)
 		t.Fatalf("readyStateDefault after configuring = %q, want %q", snapshot.ReadyStateDefault, "Ready")
 	}
 
-	cancel()
-	<-done
+	_ = stop()
 }
 
 // TestEngineApplySettingsFailsFastBeforeRunIsReady checks that a settings
@@ -330,16 +302,13 @@ func TestEngineApplySettingsSucceedsOnceRunBecomesReady(t *testing.T) {
 	defer close(r.release)
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs, notReadyWait: 5 * time.Second}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
+	stop := startEngine(t, w)
 
-	if _, err := w.ApplySettings(ctx, SettingsUpdate{Concurrency: intPtr(2)}); err != nil {
+	if _, err := w.ApplySettings(t.Context(), SettingsUpdate{Concurrency: intPtr(2)}); err != nil {
 		t.Fatalf("ApplySettings = %v, want success once Run becomes ready", err)
 	}
 
-	cancel()
-	<-done
+	_ = stop()
 }
 
 // TestEngineReadsSettingsBeforeRunStarts checks that reading settings answers
