@@ -72,7 +72,7 @@ func TestNotifyToolRejectsAnEmptyTitle(t *testing.T) {
 	var published []notify.Notification
 	n := notify.New()
 	n.Publish = func(note notify.Notification) { published = append(published, note) }
-	n.AfterFunc = func(time.Duration, func()) {}
+	n.AfterFunc = func(time.Duration, func()) { /* the rejected notification never schedules a dismissal */ }
 	GetDeps().Notifier = n
 
 	_, err := d.CallTool(context.Background(), "notify", map[string]any{"title": "", "body": "no headline"})

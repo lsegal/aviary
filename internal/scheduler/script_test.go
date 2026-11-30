@@ -142,7 +142,7 @@ func TestExecuteScriptJobOutput_ToolClientError(t *testing.T) {
 	agent.SetToolClientFactory(func(context.Context) (agent.ToolClient, error) { return nil, errors.New("no tools") })
 	t.Cleanup(func() { agent.SetToolClientFactory(nil) })
 	job := &domain.Job{ID: "job_1", TaskID: "alpha/digest", AgentID: "alpha", Script: `print("unreached")`}
-	out, err := executeScriptJobOutput(context.Background(), job, func(string, ...any) {})
+	out, err := executeScriptJobOutput(context.Background(), job, discardScriptLog)
 	require.EqualError(t, err, "no tools")
 	assert.Empty(t, out)
 
@@ -155,7 +155,7 @@ func TestExecuteScriptJobOutput_ExposesTrigger(t *testing.T) {
 	setupScriptTest(t, &recordingToolClient{})
 	job := &domain.Job{ID: "job_1", TaskID: "alpha/reply", AgentID: "alpha", Script: `print(trigger.channel .. "/" .. trigger.message.text)`,
 		TriggerContext: &domain.TriggerContext{Channel: "team", Entry: "C1", Message: domain.TriggerMessage{Text: "hello"}}}
-	out, err := executeScriptJobOutput(context.Background(), job, func(string, ...any) {})
+	out, err := executeScriptJobOutput(context.Background(), job, discardScriptLog)
 	require.NoError(t, err)
 	assert.Equal(t, "team/hello", out)
 }
@@ -235,4 +235,9 @@ func TestRecordTaskOutput_SessionAppendError(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "recording task output in session")
 	assert.False(t, called)
+}
+
+// discardScriptLog is a script job logger for tests that do not assert on log output.
+func discardScriptLog(string, ...any) {
+	// Log lines are not asserted in these tests.
 }

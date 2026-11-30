@@ -254,7 +254,7 @@ func TestNewCLIToolScope_DefaultsMissingSchemas(t *testing.T) {
 func TestCLIToolScope_CallRejectsInvalidArguments(t *testing.T) {
 	scope := &cliToolScope{}
 	client := &recordingToolClient{}
-	scope.setTurn(&cliTurnState{ctx: context.Background(), runner: &AgentRunner{}, emit: func(StreamEvent) {}, client: client})
+	scope.setTurn(&cliTurnState{ctx: context.Background(), runner: &AgentRunner{}, emit: func(StreamEvent) { /* events are not asserted in this test */ }, client: client})
 
 	res, err := scope.call("memory_search", &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{
 		Name:      "memory_search",
