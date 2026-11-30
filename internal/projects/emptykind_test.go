@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -114,13 +113,7 @@ func TestEnginePausedJobKeepsKindAgentAndModel(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}, Out: logs, UI: &snapshotReporter{},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 	job := waitForJob(t, w, "o/r", 7, func(j JobSnapshot) bool { return j.Status == "paused" })
 	if job.Kind != core.JobKindIssue || job.Agent != "claude" || job.Model != "opus" || job.Effort != "high" {
 		t.Fatalf("paused job = %+v, want kind issue, agent claude, model opus, effort high", job)

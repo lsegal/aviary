@@ -97,13 +97,7 @@ func TestPolledReviewMentionIsSkippedWithAReason(t *testing.T) {
 				Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 				Issues: src, Runner: runner, Out: logs, Comments: comments, Mentions: mentions, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
 			}
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan error, 1)
-			go func() { done <- w.Run(ctx) }()
-			defer func() {
-				cancel()
-				<-done
-			}()
+			runEngine(t, w)
 			select {
 			case <-runner.dispatched:
 			case <-time.After(runLoopWait):

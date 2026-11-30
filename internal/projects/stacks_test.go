@@ -240,13 +240,7 @@ func TestEnginePausesAStackedPullRequestWaitingOnItsBlocker(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "paused")
@@ -278,13 +272,7 @@ func TestEnginePausesAHeldPullRequestThatIsNotStackedOnItsPullRequest(t *testing
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	waitForSession(t, runner.sessions)
 	waitForPaused(t, statePath, 7, core.PausedPullRequest)
@@ -299,13 +287,7 @@ func TestEngineRedispatchesAPausedIssueOnceItsBlockerMerges(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	first := waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "paused")

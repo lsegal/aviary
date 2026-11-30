@@ -324,13 +324,7 @@ func TestEngineRelaysPullRequestCommentsIntoTheSameSession(t *testing.T) {
 				Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
 				Comments: comments, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
 			}
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan error, 1)
-			go func() { done <- w.Run(ctx) }()
-			defer func() {
-				cancel()
-				<-done
-			}()
+			runEngine(t, w)
 
 			first := waitForSession(t, runner.sessions)
 			for _, comment := range test.ignored {
@@ -374,13 +368,7 @@ func TestPolledPullRequestMentionReachesTheRunInProgress(t *testing.T) {
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Hour,
 		Comments: comments, Mentions: mentions, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	first := waitForSession(t, runner.sessions)
 	body := "@/aviary:SELF I said not to drop Linux support"
@@ -418,13 +406,7 @@ func TestPolledDirectMentionLogsWhyItWaits(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: &fakeRunner{}, Out: logs, Comments: comments, Mentions: mentions, Identity: "SELF",
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	body := "@/aviary:SELF please look"
 	comments.inject("o/r", 99, Comment{Body: body, Author: "lsegal", CreatedAt: time.Now()})

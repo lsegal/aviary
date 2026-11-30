@@ -96,13 +96,7 @@ func TestEngineWebUIPausesActiveWork(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Hour, checkpointGit: git.run,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 	select {
 	case <-runner.sessions:
 	case <-time.After(5 * time.Second):
@@ -110,7 +104,7 @@ func TestEngineWebUIPausesActiveWork(t *testing.T) {
 	}
 
 	paused := make(chan error, 1)
-	go func() { paused <- w.handleJobAction(ctx, jobAction{Action: "pause", Target: "o/r", Number: 7}) }()
+	go func() { paused <- w.handleJobAction(t.Context(), jobAction{Action: "pause", Target: "o/r", Number: 7}) }()
 	select {
 	case err := <-paused:
 		close(runner.exit)
@@ -174,19 +168,13 @@ func TestEngineWebUIPausesQueuedWork(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 	if issue := <-runner.sessions; issue.Number != 7 {
 		t.Fatalf("dispatched #%d first, want #7", issue.Number)
 	}
 	waitForLog(t, logs, "issue #8 queued")
 
-	if err := w.handleJobAction(ctx, jobAction{Action: "pause", Target: "o/r", Number: 8}); err != nil {
+	if err := w.handleJobAction(t.Context(), jobAction{Action: "pause", Target: "o/r", Number: 8}); err != nil {
 		t.Fatalf("pausing the queued job failed: %v\n%s", err, logs)
 	}
 	waitForPaused(t, statePath, 8, core.PausedManual)
@@ -194,7 +182,7 @@ func TestEngineWebUIPausesQueuedWork(t *testing.T) {
 
 	// Stopping #7 frees its slot; the poll waiting on it dispatches nothing
 	// for #8, and the next polls rerun #7 but still pass #8 over.
-	if err := w.handleJobAction(ctx, jobAction{Action: "stop", Target: "o/r", Number: 7}); err != nil {
+	if err := w.handleJobAction(t.Context(), jobAction{Action: "stop", Target: "o/r", Number: 7}); err != nil {
 		t.Fatalf("stopping #7 failed: %v\n%s", err, logs)
 	}
 	pollTwice(t, w, src, logs)
@@ -228,15 +216,9 @@ func TestEngineWebUIRefusesPauseOfPausedWork(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}, Out: logs,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 	waitForLog(t, logs, "issue #7 paused: ")
-	err := w.handleJobAction(ctx, jobAction{Action: "pause", Target: "o/r", Number: 7})
+	err := w.handleJobAction(t.Context(), jobAction{Action: "pause", Target: "o/r", Number: 7})
 	if err == nil || !strings.Contains(err.Error(), "cannot be paused while paused") {
 		t.Fatalf("pause error = %v, want it refused", err)
 	}
@@ -269,13 +251,7 @@ func TestEngineFinishesAManualPauseWhoseIssueClosed(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src.fakePausingSource, Runner: runner, Out: logs, closureInterval: time.Hour,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	// A merged pull request on an open issue still leaves it paused.
 	src.mu.Lock()
@@ -310,13 +286,7 @@ func TestEnginePausedWatchFinishesAManualPauseWhoseIssueClosed(t *testing.T) {
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Hour, pausedInterval: 20 * time.Millisecond,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 
 	select {
 	case <-src.hydrateCh:
@@ -352,27 +322,21 @@ func TestEngineWebUIStopClearsAnUnlistedManualPause(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src.fakePausingSource, Runner: runner, Comments: comments, Out: logs, closureInterval: time.Hour,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	runEngine(t, w)
 	pollTwice(t, w, src.fakeSource, logs)
 	waitForPaused(t, statePath, 7, core.PausedManual)
 
-	if err := w.handleJobAction(ctx, jobAction{Action: "stop", Target: "o/r", Number: 7}); err != nil {
+	if err := w.handleJobAction(t.Context(), jobAction{Action: "stop", Target: "o/r", Number: 7}); err != nil {
 		t.Fatalf("stop error = %v, want the paused job cleared", err)
 	}
 	state, err := loadWorkState(statePath)
 	if _, ok := state[7]; err != nil || ok {
 		t.Fatalf("state after stop = %v (err %v), want issue #7 dropped", state, err)
 	}
-	if err := w.handleJobAction(ctx, jobAction{Action: "stop", Target: "o/r", Number: 7}); err == nil || !strings.Contains(err.Error(), "job not found") {
+	if err := w.handleJobAction(t.Context(), jobAction{Action: "stop", Target: "o/r", Number: 7}); err == nil || !strings.Contains(err.Error(), "job not found") {
 		t.Fatalf("second stop error = %v, want the job card gone", err)
 	}
-	posted, _ := comments.ListComments(ctx, "o/r", 7)
+	posted, _ := comments.ListComments(t.Context(), "o/r", 7)
 	if len(posted) == 0 || !strings.Contains(posted[len(posted)-1].Body, releaseClaimBody) {
 		t.Fatalf("comments on #7 = %+v, want the claim released", posted)
 	}
