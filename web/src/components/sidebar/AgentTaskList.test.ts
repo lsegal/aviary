@@ -225,17 +225,9 @@ describe("AgentTaskList", () => {
 	it("toggles a task to the opposite state", async () => {
 		const w = await mountList();
 		await pick(w, "alpha", "toggle");
-		expect(fakes.setTaskEnabled).toHaveBeenLastCalledWith(
-			"bot",
-			"alpha",
-			true,
-		);
+		expect(fakes.setTaskEnabled).toHaveBeenLastCalledWith("bot", "alpha", true);
 		await pick(w, "beta", "toggle");
-		expect(fakes.setTaskEnabled).toHaveBeenLastCalledWith(
-			"bot",
-			"beta",
-			false,
-		);
+		expect(fakes.setTaskEnabled).toHaveBeenLastCalledWith("bot", "beta", false);
 		expect(fakes.open).not.toHaveBeenCalled();
 	});
 
