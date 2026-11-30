@@ -80,13 +80,19 @@ func TestCodexModelsMatchBackendLineup(t *testing.T) {
 	}, FilterByProvider("openai-codex"))
 }
 
-// TestCodexDefaultModelIsInTheCodexLineup ties the codex CLI's default model
-// to the catalog's codex lineup, so neither can be carried forward without the
-// other: issue #1199 was the catalog stuck a generation behind the CLI.
-func TestCodexDefaultModelIsInTheCodexLineup(t *testing.T) {
+// TestCodexFallbackModelsAreInTheCodexLineup ties the codex CLI's built-in
+// fallback list to the catalog's codex lineup, so neither can be carried
+// forward without the other: issue #1199 was the catalog stuck a generation
+// behind the CLI. The CLI names no default of its own since #1914; its
+// config.toml does.
+func TestCodexFallbackModelsAreInTheCodexLineup(t *testing.T) {
 	definition, ok := clidefs.MustBuiltin().Lookup("codex")
 	if assert.True(t, ok) {
-		assert.Contains(t, FilterByProvider("openai-codex"), "openai-codex/"+definition.ModelOrDefault(""))
+		assert.Empty(t, definition.ModelOrDefault(""))
+		assert.NotEmpty(t, definition.Doctor.KnownModels)
+		for _, model := range definition.Doctor.KnownModels {
+			assert.Contains(t, FilterByProvider("openai-codex"), "openai-codex/"+model)
+		}
 	}
 }
 
