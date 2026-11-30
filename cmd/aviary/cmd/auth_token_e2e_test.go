@@ -139,6 +139,7 @@ func (e *cliEnv) startServer(t *testing.T) {
 		if t.Failed() {
 			t.Logf("aviary serve output:\n%s", out.String())
 		}
+		removeAfterExit(t, e.dataDir())
 	})
 
 	deadline := time.Now().Add(60 * time.Second)
@@ -157,6 +158,24 @@ func (e *cliEnv) startServer(t *testing.T) {
 			t.Fatalf("aviary serve did not start:\n%s", out.String())
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// removeAfterExit removes dir, retrying while Windows still holds files a
+// killed process had open; otherwise t.TempDir's own cleanup fails the test.
+func removeAfterExit(t *testing.T, dir string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		err := os.RemoveAll(dir)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Logf("removing %s after aviary serve exited: %v", dir, err)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 

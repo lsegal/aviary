@@ -458,7 +458,7 @@ func TestAgentE2E_RejectsBadInputWithoutCallingModel(t *testing.T) {
 		{"empty file", []string{"--file", empty}, "message required"},
 		{"missing file", []string{"--file", missing}, "reading file"},
 		{"empty message", []string{"bot", ""}, "message required"},
-		{"missing workdir", []string{"bot", "hi", "--workdir", noDir}, noDir},
+		{"missing workdir", []string{"bot", "hi", "--workdir", noDir}, "no-such-dir\" does not exist"},
 		{"unknown output format", []string{"bot", "hi", "--output-format", "xml"}, `--output-format must be text or json, not "xml"`},
 	}
 	for _, tc := range cases {
