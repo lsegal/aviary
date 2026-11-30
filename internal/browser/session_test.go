@@ -77,6 +77,9 @@ type fakeCDP struct {
 	server *httptest.Server
 	// fail maps a CDP method to the error message it answers with.
 	fail map[string]string
+	// evaluate, when set, answers Runtime.evaluate with the remote object it
+	// returns for the command's expression.
+	evaluate func(expression string) map[string]any
 
 	mu    sync.Mutex
 	calls []fakeCDPCall
@@ -118,7 +121,7 @@ func (f *fakeCDP) serve(conn *websocket.Conn) {
 		f.mu.Lock()
 		f.calls = append(f.calls, fakeCDPCall{Method: msg.Method, Params: msg.Params})
 		f.mu.Unlock()
-		if err := conn.WriteJSON(f.reply(msg.ID, msg.SessionID, msg.Method)); err != nil {
+		if err := conn.WriteJSON(f.reply(msg.ID, msg.SessionID, msg.Method, msg.Params)); err != nil {
 			return
 		}
 	}
@@ -126,13 +129,19 @@ func (f *fakeCDP) serve(conn *websocket.Conn) {
 
 // reply answers one command, with the error fail names for its method or
 // its canned result.
-func (f *fakeCDP) reply(id int64, sessionID, method string) map[string]any {
+func (f *fakeCDP) reply(id int64, sessionID, method string, params json.RawMessage) map[string]any {
 	reply := map[string]any{"id": id}
 	if sessionID != "" {
 		reply["sessionId"] = sessionID
 	}
 	if errMsg, ok := f.fail[method]; ok {
 		reply["error"] = map[string]any{"code": -32000, "message": errMsg}
+	} else if method == "Runtime.evaluate" && f.evaluate != nil {
+		var p struct {
+			Expression string `json:"expression"`
+		}
+		_ = json.Unmarshal(params, &p)
+		reply["result"] = map[string]any{"result": f.evaluate(p.Expression)}
 	} else {
 		reply["result"] = fakeCDPResult(method)
 	}
