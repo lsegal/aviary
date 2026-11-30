@@ -143,7 +143,7 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
 	}
-	chunk(map[string]any{"role": "assistant", "content": "pong: " + lastLine(prompt)}, nil)
+	chunk(map[string]any{"role": "assistant", "content": "pong: " + userWords(prompt)}, nil)
 	chunk(map[string]any{}, "stop")
 	_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 }
@@ -167,11 +167,13 @@ func contentText(content any) string {
 	return ""
 }
 
-// lastLine is the last non-empty line of s, the user's own words when the
-// server prefixes the prompt with context.
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
+// userWords is the user's own words in a prompt the server decorated with a
+// timestamp and source, as in "[...] (private, source=web) <user> hello".
+func userWords(s string) string {
+	if _, after, ok := strings.Cut(s, "<user> "); ok {
+		s = after
+	}
+	return strings.TrimSpace(s)
 }
 
 // agentEnv is a cliEnv whose agents run on a scriptedModel.
@@ -275,7 +277,7 @@ func (e *agentEnv) requireReply(t *testing.T, res cliResult, msg string) {
 	t.Helper()
 	require.Zero(t, res.code, res.String())
 	assert.Contains(t, res.stdout, "pong: "+msg)
-	assert.Equal(t, msg, lastLine(e.model.lastPrompt()))
+	assert.Equal(t, msg, userWords(e.model.lastPrompt()))
 }
 
 func TestAgentE2E_RunAfterIdleStop(t *testing.T) {
