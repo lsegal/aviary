@@ -68,15 +68,7 @@ func jobToolSession(t *testing.T, delivery string, replies map[string]string) (*
 	stats := &projects.JobToolStats{}
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "aviary"}, nil)
 	registerProjectThreadTools(server, "o/r", stats)
-	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "client"}, nil)
-	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
-	ctx := context.Background()
-	_, err := server.Connect(ctx, serverTransport, nil)
-	require.NoError(t, err)
-	session, err := client.Connect(ctx, clientTransport, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = session.Close() })
-	return session, stats
+	return connectInMemoryMCP(t, server), stats
 }
 
 // callJobTool calls tool and returns its result, which must carry its answer

@@ -25,19 +25,6 @@ type schemaTestArgs struct {
 	Skipped string            `json:"-" schema:"enum=never"`
 }
 
-func connectSchemaTestServer(t *testing.T, server *sdkmcp.Server) *sdkmcp.ClientSession {
-	t.Helper()
-	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "client"}, nil)
-	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
-	ctx := context.Background()
-	_, err := server.Connect(ctx, serverTransport, nil)
-	require.NoError(t, err)
-	session, err := client.Connect(ctx, clientTransport, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = session.Close() })
-	return session
-}
-
 func listedInputSchema(t *testing.T, session *sdkmcp.ClientSession, name string) *jsonschema.Schema {
 	t.Helper()
 	listed, err := session.ListTools(context.Background(), nil)
@@ -63,7 +50,7 @@ func TestAddToolInfersSchemaAndEnforcesDirectives(t *testing.T) {
 		got = args
 		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "mode=" + args.Mode}}}, struct{}{}, nil
 	})
-	session := connectSchemaTestServer(t, server)
+	session := connectInMemoryMCP(t, server)
 
 	schema := listedInputSchema(t, session, "schema_probe")
 	require.Contains(t, schema.Properties, "mode")
@@ -123,7 +110,7 @@ func TestAddToolKeepsExplicitInputSchema(t *testing.T) {
 		return &sdkmcp.CallToolResult{}, struct{}{}, nil
 	})
 	assert.Same(t, explicit, tool.InputSchema)
-	session := connectSchemaTestServer(t, server)
+	session := connectInMemoryMCP(t, server)
 	schema := listedInputSchema(t, session, "explicit_probe")
 	assert.Equal(t, "explicit", schema.Properties["mode"].Description)
 	assert.Nil(t, schema.Properties["mode"].Enum)
