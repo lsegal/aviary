@@ -22,6 +22,7 @@
 !/docs/site/.vitepress/skills/**
 /docs/site/.vitepress/dist/
 /docs/site/.vitepress/cache/
+/docs/site/public/providers/
 /node_modules/
 /internal/server/webdist/*
 !/internal/server/webdist/.gitkeep

@@ -11,10 +11,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/models"
 )
 
 // useModelsConfig points cfgFile and the auth store at a temp dir holding the
@@ -214,4 +217,79 @@ func TestModelsCommands_UseProviderFlag(t *testing.T) {
 		assert.Contains(t, out.String(), "vllm/from-flag", cmd.Name())
 		assert.NotContains(t, out.String(), "anthropic/", cmd.Name())
 	}
+}
+
+// useCatalogServer serves body as the model catalog for the test and
+// restores the embedded catalog afterwards.
+func useCatalogServer(t *testing.T, status int, body string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	prev := catalogURL
+	catalogURL = srv.URL
+	t.Cleanup(func() { catalogURL = prev })
+	models.UseEmbeddedCatalog()
+	t.Cleanup(models.UseEmbeddedCatalog)
+}
+
+const cmdTestCatalog = `[{"id":"acme/rocket-1","input_tokens":2000,"output_tokens":100,"supports_image_input":true}]`
+
+func TestRunModelsUpdate_DownloadsCatalogThenListsIt(t *testing.T) {
+	useModelsConfig(t, "")
+	useCatalogServer(t, http.StatusOK, cmdTestCatalog)
+
+	var out bytes.Buffer
+	require.NoError(t, runModelsUpdate(context.Background(), &out))
+	assert.Contains(t, out.String(), "Model catalog updated (1 models)")
+	data, err := os.ReadFile(catalogCachePath())
+	require.NoError(t, err)
+	assert.Equal(t, cmdTestCatalog, string(data))
+	assert.Equal(t, filepath.Join(filepath.Dir(cfgFile), "cache", "catalog.json"), catalogCachePath())
+
+	out.Reset()
+	require.NoError(t, runModelsUpdate(context.Background(), &out))
+	assert.Contains(t, out.String(), "already current")
+
+	// A later process loads the cache in place of the embedded catalog.
+	models.UseEmbeddedCatalog()
+	loadCachedCatalog()
+	out.Reset()
+	require.NoError(t, runModelsList(&out, "acme"))
+	assert.Contains(t, out.String(), "acme/rocket-1")
+}
+
+func TestRunModelsUpdate_FailureReportsReasonAndKeepsCatalog(t *testing.T) {
+	useModelsConfig(t, "")
+	useCatalogServer(t, http.StatusInternalServerError, "boom")
+	embedded := models.List()
+
+	err := runModelsUpdate(context.Background(), &bytes.Buffer{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "model catalog update failed")
+	assert.Contains(t, err.Error(), "500")
+	assert.NoFileExists(t, catalogCachePath())
+	assert.Equal(t, embedded, models.List())
+}
+
+func TestRefreshCatalogInBackground_SkipsWithoutURL(t *testing.T) {
+	useModelsConfig(t, "")
+	prev := catalogURL
+	catalogURL = ""
+	t.Cleanup(func() { catalogURL = prev })
+	refreshCatalogInBackground(context.Background())
+	assert.NoFileExists(t, catalogCachePath())
+}
+
+func TestRefreshCatalogInBackground_DownloadsCatalog(t *testing.T) {
+	useModelsConfig(t, "")
+	useCatalogServer(t, http.StatusOK, cmdTestCatalog)
+	refreshCatalogInBackground(context.Background())
+	require.Eventually(t, func() bool {
+		_, ok := models.Lookup("acme/rocket-1")
+		return ok
+	}, 5*time.Second, 10*time.Millisecond)
+	assert.FileExists(t, catalogCachePath())
 }

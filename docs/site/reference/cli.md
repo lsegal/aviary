@@ -743,9 +743,12 @@ Inspect supported provider and model pairs.
 ```
 aviary models [flags]
 aviary models list [flags]
+aviary models update
 aviary models clis
 ```
 
 | Flag | Description |
 | --- | --- |
 | `--provider <name>` | Filter results to a specific provider name |
+
+The model catalog is published at `https://aviary.bot/providers/catalog.json` with every docs deploy. `aviary serve` downloads it on startup, and `aviary models update` downloads it on demand, caching it at `~/.config/aviary/cache/catalog.json`. A valid cached catalog is used in place of the one built into the binary; when there is none, or it does not parse, the built-in catalog is used. A failed download never blocks startup or changes the catalog in use.

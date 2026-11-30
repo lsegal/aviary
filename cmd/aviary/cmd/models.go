@@ -41,16 +41,51 @@ var modelsListCmd = &cobra.Command{
 	},
 }
 
+var modelsUpdateCmd = &cobra.Command{
+	Use:   "update",
+	Short: "Download the latest model catalog from aviary.bot",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		return runModelsUpdate(cmd.Context(), cmd.OutOrStdout())
+	},
+}
+
 func init() {
 	modelsCmd.Flags().StringVar(&modelsProvider, "provider", "", "filter to a provider name")
 	modelsListCmd.Flags().StringVar(&modelsProvider, "provider", "", "filter to a provider name")
 	modelsCmd.AddCommand(modelsListCmd)
+	modelsCmd.AddCommand(modelsUpdateCmd)
 	modelsCmd.AddCommand(newProjectToolCommand(projectToolCommand{
 		path:  []string{"clis"},
 		tool:  "provider_cli_list",
 		short: "Check every provider reached through a CLI: installed, version, sign-in, quota and models",
 	}))
 	rootCmd.AddCommand(modelsCmd)
+}
+
+// runModelsUpdate downloads the latest catalog into the cache and reports
+// whether it changed. A failure leaves the cache untouched.
+func runModelsUpdate(ctx context.Context, w io.Writer) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	url := catalogURL
+	if url == "" {
+		url = models.CatalogURL
+	}
+	path := catalogCachePath()
+	result, err := models.UpdateCatalog(ctx, nil, url, path)
+	if err != nil {
+		return fmt.Errorf("model catalog update failed: %w", err)
+	}
+	count := len(models.Entries())
+	switch result {
+	case models.AlreadyCurrent:
+		_, err = fmt.Fprintf(w, "Model catalog already current (%d models) at %s\n", count, path)
+	default:
+		_, err = fmt.Fprintf(w, "Model catalog updated (%d models) at %s\n", count, path)
+	}
+	return err
 }
 
 func runModelsList(w io.Writer, provider string) error {
