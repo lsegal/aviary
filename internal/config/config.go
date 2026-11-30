@@ -41,6 +41,10 @@ type Config struct {
 	// CodingSkills controls how Aviary keeps the skills it ships for
 	// providers (gh-fix, gh-discuss, gh-create, gh-safe-merge) installed and current.
 	CodingSkills *CodingSkillsConfig `yaml:"coding_skills,omitempty" json:"coding_skills,omitempty"`
+
+	// unknownFields holds the keys Load found in the file that match no
+	// field, which Validate reports as warnings.
+	unknownFields []Issue
 }
 
 // CodingSkillsConfig controls the automatic upkeep of the skills Aviary ships.
@@ -1098,6 +1102,7 @@ func Load(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parsing config %s: %w", path, err)
 	}
+	cfg.unknownFields = UnknownFields(data)
 
 	for i := range cfg.Agents {
 		fileTasks, ftErr := LoadAgentTaskFiles(cfg.Agents[i])
