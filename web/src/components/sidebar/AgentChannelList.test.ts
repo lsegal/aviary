@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick, reactive } from "vue";
-import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import { flushPromises, type VueWrapper } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick, reactive } from "vue";
+import type { Router } from "vue-router";
 import type { AgentChannel, AppConfig } from "../../stores/settings";
 import AgentChannelList from "./AgentChannelList.vue";
-import type { SidebarItemAction } from "./types";
+import { mountSidebarList, sidebarRows } from "./testSupport";
 
 // #1833: the sidebar's channel list under an agent. Stores, MCP calls and
 // the channel composables are faked; the "…" menu is stubbed to one button
@@ -36,36 +36,6 @@ vi.mock("../../stores/settings", () => ({
 	useSettingsStore: () => fakes.settings,
 }));
 
-const MenuStub = defineComponent({
-	name: "SidebarItemMenu",
-	props: {
-		label: { type: String, required: true },
-		actions: { type: Array as () => SidebarItemAction[], required: true },
-		testid: { type: String, required: true },
-	},
-	emits: ["select"],
-	setup(props, { emit }) {
-		return () =>
-			h(
-				"div",
-				{ "data-testid": props.testid },
-				props.actions.map((a) =>
-					h(
-						"button",
-						{
-							type: "button",
-							"data-action": a.key,
-							"data-danger": a.danger ? "true" : undefined,
-							disabled: a.disabled,
-							onClick: () => emit("select", a.key),
-						},
-						a.label,
-					),
-				),
-			);
-	},
-});
-
 function config(channels: AgentChannel[]): AppConfig {
 	return {
 		agents: [
@@ -75,34 +45,14 @@ function config(channels: AgentChannel[]): AppConfig {
 	} as unknown as AppConfig;
 }
 
-let wrapper: VueWrapper | undefined;
 let router: Router;
 
-async function mountList(path = "/") {
-	router = createRouter({
-		history: createMemoryHistory(),
-		routes: [{ path: "/:rest(.*)*", component: { render: () => null } }],
-	});
-	await router.push(path);
-	await router.isReady();
-	wrapper = mount(AgentChannelList, {
-		props: { agent: "bot" },
-		attachTo: document.body,
-		global: { plugins: [router], stubs: { SidebarItemMenu: MenuStub } },
-	});
-	await flushPromises();
-	return wrapper;
-}
+const { rows, row, pick } = sidebarRows("channel");
 
-function rows(w: VueWrapper) {
-	return w.findAll('[data-testid="channel-row"]');
-}
-function row(w: VueWrapper, name: string) {
-	return w.get(`[data-testid="channel-row"][data-channel="${name}"]`);
-}
-async function pick(w: VueWrapper, name: string, key: string) {
-	await row(w, name).get(`button[data-action="${key}"]`).trigger("click");
-	await flushPromises();
+async function mountChannels(path?: string) {
+	let wrapper: VueWrapper;
+	({ wrapper, router } = await mountSidebarList(AgentChannelList, { path }));
+	return wrapper;
 }
 
 beforeEach(() => {
@@ -120,16 +70,9 @@ beforeEach(() => {
 	});
 });
 
-afterEach(() => {
-	wrapper?.unmount();
-	wrapper = undefined;
-	vi.useRealTimers();
-	vi.restoreAllMocks();
-});
-
 describe("AgentChannelList", () => {
 	it("lists the agent's channels with disabled ones last", async () => {
-		const w = await mountList();
+		const w = await mountChannels();
 		expect(rows(w).map((r) => r.attributes("data-channel"))).toEqual([
 			"beta",
 			"gamma id",
@@ -144,7 +87,7 @@ describe("AgentChannelList", () => {
 	});
 
 	it("marks disabled channels and their tooltip", async () => {
-		const w = await mountList();
+		const w = await mountChannels();
 		const alpha = row(w, "alpha");
 		expect(alpha.attributes("data-disabled")).toBe("true");
 		expect(alpha.find('[data-testid="channel-row-disabled"]').exists()).toBe(
@@ -161,13 +104,13 @@ describe("AgentChannelList", () => {
 
 	it("shows the empty state for an agent without channels", async () => {
 		fakes.settings.config = null;
-		const w = await mountList();
+		const w = await mountChannels();
 		expect(rows(w)).toHaveLength(0);
 		expect(w.text()).toContain("No channels yet");
 	});
 
 	it("highlights the channel named in the route, URL-decoded", async () => {
-		const w = await mountList("/agents/bot/channels/gamma%20id/settings");
+		const w = await mountChannels("/agents/bot/channels/gamma%20id/settings");
 		expect(row(w, "gamma id").get("a").classes()).toContain("font-semibold");
 		expect(row(w, "beta").get("a").classes()).not.toContain("font-semibold");
 
@@ -178,7 +121,7 @@ describe("AgentChannelList", () => {
 
 	it("offers Enable or Disable by state and disables it while pending", async () => {
 		fakes.isPending.mockImplementation((_a, c) => c === "beta");
-		const w = await mountList();
+		const w = await mountChannels();
 		const toggle = (name: string) =>
 			row(w, name).get('button[data-action="toggle"]');
 		expect(toggle("alpha").text()).toBe("Enable");
@@ -199,7 +142,7 @@ describe("AgentChannelList", () => {
 	});
 
 	it("toggles a channel to the opposite state", async () => {
-		const w = await mountList();
+		const w = await mountChannels();
 		await pick(w, "alpha", "toggle");
 		expect(fakes.setChannelEnabled).toHaveBeenLastCalledWith(
 			"bot",
@@ -215,7 +158,7 @@ describe("AgentChannelList", () => {
 	});
 
 	it("opens the channel's settings", async () => {
-		const w = await mountList();
+		const w = await mountChannels();
 		await pick(w, "gamma id", "settings");
 		expect(router.currentRoute.value.fullPath).toBe(
 			"/agents/bot/channels/gamma%20id/settings",
@@ -223,7 +166,7 @@ describe("AgentChannelList", () => {
 	});
 
 	it("opens the delete dialog", async () => {
-		const w = await mountList();
+		const w = await mountChannels();
 		await pick(w, "beta", "delete");
 		expect(fakes.open).toHaveBeenCalledWith({
 			mode: "remove",
@@ -240,7 +183,7 @@ describe("AgentChannelList", () => {
 
 		it("focuses and selects the name after the menu closes", async () => {
 			vi.useFakeTimers();
-			const w = await mountList();
+			const w = await mountChannels();
 			await pick(w, "beta", "rename");
 			const input = w.get<HTMLInputElement>(
 				'[data-testid="channel-rename-input"]',
@@ -256,7 +199,7 @@ describe("AgentChannelList", () => {
 		});
 
 		it("starts on double-click of the link", async () => {
-			const w = await mountList();
+			const w = await mountChannels();
 			await row(w, "beta").get("a").trigger("dblclick");
 			await nextTick();
 			expect(
@@ -266,7 +209,7 @@ describe("AgentChannelList", () => {
 		});
 
 		it("saves on Enter and refreshes the config", async () => {
-			const w = await mountList("/agents/bot/channels/alpha");
+			const w = await mountChannels("/agents/bot/channels/alpha");
 			const input = await startRename(w, "beta");
 			await input.setValue("  delta  ");
 			await input.trigger("keydown", { key: "Enter" });
@@ -287,7 +230,7 @@ describe("AgentChannelList", () => {
 		});
 
 		it("cancels on Escape without saving", async () => {
-			const w = await mountList();
+			const w = await mountChannels();
 			const input = await startRename(w, "beta");
 			await input.setValue("delta");
 			await input.trigger("keydown", { key: "Escape" });
@@ -302,7 +245,7 @@ describe("AgentChannelList", () => {
 			["blank", "   "],
 			["unchanged", " beta "],
 		])("does nothing for a %s name", async (_label, value) => {
-			const w = await mountList();
+			const w = await mountChannels();
 			const input = await startRename(w, "beta");
 			await input.setValue(value);
 			await input.trigger("blur");
@@ -315,7 +258,7 @@ describe("AgentChannelList", () => {
 		});
 
 		it("saves only once when Enter is followed by blur", async () => {
-			const w = await mountList();
+			const w = await mountChannels();
 			const input = await startRename(w, "beta");
 			await input.setValue("delta");
 			await input.trigger("keydown", { key: "Enter" });
@@ -336,7 +279,7 @@ describe("AgentChannelList", () => {
 				"/agents/bot/channels/new%20name/settings",
 			],
 		])("follows the renamed channel's %s", async (_label, from, to) => {
-			const w = await mountList(from);
+			const w = await mountChannels(from);
 			const input = await startRename(w, "gamma id");
 			await input.setValue("new name");
 			await input.trigger("keydown", { key: "Enter" });
@@ -349,7 +292,7 @@ describe("AgentChannelList", () => {
 			const error = vi.spyOn(console, "error").mockImplementation(() => {});
 			const failure = new Error("nope");
 			fakes.callTool.mockRejectedValue(failure);
-			const w = await mountList("/agents/bot/channels/beta");
+			const w = await mountChannels("/agents/bot/channels/beta");
 			const input = await startRename(w, "beta");
 			await input.setValue("delta");
 			await input.trigger("keydown", { key: "Enter" });

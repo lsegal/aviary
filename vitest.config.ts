@@ -18,6 +18,8 @@ export default defineConfig({
 			exclude: [
 				"web/src/**/*.test.ts",
 				"web/src/**/*.d.ts",
+				// Shared test harnesses that live next to the tests they serve.
+				"web/src/**/testSupport.ts",
 				// Component-test harness and scenario helpers, run in the browser
 				// by vitest.component.config.ts.
 				"web/src/component-test/**",
