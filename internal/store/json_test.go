@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -291,4 +292,99 @@ func TestWriteJSONReplacesAFileOpenForReading(t *testing.T) {
 	got, err := ReadJSON[testItem](path)
 	assert.NoError(t, err)
 	assert.Equal(t, testItem{Name: "new", Value: 2}, got)
+}
+
+// tempFiles lists WriteJSON's leftover temp files in dir.
+func tempFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, ".tmp-*"))
+	assert.NoError(t, err)
+	return matches
+}
+
+// stubCreateTemp swaps WriteJSON's temp-file factory for the test's duration.
+func stubCreateTemp(t *testing.T, fn func(dir, pattern string) (*os.File, error)) {
+	t.Helper()
+	orig := createTemp
+	createTemp = fn
+	t.Cleanup(func() { createTemp = orig })
+}
+
+// TestWriteJSONFailures covers each WriteJSON error path and checks that a
+// failed save leaves no temp file behind and the existing content untouched.
+func TestWriteJSONFailures(t *testing.T) {
+	t.Run("parent_is_a_file", func(t *testing.T) {
+		dir := t.TempDir()
+		parent := filepath.Join(dir, "blocker")
+		assert.NoError(t, os.WriteFile(parent, []byte("keep"), 0o600))
+
+		err := WriteJSON(filepath.Join(parent, "out.json"), testItem{Name: "x"})
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "creating dir for")
+		}
+		data, readErr := os.ReadFile(parent)
+		assert.NoError(t, readErr)
+		assert.Equal(t, "keep", string(data))
+		assert.Empty(t, tempFiles(t, dir))
+	})
+
+	t.Run("temp_file_create_fails", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "out.json")
+		assert.NoError(t, os.WriteFile(path, []byte("original"), 0o600))
+		boom := errors.New("no space left")
+		stubCreateTemp(t, func(string, string) (*os.File, error) { return nil, boom })
+
+		err := WriteJSON(path, testItem{Name: "x"})
+		assert.ErrorIs(t, err, boom)
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "creating temp file")
+		}
+		data, readErr := os.ReadFile(path)
+		assert.NoError(t, readErr)
+		assert.Equal(t, "original", string(data))
+	})
+
+	t.Run("temp_file_write_fails", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "out.json")
+		assert.NoError(t, os.WriteFile(path, []byte("original"), 0o600))
+		// Hand WriteJSON a real temp file that is already closed, so the
+		// write fails after the file exists on disk.
+		stubCreateTemp(t, func(dir, pattern string) (*os.File, error) {
+			f, err := os.CreateTemp(dir, pattern)
+			if err != nil {
+				return nil, err
+			}
+			assert.NoError(t, f.Close())
+			return f, nil
+		})
+
+		err := WriteJSON(path, testItem{Name: "x"})
+		assert.ErrorIs(t, err, os.ErrClosed)
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "writing temp file")
+		}
+		data, readErr := os.ReadFile(path)
+		assert.NoError(t, readErr)
+		assert.Equal(t, "original", string(data))
+		assert.Empty(t, tempFiles(t, dir))
+	})
+
+	t.Run("replace_target_is_a_directory", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "out.json")
+		child := filepath.Join(path, "child.txt")
+		assert.NoError(t, os.MkdirAll(path, 0o700))
+		assert.NoError(t, os.WriteFile(child, []byte("keep"), 0o600))
+
+		err := WriteJSON(path, testItem{Name: "x"})
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "renaming temp file")
+		}
+		data, readErr := os.ReadFile(child)
+		assert.NoError(t, readErr)
+		assert.Equal(t, "keep", string(data))
+		assert.Empty(t, tempFiles(t, dir))
+	})
 }
