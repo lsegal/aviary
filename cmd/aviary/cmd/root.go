@@ -127,6 +127,7 @@ func initFromFlags() {
 			fmt.Fprintf(os.Stderr, "warning: failed to initialize logging: %v\n", err)
 		}
 	}
+	loadCachedCatalog()
 	dispatcher = mcp.NewDispatcher(resolvedServerURL(), token)
 }
 

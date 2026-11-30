@@ -206,6 +206,13 @@ func runStart(_ *cobra.Command, _ []string) error {
 	}
 	cfgFile = resolvedCfgPath
 
+	// The config dir may differ from the one flags pointed at, so serve its
+	// cached catalog, then fetch the latest one without delaying startup.
+	loadCachedCatalog()
+	catalogCtx, cancelCatalog := context.WithCancel(context.Background())
+	defer cancelCatalog()
+	refreshCatalogInBackground(catalogCtx)
+
 	cfg, err := loadStartConfig(trace, resolvedCfgPath)
 	if err != nil {
 		return err
