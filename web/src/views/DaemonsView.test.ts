@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h } from "vue";
 import DaemonsView from "./DaemonsView.vue";
+import { AppLayoutStub } from "./viewTestStubs";
 
 // #1793: System > Daemons lists running processes, restarts managed ones,
 // tails their logs over SSE, and refreshes every five seconds.
@@ -10,17 +10,6 @@ import DaemonsView from "./DaemonsView.vue";
 vi.mock("../stores/auth", () => ({
 	useAuthStore: () => ({ getToken: () => "tok" }),
 }));
-
-const AppLayoutStub = defineComponent({
-	setup(_, { slots }) {
-		return () =>
-			h("div", [
-				h("header", slots.header?.()),
-				h("nav", slots["header-actions"]?.()),
-				h("main", slots.default?.()),
-			]);
-	},
-});
 
 class FakeEventSource {
 	static instances: FakeEventSource[] = [];

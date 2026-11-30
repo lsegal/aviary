@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computed, defineComponent, h, ref } from "vue";
+import { computed, ref } from "vue";
 import type { LogEntry, LogLevel } from "../composables/useLogs";
 import LogsView from "./LogsView.vue";
+import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";
 
 // #1837: System > Logs renders the live log stream with level and component
 // filters, collapses very long lines, and shows the "More below" pill.
@@ -60,37 +61,6 @@ vi.mock("../composables/useLogs", () => ({ useLogs: () => logs }));
 vi.mock("../composables/useAutoFollow", () => ({
 	useAutoFollow: () => follow,
 }));
-
-const AppLayoutStub = defineComponent({
-	setup(_, { slots }) {
-		return () => h("main", slots.default?.());
-	},
-});
-
-// A native select element standing in for the radix AppSelect.
-const AppSelectStub = defineComponent({
-	props: {
-		modelValue: { type: String, default: "" },
-		options: { type: Array as () => { value: string; label: string }[] },
-		ariaLabel: String,
-	},
-	emits: ["update:modelValue"],
-	setup(props, { emit }) {
-		return () =>
-			h(
-				"select",
-				{
-					"aria-label": props.ariaLabel,
-					value: props.modelValue,
-					onChange: (e: Event) =>
-						emit("update:modelValue", (e.target as HTMLSelectElement).value),
-				},
-				(props.options ?? []).map((o) =>
-					h("option", { value: o.value }, o.label),
-				),
-			);
-	},
-});
 
 const ACTIVE_PALETTE = [
 	"border-blue-500 bg-blue-900/40 text-blue-300",
