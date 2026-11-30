@@ -110,6 +110,12 @@ type ProjectConfig struct {
 	// FinishedTTL overrides the shared finished_ttl for this project only.
 	// Empty uses the shared value.
 	FinishedTTL string `yaml:"finished_ttl,omitempty" json:"finished_ttl,omitempty"`
+	// Model and Fallbacks override the job models for this project only:
+	// CLI provider models such as claude/opus, tried in order. They take
+	// precedence over the shared projects.model and the owning agent's
+	// model. Empty Model inherits them.
+	Model     string   `yaml:"model,omitempty" json:"model,omitempty"`
+	Fallbacks []string `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
 	// Reports sends this project's job lifecycle events through an Aviary
 	// agent's channels. Unset means no reports.
 	Reports *ProjectReportsConfig `yaml:"reports,omitempty" json:"reports,omitempty"`
@@ -447,6 +453,22 @@ func (p AgentProjectsConfig) Filters() map[string]string {
 		}
 	}
 	return filters
+}
+
+// Models maps every project with its own model override to that model
+// followed by its fallbacks, as written.
+func (p AgentProjectsConfig) Models() map[string][]string {
+	models := map[string][]string{}
+	for _, project := range p {
+		target := strings.TrimSpace(project.Target)
+		if target == "" || strings.TrimSpace(project.Model) == "" {
+			continue
+		}
+		if _, ok := models[target]; !ok {
+			models[target] = append([]string{project.Model}, project.Fallbacks...)
+		}
+	}
+	return models
 }
 
 // Targets returns every watched target, in order, without duplicates.
