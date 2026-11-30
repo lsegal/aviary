@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -136,6 +137,7 @@ func (e *cliEnv) startServer(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		<-exited
+		releaseDataDir(t, e.dataDir())
 		if t.Failed() {
 			t.Logf("aviary serve output:\n%s", out.String())
 		}
@@ -157,6 +159,29 @@ func (e *cliEnv) startServer(t *testing.T) {
 			t.Fatalf("aviary serve did not start:\n%s", out.String())
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// releaseDataDir removes a stopped server's data dir on Windows, retrying
+// while it is still in use. Killing the server there does not kill the
+// processes it started, and one still running in the data dir, its working
+// directory, keeps TempDir from removing it until that process exits.
+func releaseDataDir(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		err := os.RemoveAll(dir)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Logf("data dir still in use after aviary serve exited: %v", err)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 
