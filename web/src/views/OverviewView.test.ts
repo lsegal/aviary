@@ -7,6 +7,7 @@ import type { Agent } from "../stores/agents";
 import type { DoctorIssue, Job } from "../stores/overview";
 import type { AppConfig } from "../stores/settings";
 import OverviewView from "./OverviewView.vue";
+import { AppLayoutStub } from "./viewTestStubs";
 
 // #1800: the Overview page summarizes agents, jobs and config health, runs
 // the doctor checks, and links to every System page.
@@ -33,16 +34,6 @@ vi.mock("../stores/settings", async (importOriginal) => ({
 vi.mock("../composables/useProjects", () => ({
 	useProjectList: () => ({ projects }),
 }));
-
-const AppLayoutStub = defineComponent({
-	setup(_, { slots }) {
-		return () =>
-			h("div", [
-				h("nav", slots["header-actions"]?.()),
-				h("main", slots.default?.()),
-			]);
-	},
-});
 
 const agent = (name: string, state: string): Agent => ({
 	id: name,

@@ -14,6 +14,7 @@ import { useCompiledPanelOpen } from "../composables/useTaskCompiles";
 import type { TaskRunEntry, TaskRunStats } from "../lib/taskRuns";
 import type { AgentTask, AppConfig } from "../stores/settings";
 import TaskView from "./TaskView.vue";
+import { AppLayoutStub } from "./viewTestStubs";
 
 // #1794: TaskView is one task's dashboard. Its composables are replaced by
 // fakes and its heavy children by stubs, so the tests drive the header
@@ -177,24 +178,6 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-const AppLayoutStub = defineComponent({
-	setup:
-		(_, { slots }) =>
-		() =>
-			h("div", [
-				h("span", { "data-testid": "icon-slot" }, slots["header-icon"]?.()),
-				h("header", { "data-testid": "status-slot" }, [
-					slots["header-status"]?.(),
-					slots.header?.(),
-				]),
-				h(
-					"nav",
-					{ "data-testid": "actions-slot" },
-					slots["header-actions"]?.(),
-				),
-				h("main", slots.default?.()),
-			]),
-});
 const CompiledStatusChipStub = defineComponent({
 	name: "CompiledStatusChip",
 	props: { task: Object, attempts: Array, detail: Boolean, to: Object },

@@ -30,6 +30,7 @@ import type {
 	UpcomingRun,
 } from "../lib/projects";
 import ProjectsView from "./ProjectsView.vue";
+import { AppLayoutStub } from "./viewTestStubs";
 
 // #1610: ProjectsView is the Code Loop board. Its data comes from the
 // projects composables, stubbed here with fixed jobs and schedules, and its
@@ -275,25 +276,6 @@ const Slot = defineComponent({
 		(_, { slots }) =>
 		() =>
 			h("div", slots.default?.()),
-});
-const AppLayoutStub = defineComponent({
-	props: { compactHeader: Boolean, titleLink: Object },
-	setup:
-		(_, { slots }) =>
-		() =>
-			h("div", [
-				h(
-					"header",
-					{ "data-testid": "status-slot" },
-					slots["header-status"]?.(),
-				),
-				h(
-					"nav",
-					{ "data-testid": "actions-slot" },
-					slots["header-actions"]?.(),
-				),
-				h("main", slots.default?.()),
-			]),
 });
 const chatSend = vi.fn(async (_: string) => {});
 const ProjectChatPanelStub = defineComponent({

@@ -5,6 +5,7 @@ import { defineComponent, h, reactive } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { AgentChannel, AgentTask, AppConfig } from "../stores/settings";
 import ChannelView from "./ChannelView.vue";
+import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";
 
 // #1831: ChannelView shows an agent's channels overview, or one channel's
 // conversation. Its composables and store are replaced by fakes and its
@@ -39,24 +40,6 @@ vi.mock("../stores/settings", async (orig) => ({
 	useSettingsStore: () => m.settings,
 }));
 
-const AppLayoutStub = defineComponent({
-	setup:
-		(_, { slots }) =>
-		() =>
-			h("div", [
-				h("span", { "data-testid": "icon-slot" }, slots["header-icon"]?.()),
-				h("header", { "data-testid": "status-slot" }, [
-					slots["header-status"]?.(),
-					slots.header?.(),
-				]),
-				h(
-					"nav",
-					{ "data-testid": "actions-slot" },
-					slots["header-actions"]?.(),
-				),
-				h("main", slots.default?.()),
-			]),
-});
 const ChatViewStub = defineComponent({
 	name: "ChatView",
 	props: { agent: String, session: String },
@@ -87,20 +70,6 @@ const AddWorkflowMenuStub = defineComponent({
 	props: { agent: String, channels: Array },
 	setup: () => () => h("div", { "data-testid": "add-workflow-stub" }),
 });
-const AppSelectStub = defineComponent({
-	name: "AppSelect",
-	props: { modelValue: String, options: Array },
-	emits: ["update:modelValue"],
-	setup: (props) => () =>
-		h(
-			"div",
-			{ "data-testid": "select-stub", "data-value": props.modelValue },
-			(props.options as { value: string; label: string }[]).map((o) =>
-				h("span", { "data-option": o.value }, o.label),
-			),
-		),
-});
-
 function setConfig(channels: AgentChannel[], tasks: AgentTask[] = []) {
 	m.settings.config = {
 		agents: [{ name: "bot", channels, tasks }],

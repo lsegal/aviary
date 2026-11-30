@@ -5,6 +5,7 @@ import { defineComponent, h } from "vue";
 import type { MCPToolInfo } from "../composables/useMCP";
 import { toolRunStorageKey } from "../lib/systemToolFields";
 import SystemToolsView from "./SystemToolsView.vue";
+import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";
 
 // #1615: System > Tools lists MCP tools and activated skills, and runs a
 // tool from a form built from its input schema.
@@ -16,42 +17,6 @@ const callTool =
 vi.mock("../composables/useMCP", () => ({
 	useMCP: () => ({ listTools, callTool }),
 }));
-
-const AppLayoutStub = defineComponent({
-	setup(_, { slots }) {
-		return () =>
-			h("div", [
-				h("header", slots.header?.()),
-				h("nav", slots["header-actions"]?.()),
-				h("main", slots.default?.()),
-			]);
-	},
-});
-
-// A native select element standing in for the radix AppSelect.
-const AppSelectStub = defineComponent({
-	props: {
-		modelValue: { type: String, default: "" },
-		options: { type: Array as () => { value: string; label: string }[] },
-		ariaLabel: String,
-	},
-	emits: ["update:modelValue"],
-	setup(props, { emit }) {
-		return () =>
-			h(
-				"select",
-				{
-					"aria-label": props.ariaLabel,
-					value: props.modelValue,
-					onChange: (e: Event) =>
-						emit("update:modelValue", (e.target as HTMLSelectElement).value),
-				},
-				(props.options ?? []).map((o) =>
-					h("option", { value: o.value }, o.label),
-				),
-			);
-	},
-});
 
 const TOOLS: MCPToolInfo[] = [
 	{ name: "task_list", description: "List tasks" },

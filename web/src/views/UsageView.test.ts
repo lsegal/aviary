@@ -5,6 +5,7 @@ import { defineComponent, h, reactive } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { UsageSession } from "../stores/usage";
 import UsageView from "./UsageView.vue";
+import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";
 
 // #1796: the Usage page renders the usage store's totals, breakdowns, charts,
 // and paged sessions, and drives its filters, presets, sorting, and paging.
@@ -83,35 +84,6 @@ vi.mock("../stores/usage", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../stores/usage")>()),
 	useUsageStore: () => store,
 }));
-
-const AppLayoutStub = defineComponent({
-	setup(_, { slots }) {
-		return () => h("main", slots.default?.());
-	},
-});
-
-// A native select element standing in for the radix AppSelect.
-const AppSelectStub = defineComponent({
-	props: {
-		modelValue: { type: String, default: "" },
-		options: { type: Array as () => { value: string; label: string }[] },
-	},
-	emits: ["update:modelValue"],
-	setup(props, { emit }) {
-		return () =>
-			h(
-				"select",
-				{
-					value: props.modelValue,
-					onChange: (e: Event) =>
-						emit("update:modelValue", (e.target as HTMLSelectElement).value),
-				},
-				(props.options ?? []).map((o) =>
-					h("option", { value: o.value }, o.label),
-				),
-			);
-	},
-});
 
 function session(over: Partial<UsageSession> = {}): UsageSession {
 	return {
