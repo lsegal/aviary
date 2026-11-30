@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -191,5 +192,109 @@ func TestCheckpointHoldsInProcessTurns(t *testing.T) {
 		if err := <-errs; err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// #1873: an aviary spec without an agent name is rejected before the core
+// runner is called, naming the <name>/<agent> form it needs.
+func TestRunInProcessRejectsABlankModel(t *testing.T) {
+	called := false
+	runner := CommandRunner{Aviary: func(context.Context, AviaryAgentRun) error {
+		called = true
+		return nil
+	}}
+	err := runner.runInProcess(context.Background(), agentSpec{Name: "aviary", Model: "  "}, inProcessTurn{})
+	if err == nil || !strings.Contains(err.Error(), "aviary/<agent>") || !strings.Contains(err.Error(), `"aviary"`) {
+		t.Fatalf("error = %v, want one naming aviary/<agent>", err)
+	}
+	if called {
+		t.Fatal("core runner called for a spec without an agent")
+	}
+}
+
+// #1873: the stream recorder skips tool, file and media events that carry
+// nothing, records tool errors as error results and media as image results,
+// and records stream errors other than a cancel as system errors.
+func TestInProcessEventsRecordsEachStreamEvent(t *testing.T) {
+	log := newTranscriptStore("").For("o/r#1")
+	var out strings.Builder
+	events := &inProcessEvents{output: &out, log: log}
+	events.add(agent.StreamEvent{Type: agent.StreamEventText, Text: "thinking "})
+	events.add(agent.StreamEvent{Type: agent.StreamEventTool})
+	events.add(agent.StreamEvent{Type: agent.StreamEventFile})
+	events.add(agent.StreamEvent{Type: agent.StreamEventMedia})
+	events.add(agent.StreamEvent{Type: agent.StreamEventText, Text: "aloud"})
+	events.add(agent.StreamEvent{Type: agent.StreamEventTool, Tool: &agent.ToolEvent{Name: "exec", Done: true, Result: "partial", Error: "exit 1"}})
+	events.add(agent.StreamEvent{Type: agent.StreamEventMedia, MediaURL: "data:image/png;base64,AA=="})
+	events.add(agent.StreamEvent{Type: agent.StreamEventError, Err: context.Canceled})
+	events.add(agent.StreamEvent{Type: agent.StreamEventError, Err: fmt.Errorf("wrapped: %w", context.Canceled)})
+	events.add(agent.StreamEvent{Type: agent.StreamEventError})
+	events.add(agent.StreamEvent{Type: agent.StreamEventError, Err: errors.New("model overloaded")})
+	events.add(agent.StreamEvent{Type: agent.StreamEventText, Text: "  "})
+	events.flush()
+
+	got := log.Events(0)
+	if len(got) != 4 {
+		t.Fatalf("events = %+v, want message, tool error, media and system error", got)
+	}
+	if msg := got[0]; msg.Kind != transcript.KindMessage || msg.Text != "thinking aloud" {
+		t.Fatalf("message = %+v, want the text joined across skipped events", msg)
+	}
+	if result := got[1]; result.Kind != transcript.KindToolResult || !result.IsError || result.Output != "exit 1" || result.Name != "exec" {
+		t.Fatalf("tool result = %+v, want an error result carrying the tool error", result)
+	}
+	if media := got[2]; media.Kind != transcript.KindToolResult || media.Name != "media" || !slices.Equal(media.Images, []string{"data:image/png;base64,AA=="}) {
+		t.Fatalf("media = %+v", media)
+	}
+	if sys := got[3]; sys.Kind != transcript.KindSystem || !sys.IsError || sys.Text != "model overloaded" {
+		t.Fatalf("system event = %+v", sys)
+	}
+	if want := "thinking aloud\nAgent error: model overloaded\n"; out.String() != want {
+		t.Fatalf("output = %q, want %q", out.String(), want)
+	}
+}
+
+// #1873: a job whose run directory cannot be resolved fails with that error
+// without starting a turn.
+func TestInProcessJobPropagatesSetupErrors(t *testing.T) {
+	setupErr := errors.New("no clone root")
+	called := false
+	runner := CommandRunner{
+		Agent: "aviary/reviewer", Repo: "o/r",
+		CloneRoot: func() (string, error) { return "", setupErr },
+		Aviary: func(context.Context, AviaryAgentRun) error {
+			called = true
+			return nil
+		},
+	}
+	err := runner.runInProcessJob(context.Background(), Issue{Number: 7}, AgentSession{}, nil, nil)
+	if !errors.Is(err, setupErr) {
+		t.Fatalf("error = %v, want %v", err, setupErr)
+	}
+	if called {
+		t.Fatal("turn started without a run directory")
+	}
+}
+
+// #1873: a job's readable output goes to both the job's output and the
+// runner's Output, and a failed turn reports the agent failure.
+func TestInProcessJobTeesOutput(t *testing.T) {
+	var jobOut, runnerOut strings.Builder
+	turnErr := errors.New("turn failed")
+	runner := CommandRunner{
+		Agent: "aviary/reviewer", Repo: "o/r", Output: &runnerOut,
+		Aviary: func(_ context.Context, run AviaryAgentRun) error {
+			run.Event(agent.StreamEvent{Type: agent.StreamEventText, Text: "hello"})
+			run.Event(agent.StreamEvent{Type: agent.StreamEventTool, Tool: &agent.ToolEvent{Name: "exec"}})
+			return turnErr
+		},
+	}
+	err := runner.runInProcessJob(context.Background(), Issue{Number: 7}, AgentSession{RunDir: t.TempDir()}, nil, &jobOut)
+	if !errors.Is(err, turnErr) {
+		t.Fatalf("error = %v, want %v", err, turnErr)
+	}
+	want := "hello\nRunning: exec\n"
+	if jobOut.String() != want || runnerOut.String() != want {
+		t.Fatalf("job output = %q, runner output = %q, want %q in both", jobOut.String(), runnerOut.String(), want)
 	}
 }
