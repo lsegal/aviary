@@ -736,6 +736,18 @@ func (v *validator) checkProjects(agents []AgentConfig) {
 			if _, err := NormalizeFinishedTTLOverride(project.FinishedTTL); err != nil {
 				v.errorf(fmt.Sprintf("agents[%d].projects[%d].finished_ttl", i, j), "%v", err)
 			}
+			path := fmt.Sprintf("agents[%d].projects[%d]", i, j)
+			if strings.TrimSpace(project.Model) == "" && len(project.Fallbacks) > 0 {
+				v.errorf(path+".fallbacks", "fallbacks apply only with model set")
+			}
+			if err := ValidateProjectModel(v.models, project.Model); err != nil {
+				v.errorf(path+".model", "%v", err)
+			}
+			for k, fallback := range project.Fallbacks {
+				if err := ValidateProjectModel(v.models, fallback); err != nil {
+					v.errorf(fmt.Sprintf("%s.fallbacks[%d]", path, k), "%v", err)
+				}
+			}
 			if owner, ok := owners[target]; ok && owner != agent.Name {
 				v.errorf(fmt.Sprintf("agents[%d].projects[%d]", i, j), "%s is already owned by agent %q; a project belongs to exactly one agent", target, owner)
 				continue

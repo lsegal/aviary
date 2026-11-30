@@ -187,10 +187,10 @@ func checkModelFlagsOverrideJobs(t *testing.T, sessionOf func(watchAgentChoice) 
 	if agent.Name != "coder" || agent.Model != "claude/opus" || !slices.Equal(agent.Fallbacks, []string{"gemini/flash"}) {
 		t.Errorf("--model and --fallback changed the agent: %+v", agent)
 	}
-	if got := config.ProjectJobSpecs(cfg, "coder"); !slices.Equal(got, []string{"codex/gpt-6", "claude/sonnet", "claude/haiku"}) {
+	if got := config.ProjectJobSpecs(cfg, "coder", nil); !slices.Equal(got, []string{"codex/gpt-6", "claude/sonnet", "claude/haiku"}) {
 		t.Errorf("--model and --fallback ran jobs on %v", got)
 	}
-	if got := config.ProjectModelSource(cfg, "coder"); got != config.ProjectModelSourceOverride {
+	if got := config.ProjectModelSource(cfg, "coder", nil); got != config.ProjectModelSourceOverride {
 		t.Errorf("model source = %q", got)
 	}
 }
@@ -203,7 +203,7 @@ func checkNoModelFlagsKeepAgent(t *testing.T, sessionOf func(watchAgentChoice) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := config.ProjectJobSpecs(cfg, "coder"); !slices.Equal(got, []string{"claude/opus", "gemini/flash"}) {
+	if got := config.ProjectJobSpecs(cfg, "coder", nil); !slices.Equal(got, []string{"claude/opus", "gemini/flash"}) {
 		t.Errorf("no model flags ran jobs on %v, want the agent's own", got)
 	}
 	if got := cfg.Agents[0].Projects[0].Mode; got != "" {

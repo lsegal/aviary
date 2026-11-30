@@ -657,10 +657,12 @@ func setWatchOverrideLocked[V any](watches []Watch, target string, field func(*W
 }
 
 // jobSpecsLocked resolves each target's job specs, in fallback order, from
-// the settings' model override or else the Aviary agent that owns it, and
+// the saved project's own model override, else the settings' model
+// override, else the Aviary agent that owns it, and
 // the spec of jobs no target owns: the first target's first.
 func (m *Manager) jobSpecsLocked(settings config.ProjectsConfig, targets []string, watchAgents map[string]string) (map[string][]string, []string, error) {
 	agents := m.modelConfigLocked(settings)
+	saved := config.AgentProjectsConfig(m.list).Models()
 	targetAgents := map[string][]string{}
 	for _, target := range targets {
 		name := watchAgents[target]
@@ -670,14 +672,14 @@ func (m *Manager) jobSpecsLocked(settings config.ProjectsConfig, targets []strin
 		if name == "" {
 			// Like any Aviary agent without a model, a runtime watch no agent
 			// owns takes models.defaults; only its CLI models can run a job.
-			specs := config.ProjectJobSpecs(agents, "")
+			specs := config.ProjectJobSpecs(agents, "", saved[target])
 			if len(specs) == 0 {
 				return nil, nil, fmt.Errorf("projects: %s is owned by no agent and models.defaults names no cli/ model; watch it with an agent", target)
 			}
 			targetAgents[target] = specs
 			continue
 		}
-		specs := config.ProjectJobSpecs(agents, name)
+		specs := config.ProjectJobSpecs(agents, name, saved[target])
 		if len(specs) == 0 {
 			return nil, nil, fmt.Errorf("projects: %s belongs to agent %q, which is not configured or has no model", target, name)
 		}
@@ -713,8 +715,8 @@ func (m *Manager) effectiveSettingsLocked() config.ProjectsConfig {
 }
 
 // ProjectModel is the model a project's jobs run on: the specs in fallback
-// order and where they come from, "project override", "from agent <name>",
-// or "from models.defaults".
+// order and where they come from, "from project", "project override",
+// "from agent <name>", or "from models.defaults".
 type ProjectModel struct {
 	Model     string   `json:"model"`
 	Fallbacks []string `json:"fallbacks"`
@@ -745,10 +747,11 @@ func (m *Manager) ProjectModels() map[string]ProjectModel {
 // settings.
 func (m *Manager) projectModelsLocked(settings engineSettings) map[string]ProjectModel {
 	cfg := m.modelConfigLocked(m.effectiveSettingsLocked())
+	saved := config.AgentProjectsConfig(m.list).Models()
 	models := make(map[string]ProjectModel, len(settings.Targets))
 	for _, target := range settings.Targets {
 		specs := settings.TargetAgents[target]
-		model := ProjectModel{Fallbacks: []string{}, Source: config.ProjectModelSource(cfg, m.projectAgentLocked(target))}
+		model := ProjectModel{Fallbacks: []string{}, Source: config.ProjectModelSource(cfg, m.projectAgentLocked(target), saved[target])}
 		if len(specs) > 0 {
 			model.Model, model.Fallbacks = specs[0], append(model.Fallbacks, specs[1:]...)
 		}

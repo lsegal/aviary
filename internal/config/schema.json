@@ -87,7 +87,7 @@
         "properties": {
           "name": { "type": "string" },
           "projects": {
-            "description": "The GitHub projects this agent owns. A project belongs to exactly one agent, whose model and fallbacks run its jobs; their settings are the shared top-level projects section.",
+            "description": "The GitHub projects this agent owns. A project belongs to exactly one agent, whose model and fallbacks run its jobs unless the project sets its own; their settings are the shared top-level projects section.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
@@ -103,6 +103,15 @@
                     "target": {
                       "type": "string",
                       "description": "owner/repo, a repository URL, a GitHub Project board, or a Discussions board."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "This project's job model, a CLI provider model such as claude/opus. Overrides the shared projects.model and the owning agent's model. Empty inherits them."
+                    },
+                    "fallbacks": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "description": "This project's fallback models, tried in order when model's quota runs out. Apply only with model set."
                     },
                     "reports": {
                       "type": "object",

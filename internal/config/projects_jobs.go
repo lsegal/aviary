@@ -15,15 +15,17 @@ import (
 const aviarySpecPrefix = "aviary/"
 
 // ProjectJobSpecs returns the model specs, in fallback order, that jobs
-// of a project owned by the named agent run on: projects.model and
-// projects.fallbacks when model is set, else the agent's model and
-// fallbacks, after models.defaults, each CLI provider model as its spec:
-// cli/claude/opus and claude/opus are both the spec claude/opus. A model
-// that is not a CLI runs the job on the agent itself, as aviary/<agent>. An
-// empty name, a runtime watch no agent owns, takes the CLI models of
-// models.defaults, as an agent without a model would. It returns nil when
-// the named agent is not configured.
-func ProjectJobSpecs(cfg *Config, agentName string) []string {
+// of a project owned by the named agent run on: the project's own model
+// override when project names a model (its model followed by its
+// fallbacks, as AgentProjectsConfig.Models returns them), else
+// projects.model and projects.fallbacks when model is set, else the agent's
+// model and fallbacks, after models.defaults, each CLI provider model as its
+// spec: cli/claude/opus and claude/opus are both the spec claude/opus. A
+// model that is not a CLI runs the job on the agent itself, as
+// aviary/<agent>. An empty name, a runtime watch no agent owns, takes the
+// CLI models of models.defaults, as an agent without a model would. It
+// returns nil when the named agent is not configured.
+func ProjectJobSpecs(cfg *Config, agentName string, project []string) []string {
 	agentName = strings.TrimSpace(agentName)
 	var agent AgentConfig
 	if agentName != "" {
@@ -40,7 +42,7 @@ func ProjectJobSpecs(cfg *Config, agentName string) []string {
 			specs = append(specs, spec)
 		}
 	}
-	if models, ok := projectModelOverride(cfg); ok {
+	if models, _, ok := projectModelOverride(cfg, project); ok {
 		// The override holds only CLI provider models; see
 		// ValidateProjectModel.
 		for _, model := range models {
@@ -60,35 +62,57 @@ func ProjectJobSpecs(cfg *Config, agentName string) []string {
 	return specs
 }
 
-// projectModelOverride returns projects.model and projects.fallbacks, in
-// order and normalized, and reports whether they override the owning
-// agent's: they do whenever model is set.
-func projectModelOverride(cfg *Config) ([]string, bool) {
-	model := NormalizeProjectModel(cfg.Models, cfg.Projects.Model)
-	if model == "" {
-		return nil, false
+// projectModelOverride returns the models, in order and normalized, that
+// override the owning agent's, and their source: the project's own model
+// and fallbacks when project names a model, else projects.model and
+// projects.fallbacks when model is set. It reports false when neither is
+// set, so the agent's models apply.
+func projectModelOverride(cfg *Config, project []string) ([]string, string, bool) {
+	if models := normalizeProjectModels(cfg.Models, project); len(models) > 0 {
+		return models, ProjectModelSourceProject, true
 	}
-	models := []string{model}
-	for _, fallback := range cfg.Projects.Fallbacks {
-		if fallback = NormalizeProjectModel(cfg.Models, fallback); fallback != "" {
-			models = append(models, fallback)
+	if models := normalizeProjectModels(cfg.Models, append([]string{cfg.Projects.Model}, cfg.Projects.Fallbacks...)); len(models) > 0 {
+		return models, ProjectModelSourceOverride, true
+	}
+	return nil, "", false
+}
+
+// normalizeProjectModels normalizes a model followed by its fallbacks,
+// dropping empty fallbacks. It returns nil when the model is empty.
+func normalizeProjectModels(models ModelsConfig, list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	model := NormalizeProjectModel(models, list[0])
+	if model == "" {
+		return nil
+	}
+	out := []string{model}
+	for _, fallback := range list[1:] {
+		if fallback = NormalizeProjectModel(models, fallback); fallback != "" {
+			out = append(out, fallback)
 		}
 	}
-	return models, true
+	return out
 }
 
 // Sources of a project's job model, as ProjectModelSource reports them.
 const (
+	// ProjectModelSourceProject is the saved project entry's own model.
+	ProjectModelSourceProject = "from project"
+	// ProjectModelSourceOverride is the shared projects.model setting, or a
+	// runtime watch's settings.model.
 	ProjectModelSourceOverride = "project override"
 	ProjectModelSourceDefaults = "from models.defaults"
 )
 
 // ProjectModelSource says where the models of ProjectJobSpecs come from:
-// "project override", "from agent <name>", or "from models.defaults" for a
-// runtime watch no agent owns.
-func ProjectModelSource(cfg *Config, agentName string) string {
-	if _, ok := projectModelOverride(cfg); ok {
-		return ProjectModelSourceOverride
+// "from project" for the project's own override, "project override" for the
+// shared projects.model, "from agent <name>", or "from models.defaults" for
+// a runtime watch no agent owns.
+func ProjectModelSource(cfg *Config, agentName string, project []string) string {
+	if _, source, ok := projectModelOverride(cfg, project); ok {
+		return source
 	}
 	if agentName = strings.TrimSpace(agentName); agentName != "" {
 		return "from agent " + agentName
@@ -152,15 +176,22 @@ func ValidateProjectModel(models ModelsConfig, model string) error {
 // ValidateProjectModels checks projects.model and projects.fallbacks as
 // ValidateProjectModel does, and that fallbacks come with a model.
 func ValidateProjectModels(models ModelsConfig, p ProjectsConfig) error {
-	if strings.TrimSpace(p.Model) == "" && slices.ContainsFunc(p.Fallbacks, func(f string) bool { return strings.TrimSpace(f) != "" }) {
-		return fmt.Errorf("projects.fallbacks apply only with projects.model set")
+	return ValidateModelOverride(models, "projects.", p.Model, p.Fallbacks)
+}
+
+// ValidateModelOverride checks a model override and its fallbacks as
+// ValidateProjectModel does, and that fallbacks come with a model. prefix
+// names the fields in errors, such as "projects.".
+func ValidateModelOverride(models ModelsConfig, prefix, model string, fallbacks []string) error {
+	if strings.TrimSpace(model) == "" && slices.ContainsFunc(fallbacks, func(f string) bool { return strings.TrimSpace(f) != "" }) {
+		return fmt.Errorf("%sfallbacks apply only with %smodel set", prefix, prefix)
 	}
-	if err := ValidateProjectModel(models, p.Model); err != nil {
-		return fmt.Errorf("projects.model: %w", err)
+	if err := ValidateProjectModel(models, model); err != nil {
+		return fmt.Errorf("%smodel: %w", prefix, err)
 	}
-	for i, fallback := range p.Fallbacks {
+	for i, fallback := range fallbacks {
 		if err := ValidateProjectModel(models, fallback); err != nil {
-			return fmt.Errorf("projects.fallbacks[%d]: %w", i, err)
+			return fmt.Errorf("%sfallbacks[%d]: %w", prefix, i, err)
 		}
 	}
 	return nil
@@ -201,8 +232,9 @@ func ProjectModelSpec(cfg *Config, agentName, model string) (spec, override stri
 
 // ProjectCLIProviders returns the CLI providers, sorted, that a project
 // owned by the named agent uses, so its skills only need installing for
-// those: the CLIs of the jobs' models (projects.model and projects.fallbacks
-// when model is set, else models, when non-nil, in place of the agent's
+// those: the CLIs of the jobs' models (the project's own model and
+// fallbacks when its entry sets a model, else projects.model and
+// projects.fallbacks when model is set, else models, when non-nil, in place of the agent's
 // saved model and fallbacks, as ProjectJobSpecs maps them), the Code
 // Loop chat agent's model and fallbacks, the unblock agent, and the model of
 // every scheduled task targeting the project.
@@ -224,12 +256,14 @@ func ProjectCLIProviders(cfg *Config, agentName, target string, models []string)
 			}
 		}
 	}
-	if override, ok := projectModelOverride(cfg); ok {
+	target = strings.TrimSpace(target)
+	project := AgentProjectsConfig(cfg.ProjectList()).Models()[target]
+	if override, _, ok := projectModelOverride(cfg, project); ok {
 		addModels(override)
 	} else if models != nil {
 		addModels(models)
 	} else {
-		for _, spec := range ProjectJobSpecs(cfg, agentName) {
+		for _, spec := range ProjectJobSpecs(cfg, agentName, project) {
 			if !strings.HasPrefix(spec, aviarySpecPrefix) {
 				addSpec(spec)
 			}
@@ -243,7 +277,6 @@ func ProjectCLIProviders(cfg *Config, agentName, target string, models []string)
 	if agent := strings.TrimSpace(cfg.Projects.UnblockAgent); agent != "" {
 		addSpec(strings.TrimPrefix(agent, cliagent.ModelPrefix))
 	}
-	target = strings.TrimSpace(target)
 	for _, agent := range cfg.Agents {
 		for _, task := range agent.Tasks {
 			if target == "" || !strings.EqualFold(strings.TrimSpace(task.Project), target) || strings.TrimSpace(task.Model) == "" {

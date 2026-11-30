@@ -25,11 +25,11 @@ func TestProjectJobSpecsComeFromTheOwningAgent(t *testing.T) {
 	assert.Equal(t, "api", cfg.ProjectOwner(" o/own "))
 	assert.Equal(t, "", cfg.ProjectOwner("o/unlisted"), "no agent owns an unlisted project")
 
-	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6-terra:high"}, ProjectJobSpecs(cfg, "coder"), "duplicates drop out")
-	assert.Equal(t, []string{"aviary/api", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "api"), "an API model runs the job on the agent")
-	assert.Equal(t, []string{"aviary/plain", "codex/gpt-5.6-terra"}, ProjectJobSpecs(cfg, "plain"), "no model takes models.defaults")
-	assert.Equal(t, []string{"codex/gpt-5.6-terra"}, ProjectJobSpecs(cfg, ""), "no agent takes the CLI models of models.defaults")
-	assert.Nil(t, ProjectJobSpecs(cfg, "nobody"))
+	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6-terra:high"}, ProjectJobSpecs(cfg, "coder", nil), "duplicates drop out")
+	assert.Equal(t, []string{"aviary/api", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "api", nil), "an API model runs the job on the agent")
+	assert.Equal(t, []string{"aviary/plain", "codex/gpt-5.6-terra"}, ProjectJobSpecs(cfg, "plain", nil), "no model takes models.defaults")
+	assert.Equal(t, []string{"codex/gpt-5.6-terra"}, ProjectJobSpecs(cfg, "", nil), "no agent takes the CLI models of models.defaults")
+	assert.Nil(t, ProjectJobSpecs(cfg, "nobody", nil))
 }
 
 // A CLI provider model is a job spec whether or not it carries the cli/
@@ -40,7 +40,7 @@ func TestProjectJobSpecsTakeCLIProviderModelsInBothForms(t *testing.T) {
 			{Name: "coder", Model: "claude/opus", Fallbacks: []string{"cli/claude/opus", "gemini/gemini-3.5-flash", "anthropic/claude-sonnet-5-5"}},
 		},
 	}
-	assert.Equal(t, []string{"claude/opus", "gemini/gemini-3.5-flash", "aviary/coder"}, ProjectJobSpecs(cfg, "coder"))
+	assert.Equal(t, []string{"claude/opus", "gemini/gemini-3.5-flash", "aviary/coder"}, ProjectJobSpecs(cfg, "coder", nil))
 }
 
 func TestCLIModelsWithoutSessionsOnlyWarn(t *testing.T) {
@@ -117,17 +117,17 @@ func TestProjectModelOverrideWinsOverTheAgent(t *testing.T) {
 		Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/sonnet", Fallbacks: []string{"gemini/gemini-3.5-flash"},
 			Projects: AgentProjectsConfig{{Target: "o/r"}}}},
 	}
-	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder"), "an empty override inherits the agent's")
-	assert.Equal(t, "from agent coder", ProjectModelSource(cfg, "coder"))
-	assert.Equal(t, "from models.defaults", ProjectModelSource(cfg, ""))
+	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", nil), "an empty override inherits the agent's")
+	assert.Equal(t, "from agent coder", ProjectModelSource(cfg, "coder", nil))
+	assert.Equal(t, "from models.defaults", ProjectModelSource(cfg, "", nil))
 
 	cfg.Projects.Fallbacks = []string{"codex/gpt-5.6"}
-	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder"), "fallbacks alone override nothing")
+	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", nil), "fallbacks alone override nothing")
 
 	cfg.Projects.Model = "claude:opus"
-	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6"}, ProjectJobSpecs(cfg, "coder"), "the override replaces the agent's model and fallbacks")
-	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6"}, ProjectJobSpecs(cfg, ""), "the override applies to a watch no agent owns")
-	assert.Equal(t, "project override", ProjectModelSource(cfg, "coder"))
+	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6"}, ProjectJobSpecs(cfg, "coder", nil), "the override replaces the agent's model and fallbacks")
+	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6"}, ProjectJobSpecs(cfg, "", nil), "the override applies to a watch no agent owns")
+	assert.Equal(t, "project override", ProjectModelSource(cfg, "coder", nil))
 	assert.Equal(t, []string{"claude", "codex"}, ProjectCLIProviders(cfg, "coder", "o/r", []string{"gemini/gemini-3.5-flash"}),
 		"the skills check follows the override, not the agent's models")
 }
