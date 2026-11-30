@@ -250,14 +250,31 @@ func TestAgentRunJSONPrintsOneEventPerLine(t *testing.T) {
 	assert.Equal(t, true, calls[0].Args["stream_events"])
 }
 
-// A tool result marked as an error is printed as an error event rather than
-// returned, so a JSON consumer sees it in the stream.
+// A tool result marked as an error is printed as an error event, so a JSON
+// consumer sees it in the stream, and the command still fails so the exit
+// status is 1, as in text mode.
 func TestAgentRunJSONPrintsToolErrorsAsEvents(t *testing.T) {
 	fake := startAgentToolServer(t)
 	fake.replies["agent_run"] = `agent "bot" not found`
 	fake.errors["agent_run"] = true
 
 	out, err := runAgentCmd(t, agentRunCmd, "bot", "hi", "--output-format", "json")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, errSilentExit)
 	assert.JSONEq(t, `{"type":"error","text":"agent \"bot\" not found"}`, strings.TrimSpace(out))
+}
+
+// A run that fails mid-stream, such as a model that cannot be reached, prints
+// its error event once and fails the command.
+func TestAgentRunJSONFailsOnStreamedErrorEvent(t *testing.T) {
+	fake := startAgentToolServer(t)
+	fake.replies["agent_run"] = "openai stream: connection refused"
+	fake.errors["agent_run"] = true
+	fake.events = []string{
+		`{"type":"error","text":"openai stream: connection refused"}`,
+		`{"type":"done"}`,
+	}
+
+	out, err := runAgentCmd(t, agentRunCmd, "bot", "hi", "--output-format", "json")
+	require.ErrorIs(t, err, errSilentExit)
+	assert.JSONEq(t, `{"type":"error","text":"openai stream: connection refused"}`, strings.TrimSpace(out))
 }

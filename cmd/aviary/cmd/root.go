@@ -90,12 +90,19 @@ func executeRoot() error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, errSilentExit) {
+		return err
+	}
 	cmd.PrintErrln(cmd.ErrPrefix(), err.Error())
 	if !commandStarted || errors.As(err, &usageError{}) {
 		cmd.PrintErr("\n" + cmd.UsageString())
 	}
 	return err
 }
+
+// errSilentExit makes the command exit 1 without printing anything to
+// stderr, for a command that already reported its failure on stdout.
+var errSilentExit = errors.New("command failed")
 
 func init() {
 	rootCmd.SetHelpTemplate(`{{with (or .Long .Short)}}{{.}}{{end}}

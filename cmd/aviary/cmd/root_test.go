@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -151,6 +152,23 @@ func TestExecuteRootRuntimeErrorPrintsOnce(t *testing.T) {
 	require.ErrorContains(t, err, "no token found")
 	assert.Empty(t, stdout)
 	assert.Equal(t, "Error: "+err.Error()+"\n", stderr)
+}
+
+// A command that already reported its failure on stdout fails without
+// printing anything to stderr.
+func TestExecuteRootSilentExitPrintsNothing(t *testing.T) {
+	c := &cobra.Command{
+		Use:  "silentfail",
+		RunE: func(*cobra.Command, []string) error { return errSilentExit },
+	}
+	rootCmd.AddCommand(c)
+	t.Cleanup(func() { rootCmd.RemoveCommand(c) })
+
+	stdout, stderr, err := runRoot(t, "silentfail")
+
+	require.ErrorIs(t, err, errSilentExit)
+	assert.Empty(t, stdout)
+	assert.Empty(t, stderr)
 }
 
 // Argument, flag, and unknown-command errors print once, followed by usage.

@@ -93,7 +93,11 @@ the sole agent, and with --file every argument is optional.`,
 			if err != nil {
 				return err
 			}
-			w.finish(out, isError)
+			if w.finish(out, isError) {
+				// The error event is already on stdout; exit 1 without
+				// printing it again to stderr.
+				return errSilentExit
+			}
 			return nil
 		}
 		return fmt.Errorf("--output-format must be text or json, not %q", agentRunOutputFormat)

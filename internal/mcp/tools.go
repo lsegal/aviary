@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -623,6 +624,13 @@ func registerAgentTools(s *sdkmcp.Server) {
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args agentTemplateSyncArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		if strings.TrimSpace(args.Agent) == "" {
 			return nil, struct{}{}, fmt.Errorf("agent is required")
+		}
+		cfg, loadErr := config.Load("")
+		if loadErr != nil {
+			return nil, struct{}{}, loadErr
+		}
+		if !slices.ContainsFunc(config.EffectiveAgents(cfg), func(a config.AgentConfig) bool { return a.Name == args.Agent }) {
+			return nil, struct{}{}, fmt.Errorf("agent %q not found", args.Agent)
 		}
 		if err := store.SyncAgentTemplate(args.Agent); err != nil {
 			return nil, struct{}{}, err

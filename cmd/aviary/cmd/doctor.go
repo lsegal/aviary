@@ -5,13 +5,18 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
 	"github.com/lsegal/aviary/internal/browser"
@@ -50,6 +55,8 @@ var (
 	doctorPingModel   = func(ctx context.Context, factory *llm.Factory, model string) error {
 		return factory.PingModel(ctx, model)
 	}
+	// doctorExit ends the process with the doctor's exit status.
+	doctorExit = os.Exit
 )
 
 func init() {
@@ -104,33 +111,29 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 		cfgPath = config.DefaultPath()
 	}
 
-	wd, cfg, err := writeDoctorSystemInfo(cfgPath)
-	if err != nil {
-		return err
+	wd, cfg, loadErr := writeDoctorSystemInfo(cfgPath)
+	nerrs, nwarns := writeDoctorConfig(cfgPath, loadErr)
+
+	if loadErr == nil {
+		writeDoctorAgents(cfg, wd)
+
+		st := authStore()
+		validationErrs, validationWarns := writeDoctorValidation(cfg, st.Get)
+		orphanErrs, orphanWarns := writeDoctorOrphans(cfg)
+		nerrs += validationErrs + orphanErrs + writeDoctorModelCredentials(cfg, st.Get)
+		nwarns += validationWarns + orphanWarns
+	} else {
+		// The sections below do not need the user's config, so they still
+		// run against the built-in defaults when it could not be loaded.
+		defaults := config.Default()
+		cfg = &defaults
 	}
-
-	// ── Config file ───────────────────────────────────────────────────────────
-	_, _ = fmt.Fprintln(os.Stdout)
-	if _, err := os.Stat(cfgPath); os.IsNotExist(err) {
-		_, _ = fmt.Fprintln(os.Stdout, "[WARN] config: file not found; using built-in defaults")
-		_, _ = fmt.Fprintln(os.Stdout, "       Run 'aviary configure' to create one.")
-		_, _ = fmt.Fprintln(os.Stdout)
-	}
-
-	writeDoctorAgents(cfg, wd)
-
-	st := authStore()
-	nerrs, nwarns := writeDoctorValidation(cfg, st.Get)
-	orphanErrs, orphanWarns := writeDoctorOrphans(cfg)
-	nerrs += orphanErrs
-	nwarns += orphanWarns
-	nerrs += writeDoctorModelCredentials(cfg, st.Get)
 
 	// The CLI registry drives both the CLI backends probe and the
 	// Code Loop agents gates, so the doctor reports from the same definitions
 	// System → Providers & Auth and the Code Loop doctor read.
 	registry, registryErr := clidefs.FromConfig(cfg.Models.CLIDefinitions)
-	if registryErr == nil {
+	if registryErr == nil && loadErr == nil {
 		nerrs += writeDoctorCLIBackends(cfg, registry)
 	}
 	nerrs += writeDoctorCodeLoopAgents(registry, registryErr)
@@ -138,25 +141,58 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 
 	_, _ = fmt.Fprintf(os.Stdout, "\n%d error(s), %d warning(s)\n", nerrs, nwarns)
 	if !doctorDisableVersion {
-		if err := maybeRunDoctorVersionCheck(); err != nil {
+		if err := maybeRunDoctorVersionCheck(doctorCanPrompt(nerrs)); err != nil {
 			return err
 		}
 	}
 	if nerrs > 0 {
-		os.Exit(1)
+		doctorExit(1)
 	}
 	return nil
 }
 
-// writeDoctorSection prints a blank line followed by an underlined heading.
-func writeDoctorSection(title, underline string) {
+// doctorCanPrompt reports whether the doctor may offer to upgrade: only when
+// it found no errors, and both stdin and stdout are terminals, so the
+// question is visible and someone can answer it. Output piped to tee or a
+// clipboard, or a run without a terminal, gets a hint instead.
+func doctorCanPrompt(nerrs int) bool {
+	return nerrs == 0 && doctorInteractive()
+}
+
+// doctorInteractive reports whether stdin and stdout are both terminals. It
+// is a variable so tests can stand in for a terminal.
+var doctorInteractive = func() bool {
+	return isTerminal(os.Stdin.Fd()) && isTerminal(os.Stdout.Fd())
+}
+
+// isTerminal reports whether fd is a terminal, including a Cygwin or MSYS
+// pseudo-terminal on Windows.
+func isTerminal(fd uintptr) bool {
+	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
+}
+
+// writeDoctorSection prints a blank line followed by title underlined to its
+// own length.
+func writeDoctorSection(title string) {
 	_, _ = fmt.Fprintln(os.Stdout)
 	_, _ = fmt.Fprintln(os.Stdout, title)
-	_, _ = fmt.Fprintln(os.Stdout, underline)
+	_, _ = fmt.Fprintln(os.Stdout, strings.Repeat("─", utf8.RuneCountInString(title)))
+}
+
+// doctorNameWidth is the width of the name column in the doctor's per-entry
+// sections: at least 12, and wide enough for the longest name so the status
+// column lines up.
+func doctorNameWidth(names []string) int {
+	width := 12
+	for _, name := range names {
+		width = max(width, utf8.RuneCountInString(name))
+	}
+	return width
 }
 
 // writeDoctorSystemInfo prints the system information block and returns the
-// working directory and the loaded config.
+// working directory, the loaded config and the error loading it, if any. The
+// config is nil when it could not be loaded.
 func writeDoctorSystemInfo(cfgPath string) (string, *config.Config, error) {
 	_, _ = fmt.Fprintln(os.Stdout, "System information")
 	_, _ = fmt.Fprintln(os.Stdout, "──────────────────")
@@ -171,21 +207,46 @@ func writeDoctorSystemInfo(cfgPath string) (string, *config.Config, error) {
 	_, _ = fmt.Fprintf(os.Stdout, "  Data dir       : %s\n", store.DataDir())
 
 	cfg, err := config.Load(cfgPath)
-	if err != nil {
-		return wd, nil, fmt.Errorf("parsing config: %w", err)
+	port := 0
+	if err == nil {
+		port = cfg.Server.Port
 	}
-	_, _ = fmt.Fprintf(os.Stdout, "  Server         : %s\n", doctorServerStatus(cfgPath, cfg.Server.Port))
+	_, _ = fmt.Fprintf(os.Stdout, "  Server         : %s\n", doctorServerStatus(cfgPath, port))
 	if boot := doctorBootSummary(cfgPath); boot != "" {
 		_, _ = fmt.Fprintf(os.Stdout, "  Startup        : %s\n", boot)
 	}
-	return wd, cfg, nil
+	return wd, cfg, err
+}
+
+// writeDoctorConfig reports whether the config file was found and loaded and
+// returns the error and warning counts. config.Load falls back to aviary.yml
+// beside a missing aviary.yaml, so either counts as found.
+func writeDoctorConfig(cfgPath string, loadErr error) (nerrs, nwarns int) {
+	writeDoctorSection("Config")
+	switch {
+	case loadErr != nil:
+		_, _ = fmt.Fprintf(os.Stdout, "  [ERROR] %v\n", loadErr)
+		_, _ = fmt.Fprintln(os.Stdout, "          Sections that need the config were skipped; fix the file and run 'aviary doctor' again.")
+		return 1, 0
+	case !doctorFileExists(cfgPath) && !doctorFileExists(filepath.Join(filepath.Dir(cfgPath), "aviary.yml")):
+		_, _ = fmt.Fprintln(os.Stdout, "  [WARN] file not found; using built-in defaults")
+		_, _ = fmt.Fprintln(os.Stdout, "         Run 'aviary configure' to create one.")
+		return 0, 1
+	}
+	_, _ = fmt.Fprintln(os.Stdout, "  [OK] loaded")
+	return 0, 0
+}
+
+// doctorFileExists reports whether path names an existing file.
+func doctorFileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // writeDoctorAgents lists the configured agents with their effective model,
 // permission preset and working directory.
 func writeDoctorAgents(cfg *config.Config, wd string) {
-	_, _ = fmt.Fprintln(os.Stdout, "Configured agents")
-	_, _ = fmt.Fprintln(os.Stdout, "─────────────────")
+	writeDoctorSection("Configured agents")
 	if len(cfg.Agents) == 0 {
 		_, _ = fmt.Fprintln(os.Stdout, "  (none)")
 	}
@@ -202,10 +263,11 @@ func writeDoctorAgents(cfg *config.Config, wd string) {
 }
 
 // writeDoctorValidation prints config validation issues and returns the
-// error and warning counts.
+// error and warning counts. Model credentials are left to the Model
+// credentials section, so a missing key is reported once, not twice.
 func writeDoctorValidation(cfg *config.Config, getSecret func(string) (string, error)) (nerrs, nwarns int) {
-	writeDoctorSection("Validation", "──────────")
-	issues := config.Validate(cfg, getSecret)
+	writeDoctorSection("Validation")
+	issues := config.ValidateWith(cfg, getSecret, config.ValidateOptions{SkipModelCredentials: true})
 	for _, issue := range issues {
 		_, _ = fmt.Fprintf(os.Stdout, "  [%s] %s: %s\n", issue.Level, issue.Field, issue.Message)
 		if issue.Level == config.LevelError {
@@ -223,7 +285,7 @@ func writeDoctorValidation(cfg *config.Config, getSecret func(string) (string, e
 // writeDoctorOrphans prints orphaned sessions and returns the error and
 // warning counts.
 func writeDoctorOrphans(cfg *config.Config) (nerrs, nwarns int) {
-	writeDoctorSection("Orphaned sessions", "─────────────────")
+	writeDoctorSection("Orphaned sessions")
 	orphans, err := writeOrphanedSessions(os.Stdout, cfg, doctorFix)
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stdout, "  [ERROR] %v\n", err)
@@ -232,23 +294,35 @@ func writeDoctorOrphans(cfg *config.Config) (nerrs, nwarns int) {
 	return 0, orphans
 }
 
-// writeDoctorModelCredentials pings each configured provider model and
-// returns how many failed.
+// writeDoctorModelCredentials pings each configured provider model, in
+// provider order, and returns how many failed. A provider Aviary does not
+// know is skipped: Validation already reports it as an error.
 func writeDoctorModelCredentials(cfg *config.Config, getSecret func(string) (string, error)) int {
-	writeDoctorSection("Model credentials", "─────────────────")
+	writeDoctorSection("Model credentials")
 	factory := llm.NewFactory(func(ref string) (string, error) {
 		key := strings.TrimPrefix(ref, "auth:")
 		return getSecret(key)
+	}).WithProviderOptionsResolver(func(provider string) (llm.ProviderOptions, bool) {
+		// Ping each provider where the server would reach it, such as a
+		// vLLM or Ollama endpoint at its configured base_uri.
+		pc, ok := cfg.Models.Providers[strings.TrimSpace(provider)]
+		return llm.ProviderOptions{Auth: pc.Auth, BaseURI: pc.BaseURI}, ok
 	})
 	providerModels := config.UniqueProviderModels(cfg)
 	if len(providerModels) == 0 {
 		_, _ = fmt.Fprintln(os.Stdout, "  (no models configured)")
 	}
+	providers := slices.Sorted(maps.Keys(providerModels))
+	width := doctorNameWidth(providers)
 	nerrs := 0
-	for provider, model := range providerModels {
-		_, _ = fmt.Fprintf(os.Stdout, "  %-12s ", provider)
+	for _, provider := range providers {
+		_, _ = fmt.Fprintf(os.Stdout, "  %-*s ", width, provider)
+		if !llm.IsAPIProvider(provider) {
+			_, _ = fmt.Fprintln(os.Stdout, "[SKIP] unknown provider; see Validation")
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		pingErr := doctorPingModel(ctx, factory, model)
+		pingErr := doctorPingModel(ctx, factory, providerModels[provider])
 		cancel()
 		if pingErr != nil {
 			_, _ = fmt.Fprintf(os.Stdout, "[ERROR] %v\n", pingErr)
@@ -267,8 +341,13 @@ func writeDoctorCLIBackends(cfg *config.Config, registry *clidefs.Registry) int 
 	if len(backends) == 0 {
 		return 0
 	}
-	writeDoctorSection("CLI backends", "────────────")
+	writeDoctorSection("CLI backends")
 	doctor := newDoctorCLIProbe(registry)
+	names := make([]string, len(backends))
+	for i, b := range backends {
+		names[i] = string(b)
+	}
+	width := doctorNameWidth(names)
 	nerrs := 0
 	for _, b := range backends {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -279,7 +358,7 @@ func writeDoctorCLIBackends(cfg *config.Config, registry *clidefs.Registry) int 
 			level = "ERROR"
 			nerrs++
 		}
-		_, _ = fmt.Fprintf(os.Stdout, "  %-12s [%s] %s\n", b, level, line)
+		_, _ = fmt.Fprintf(os.Stdout, "  %-*s [%s] %s\n", width, b, level, line)
 	}
 	return nerrs
 }
@@ -288,7 +367,7 @@ func writeDoctorCLIBackends(cfg *config.Config, registry *clidefs.Registry) int 
 // the reason, so a job that fails to start on one is explained before it is
 // dispatched. It returns 1 when the CLI registry could not be built.
 func writeDoctorCodeLoopAgents(registry *clidefs.Registry, registryErr error) int {
-	writeDoctorSection("Code Loop agents", "───────────────")
+	writeDoctorSection("Code Loop agents")
 	if registryErr != nil {
 		_, _ = fmt.Fprintf(os.Stdout, "  [ERROR] %v\n", registryErr)
 		return 1
@@ -300,7 +379,7 @@ func writeDoctorCodeLoopAgents(registry *clidefs.Registry, registryErr error) in
 // writeDoctorBrowserProfile reports the browser profile directory status and
 // returns 1 when it could not be inspected.
 func writeDoctorBrowserProfile(cfg *config.Config) int {
-	writeDoctorSection("Browser profile", "───────────────")
+	writeDoctorSection("Browser profile")
 	profile := strings.TrimSpace(cfg.Browser.ProfileDir)
 	if profile == "" {
 		profile = browser.DefaultProfileDir()
