@@ -26,6 +26,16 @@ type FileStore struct {
 	data map[string]string
 }
 
+// fileLock is the cross-process lock update holds while it rewrites the file.
+type fileLock interface {
+	Lock() error
+	Unlock() error
+}
+
+// newFileLock opens the lock file at path. Tests replace it to simulate a
+// lock that cannot be taken.
+var newFileLock = func(path string) fileLock { return flock.New(path) }
+
 // NewFileStore creates a FileStore backed by path.
 // The file is created on the first write if it does not exist.
 func NewFileStore(path string) (*FileStore, error) {
@@ -71,7 +81,7 @@ func (s *FileStore) update(change func(map[string]string) error) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	lock := flock.New(s.path + ".lock")
+	lock := newFileLock(s.path + ".lock")
 	if err := lock.Lock(); err != nil {
 		return fmt.Errorf("locking auth file %s: %w", s.path, err)
 	}

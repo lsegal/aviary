@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -107,4 +108,94 @@ func TestFileStore_CorruptedFileAfterOpenFailsReads(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "{not json", string(raw))
+}
+
+// A credentials path that exists but cannot be read as a file is an error,
+// not an empty store, and the error names the path.
+func TestFileStore_UnreadablePathFailsReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	require.NoError(t, os.Mkdir(path, 0o700))
+
+	st, err := NewFileStore(path)
+	assert.Nil(t, st)
+	assert.ErrorContains(t, err, "reading auth file "+path)
+}
+
+// A write fails without creating anything when the credentials directory
+// cannot be created because a regular file is in its place.
+func TestFileStore_SetFailsWhenDirectoryCannotBeCreated(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "auth")
+	path := filepath.Join(parent, "credentials.json")
+	st, err := NewFileStore(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(parent, []byte("not a dir"), 0o600))
+
+	assert.Error(t, st.Set("a", "1"))
+	raw, err := os.ReadFile(parent)
+	require.NoError(t, err)
+	assert.Equal(t, "not a dir", string(raw))
+}
+
+// failingLock is a fileLock that cannot be taken.
+type failingLock struct{ err error }
+
+func (l failingLock) Lock() error   { return l.err }
+func (l failingLock) Unlock() error { return nil }
+
+// A write fails, leaving the store untouched, when the cross-process lock
+// cannot be taken.
+func TestFileStore_SetFailsWhenLockCannotBeTaken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	st, err := NewFileStore(path)
+	require.NoError(t, err)
+	require.NoError(t, st.Set("a", "1"))
+
+	lockErr := errors.New("lock busy")
+	var lockPath string
+	orig := newFileLock
+	newFileLock = func(p string) fileLock {
+		lockPath = p
+		return failingLock{err: lockErr}
+	}
+	t.Cleanup(func() { newFileLock = orig })
+
+	err = st.Set("b", "2")
+	assert.ErrorIs(t, err, lockErr)
+	assert.ErrorContains(t, err, "locking auth file "+path)
+	assert.Equal(t, path+".lock", lockPath)
+	got, err := st.List()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a"}, got)
+}
+
+// save fails when its temporary file cannot be created next to the store.
+func TestFileStore_SaveFailsWhenTempFileCannotBeCreated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "credentials.json")
+	st := &FileStore{path: path, data: map[string]string{"a": "1"}}
+
+	assert.Error(t, st.save())
+	_, err := os.Stat(filepath.Dir(path))
+	assert.True(t, os.IsNotExist(err), "save must not create the directory")
+}
+
+// save fails when the temporary file cannot be renamed over the store, and
+// removes the temporary file instead of leaving it behind.
+func TestFileStore_SaveFailsWhenRenameFails(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "credentials.json")
+	require.NoError(t, os.Mkdir(path, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(path, "keep"), []byte("x"), 0o600))
+	st := &FileStore{path: path, data: map[string]string{"a": "1"}}
+
+	assert.Error(t, st.save())
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	assert.Equal(t, []string{"credentials.json"}, names, "temporary file must be removed")
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.True(t, info.IsDir(), "store path must be left as it was")
 }
