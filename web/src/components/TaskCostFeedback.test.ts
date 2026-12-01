@@ -9,7 +9,8 @@ import TaskCostFeedback from "./TaskCostFeedback.vue";
 // analyzes it once typing pauses on a miss, and shows the precompile verdict
 // with per-run and monthly estimates.
 
-const callTool = vi.fn<(name: string, args: Record<string, unknown>) => Promise<string>>();
+const callTool =
+	vi.fn<(name: string, args: Record<string, unknown>) => Promise<string>>();
 const triggerRuns = vi.fn<(t: TriggerFields) => Promise<number>>();
 
 vi.mock("../composables/useMCP", () => ({
@@ -218,7 +219,9 @@ describe("TaskCostFeedback", () => {
 		expect(state(w)).toBe("ready");
 
 		callTool.mockResolvedValue(
-			JSON.stringify(analysis({ verdict: "nondeterministic", reason: "uses the web" })),
+			JSON.stringify(
+				analysis({ verdict: "nondeterministic", reason: "uses the web" }),
+			),
 		);
 		await w.setProps({ prompt: "Browse the web" });
 		expect(state(w)).toBe("checking");
@@ -301,13 +304,17 @@ describe("TaskCostFeedback", () => {
 
 	it("re-checks a result bypassing the cache", async () => {
 		callTool.mockResolvedValue(
-			JSON.stringify(analysis({ cached: true, analyzed_at: "2026-11-30T00:00:00Z" })),
+			JSON.stringify(
+				analysis({ cached: true, analyzed_at: "2026-11-30T00:00:00Z" }),
+			),
 		);
 		const w = mountFeedback();
 		await flushPromises();
 		expect(has(w, "task-cost-cached")).toBe(true);
 
-		callTool.mockResolvedValue(JSON.stringify(analysis({ will_precompile: true })));
+		callTool.mockResolvedValue(
+			JSON.stringify(analysis({ will_precompile: true })),
+		);
 		await w.find('[data-testid="task-cost-recheck"]').trigger("click");
 		await flushPromises();
 		expect(callTool.mock.calls.at(-1)?.[1]).toMatchObject({ force: true });
@@ -383,7 +390,9 @@ describe("TaskCostFeedback", () => {
 		const w = mountFeedback({ trigger, precompile: true });
 		await flushPromises();
 		expect(callTool.mock.calls[0][1].precompile).toBe(true);
-		expect(text(w, "task-cost-estimate")).toBe("≈ 1k tokens/run ($0.010–$0.020)");
+		expect(text(w, "task-cost-estimate")).toBe(
+			"≈ 1k tokens/run ($0.010–$0.020)",
+		);
 		expect(text(w, "task-cost-without-precompile")).toBe(
 			"≈ 5k–9k tokens/run without precompile",
 		);
@@ -473,6 +482,7 @@ describe("TaskCostFeedback", () => {
 						available: true,
 						min_tokens: 3000,
 						max_tokens: 8000,
+						min_context_tokens: 1200,
 						max_context_tokens: 1200,
 					},
 				}),
@@ -496,7 +506,9 @@ describe("TaskCostFeedback", () => {
 	});
 
 	it("describes a project task's clone", async () => {
-		callTool.mockResolvedValue(JSON.stringify(analysis({ will_precompile: true })));
+		callTool.mockResolvedValue(
+			JSON.stringify(analysis({ will_precompile: true })),
+		);
 		const w = mountFeedback({ type: "project", project: "acme/app" });
 		await flushPromises();
 		expect(callTool.mock.calls[0][1]).toMatchObject({
@@ -519,7 +531,10 @@ describe("TaskCostFeedback", () => {
 	it("names the model steps of a partial verdict", async () => {
 		callTool.mockResolvedValue(
 			JSON.stringify(
-				analysis({ verdict: "partial", model_steps: ["summarize", "classify"] }),
+				analysis({
+					verdict: "partial",
+					model_steps: ["summarize", "classify"],
+				}),
 			),
 		);
 		const w = mountFeedback();
