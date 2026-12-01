@@ -620,3 +620,65 @@ func TestInstall_ReportsFailures(t *testing.T) {
 	assert.Contains(t, err.Error(), "not-a-model")
 	assert.False(t, st.Model.Downloaded)
 }
+
+type failingEngine struct{ n int }
+
+func (f *failingEngine) Transcribe(context.Context, string, Options) (Transcript, error) {
+	f.n++
+	return Transcript{}, errors.New("whisper crashed")
+}
+
+func TestCache_UnreadableAudioIsNotTranscribed(t *testing.T) {
+	dir := t.TempDir()
+	for name, audio := range map[string]string{
+		"missing":   filepath.Join(t.TempDir(), "gone.ogg"),
+		"directory": t.TempDir(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			inner := &countingEngine{}
+			_, err := NewCache(inner, dir, "base.en").Transcribe(context.Background(), audio, Options{})
+			require.Error(t, err)
+			assert.Zero(t, inner.n)
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+		})
+	}
+}
+
+func TestCache_EngineErrorIsNotCached(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "transcripts")
+	audio := filepath.Join(t.TempDir(), "a.ogg")
+	require.NoError(t, os.WriteFile(audio, []byte("voice"), 0o600))
+
+	failing := &failingEngine{}
+	_, err := NewCache(failing, dir, "base.en").Transcribe(context.Background(), audio, Options{})
+	require.EqualError(t, err, "whisper crashed")
+	assert.NoDirExists(t, dir)
+
+	// The next attempt transcribes again instead of reading a failure back.
+	inner := &countingEngine{}
+	got, err := NewCache(inner, dir, "base.en").Transcribe(context.Background(), audio, Options{})
+	require.NoError(t, err)
+	assert.Equal(t, "hi", got.Text)
+	assert.Equal(t, 1, inner.n)
+}
+
+func TestCache_CorruptEntryIsTranscribedAgain(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(t.TempDir(), "a.ogg")
+	require.NoError(t, os.WriteFile(audio, []byte("voice"), 0o600))
+	c := NewCache(&countingEngine{}, dir, "base.en")
+	key, err := c.key(audio, Options{})
+	require.NoError(t, err)
+	path := filepath.Join(dir, key+".json")
+	require.NoError(t, os.WriteFile(path, []byte("{not json"), 0o600))
+
+	got, err := c.Transcribe(context.Background(), audio, Options{})
+	require.NoError(t, err)
+	assert.Equal(t, "hi", got.Text)
+	assert.Equal(t, 1, c.Engine.(*countingEngine).n)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"text":"hi","duration":1000000000}`, string(data))
+}
