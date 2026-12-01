@@ -34,12 +34,12 @@ type projectStatusArgs struct {
 type projectJobListArgs struct {
 	Target  string   `json:"target,omitempty" jsonschema:"Only list jobs of this project"`
 	Targets []string `json:"targets,omitempty" jsonschema:"Only list jobs of these projects, together with target"`
-	Status  string   `json:"status,omitempty" jsonschema:"Only list jobs with this status, such as active, waiting, queued, paused, failed or complete"`
+	Status  string   `json:"status,omitempty" jsonschema:"Only list jobs with this status: active, waiting, queued, paused, stopping, failed or complete"`
 	States  []string `json:"states,omitempty" jsonschema:"Only list jobs the board shows in any of these states: starting, paused, running, done, failed, or scheduled for a schedule between runs"`
 	Kinds   []string `json:"kinds,omitempty" jsonschema:"Only list jobs of these kinds: issue, discussion, schedule, merge or discuss"`
 	Query   string   `json:"query,omitempty" jsonschema:"Only list jobs with this text, case-insensitively, in any field: number, pull request, title, repository, status, skill, agent, session, schedule, or output"`
-	Offset  int      `json:"offset,omitempty" jsonschema:"Index of the first job to return"`
-	Limit   int      `json:"limit,omitempty" jsonschema:"Most jobs to return; defaults to 50"`
+	Offset  int      `json:"offset,omitempty" jsonschema:"Index of the first job to return; must not be negative"`
+	Limit   int      `json:"limit,omitempty" jsonschema:"Most jobs to return, not negative; 0 or omitted means 50"`
 	// OutputLines and OutputEvents let a board read its cards' output with
 	// the list instead of one project_job_get per card (issue #1657).
 	OutputLines  int    `json:"output_lines,omitempty" jsonschema:"Add each listed job's last this many output lines, as scrollback; a schedule's entry only while its run is starting or running"`
@@ -352,10 +352,14 @@ func registerProjectTools(s *sdkmcp.Server) {
 		Annotations: readOnlyTool,
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args projectJobListArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
-			return m.ListJobsPage(projects.JobListQuery{
+			q := projects.JobListQuery{
 				Targets: jobListTargets(args), Status: args.Status, States: args.States, Kinds: args.Kinds, Query: args.Query,
 				Offset: args.Offset, Limit: args.Limit, OutputLines: args.OutputLines, OutputEvents: args.OutputEvents, Revision: args.Revision, Delta: args.Delta,
-			}), nil
+			}
+			if err := q.Validate(); err != nil {
+				return nil, err
+			}
+			return m.ListJobsPage(q), nil
 		})
 	})
 

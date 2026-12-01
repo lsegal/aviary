@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -86,6 +87,7 @@ func Execute() {
 // the command's usage; a runtime error from the command itself is not.
 func executeRoot() error {
 	commandStarted = false
+	rejectUnknownSubcommands(rootCmd)
 	cmd, err := rootCmd.ExecuteC()
 	if err == nil {
 		return nil
@@ -98,6 +100,36 @@ func executeRoot() error {
 		cmd.PrintErr("\n" + cmd.UsageString())
 	}
 	return err
+}
+
+// rejectUnknownSubcommands gives every command group below root a run
+// function, so an unknown subcommand such as `aviary project bogus` fails
+// with cobra's unknown-command error instead of printing the group's help
+// and exiting 0. A bare group still prints its help. Root already rejects
+// unknown commands itself.
+func rejectUnknownSubcommands(root *cobra.Command) {
+	for _, c := range root.Commands() {
+		if c.HasSubCommands() && !c.Runnable() {
+			c.RunE = runCommandGroup
+		}
+		rejectUnknownSubcommands(c)
+	}
+}
+
+// runCommandGroup prints a command group's help when it is given no
+// subcommand and rejects any other argument as an unknown subcommand.
+func runCommandGroup(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return cmd.Help()
+	}
+	msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	if cmd.SuggestionsMinimumDistance <= 0 {
+		cmd.SuggestionsMinimumDistance = 2
+	}
+	if suggestions := cmd.SuggestionsFor(args[0]); len(suggestions) > 0 {
+		msg += "\n\nDid you mean this?\n\t" + strings.Join(suggestions, "\n\t")
+	}
+	return usageError{errors.New(msg)}
 }
 
 // errSilentExit makes the command exit 1 without printing anything to
