@@ -166,15 +166,8 @@
             <AgentChannelList v-if="child.key === 'channels'" :agent="soleAgent.name" />
             <AgentTaskList v-if="child.key === 'tasks'" :agent="soleAgent.name" />
             <AgentFileList v-if="child.key === 'files' && filesOpen" :agent="soleAgent.name" />
-            <div v-if="child.key === 'projects'" class="space-y-1 pl-2" data-testid="sidebar-agent-projects">
-              <router-link v-for="p in soleAgent.projects" :key="p.key" :to="p.to"
-                :class="[childLinkClass(isChildActive(p), false), 'flex items-center gap-2']">
-                <span class="min-w-0 flex-1 truncate">{{ p.label }}</span>
-                <ProjectManualBadge v-if="p.manual && !p.loading" />
-                <ProjectLoadingBadge v-if="p.loading" />
-                <ProjectRunningBadge v-else :running="p.running ?? 0" />
-              </router-link>
-            </div>
+            <SidebarProjectList v-if="child.key === 'projects'" :agent="soleAgent.name" :projects="soleAgent.projects"
+              :is-active="isChildActive" />
           </template>
         </div>
         <template v-else>
@@ -208,15 +201,8 @@
                 <AgentChannelList v-if="child.key === 'channels'" :agent="a.name" />
                 <AgentTaskList v-if="child.key === 'tasks'" :agent="a.name" />
                 <AgentFileList v-if="child.key === 'files' && filesOpen" :agent="a.name" />
-                <div v-if="child.key === 'projects'" class="space-y-1 pl-2" data-testid="sidebar-agent-projects">
-                  <router-link v-for="p in a.projects" :key="p.key" :to="p.to"
-                    :class="[childLinkClass(isChildActive(p), false), 'flex items-center gap-2']">
-                    <span class="min-w-0 flex-1 truncate">{{ p.label }}</span>
-                    <ProjectManualBadge v-if="p.manual && !p.loading" />
-                    <ProjectLoadingBadge v-if="p.loading" />
-                    <ProjectRunningBadge v-else :running="p.running ?? 0" />
-                  </router-link>
-                </div>
+                <SidebarProjectList v-if="child.key === 'projects'" :agent="a.name" :projects="a.projects"
+                  :is-active="isChildActive" />
               </template>
             </div>
           </template>
@@ -429,6 +415,7 @@ import {
 import { type RouteLocationRaw, useRoute, useRouter } from "vue-router";
 import { useProjectList } from "../composables/useProjects";
 import { useScrollAwayHeader } from "../composables/useScrollAwayHeader";
+import { useSidebarOrder } from "../composables/useSidebarOrder";
 import { usePullToRefresh } from "../composables/usePullToRefresh";
 import { askToLeave, hasUnsavedChanges } from "../composables/useUnsavedChanges";
 import { remountPage } from "../lib/pageRefresh";
@@ -459,6 +446,7 @@ import { useCrumbSwitcher } from "../composables/useCrumbSwitcher";
 import { isSettingsPath, SYSTEM_PAGES } from "../lib/systemNav";
 import { shortVersion } from "../lib/version";
 import { type ProjectSummary, projectPath } from "../lib/projects";
+import { sidebarSection } from "../lib/sidebarOrder";
 import { useAuthStore } from "../stores/auth";
 import { chatDisplayName, useChatSessionsStore } from "../stores/chatSessions";
 import {
@@ -472,8 +460,6 @@ import SidebarRowAction from "./SidebarRowAction.vue";
 import AutoUpdateError from "./AutoUpdateError.vue";
 import UpdateStatusBanner from "./UpdateStatusBanner.vue";
 import MobileMainNav, { type MobileNavItem } from "./MobileMainNav.vue";
-import ProjectLoadingBadge from "./projects/ProjectLoadingBadge.vue";
-import ProjectManualBadge from "./projects/ProjectManualBadge.vue";
 import ProjectRunningBadge from "./projects/ProjectRunningBadge.vue";
 import ChatSessionList from "./chat/ChatSessionList.vue";
 import AgentFileList from "./sidebar/AgentFileList.vue";
@@ -482,6 +468,7 @@ import AgentChannelList from "./sidebar/AgentChannelList.vue";
 import ChannelDialogs from "./sidebar/ChannelDialogs.vue";
 import ConnectionIndicator from "./ConnectionIndicator.vue";
 import AgentTaskList from "./sidebar/AgentTaskList.vue";
+import SidebarProjectList from "./sidebar/SidebarProjectList.vue";
 import SidebarGearMenu from "./sidebar/SidebarGearMenu.vue";
 import SidebarRailItem, { type RailFlyoutItem } from "./sidebar/SidebarRailItem.vue";
 import SettingsPageHeader, {
@@ -777,6 +764,8 @@ useDisplayPrefs();
 const settingsStore = useSettingsStore();
 if (!settingsStore.config && auth.isLoggedIn) void settingsStore.fetchConfig();
 const { projects } = useProjectList();
+// The user's order of each section's items (#2102).
+const sidebarOrder = useSidebarOrder();
 
 function projectChild(owner: string, p: ProjectSummary): NavChild {
 	return {
@@ -797,9 +786,14 @@ const agentNames = computed(() =>
 	(settingsStore.config?.agents ?? []).map((a) => a.name).filter(Boolean),
 );
 
+/** The agent's projects, in the user's order. */
 function ownedProjects(agent: string): ProjectSummary[] {
-	return projects.value.filter(
-		(p) => projectOwner(settingsStore.config, p.name) === agent,
+	return sidebarOrder.arrange(
+		sidebarSection("projects", agent),
+		projects.value.filter(
+			(p) => projectOwner(settingsStore.config, p.name) === agent,
+		),
+		(p) => p.name,
 	);
 }
 
@@ -904,31 +898,41 @@ function agentItems(agent: string): NavChild[] {
 		const channels =
 			settingsStore.config?.agents.find((a) => a.name === agent)?.channels ??
 			[];
-		// Disabled channels follow the enabled ones, as in the sidebar.
-		return channels
-			.map((c) => ({
-				key: `channel:${channelName(c)}`,
-				label: channelName(c),
-				to: channelPath(agent, channelName(c)),
-				disabled: c.enabled === false,
-			}))
-			.sort((a, b) => Number(a.disabled) - Number(b.disabled));
+		// Disabled channels follow the enabled ones, as in the sidebar, unless
+		// the user ordered them.
+		return sidebarOrder.arrange(
+			sidebarSection("channels", agent),
+			channels
+				.map((c) => ({
+					key: `channel:${channelName(c)}`,
+					label: channelName(c),
+					to: channelPath(agent, channelName(c)),
+					disabled: c.enabled === false,
+				}))
+				.sort((a, b) => Number(a.disabled) - Number(b.disabled)),
+			(c) => c.label,
+		);
 	}
 	if (tasksOpen.value) {
 		const tasks =
 			settingsStore.config?.agents.find((a) => a.name === agent)?.tasks ?? [];
 		const active = activeTaskName(route, agent);
-		// Paused tasks follow the active ones, as in the sidebar.
-		return tasks
-			.filter((t) => t.name && !isWorkflow(t))
-			.map((t) => ({
-				key: `task:${t.name}`,
-				label: t.name,
-				to: router.resolve(taskSessionPath(agent, t.name)).fullPath,
-				active: active === t.name,
-				paused: t.enabled === false,
-			}))
-			.sort((a, b) => Number(a.paused) - Number(b.paused));
+		// Paused tasks follow the active ones, as in the sidebar, unless the
+		// user ordered them.
+		return sidebarOrder.arrange(
+			sidebarSection("tasks", agent),
+			tasks
+				.filter((t) => t.name && !isWorkflow(t))
+				.map((t) => ({
+					key: `task:${t.name}`,
+					label: t.name,
+					to: router.resolve(taskSessionPath(agent, t.name)).fullPath,
+					active: active === t.name,
+					paused: t.enabled === false,
+				}))
+				.sort((a, b) => Number(a.paused) - Number(b.paused)),
+			(t) => t.label,
+		);
 	}
 	if (filesOpen.value) {
 		const q = route.query.file;
@@ -1212,7 +1216,8 @@ function flyoutItems(children: NavChild[]): RailFlyoutItem[] {
 	}));
 }
 
-// The Code Loop flyout's projects, running ones first, each with its
+// The Code Loop flyout's projects, running ones first, each group in the
+// user's order (#2102), each with its
 // running count; idle ones dimmed (#1359). The count stands in for the jobs,
 // which the project's board lists (#1494).
 function projectItems(agent: string): RailFlyoutItem[] {
@@ -1238,32 +1243,44 @@ function pageItems(agent: string, page: string): RailFlyoutItem[] | undefined {
 	if (page === "projects") return projectItems(agent);
 	if (page === "channels")
 		return flyoutItems(
-			(config?.channels ?? []).map((c) => ({
-				key: channelName(c),
-				label: channelName(c),
-				to: channelPath(agent, channelName(c)),
-			})),
+			sidebarOrder.arrange(
+				sidebarSection("channels", agent),
+				(config?.channels ?? []).map((c) => ({
+					key: channelName(c),
+					label: channelName(c),
+					to: channelPath(agent, channelName(c)),
+				})),
+				(c) => c.key,
+			),
 		);
 	if (page === "tasks") {
 		const active = activeTaskName(route, agent);
-		return (config?.tasks ?? [])
-			.filter((t) => t.name && !isWorkflow(t))
-			.map((t) => ({
-				key: t.name,
-				label: t.name,
-				to: taskSessionPath(agent, t.name),
-				active: active === t.name,
-			}));
+		return sidebarOrder.arrange(
+			sidebarSection("tasks", agent),
+			(config?.tasks ?? [])
+				.filter((t) => t.name && !isWorkflow(t))
+				.map((t) => ({
+					key: t.name,
+					label: t.name,
+					to: taskSessionPath(agent, t.name),
+					active: active === t.name,
+				})),
+			(t) => t.key,
+		);
 	}
 	if (page === "chat") {
 		const current =
 			typeof route.params.sessionId === "string" ? route.params.sessionId : "";
-		return chatSessions.sessions(agent).map((s) => ({
-			key: s.id,
-			label: chatDisplayName(s),
-			to: `${agentPagePath(agent, "chat")}/${encodeURIComponent(s.id)}`,
-			active: routeAgent.value === agent && current === s.id,
-		}));
+		return sidebarOrder.arrange(
+			sidebarSection("chats", agent),
+			chatSessions.sessions(agent).map((s) => ({
+				key: s.id,
+				label: chatDisplayName(s),
+				to: `${agentPagePath(agent, "chat")}/${encodeURIComponent(s.id)}`,
+				active: routeAgent.value === agent && current === s.id,
+			})),
+			(s) => s.key,
+		);
 	}
 	return undefined;
 }

@@ -5,7 +5,8 @@
 		     optional hover-only detail, and the "…" menu. -->
 		<slot v-if="editing" name="editor" />
 		<template v-else>
-			<router-link :to="to" :title="tooltip ?? label" data-testid="sidebar-item-link"
+			<router-link :to="to" :title="tooltip ?? label" data-testid="sidebar-item-link" v-bind="handle"
+				:draggable="handle ? 'false' : undefined"
 				class="min-w-0 flex-1 truncate py-2 pl-3 pr-1 text-sm"
 				:class="[active
 					? 'font-semibold text-gray-950 dark:text-white'
@@ -37,6 +38,8 @@ defineProps<{
 	muted?: boolean;
 	/** The link's tooltip in place of its label. */
 	tooltip?: string;
+	/** Makes the link the row's drag handle in a reorderable list. */
+	handle?: Record<string, unknown>;
 }>();
 const emit = defineEmits<{ select: [key: string]; dblclick: [] }>();
 const menuOpen = defineModel<boolean>("menuOpen", { default: false });

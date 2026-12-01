@@ -1,12 +1,14 @@
 <template>
 	<div>
-		<SidebarItemList data-testid="sidebar-chats" :items="ordered" :item-key="(s) => s.id" more-testid="sidebar-chats-more">
-			<template #default="{ item: s }">
+		<SidebarItemList data-testid="sidebar-chats" :items="ordered" :item-key="(s) => s.id"
+			:item-label="chatDisplayName" :section="sidebarSection('chats', agent)" more-testid="sidebar-chats-more">
+			<template #default="{ item: s, order }">
 				<SidebarItemRow data-testid="chat-row" :data-session="s.id" :to="chatPath(agent, s.id)"
-					:label="chatDisplayName(s)" :active="s.id === activeId" :actions="chatActions(s)"
+					:label="chatDisplayName(s)" :active="s.id === activeId"
+					:actions="withOrderActions(chatActions(s), order)" :handle="order?.handle"
 					menu-testid="chat-menu-button" :editing="editingId === s.id"
 					:menu-open="menuId === s.id" @update:menu-open="(open) => (menuId = open ? s.id : '')"
-					@select="(key) => onAction(key, s)" @dblclick="startRename(s)">
+					@select="(key) => order?.select(key) || onAction(key, s)" @dblclick="startRename(s)">
 					<template #editor>
 						<input :ref="setEditInput" v-model="editName" data-testid="chat-rename-input"
 							:aria-label="`Rename ${chatDisplayName(s)}`"
@@ -43,6 +45,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { age } from "../../lib/projects";
+import { sidebarSection } from "../../lib/sidebarOrder";
 import { useAuthStore } from "../../stores/auth";
 import {
 	type ChatSession,
@@ -52,7 +55,7 @@ import {
 } from "../../stores/chatSessions";
 import SidebarItemList from "../sidebar/SidebarItemList.vue";
 import SidebarItemRow from "../sidebar/SidebarItemRow.vue";
-import type { SidebarItemAction } from "../sidebar/types";
+import { type SidebarItemAction, withOrderActions } from "../sidebar/types";
 import ConfirmDialog from "../ui/ConfirmDialog.vue";
 
 const props = defineProps<{ agent: string }>();
@@ -79,7 +82,9 @@ const activeId = computed(() => {
 const lastActive = (s: ChatSession) =>
 	Date.parse(s.last_message_at || s.created_at) || 0;
 
-// Main Chat leads; the rest follow, most recent message first.
+// By default Main Chat leads and the rest follow, most recent message first;
+// the user's order, if any, replaces that, and a new chat lands in its
+// default place, after Main Chat (#2102).
 const ordered = computed(() =>
 	[...sessions.value].sort(
 		(a, b) =>

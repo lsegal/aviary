@@ -1,11 +1,13 @@
 <template>
-	<SidebarItemList :items="tasks" :item-key="(t) => t.name" more-testid="sidebar-tasks-more"
+	<SidebarItemList :items="tasks" :item-key="(t) => t.name" :item-label="(t) => t.name"
+		:section="sidebarSection('tasks', agent)" more-testid="sidebar-tasks-more"
 		empty="No tasks yet" data-testid="sidebar-tasks">
-		<template #default="{ item: t }">
+		<template #default="{ item: t, order }">
 			<SidebarItemRow data-testid="task-row" :data-task="t.name" :data-paused="isPaused(t)"
 				:to="taskSessionPath(agent, t.name)" :label="t.name" :active="t.name === activeName"
-				:muted="isPaused(t)" :tooltip="isPaused(t) ? 'Paused' : undefined" :actions="actionsFor(t)"
-				menu-testid="task-menu-button" @select="(key) => select(key, t)">
+				:muted="isPaused(t)" :tooltip="isPaused(t) ? 'Paused' : undefined"
+				:actions="withOrderActions(actionsFor(t), order)" :handle="order?.handle"
+				menu-testid="task-menu-button" @select="(key) => order?.select(key) || select(key, t)">
 				<template #meta>
 					<span v-if="isPaused(t)" data-testid="task-row-paused" title="Paused"
 						class="mr-1 inline-flex shrink-0 text-amber-600 dark:text-amber-400">
@@ -28,6 +30,7 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAgentItemDialogs } from "../../composables/useAgentItemDialogs";
 import { useTaskPause } from "../../composables/useTaskPause";
+import { sidebarSection } from "../../lib/sidebarOrder";
 import {
 	type AgentTask,
 	activeTaskName,
@@ -38,7 +41,7 @@ import {
 } from "../../stores/settings";
 import SidebarItemList from "./SidebarItemList.vue";
 import SidebarItemRow from "./SidebarItemRow.vue";
-import type { SidebarItemAction } from "./types";
+import { type SidebarItemAction, withOrderActions } from "./types";
 
 const props = defineProps<{ agent: string }>();
 
@@ -50,7 +53,8 @@ const { setTaskEnabled, isPending } = useTaskPause();
 
 const isPaused = (t: AgentTask) => t.enabled === false;
 
-// Paused tasks sort after the active ones, each kept in config order.
+// By default paused tasks sort after the active ones, each kept in config
+// order; the user's order, if any, replaces that (#2102).
 const tasks = computed(() => {
 	const all =
 		settings.config?.agents
