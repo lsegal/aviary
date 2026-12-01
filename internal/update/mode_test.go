@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -131,5 +132,82 @@ func TestRebuildCommand(t *testing.T) {
 	stubExecutable(t, filepath.Join("/tmp", "go-build123", "b001", "exe"))
 	if got, want := RebuildCommand("/src/aviary"), "cd /src/aviary && go build -o aviary ./cmd/aviary"; got != want {
 		t.Fatalf("RebuildCommand() for a go run binary = %q, want %q", got, want)
+	}
+}
+
+// stubExecutableError makes the running binary's path unknown.
+func stubExecutableError(t *testing.T, err error) {
+	t.Helper()
+	orig := executablePath
+	executablePath = func() (string, error) { return "", err }
+	t.Cleanup(func() { executablePath = orig })
+}
+
+func TestUpgradeSummary_ReleaseWithUnknownPath(t *testing.T) {
+	withGitMode(t, "v0.7.3", "", false)
+	stubExecutableError(t, errors.New("no executable"))
+	if got, want := UpgradeSummary(), "Installed release v0.7.3."; got != want {
+		t.Fatalf("UpgradeSummary() = %q, want %q", got, want)
+	}
+}
+
+func TestUpgradeSummary_DevBuildOnTheReleaseUpdater(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		docker    bool
+		emulation string
+		reason    string
+	}{
+		{name: "docker", docker: true, reason: "it runs in Docker, so it upgrades from GitHub releases"},
+		{name: "emulation", emulation: "1.0.0:1.1.0", reason: "version emulation is on, so the release updater is in force"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withGitMode(t, "dev", "/src/aviary", tc.docker)
+			if err := ConfigureEmulation(tc.emulation); err != nil {
+				t.Fatal(err)
+			}
+			stubBuildVCS(t, "fedcba9876543210fedc", false)
+
+			if got, want := UpgradeSummary(), "Running a dev build of fedcba987654 that upgrades from GitHub releases."; got != want {
+				t.Fatalf("UpgradeSummary() = %q, want %q", got, want)
+			}
+			reasons := InstallReasons()
+			want := []string{
+				`the binary's stamped version "dev" is not a release, so it is a dev build`,
+				"Go embedded VCS revision fedcba987654 in the binary",
+				tc.reason,
+			}
+			if strings.Join(reasons, "\n") != strings.Join(want, "\n") {
+				t.Fatalf("InstallReasons() = %q, want %q", reasons, want)
+			}
+		})
+	}
+}
+
+func TestInstallReasons_CheckoutEnvNamesACheckout(t *testing.T) {
+	checkout, _ := setupCheckout(t)
+	withGitMode(t, "dev", "", false)
+	stubBuildVCS(t, "", false)
+	t.Setenv(CheckoutEnv, checkout)
+
+	reasons := InstallReasons()
+	want := CheckoutEnv + "=" + checkout + " names the Aviary checkout at " + mustEvalSymlinks(t, checkout)
+	if got := reasons[len(reasons)-1]; got != want {
+		t.Fatalf("last InstallReasons() = %q, want %q", got, want)
+	}
+}
+
+func TestInstallReasons_UnknownExecutablePath(t *testing.T) {
+	withGitMode(t, "dev", "", false)
+	stubBuildVCS(t, "", false)
+	t.Setenv(CheckoutEnv, "")
+	stubExecutableError(t, errors.New("no executable"))
+
+	reasons := InstallReasons()
+	if got, want := reasons[len(reasons)-1], "the executable's path is unknown: no executable"; got != want {
+		t.Fatalf("last InstallReasons() = %q, want %q", got, want)
+	}
+	if got := reasons[len(reasons)-2]; !strings.Contains(got, CheckoutEnv+" is not set") {
+		t.Fatalf("InstallReasons() = %q, want the unset %s step before the path", reasons, CheckoutEnv)
 	}
 }
