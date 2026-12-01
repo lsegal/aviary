@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,10 @@ import (
 	"github.com/lsegal/aviary/internal/projects/browser"
 	"github.com/lsegal/aviary/internal/projects/core"
 )
+
+// retryWait matches the wait before a retry scheduled an hour out, which a
+// slow runner may read a few seconds later.
+var retryWait = regexp.MustCompile(`; retrying in (1h0m0s|59m\d+s)$`)
 
 // TestManagerToolsReportTheEngineStartError checks that, with projects
 // watched but an engine that cannot start because gh has no signed-in user,
@@ -86,10 +91,8 @@ func TestManagerToolsReportTheEngineStartError(t *testing.T) {
 			t.Errorf("%s = %v, want ErrEngineNotRunning", name, err)
 			continue
 		}
-		for _, want := range []string{"gh auth login", "retrying in 1h0m0s"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%s = %q, want it to mention %q", name, err, want)
-			}
+		if !strings.Contains(err.Error(), "gh auth login") || !retryWait.MatchString(err.Error()) {
+			t.Errorf("%s = %q, want the gh login failure and the retry wait", name, err)
 		}
 	}
 

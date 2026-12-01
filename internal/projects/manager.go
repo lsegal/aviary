@@ -1066,7 +1066,8 @@ func (m *Manager) notRunning() error {
 	}
 	switch {
 	case m.startErr != "" && m.loginRetry != nil:
-		wait := max(time.Until(m.loginRetryAt).Round(time.Second), 0)
+		// Rounded up, so a wait under a second never reads as 0s.
+		wait := max((time.Until(m.loginRetryAt) + time.Second - 1).Truncate(time.Second), 0)
 		return fmt.Errorf("%w: %s; retrying in %s", ErrEngineNotRunning, m.startErr, wait)
 	case m.startErr != "":
 		return fmt.Errorf("%w: %s", ErrEngineNotRunning, m.startErr)
