@@ -20,10 +20,18 @@ List all configured agents and their current runtime state.
     "id": "assistant",
     "name": "assistant",
     "model": "anthropic/claude-sonnet-4-6",
-    "status": "idle"
+    "state": "idle"
   }
 ]
 ```
+
+`state` is the agent's live runtime state:
+
+- `running`: a prompt is in flight.
+- `stopped`: the agent's runner has stopped.
+- `idle`: otherwise.
+
+The Overview page's agent badges show the same state.
 
 ---
 
