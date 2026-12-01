@@ -109,3 +109,61 @@ func TestDisplayPreferencesHandler_DropsUnknownValues(t *testing.T) {
 	code, _ = displayRequest(t, http.MethodPost, `{}`)
 	assert.Equal(t, http.StatusMethodNotAllowed, code)
 }
+
+func sidebarOrderRequest(t *testing.T, method, body string) (int, map[string][]string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	sidebarOrderHandler(rec, httptest.NewRequest(method, "/api/preferences/sidebar-order", strings.NewReader(body)))
+	var order map[string][]string
+	if rec.Code == http.StatusOK {
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &order))
+	}
+	return rec.Code, order
+}
+
+func TestSidebarOrderHandler_SaveReadReset(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+
+	code, order := sidebarOrderRequest(t, http.MethodGet, "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, order)
+
+	code, _ = sidebarOrderRequest(t, http.MethodPut, `{"section":"projects:main","order":["b","a","b",""]}`)
+	require.Equal(t, http.StatusOK, code)
+	code, _ = sidebarOrderRequest(t, http.MethodPut, `{"section":"chats:main","order":["2","1"]}`)
+	require.Equal(t, http.StatusOK, code)
+
+	code, order = sidebarOrderRequest(t, http.MethodGet, "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, map[string][]string{"projects:main": {"b", "a"}, "chats:main": {"2", "1"}}, order)
+
+	// An empty order resets only its own section.
+	code, order = sidebarOrderRequest(t, http.MethodPut, `{"section":"projects:main","order":[]}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, map[string][]string{"chats:main": {"2", "1"}}, order)
+
+	// Saving the order leaves the other preferences alone.
+	code, _ = navRequest(t, http.MethodPut, `{"order":{"agentPages":["tasks"]}}`)
+	require.Equal(t, http.StatusOK, code)
+	_, order = sidebarOrderRequest(t, http.MethodGet, "")
+	assert.Equal(t, map[string][]string{"chats:main": {"2", "1"}}, order)
+
+	code, order = sidebarOrderRequest(t, http.MethodDelete, "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, order)
+	_, nav := navRequest(t, http.MethodGet, "")
+	assert.Equal(t, map[string][]string{"agentPages": {"tasks"}}, nav.Order)
+}
+
+func TestSidebarOrderHandler_RejectsBadInput(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+
+	code, _ := sidebarOrderRequest(t, http.MethodPut, `{"section":`)
+	assert.Equal(t, http.StatusBadRequest, code)
+	code, _ = sidebarOrderRequest(t, http.MethodPut, `{"order":["a"]}`)
+	assert.Equal(t, http.StatusBadRequest, code)
+	code, _ = sidebarOrderRequest(t, http.MethodPost, `{}`)
+	assert.Equal(t, http.StatusMethodNotAllowed, code)
+}

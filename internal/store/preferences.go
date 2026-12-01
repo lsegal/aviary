@@ -94,6 +94,10 @@ type Preferences struct {
 	Navigation    NavPreferences           `json:"navigation"`
 	Display       DisplayPreferences       `json:"display"`
 	Notifications *NotificationPreferences `json:"notifications,omitempty"`
+	// SidebarOrder is the user's order of the items inside each sidebar
+	// section (#2102), such as an agent's Code Loop projects or chats, keyed
+	// by section. Items it doesn't list take their default place.
+	SidebarOrder map[string][]string `json:"sidebarOrder,omitempty"`
 }
 
 var preferencesMu sync.Mutex
