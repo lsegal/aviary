@@ -96,3 +96,61 @@ func TestTurnHoldNilNeverWaits(t *testing.T) {
 	assert.False(t, hold.Engaged())
 	assert.Nil(t, TurnHoldFromContext(WithTurnHold(context.Background(), nil)))
 }
+
+func TestTurnHoldEngagedTracksState(t *testing.T) {
+	hold := &TurnHold{}
+	assert.False(t, hold.Engaged(), "zero value is released")
+	hold.Engage()
+	assert.True(t, hold.Engaged())
+	hold.Engage()
+	assert.True(t, hold.Engaged(), "engaging twice stays engaged")
+	hold.Release()
+	assert.False(t, hold.Engaged())
+	hold.Release()
+	assert.False(t, hold.Engaged(), "releasing twice stays released")
+}
+
+func TestTurnHoldWaitReturnsImmediatelyWhenReleased(t *testing.T) {
+	hold := &TurnHold{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.NoError(t, hold.Wait(ctx), "an idle hold never waits, even on an ended context")
+}
+
+func TestTurnHoldWaitReturnsContextErrorWhenCancelled(t *testing.T) {
+	hold := &TurnHold{}
+	hold.Engage()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.ErrorIs(t, hold.Wait(ctx), context.Canceled)
+	assert.True(t, hold.Engaged(), "cancelling a waiter does not release the hold")
+
+	ctx, cancel = context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	assert.ErrorIs(t, hold.Wait(ctx), context.DeadlineExceeded)
+}
+
+func TestTurnHoldWaitReturnsOnRelease(t *testing.T) {
+	hold := &TurnHold{}
+	hold.Engage()
+	done := make(chan error, 1)
+	go func() { done <- hold.Wait(context.Background()) }()
+	select {
+	case err := <-done:
+		t.Fatalf("Wait returned %v before release", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	hold.Release()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("Wait did not return after release")
+	}
+}
+
+func TestTurnHoldFromContextReturnsAttachedHold(t *testing.T) {
+	hold := &TurnHold{}
+	assert.Same(t, hold, TurnHoldFromContext(WithTurnHold(context.Background(), hold)))
+	assert.Nil(t, TurnHoldFromContext(context.Background()))
+}
