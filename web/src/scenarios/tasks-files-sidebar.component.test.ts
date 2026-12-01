@@ -6,13 +6,13 @@ import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { chooseOption, expectValue, optionLabels } from "./helpers/select";
+import { syntheticTap } from "./helpers/touch";
 import {
 	expectSavedTrigger,
 	expectTrigger,
 	fillTrigger,
 	TRIGGER_CASES,
 } from "./helpers/triggerEditor";
-import { syntheticTap } from "./helpers/touch";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(

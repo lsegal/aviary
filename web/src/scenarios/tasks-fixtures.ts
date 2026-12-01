@@ -1,7 +1,7 @@
 // Fixtures shared by the tasks component tests (#1636): an agent with three
 // tasks and their jobs, and the run details drawer's controls.
 import { expect } from "vitest";
-import { commands, page } from "vitest/browser";
+import { page } from "vitest/browser";
 import { mockMCP } from "../component-test/server";
 import { dragBy } from "./helpers/drag";
 
