@@ -132,7 +132,14 @@ describe("AgentChannelList", () => {
 			row(w, "beta")
 				.findAll("button[data-action]")
 				.map((b) => b.attributes("data-action")),
-		).toEqual(["toggle", "rename", "settings", "delete"]);
+		).toEqual([
+			"toggle",
+			"rename",
+			"settings",
+			"move-up",
+			"move-down",
+			"delete",
+		]);
 		expect(
 			row(w, "beta")
 				.get('button[data-action="delete"]')

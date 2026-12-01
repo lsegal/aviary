@@ -29,12 +29,13 @@ import AppLayout from "./AppLayout.vue";
 import AutoUpdateError from "./AutoUpdateError.vue";
 import ConnectionIndicator from "./ConnectionIndicator.vue";
 import MobileMainNav from "./MobileMainNav.vue";
-import ProjectLoadingBadge from "./projects/ProjectLoadingBadge.vue";
-import ProjectManualBadge from "./projects/ProjectManualBadge.vue";
 import SidebarRowAction from "./SidebarRowAction.vue";
 import SettingsPageHeader from "./settings/SettingsPageHeader.vue";
 import AgentFileList from "./sidebar/AgentFileList.vue";
 import SidebarGearMenu from "./sidebar/SidebarGearMenu.vue";
+import SidebarProjectList, {
+	type SidebarProject,
+} from "./sidebar/SidebarProjectList.vue";
 import SidebarRailItem from "./sidebar/SidebarRailItem.vue";
 import UpdateStatusBanner from "./UpdateStatusBanner.vue";
 import UpgradeDialog from "./UpgradeDialog.vue";
@@ -273,11 +274,14 @@ describe("AppLayout navigation", () => {
 				.find((l) => l.text() === "bob")
 				?.props("to"),
 		).toBe("/agents/bob/chat");
-		const projects = byTestId(w, "sidebar-agent-projects");
-		expect(projects.text()).toContain("acme/web");
-		expect(projects.text()).toContain("acme/api");
-		expect(w.findAllComponents(ProjectManualBadge)).toHaveLength(1);
-		expect(w.findAllComponents(ProjectLoadingBadge)).toHaveLength(1);
+		const projects = w
+			.findComponent(SidebarProjectList)
+			.props("projects") as SidebarProject[];
+		expect(projects.map((p) => p.label)).toEqual(
+			expect.arrayContaining(["acme/web", "acme/api"]),
+		);
+		expect(projects.filter((p) => p.manual && !p.loading)).toHaveLength(1);
+		expect(projects.filter((p) => p.loading)).toHaveLength(1);
 		// The add-project link opens the add dialog on the agent's board.
 		expect(rowActions(w, "Add project")[0].props("to")).toEqual({
 			path: "/agents/alice/projects",
@@ -342,7 +346,10 @@ describe("AppLayout navigation", () => {
 		expect(byTestId(w, "sidebar-agents").exists()).toBe(false);
 		expect(byTestId(w, "sidebar-row-projects").exists()).toBe(true);
 		expect(
-			sole.find('[data-testid="sidebar-agent-projects"]').text(),
+			sole
+				.findComponent(SidebarProjectList)
+				.props("projects")
+				.map((p: SidebarProject) => p.label),
 		).toContain("acme/web");
 		const items = w.findComponent(MobileMainNav).props("items") as {
 			key: string;

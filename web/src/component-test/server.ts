@@ -423,6 +423,21 @@ export function mockMCP(fixtures: ToolFixtures = {}): void {
 			return r.fulfill({ json: prefs[name] });
 		});
 	}
+	// The sidebar's item order (#2102) saves one section at a time.
+	let sidebarOrder: Record<string, string[]> = {};
+	route("/api/preferences/sidebar-order", (r) => {
+		const method = r.request().method();
+		if (method === "PUT") {
+			const { section, order } = r.request().postDataJSON() as {
+				section: string;
+				order: string[];
+			};
+			const { [section]: _, ...rest } = sidebarOrder;
+			sidebarOrder = order.length ? { ...rest, [section]: order } : rest;
+		}
+		if (method === "DELETE") sidebarOrder = {};
+		return r.fulfill({ json: sidebarOrder });
+	});
 	route(/\/api\/notifications(\/.*)?$/, (r) =>
 		r.fulfill({ json: { notifications: [], unread: 0 } }),
 	);

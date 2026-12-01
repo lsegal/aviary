@@ -1,3 +1,4 @@
+import { getActivePinia } from "pinia";
 import { ref } from "vue";
 import {
 	requestPreferences,
@@ -40,7 +41,8 @@ function show(next: SidebarOrder) {
 }
 
 export function useSidebarOrder() {
-	if (!loaded && useAuthStore().isLoggedIn) {
+	// Without Pinia, as in a list mounted on its own, the saved copy applies.
+	if (!loaded && getActivePinia() && useAuthStore().isLoggedIn) {
 		loaded = true;
 		void requestPreferences(ENDPOINT, "GET").then((remote) => {
 			if (remote) show(normalizeSidebarOrder(remote));

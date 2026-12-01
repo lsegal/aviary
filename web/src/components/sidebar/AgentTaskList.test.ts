@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import ArrowDownIcon from "@heroicons/vue/24/outline/ArrowDownIcon";
+import ArrowUpIcon from "@heroicons/vue/24/outline/ArrowUpIcon";
 import Cog6ToothIcon from "@heroicons/vue/24/outline/Cog6ToothIcon";
 import DocumentDuplicateIcon from "@heroicons/vue/24/outline/DocumentDuplicateIcon";
 import PauseCircleIcon from "@heroicons/vue/24/outline/PauseCircleIcon";
@@ -154,6 +156,21 @@ describe("AgentTaskList", () => {
 			},
 			{ key: "settings", label: "Settings", icon: Cog6ToothIcon },
 			{ key: "duplicate", label: "Duplicate…", icon: DocumentDuplicateIcon },
+			// The order actions (#2102) sit ahead of Delete.
+			{
+				key: "move-up",
+				label: "Move up",
+				icon: ArrowUpIcon,
+				disabled: true,
+				title: "Alt+↑",
+			},
+			{
+				key: "move-down",
+				label: "Move down",
+				icon: ArrowDownIcon,
+				disabled: false,
+				title: "Alt+↓",
+			},
 			{ key: "delete", label: "Delete", danger: true },
 		]);
 		expect(
