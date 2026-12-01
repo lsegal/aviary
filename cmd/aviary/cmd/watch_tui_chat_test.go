@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +17,7 @@ import (
 	"github.com/lsegal/aviary/internal/llm"
 	internalmcp "github.com/lsegal/aviary/internal/mcp"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 // fakeChatStream streams canned agent_run progress and records the turns.
@@ -442,60 +440,6 @@ func TestWatchTUIChatHelpAndFooter(t *testing.T) {
 	}
 }
 
-// watchChatModel answers OpenAI-style streaming chat requests with
-// "echo: <the last user message>".
-type watchChatModel struct{}
-
-func (watchChatModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(r.Body)
-	var req struct {
-		Messages []struct {
-			Role    string `json:"role"`
-			Content any    `json:"content"`
-		} `json:"messages"`
-	}
-	_ = json.Unmarshal(body, &req)
-	last := ""
-	for _, m := range req.Messages {
-		if m.Role == "user" {
-			last = watchChatContentText(m.Content, last)
-		}
-	}
-	// The question follows the server's "<user> " envelope.
-	if i := strings.LastIndex(last, "> "); i >= 0 {
-		last = last[i+2:]
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	for _, delta := range []map[string]any{{"role": "assistant", "content": "echo: "}, {"content": last}} {
-		data, _ := json.Marshal(map[string]any{
-			"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m",
-			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": nil}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-	}
-	data, _ := json.Marshal(map[string]any{
-		"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m",
-		"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
-	})
-	_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", data)
-}
-
-// watchChatContentText returns a message content's text: the string itself,
-// or the last text part of a parts list. It returns prev for content with
-// no text.
-func watchChatContentText(content any, prev string) string {
-	if s, ok := content.(string); ok {
-		return s
-	}
-	parts, _ := content.([]any)
-	for _, p := range parts {
-		if part, ok := p.(map[string]any); ok && part["type"] == "text" {
-			prev = fmt.Sprint(part["text"])
-		}
-	}
-	return prev
-}
-
 // TestWatchTUIChatSharesTheWebSession runs the Code Loop agent in-process
 // against a scripted model, as a watch session does, and checks that the
 // TUI's chat and the web chat's calls see one session both ways.
@@ -505,11 +449,10 @@ func TestWatchTUIChatSharesTheWebSession(t *testing.T) {
 	if err := store.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(watchChatModel{})
-	t.Cleanup(srv.Close)
+	modelURL := fakemodel.New(fakemodel.Echo("echo: ")).Serve(t)
 	factory := llm.NewFactory(func(string) (string, error) { return "", nil }).
 		WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
-			return llm.ProviderOptions{BaseURI: srv.URL + "/v1"}, true
+			return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
 		})
 	mgr := agent.NewManager(factory)
 	t.Cleanup(mgr.Stop)

@@ -15,6 +15,7 @@ import (
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/scheduler"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 // requireTaskError requires a task command to fail with want in its error
@@ -207,25 +208,11 @@ func TestTaskCLI_AddReplacesTaskAndResetsOmittedPolicies(t *testing.T) {
 	assert.Equal(t, "queue", task.Overlap, "re-adding resets an omitted policy to its default")
 }
 
-// blockingModel answers no chat request until the request is canceled or
-// the model is released.
-type blockingModel struct{ started, release chan struct{} }
-
-func (m *blockingModel) ServeHTTP(_ http.ResponseWriter, r *http.Request) {
-	select {
-	case m.started <- struct{}{}:
-	default:
-	}
-	select {
-	case <-r.Context().Done():
-	case <-m.release:
-	}
-}
-
 func TestTaskCLI_StopCancelsRunningAndQueuedRuns(t *testing.T) {
-	model := &blockingModel{started: make(chan struct{}, 1), release: make(chan struct{})}
+	model := fakemodel.New(nil)
+	model.Block()
 	setupModelCLI(t, model)
-	t.Cleanup(func() { close(model.release) })
+	t.Cleanup(model.Close)
 	_, err := runTaskCmd(t, taskAddCmd, "bot", "slow", "x", "--every", "1h")
 	require.NoError(t, err)
 
@@ -235,7 +222,7 @@ func TestTaskCLI_StopCancelsRunningAndQueuedRuns(t *testing.T) {
 		assert.Contains(t, out, `Started task "bot/slow"`)
 	}
 	select {
-	case <-model.started:
+	case <-model.Started():
 	case <-time.After(10 * time.Second):
 		t.Fatal("the run never reached the model")
 	}

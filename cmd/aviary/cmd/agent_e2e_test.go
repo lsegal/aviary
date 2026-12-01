@@ -5,191 +5,38 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 // End-to-end tests for `aviary agent`, run as separate processes against a
 // real `aviary serve` (see auth_token_e2e_test.go). Agents run on the vllm
-// provider pointed at scriptedModel, an in-process OpenAI-compatible server
-// whose replies each test controls.
-
-// Modes for scriptedModel.
-const (
-	modelReply = "reply" // stream "pong: <prompt>"
-	modelFail  = "fail"  // answer 400 with modelFailure
-	modelBlock = "block" // answer nothing until released or canceled
-)
+// provider pointed at a fakemodel.Model replying "pong: <prompt>", whose
+// behavior each test controls.
 
 const modelFailure = "model quota exhausted"
 
-// scriptedModel is an OpenAI-compatible chat endpoint that replies, fails, or
-// blocks, and records the prompts it receives.
-type scriptedModel struct {
-	mu       sync.Mutex
-	mode     string
-	prompts  []string
-	release  chan struct{}
-	released bool
-	started  chan struct{}
-}
-
-func (m *scriptedModel) setMode(mode string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.mode = mode
-}
-
-// requests is how many chat requests reached the model.
-func (m *scriptedModel) requests() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.prompts)
-}
-
-// lastPrompt is the last user message the model received.
-func (m *scriptedModel) lastPrompt() string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.prompts) == 0 {
-		return ""
-	}
-	return m.prompts[len(m.prompts)-1]
-}
-
-// unblock answers every blocked request and starts blocking new ones afresh.
-func (m *scriptedModel) unblock() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.released {
-		close(m.release)
-	}
-	m.release, m.released = make(chan struct{}), false
-}
-
-// close answers every blocked request and stops blocking for good.
-func (m *scriptedModel) close() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.released {
-		close(m.release)
-		m.released = true
-	}
-}
-
-// waitStarted waits for a blocking request to reach the model.
-func (m *scriptedModel) waitStarted(t *testing.T) {
-	t.Helper()
-	select {
-	case <-m.started:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the run never reached the model")
-	}
-}
-
-func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(r.Body)
-	var req struct {
-		Messages []struct {
-			Role    string `json:"role"`
-			Content any    `json:"content"`
-		} `json:"messages"`
-	}
-	_ = json.Unmarshal(body, &req)
-	prompt := ""
-	for _, msg := range req.Messages {
-		if msg.Role == "user" {
-			prompt = contentText(msg.Content)
-		}
-	}
-	m.mu.Lock()
-	m.prompts = append(m.prompts, prompt)
-	mode, release := m.mode, m.release
-	m.mu.Unlock()
-
-	switch mode {
-	case modelFail:
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = fmt.Fprintf(w, `{"error":{"message":%q,"type":"invalid_request_error"}}`, modelFailure)
-		return
-	case modelBlock:
-		select {
-		case m.started <- struct{}{}:
-		default:
-		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-release:
-		}
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	chunk := func(delta map[string]any, finish any) {
-		data, _ := json.Marshal(map[string]any{
-			"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "test",
-			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-	}
-	chunk(map[string]any{"role": "assistant", "content": "pong: " + userWords(prompt)}, nil)
-	chunk(map[string]any{}, "stop")
-	_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
-}
-
-// contentText is a chat message's text, whether a string or content parts.
-func contentText(content any) string {
-	switch c := content.(type) {
-	case string:
-		return c
-	case []any:
-		var b strings.Builder
-		for _, part := range c {
-			if p, ok := part.(map[string]any); ok {
-				if s, ok := p["text"].(string); ok {
-					b.WriteString(s)
-				}
-			}
-		}
-		return b.String()
-	}
-	return ""
-}
-
-// userWords is the user's own words in a prompt the server decorated with a
-// timestamp and source, as in "[...] (private, source=web) <user> hello".
-func userWords(s string) string {
-	if _, after, ok := strings.Cut(s, "<user> "); ok {
-		s = after
-	}
-	return strings.TrimSpace(s)
-}
-
-// agentEnv is a cliEnv whose agents run on a scriptedModel.
+// agentEnv is a cliEnv whose agents run on a fake model.
 type agentEnv struct {
 	*cliEnv
-	model *scriptedModel
+	model *fakemodel.Model
 }
 
-// newAgentEnv configures agents on a scriptedModel and starts the server.
+// newAgentEnv configures agents on a fake model and starts the server.
 func newAgentEnv(t *testing.T, agents ...string) *agentEnv {
 	t.Helper()
-	model := &scriptedModel{mode: modelReply, release: make(chan struct{}), started: make(chan struct{}, 1)}
-	srv := httptest.NewServer(model)
-	t.Cleanup(srv.Close)
-	// Runs before srv.Close, so a blocked handler cannot hang it.
-	t.Cleanup(model.close)
+	model := fakemodel.New(fakemodel.Echo("pong: "))
+	modelURL := model.Serve(t)
 
 	e := newCLIEnv(t)
 	cfgPath := filepath.Join(e.dataDir(), "aviary.yaml")
@@ -197,7 +44,7 @@ func newAgentEnv(t *testing.T, agents ...string) *agentEnv {
 	require.NoError(t, err)
 	var b strings.Builder
 	b.Write(cfg)
-	fmt.Fprintf(&b, "models:\n  providers:\n    vllm:\n      base_uri: %s/v1\n", srv.URL)
+	fmt.Fprintf(&b, "models:\n  providers:\n    vllm:\n      base_uri: %s/v1\n", modelURL)
 	b.WriteString("agents:\n")
 	for _, name := range agents {
 		fmt.Fprintf(&b, "  - name: %s\n    model: vllm/test\n", name)
@@ -277,7 +124,7 @@ func (e *agentEnv) requireReply(t *testing.T, res cliResult, msg string) {
 	t.Helper()
 	require.Zero(t, res.code, res.String())
 	assert.Contains(t, res.stdout, "pong: "+msg)
-	assert.Equal(t, msg, userWords(e.model.lastPrompt()))
+	assert.Equal(t, msg, fakemodel.UserWords(e.model.LastPrompt()))
 }
 
 func TestAgentE2E_RunAfterIdleStop(t *testing.T) {
@@ -286,12 +133,12 @@ func TestAgentE2E_RunAfterIdleStop(t *testing.T) {
 	e.requireReply(t, e.mustRun(t, "agent", "run", "bot", "first"), "first")
 	e.mustRun(t, "agent", "stop", "bot")
 
-	before := e.model.requests()
+	before := len(e.model.Requests())
 	res := e.run(t, "agent", "run", "bot", "second")
-	assert.Greater(t, e.model.requests(), before, "the run after stop never reached the model")
+	assert.Greater(t, len(e.model.Requests()), before, "the run after stop never reached the model")
 	e.requireReply(t, res, "second")
 
-	e.model.setMode(modelFail)
+	e.model.Fail(http.StatusBadRequest, modelFailure)
 	res = e.run(t, "agent", "run", "bot", "third")
 	assert.Equal(t, 1, res.code, res.String())
 	assert.Contains(t, res.stderr, modelFailure)
@@ -300,19 +147,19 @@ func TestAgentE2E_RunAfterIdleStop(t *testing.T) {
 func TestAgentE2E_RunAfterStopInFlight(t *testing.T) {
 	e := newAgentEnv(t, "bot")
 
-	e.model.setMode(modelBlock)
+	e.model.Block()
 	blocked := e.start(t, "agent", "run", "bot", "slow")
-	e.model.waitStarted(t)
+	e.model.WaitStarted(t, 30*time.Second)
 	e.mustRun(t, "agent", "stop", "bot")
 	blocked.wait(t)
 
-	e.model.setMode(modelReply)
-	before := e.model.requests()
+	e.model.Respond()
+	before := len(e.model.Requests())
 	res := e.run(t, "agent", "run", "bot", "again")
-	assert.Greater(t, e.model.requests(), before, "the run after stop never reached the model")
+	assert.Greater(t, len(e.model.Requests()), before, "the run after stop never reached the model")
 	e.requireReply(t, res, "again")
 
-	e.model.setMode(modelFail)
+	e.model.Fail(http.StatusBadRequest, modelFailure)
 	res = e.run(t, "agent", "run", "bot", "broken")
 	assert.Equal(t, 1, res.code, res.String())
 	assert.Contains(t, res.stderr, modelFailure)
@@ -321,9 +168,9 @@ func TestAgentE2E_RunAfterStopInFlight(t *testing.T) {
 func TestAgentE2E_StoppedRunIsReported(t *testing.T) {
 	e := newAgentEnv(t, "bot")
 
-	e.model.setMode(modelBlock)
+	e.model.Block()
 	blocked := e.start(t, "agent", "run", "bot", "slow")
-	e.model.waitStarted(t)
+	e.model.WaitStarted(t, 30*time.Second)
 	e.mustRun(t, "agent", "stop", "bot")
 	res := blocked.wait(t)
 	assert.False(t, res.code == 0 && strings.TrimSpace(res.stdout) == "",
@@ -334,12 +181,12 @@ func TestAgentE2E_ListShowsRunningState(t *testing.T) {
 	e := newAgentEnv(t, "bot")
 	assert.Equal(t, "idle", e.agentStates(t)["bot"])
 
-	e.model.setMode(modelBlock)
+	e.model.Block()
 	blocked := e.start(t, "agent", "run", "bot", "slow")
-	e.model.waitStarted(t)
+	e.model.WaitStarted(t, 30*time.Second)
 	assert.Equal(t, "running", e.agentStates(t)["bot"], "state while a prompt is in flight")
 
-	e.model.unblock()
+	e.model.Release()
 	e.requireReply(t, blocked.wait(t), "slow")
 	assert.Eventually(t, func() bool { return e.agentStates(t)["bot"] == "idle" },
 		10*time.Second, 100*time.Millisecond, "state after the prompt finished")
@@ -375,7 +222,7 @@ func TestAgentE2E_JSONOutputSuccess(t *testing.T) {
 
 func TestAgentE2E_JSONOutputFailureExitsOne(t *testing.T) {
 	e := newAgentEnv(t, "bot")
-	e.model.setMode(modelFail)
+	e.model.Fail(http.StatusBadRequest, modelFailure)
 
 	res := e.run(t, "agent", "run", "bot", "hello", "--output-format", "json")
 	assert.Equal(t, 1, res.code, res.String())
@@ -424,7 +271,7 @@ func TestAgentE2E_OmittedNameWithSeveralAgents(t *testing.T) {
 	assert.Equal(t, 1, res.code, res.String())
 	assert.Contains(t, res.stderr, "name one of: alpha, beta")
 	assert.NotContains(t, res.stderr, "projects")
-	assert.Zero(t, e.model.requests(), "an ambiguous run reached the model")
+	assert.Zero(t, len(e.model.Requests()), "an ambiguous run reached the model")
 }
 
 func TestAgentE2E_OmittedNameWithOneAgent(t *testing.T) {
@@ -462,5 +309,5 @@ func TestAgentE2E_RejectsBadInputWithoutCallingModel(t *testing.T) {
 			assert.Contains(t, res.stderr, tc.want)
 		})
 	}
-	assert.Zero(t, e.model.requests(), "rejected input reached the model")
+	assert.Zero(t, len(e.model.Requests()), "rejected input reached the model")
 }
