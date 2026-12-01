@@ -190,3 +190,99 @@ func TestTabWithoutQueueDoesNotWait(t *testing.T) {
 		t.Fatalf("tab URL = %q, want the page it was pointed at", tab.loadURL)
 	}
 }
+
+// Interval reports the window the queue spreads a pass across, including the
+// default an unresolved interval falls back to.
+func TestLoadQueueIntervalReportsItsWindow(t *testing.T) {
+	if got := NewLoadQueue(45*time.Second, nil).Interval(); got != 45*time.Second {
+		t.Fatalf("Interval() = %s, want the 45s it was built with", got)
+	}
+	if got := NewLoadQueue(-time.Second, nil).Interval(); got != DefaultWatchInterval {
+		t.Fatalf("Interval() = %s, want the %s default for a negative interval", got, DefaultWatchInterval)
+	}
+}
+
+// A queue with no recorded demand spaces loads as though it had one page, and
+// a window that cannot be divided into anything positive never hands out a
+// negative spacing.
+func TestLoadQueueSpacingClampsDemandAndResult(t *testing.T) {
+	queue := NewLoadQueue(20*time.Second, nil)
+	for _, demand := range []int{0, -3} {
+		if got := queue.spacing(demand); got != loadStagger {
+			t.Fatalf("spacing(%d) = %s, want the %s default for one page", demand, got, loadStagger)
+		}
+	}
+	short := NewLoadQueue(time.Second, nil)
+	if got := short.spacing(0); got != time.Second {
+		t.Fatalf("spacing(0) on a 1s interval = %s, want the whole 1s interval", got)
+	}
+	negative := &LoadQueue{interval: -10 * time.Second}
+	if got := negative.spacing(2); got != 0 {
+		t.Fatalf("spacing on a negative interval = %s, want it clamped to 0", got)
+	}
+}
+
+// A zero-value queue still records the pages it paces instead of panicking on
+// a nil map.
+func TestLoadQueueReserveOnZeroValueQueue(t *testing.T) {
+	clock := time.Unix(100, 0).UTC()
+	queue := &LoadQueue{interval: 20 * time.Second, now: func() time.Time { return clock }}
+	if slot := queue.reserve("a"); !slot.Equal(clock) {
+		t.Fatalf("first slot = %s, want now (%s)", slot, clock)
+	}
+	if _, ok := queue.pages["a"]; !ok || len(queue.pages) != 1 {
+		t.Fatalf("pages = %v, want just the reserved page", queue.pages)
+	}
+	if slot := queue.reserve("b"); !slot.Equal(clock.Add(loadStagger)) {
+		t.Fatalf("second slot = %s, want one stagger later (%s)", slot, clock.Add(loadStagger))
+	}
+}
+
+// A nil queue -- a reader built without pacing -- never makes a load wait,
+// even for a cancelled run.
+func TestNilLoadQueueWaitDoesNotBlock(t *testing.T) {
+	var queue *LoadQueue
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if !queue.wait(ctx, "page") {
+		t.Fatal("wait on a nil queue reported the run was cancelled")
+	}
+}
+
+// A load whose slot is already due proceeds without a context, and still
+// reports a cancelled run when one is given.
+func TestLoadQueueWaitDueSlotHonoursContext(t *testing.T) {
+	queue := NewLoadQueue(20*time.Second, nil)
+	//nolint:staticcheck // a nil context is the case under test
+	if !queue.wait(nil, "first") {
+		t.Fatal("a due load without a context reported cancellation")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	queue.next = time.Time{}
+	if queue.wait(ctx, "second") {
+		t.Fatal("a due load reported success for a cancelled run")
+	}
+}
+
+// Without the sleep seam the queue waits on a real timer: the load proceeds
+// once its slot arrives, with or without a context to cancel it.
+func TestLoadQueueWaitSleepsOnARealTimer(t *testing.T) {
+	queue := NewLoadQueue(20*time.Millisecond, nil)
+	if !queue.wait(context.Background(), "first") {
+		t.Fatal("the first load waited for a slot it should have had immediately")
+	}
+	start := time.Now()
+	if !queue.wait(context.Background(), "second") {
+		t.Fatal("wait reported cancellation although the timer fired first")
+	}
+	//nolint:staticcheck // a nil context is the case under test
+	if !queue.wait(nil, "third") {
+		t.Fatal("wait without a context reported cancellation")
+	}
+	// Three pages on a 20ms interval are spaced at least ~6ms apart, so the
+	// two waits cannot have returned without the timer.
+	if elapsed := time.Since(start); elapsed < 5*time.Millisecond {
+		t.Fatalf("two paced loads returned after %s, want them to have waited for their slots", elapsed)
+	}
+}
