@@ -342,3 +342,16 @@ func TestConfigTaskSubcommands(t *testing.T) {
 		})
 	}
 }
+
+func TestRunConfigGetSet_SetPreservesComments(t *testing.T) {
+	path := useConfigureCfgFile(t, "# my comment\nserver:\n  port: 16999 # inline\n  # before tls\n")
+
+	_, err := runConfigCommand(t, "scheduler.concurrency", "4")
+	require.NoError(t, err)
+	_, err = runConfigCommand(t, "server.port", "17000")
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "# my comment\nserver:\n  port: 17000 # inline\n  # before tls\nscheduler:\n  concurrency: 4\n", string(data))
+}
