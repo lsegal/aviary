@@ -30,7 +30,7 @@
 	</section>
 	<section :class="CARD" data-testid="project-settings">
 		<h3 :class="CARD_HEAD">
-			Settings <span :class="CARD_NOTE">One set for every project of every agent. Grey tags mark defaults that aren't saved</span>
+			Shared settings <span :class="CARD_NOTE">The defaults every project of every agent inherits unless its own project tab above overrides them. Grey tags mark defaults that aren't saved</span>
 		</h3>
 		<div class="space-y-4 p-4">
 			<div class="grid gap-4 sm:grid-cols-2">

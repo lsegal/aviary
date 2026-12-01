@@ -9,7 +9,7 @@
 					{{ agentLabel }} owns no projects yet.
 				</p>
 				<ul v-else class="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-					<li v-for="t in targets" :key="t" data-testid="agent-project" :data-target="t"
+					<li v-for="t in orderedTargets" :key="t" data-testid="agent-project" :data-target="t"
 						class="flex items-center gap-2 px-3 py-2" :class="t === selected ? 'bg-blue-50 dark:bg-blue-950/30' : ''">
 						<button type="button" class="min-w-0 flex-1 truncate text-left font-mono text-sm text-gray-900 dark:text-white"
 							:aria-pressed="t === selected" @click="selected = t">{{ t }}</button>
@@ -41,8 +41,16 @@
 			</div>
 		</section>
 
-		<section :class="CARD">
-			<h3 :class="CARD_HEAD">Jobs run on <span :class="CARD_NOTE" data-testid="job-models-source">{{ modelsSourceNote }}, then down its fallbacks when quota runs out</span></h3>
+		<section v-if="selected" :class="CARD" data-testid="project-scope-panel" :data-target="selected">
+			<h3 :class="CARD_HEAD">Project settings <span :class="CARD_NOTE">Each project's own settings, one tab per project</span></h3>
+			<ProjectSettingsTabs v-model="selected" :targets="orderedTargets" />
+			<p class="flex flex-wrap items-center gap-2 px-4 pt-3 text-xs text-gray-600 dark:text-gray-300" data-testid="project-scope-line">
+				<ProjectScopeChip :target="selected" />
+				<span>Changes on this tab apply to {{ selected }} only. What it doesn't override comes from {{ agentLabel }} and the shared settings below.</span>
+			</p>
+			<div class="space-y-5 p-4">
+		<section :class="CARD" data-testid="agent-project-job-chain">
+			<h3 :class="CARD_HEAD">Jobs run on <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE" data-testid="job-models-source">{{ modelsSourceNote }}, then down its fallbacks when quota runs out</span></h3>
 			<div class="space-y-2 p-4">
 				<p v-if="!models.length" class="text-sm text-red-600 dark:text-red-400" data-testid="agent-problem">
 					{{ agentLabel }} has no model a job can run on. Set one on its Settings page.
@@ -58,12 +66,19 @@
 			</div>
 		</section>
 
-		<section v-if="selected" :class="CARD" data-testid="agent-project-models">
-			<h3 :class="CARD_HEAD">Job models <span :class="CARD_NOTE">The provider and model {{ selected }}'s jobs run on</span></h3>
+		<section :class="CARD" data-testid="agent-project-models">
+			<h3 :class="CARD_HEAD">Job models <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE">The provider and model {{ selected }}'s jobs run on</span></h3>
 			<div class="space-y-3 p-4">
+				<div :class="scopeClass(!!selectedModels.model)" :data-overridden="!!selectedModels.model" data-testid="project-models-scope" class="space-y-3">
 				<div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400" data-testid="project-models-source">
-					<template v-if="!selectedModels.model">Inherited from {{ inheritedFrom }}</template>
-					<template v-else>Overridden for this project. Clear the model to go back to {{ inheritedFrom }}.</template>
+					<span :class="pillClass(!!selectedModels.model)">{{ selectedModels.model ? "Overridden" : "Inherited" }}</span>
+					<template v-if="!selectedModels.model">Inherited from {{ inheritedFrom }}
+						<button v-if="inheritedModel" type="button" data-testid="project-models-override" :class="LINK_BTN"
+							@click="setModels(inheritedModel, inheritedFallbacks)">Override for this project</button>
+					</template>
+					<template v-else>Overridden for this project. Clear the model to go back to {{ inheritedFrom }}.
+						<button type="button" data-testid="project-models-reset" :class="LINK_BTN" @click="setModels('', [])">Reset to inherited</button>
+					</template>
 				</div>
 				<div class="grid gap-4 sm:grid-cols-2">
 					<label class="block">
@@ -79,16 +94,23 @@
 							@update:model-value="setModels(selectedModels.model, Array.isArray($event) ? $event : [])" />
 					</label>
 				</div>
+				</div>
 				<p class="text-xs text-gray-500 dark:text-gray-400">Models of installed CLI providers, tried in order when
 					quota runs out or the provider fails. Leave the model empty to inherit. New jobs and retries use them;
 					running jobs keep the model they started on.</p>
 				<div v-for="row in kindRows" :key="row.kind" class="border-t border-gray-200 pt-3 dark:border-gray-800"
 					:data-testid="`project-${row.kind}-models`">
-					<div class="mb-2 flex flex-wrap items-baseline gap-2">
+					<div :class="scopeClass(!!row.models.model)" :data-overridden="!!row.models.model">
+					<div class="mb-2 flex flex-wrap items-center gap-2">
 						<span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ row.title }}</span>
+						<span :class="pillClass(!!row.models.model)">{{ row.models.model ? "Overridden" : "Inherited" }}</span>
 						<span class="text-xs text-gray-500 dark:text-gray-400" :data-testid="`project-${row.kind}-models-source`">
 							{{ row.models.model ? "Overridden for these jobs." : `Inherited from ${row.inheritedFrom}` }}
 						</span>
+						<button v-if="row.models.model" type="button" :data-testid="`project-${row.kind}-models-reset`" :class="LINK_BTN"
+							@click="setModels('', [], row.kind)">Reset to inherited</button>
+						<button v-else-if="row.inheritedSpec" type="button" :data-testid="`project-${row.kind}-models-override`" :class="LINK_BTN"
+							@click="setModels(row.inheritedSpec, [], row.kind)">Override for this project</button>
 					</div>
 					<div class="grid gap-4 sm:grid-cols-2">
 						<label class="block">
@@ -105,14 +127,23 @@
 								@update:model-value="setModels(row.models.model, Array.isArray($event) ? $event : [], row.kind)" />
 						</label>
 					</div>
+					</div>
 				</div>
 			</div>
 		</section>
 
-		<section v-if="selected" :class="CARD" data-testid="agent-project-mode">
-			<h3 :class="CARD_HEAD">Issue discovery <span :class="CARD_NOTE">How work reaches {{ selected }}</span></h3>
-			<div class="p-4">
-				<div class="grid gap-2 sm:grid-cols-2">
+		<section :class="CARD" data-testid="agent-project-mode">
+			<h3 :class="CARD_HEAD">Issue discovery <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE">How work reaches {{ selected }}</span></h3>
+			<div class="space-y-2 p-4">
+				<div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400" data-testid="project-mode-source">
+					<span :class="pillClass(modeOverridden)">{{ modeOverridden ? "Overridden" : "Inherited" }}</span>
+					<template v-if="!modeOverridden">Follows the shared setting: {{ projectModeLabel(globalMode) }}</template>
+					<template v-else>Set for this project (shared: {{ projectModeLabel(globalMode) }})
+						<button type="button" data-testid="project-mode-reset" :class="LINK_BTN"
+							@click="store(withMode(section, selected, 'inherit'))">Reset to inherited</button>
+					</template>
+				</div>
+				<div :class="scopeClass(modeOverridden)" :data-overridden="modeOverridden" class="grid gap-2 sm:grid-cols-2">
 					<label v-for="option in PROJECT_MODES" :key="option.value" :data-testid="`project-mode-option-${option.value}`"
 						class="flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm"
 						:class="selectedMode === option.value ? 'border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/40' : 'border-gray-300 dark:border-gray-700'">
@@ -127,18 +158,22 @@
 			</div>
 		</section>
 
-		<section v-if="selected" :class="CARD" data-testid="agent-project-finished-ttl">
-			<h3 :class="CARD_HEAD">Finished jobs <span :class="CARD_NOTE">How long {{ selected }}'s done and failed jobs are kept</span></h3>
+		<section :class="CARD" data-testid="agent-project-finished-ttl">
+			<h3 :class="CARD_HEAD">Finished jobs <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE">How long {{ selected }}'s done and failed jobs are kept</span></h3>
 			<div class="space-y-2 p-4">
 				<div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400" data-testid="project-finished-ttl-source">
-					<template v-if="!selectedTTL">Inherited from the global setting: {{ globalTTL }}</template>
+					<span :class="pillClass(!!selectedTTL)">{{ selectedTTL ? "Overridden" : "Inherited" }}</span>
+					<template v-if="!selectedTTL">Inherited from the global setting: {{ globalTTL }}
+						<button type="button" data-testid="project-finished-ttl-override" :class="LINK_BTN"
+							@click="setTTL(globalTTL)">Override for this project</button>
+					</template>
 					<template v-else>
 						Overridden for this project: {{ selectedTTL }} (global: {{ globalTTL }})
-						<button type="button" data-testid="project-finished-ttl-reset" class="text-blue-600 hover:underline dark:text-blue-400"
-							@click="setTTL('')">Reset to global</button>
+						<button type="button" data-testid="project-finished-ttl-reset" :class="LINK_BTN"
+							@click="setTTL('')">Reset to inherited</button>
 					</template>
 				</div>
-				<label class="block max-w-xs">
+				<label class="block max-w-xs" :class="scopeClass(!!selectedTTL)" :data-overridden="!!selectedTTL">
 					<span :class="LABEL">Keep done and failed jobs for</span>
 					<input :value="selectedTTL" type="text" data-field="finished_ttl" :class="INPUT"
 						:placeholder="`Inherit (global: ${globalTTL})`" @change="setTTL(($event.target as HTMLInputElement).value)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
@@ -148,8 +183,8 @@
 			</div>
 		</section>
 
-		<section v-if="selected" :class="CARD" data-testid="agent-project-reports">
-			<h3 :class="CARD_HEAD">Reports <span :class="CARD_NOTE">Send {{ selected }}'s job events through an Aviary agent's channels</span></h3>
+		<section :class="CARD" data-testid="agent-project-reports">
+			<h3 :class="CARD_HEAD">Reports <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE">Send {{ selected }}'s job events through an Aviary agent's channels</span></h3>
 			<div class="space-y-4 p-4">
 				<label class="flex cursor-pointer items-center gap-3 text-sm text-gray-800 dark:text-gray-200">
 					<SwitchRoot :checked="reports.enabled" aria-label="Send job reports" data-field="reports"
@@ -200,6 +235,8 @@
 				</template>
 			</div>
 		</section>
+			</div>
+		</section>
 
 		<section :class="CARD">
 			<h3 :class="CARD_HEAD">YAML <span :class="CARD_NOTE">Only what differs from defaults ends up in aviary.yaml</span></h3>
@@ -214,9 +251,10 @@
 <script setup lang="ts">
 import { SwitchRoot, SwitchThumb } from "radix-vue";
 import { computed, nextTick, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useProjectCheck } from "../../composables/useProjectSettings";
 import { useProviderStatus } from "../../composables/useProviderAuth";
+import { useSidebarOrder } from "../../composables/useSidebarOrder";
 import { channelName, channelTarget } from "../../lib/channels";
 import {
 	type AgentProjectsSection,
@@ -250,14 +288,18 @@ import {
 } from "../../lib/projectSettings";
 import {
 	PROJECT_MODES,
+	projectModeLabel,
 	projectModeOverride,
 	projectPath,
 } from "../../lib/projects";
+import { sidebarSection } from "../../lib/sidebarOrder";
 import { type AgentEntry, useSettingsStore } from "../../stores/settings";
 import ModelSelector from "../ModelSelector.vue";
 import DeleteProjectDialog from "../projects/DeleteProjectDialog.vue";
 import SessionSelect from "../SessionSelect.vue";
 import { AppSelect } from "../ui/select";
+import ProjectScopeChip from "./ProjectScopeChip.vue";
+import ProjectSettingsTabs from "./ProjectSettingsTabs.vue";
 
 const props = defineProps<{
 	/** The agent whose projects are edited; its projects field is updated in place. */
@@ -275,6 +317,18 @@ const LABEL =
 	"mb-1 flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-300";
 const INPUT =
 	"w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white";
+const LINK_BTN =
+	"font-medium text-blue-600 hover:underline dark:text-blue-400";
+// A project's own override has an accent rule and an inherited value a
+// muted one, so the two read differently at a glance (#2104).
+const scopeClass = (overridden: boolean) =>
+	overridden
+		? "border-l-4 border-blue-500 pl-3 dark:border-blue-400"
+		: "border-l-4 border-gray-200 pl-3 opacity-80 dark:border-gray-700";
+const pillClass = (overridden: boolean) =>
+	overridden
+		? "rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white dark:bg-blue-500"
+		: "rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400";
 const ICON_BTN =
 	"rounded-md px-1.5 text-sm text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-gray-800";
 
@@ -306,9 +360,26 @@ function store(next: AgentProjectsSection) {
 
 const queryTarget = (key: string) =>
 	typeof route.query[key] === "string" ? route.query[key].trim() : "";
-const selected = ref(queryTarget("project") || targets.value[0] || "");
-watch(targets, (list) => {
+// The projects in the user's sidebar order (#2102), which the tabs follow.
+const sidebarOrder = useSidebarOrder();
+const orderedTargets = computed(() =>
+	sidebarOrder.arrange(
+		sidebarSection("projects", props.agent.name),
+		targets.value,
+		(t) => t,
+	),
+);
+const selected = ref(
+	queryTarget("project") || orderedTargets.value[0] || "",
+);
+watch(orderedTargets, (list) => {
 	if (!list.includes(selected.value)) selected.value = list[0] ?? "";
+});
+// The selected tab is deep-linkable as ?project=owner/repo (#2104).
+const router = useRouter();
+watch(selected, (target) => {
+	if (!target || queryTarget("project") === target) return;
+	void router.replace({ query: { ...route.query, project: target } });
 });
 
 const newTarget = ref("");
@@ -435,6 +506,11 @@ const inheritedModel = computed(
 	() =>
 		jobModels(props.agent.name, props.config, cliNames.value)[0]?.spec ?? "",
 );
+const inheritedFallbacks = computed(() =>
+	jobModels(props.agent.name, props.config, cliNames.value)
+		.slice(1)
+		.map((m) => m.spec),
+);
 const inheritedFrom = computed(() =>
 	overridden.value
 		? `the shared job model: ${inheritedModel.value}`
@@ -466,18 +542,22 @@ const kindRows = computed(() => {
 		kind: Exclude<JobModelKind, "">;
 		title: string;
 		inheritedFrom: string;
+		/** The model Override for this project starts from, if any. */
+		inheritedSpec: string;
 		placeholder: string;
 	}[] = [
 		{
 			kind: "merge",
 			title: "Merge jobs (gh-safe-merge)",
 			inheritedFrom: jobFrom,
+			inheritedSpec: jobModel,
 			placeholder: jobModel || "No model",
 		},
 		{
 			kind: "discuss",
 			title: "Discuss jobs (gh-discuss)",
 			inheritedFrom: jobFrom,
+			inheritedSpec: jobModel,
 			placeholder: jobModel || "No model",
 		},
 		{
@@ -486,6 +566,7 @@ const kindRows = computed(() => {
 			inheritedFrom: unblock
 				? `the shared unblock setting: ${unblock}`
 				: "the coding agent",
+			inheritedSpec: unblock,
 			placeholder: unblock || "The coding agent",
 		},
 	];
@@ -501,6 +582,10 @@ const globalMode = computed(() => globalProjectMode(props.config));
 const selectedMode = computed(() =>
 	projectMode(section.value, selected.value, globalMode.value),
 );
+
+// Picking the global mode removes the override, so a project overrides the
+// mode exactly when its effective mode differs.
+const modeOverridden = computed(() => selectedMode.value !== globalMode.value);
 
 // The selected project's finished_ttl override (#1460), empty to follow the
 // shared value.

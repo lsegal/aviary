@@ -351,6 +351,7 @@ import {
 	HEADER_COLLAPSE_ICON_CLS,
 	HEADER_COLLAPSE_LABEL_CLS,
 } from "../lib/headerActions";
+import { projectSaveNotice } from "../lib/projectSaveNotice";
 import { projectTargets } from "../lib/projectSettings";
 import { projectPath } from "../lib/projects";
 import { SETTINGS_TABS } from "../lib/systemNav";
@@ -3251,10 +3252,6 @@ function normalizedDraftSnapshot(): string {
 	return JSON.stringify(normalizedDraftConfig());
 }
 
-function flashSaveSuccess() {
-	flashHeaderNotice("Settings saved");
-}
-
 function flashHeaderNotice(message: string) {
 	headerNoticeText.value = message;
 	saveSuccessVisible.value = true;
@@ -3288,6 +3285,11 @@ async function persistDraftConfig() {
 	}
 
 	await store.saveConfig(normalized);
+	// The notice names the projects whose own settings changed (#2104).
+	const notice = projectSaveNotice(
+		lastSavedSnapshot.value ? JSON.parse(lastSavedSnapshot.value) : null,
+		normalized,
+	);
 	lastSavedSnapshot.value = snapshot;
 	draft.value = hydrateDraftConfig(normalized);
 	serverPortInput.value =
@@ -3297,7 +3299,7 @@ async function persistDraftConfig() {
 			? String(draft.value.browser.cdp_port)
 			: "";
 	revertAvailable.value = true;
-	flashSaveSuccess();
+	flashHeaderNotice(notice);
 }
 
 async function revertToLatestBackup() {
