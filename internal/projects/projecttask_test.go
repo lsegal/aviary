@@ -527,8 +527,8 @@ func TestManagerRunProjectTaskWithoutAnEngine(t *testing.T) {
 		{TaskID: "bot/x", Project: " o/r ", Prompt: "x"},
 		{TaskID: "bot/x", Project: "o/r", Prompt: "x", Model: "cli/claude/opus"},
 	} {
-		if _, err := m.RunProjectTask(context.Background(), run); !errors.Is(err, ErrNotWatching) {
-			t.Fatalf("run %+v err = %v, want ErrNotWatching", run, err)
+		if _, err := m.RunProjectTask(context.Background(), run); !errors.Is(err, ErrEngineNotRunning) {
+			t.Fatalf("run %+v err = %v, want ErrEngineNotRunning", run, err)
 		}
 	}
 }
