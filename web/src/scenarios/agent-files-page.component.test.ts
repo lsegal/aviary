@@ -3,6 +3,7 @@ import { commands, type Locator, page } from "vitest/browser";
 import { currentURL, goto, reload, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
+import { dragBy } from "./helpers/drag";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/SettingsView.vue"));
@@ -394,15 +395,7 @@ test("dragging the divider resizes the panes within their minimums and is rememb
 	await expect.element(divider).toBeVisible();
 	const before = splitWidths();
 
-	const drag = async (dx: number) => {
-		const box = divider.element().getBoundingClientRect();
-		const x = box.x + box.width / 2;
-		const y = box.y + box.height / 2;
-		await commands.mouseMove(x, y);
-		await commands.mouseDown();
-		await commands.mouseMove(x + dx, y, 5);
-		await commands.mouseUp();
-	};
+	const drag = (dx: number) => dragBy(divider, dx, 0, 5);
 
 	// Dragging left widens the preview and narrows the editor.
 	await drag(-100);

@@ -4,6 +4,7 @@ import { goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { openBoardInfo } from "./helpers/boardHeader";
+import { syntheticTap } from "./helpers/touch";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(() => import("../views/ProjectsView.vue"));
@@ -96,26 +97,6 @@ const count = (loc: Locator) => () => loc.elements().length;
 async function press(loc: Locator, key: string) {
 	(loc.element() as HTMLElement).focus();
 	await commands.keyPress(key);
-}
-
-/** A touch tap, as Playwright's locator.tap with hasTouch. */
-async function tap(loc: Locator) {
-	await expect.element(loc).toBeVisible();
-	const el = loc.element() as HTMLElement;
-	const r = el.getBoundingClientRect();
-	const init: PointerEventInit = {
-		bubbles: true,
-		cancelable: true,
-		composed: true,
-		pointerType: "touch",
-		isPrimary: true,
-		pointerId: 1,
-		clientX: r.left + r.width / 2,
-		clientY: r.top + r.height / 2,
-	};
-	el.dispatchEvent(new PointerEvent("pointerdown", init));
-	el.dispatchEvent(new PointerEvent("pointerup", init));
-	el.click();
 }
 
 test("edit → save sets the project's own filter only", async () => {
@@ -241,7 +222,7 @@ describe("on a phone", () => {
 		setup();
 		await renderApp(boardURL("lsegal/aviary"));
 		await openBoardInfo(true);
-		await tap(page.getByTestId("issue-filter-edit"));
+		await syntheticTap(page.getByTestId("issue-filter-edit"));
 		const editor = page.getByTestId("issue-filter-editor");
 		await expect.element(editor).toBeVisible();
 		await page.getByTestId("issue-filter-input").fill("label:bug -label:wip");

@@ -3,6 +3,7 @@
 import { expect } from "vitest";
 import { commands, page } from "vitest/browser";
 import { mockMCP } from "../component-test/server";
+import { dragBy } from "./helpers/drag";
 
 export const HOUR = 3_600_000;
 export const iso = (offset: number) =>
@@ -153,16 +154,6 @@ export function panelWidth(): number {
 	return Math.round(el?.getBoundingClientRect().width ?? 0);
 }
 
-export async function dragPanelEdge(dx: number) {
-	const box = page
-		.getByTestId("details-panel-resize")
-		.element()
-		.getBoundingClientRect();
-	const x = box.x + box.width / 2;
-	const y = box.y + box.height / 2;
-	await commands.mouseMove(x, y);
-	await commands.mouseDown();
-	await commands.mouseMove(x + dx / 2, y);
-	await commands.mouseMove(x + dx, y);
-	await commands.mouseUp();
+export function dragPanelEdge(dx: number) {
+	return dragBy(page.getByTestId("details-panel-resize"), dx, 0, 2);
 }

@@ -8,6 +8,7 @@ import {
 	SIDEBAR_DEFAULT_WIDTH,
 	useSidebarLayout,
 } from "../composables/useSidebarLayout";
+import { dragBy } from "./helpers/drag";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -46,18 +47,8 @@ function mainWidth(): number {
 }
 
 /** Drags the sidebar's resize handle by dx pixels. */
-async function dragHandle(dx: number) {
-	const box = page
-		.getByTestId("sidebar-resize")
-		.element()
-		.getBoundingClientRect();
-	const x = box.x + box.width / 2;
-	const y = box.y + box.height / 2;
-	await commands.mouseMove(x, y);
-	await commands.mouseDown();
-	await commands.mouseMove(x + dx / 2, y);
-	await commands.mouseMove(x + dx, y);
-	await commands.mouseUp();
+function dragHandle(dx: number) {
+	return dragBy(page.getByTestId("sidebar-resize"), dx, 0, 2);
 }
 
 function focusHandle() {
