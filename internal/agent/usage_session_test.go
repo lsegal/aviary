@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -93,4 +95,96 @@ func TestRecordSessionsDeleted(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "named", got[0].Name)
+}
+
+func TestWithUsageSession(t *testing.T) {
+	t.Run("an empty session leaves the context unchanged", func(t *testing.T) {
+		ctx := context.Background()
+		assert.Equal(t, ctx, WithUsageSession(ctx, UsageSession{}))
+		_, ok := usageSessionFromContext(WithUsageSession(ctx, UsageSession{}))
+		assert.False(t, ok)
+	})
+
+	t.Run("a context without a usage session has none", func(t *testing.T) {
+		got, ok := usageSessionFromContext(context.Background())
+		assert.False(t, ok)
+		assert.Equal(t, UsageSession{}, got)
+	})
+
+	t.Run("a partly filled session is stored", func(t *testing.T) {
+		want := UsageSession{Owner: "o/r#2"}
+		got, ok := usageSessionFromContext(WithUsageSession(context.Background(), want))
+		assert.True(t, ok)
+		assert.Equal(t, want, got)
+	})
+}
+
+func TestSessionDisplayName(t *testing.T) {
+	tests := []struct {
+		name  string
+		sess  domain.Session
+		title string
+		want  string
+	}{
+		{"title wins and is trimmed", domain.Session{ID: "s1", Name: "x", Type: domain.SessionTypeMain}, "  Trip  ", "Trip"},
+		{"blank title is ignored", domain.Session{ID: "s1", Type: domain.SessionTypeMain}, "   ", "Main Chat"},
+		{"main chat", domain.Session{ID: "main", Name: "main", Type: domain.SessionTypeMain}, "", "Main Chat"},
+		{"task session takes its task name even when it is the ID", domain.Session{ID: "digest", Name: "digest", Type: domain.SessionTypeTask}, "", "digest"},
+		{"unnamed task session is a new chat", domain.Session{ID: "t1", Type: domain.SessionTypeTask}, "", "New chat"},
+		{"named chat", domain.Session{ID: "s1", Name: "Notes"}, "", "Notes"},
+		{"name equal to its ID is a new chat", domain.Session{ID: "s1", Name: "s1"}, "", "New chat"},
+		{"no name is a new chat", domain.Session{ID: "s1"}, "", "New chat"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sess := tt.sess
+			assert.Equal(t, tt.want, SessionDisplayName(&sess, tt.title))
+		})
+	}
+}
+
+func TestLiveSessionName(t *testing.T) {
+	setupSessionDir(t)
+	m := NewSessionManager()
+
+	t.Run("empty IDs have no name", func(t *testing.T) {
+		assert.Empty(t, LiveSessionName("", ""))
+		assert.Empty(t, LiveSessionName("bot", ""))
+		assert.Empty(t, LiveSessionName("", "s1"))
+	})
+
+	t.Run("a missing session has no name", func(t *testing.T) {
+		assert.Empty(t, LiveSessionName("bot", "does-not-exist"))
+	})
+
+	t.Run("a named session takes its name", func(t *testing.T) {
+		sess, err := m.CreateWithName("bot", "Research")
+		require.NoError(t, err)
+		assert.Equal(t, "Research", LiveSessionName("bot", sess.ID))
+	})
+
+	t.Run("a title wins over the name", func(t *testing.T) {
+		sess, err := m.CreateWithName("bot", "Research 2")
+		require.NoError(t, err)
+		require.NoError(t, m.Rename("bot", sess.ID, "Renamed"))
+		assert.Equal(t, "Renamed", LiveSessionName("bot", sess.ID))
+	})
+
+	t.Run("an unreadable session has no name", func(t *testing.T) {
+		require.NoError(t, os.MkdirAll(store.SessionPath("bot", "broken"), 0o700))
+		assert.Empty(t, LiveSessionName("bot", "broken"))
+	})
+}
+
+func TestRecordSessionDeletedWithoutUsageDir(t *testing.T) {
+	setupSessionDir(t)
+	usageDir := filepath.Dir(store.DeletedSessionsPath())
+	require.NoError(t, os.RemoveAll(usageDir))
+	require.NoError(t, os.WriteFile(usageDir, []byte("not a directory"), 0o600))
+
+	assert.NotPanics(t, func() { recordSessionDeleted("bot", "s1", "Notes") })
+
+	data, err := os.ReadFile(usageDir)
+	require.NoError(t, err)
+	assert.Equal(t, "not a directory", string(data), "a failed tombstone write must not clobber what is there")
 }
