@@ -286,6 +286,16 @@ describe("on touch", () => {
 		await expect.poll(taskOrder).toEqual(["three", "one", "two", "four"]);
 		expect(currentURL()).toBe("/agents/assistant/chat");
 
+		// Let the swipe's fling settle before tapping.
+		const scroller = page.getByTestId("sidebar-nav").element();
+		let last = -1;
+		await expect
+			.poll(() => {
+				const settled = scroller.scrollTop === last;
+				last = scroller.scrollTop;
+				return settled;
+			})
+			.toBe(true);
 		const tap = point("two");
 		await commands.tap(tap.x, tap.y);
 		await expect.poll(currentURL).toBe("/agents/assistant/tasks/two");

@@ -146,7 +146,14 @@ test("… Rename, Settings and Delete act on a channel", async () => {
 	await openMenu("Team Slack");
 	await expect
 		.poll(() => texts(page.getByRole("menuitem")))
-		.toEqual(["Disable", "Rename", "Settings", "Delete"]);
+		.toEqual([
+			"Disable",
+			"Rename",
+			"Settings",
+			"Move up",
+			"Move down",
+			"Delete",
+		]);
 	await commands.keyPress("Escape");
 	await expect.poll(() => page.getByRole("menuitem").elements().length).toBe(0);
 
@@ -328,7 +335,14 @@ test("the sidebar menu disables and enables a channel without navigating", async
 	await openChannelMenu("Phone");
 	await expect
 		.poll(() => texts(page.getByRole("menuitem")))
-		.toEqual(["Enable", "Rename", "Settings", "Delete"]);
+		.toEqual([
+			"Enable",
+			"Rename",
+			"Settings",
+			"Move up",
+			"Move down",
+			"Delete",
+		]);
 	await commands.keyPress("Escape");
 
 	await openChannelMenu("Team Slack");

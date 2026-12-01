@@ -106,9 +106,11 @@ async function save(next: string[], moved: string, refocus: boolean) {
 }
 
 function onReorder(shownKeys: string[], moved: string) {
-	// Only the shown rows move; the ones behind More keep their places.
+	// Only the shown rows move; the ones behind More keep their places. Focus
+	// follows a row moved from the keyboard, not one dropped by the pointer.
 	const rest = keys.value.slice(shownKeys.length);
-	void save([...shownKeys, ...rest], moved, true);
+	const fromKeyboard = !!root.value?.contains(document.activeElement);
+	void save([...shownKeys, ...rest], moved, fromKeyboard);
 }
 
 function move(key: string, delta: number) {

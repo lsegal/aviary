@@ -4,7 +4,7 @@
 		     row, or a line at its top edge. -->
 		<li v-if="drag && indicator === 'line'" aria-hidden="true" data-testid="sortable-placeholder"
 			data-indicator="line"
-			class="pointer-events-none absolute inset-x-1 !mt-0 h-0.5 -translate-y-1/2 rounded-full bg-blue-500"
+			class="pointer-events-none absolute inset-x-1 z-20 !mt-0 h-0.5 -translate-y-1/2 rounded-full bg-blue-500"
 			:class="settleTransition" :style="{ top: `${placeholder.top - placeholderGap / 2}px` }" />
 		<li v-else-if="drag" aria-hidden="true" data-testid="sortable-placeholder"
 			class="pointer-events-none absolute inset-x-0 !mt-0 rounded-lg border-2 border-dashed border-blue-400/70 bg-blue-50/60 dark:border-blue-500/60 dark:bg-blue-950/30"

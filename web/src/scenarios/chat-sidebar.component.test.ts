@@ -167,13 +167,23 @@ test("the … menu renames and deletes a chat after confirmation", async () => {
 	// Main Chat can be renamed and cleared but not deleted.
 	await chatRows().first().hover();
 	await chatRows().first().getByTestId("chat-menu-button").click();
-	await expectTexts(page.getByRole("menuitem"), ["Rename", "Clear"]);
+	await expectTexts(page.getByRole("menuitem"), [
+		"Rename",
+		"Move up",
+		"Move down",
+		"Clear",
+	]);
 	await commands.keyPress("Escape");
 
 	const row = chatRows().nth(1);
 	await row.hover();
 	await row.getByTestId("chat-menu-button").click();
-	await expectTexts(page.getByRole("menuitem"), ["Rename", "Delete"]);
+	await expectTexts(page.getByRole("menuitem"), [
+		"Rename",
+		"Move up",
+		"Move down",
+		"Delete",
+	]);
 	await page.getByRole("menuitem", { name: "Rename" }).click();
 	await expect.element(page.getByTestId("chat-rename-input")).toHaveFocus();
 	await page.getByTestId("chat-rename-input").fill("Pantry");
@@ -280,7 +290,12 @@ test("chats revealed by More keep their Delete action", async () => {
 	const last = chatRows().nth(7);
 	await last.hover();
 	await last.getByTestId("chat-menu-button").click();
-	await expectTexts(page.getByRole("menuitem"), ["Rename", "Delete"]);
+	await expectTexts(page.getByRole("menuitem"), [
+		"Rename",
+		"Move up",
+		"Move down",
+		"Delete",
+	]);
 	await commands.keyPress("Escape");
 });
 
