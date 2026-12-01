@@ -75,7 +75,7 @@
 
 					<div v-if="installedSkills.length" data-testid="skill-filters"
 						class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-						<input v-model="skillSearch" type="search" placeholder="Search installed skills" class="field-input" />
+						<SearchInput v-model="skillSearch" name="skill-search" label="Search installed skills" placeholder="Search installed skills" class="field-input" />
 						<div class="flex flex-wrap items-center justify-between gap-3 text-xs">
 							<div class="flex items-center gap-1" role="group" aria-label="Status">
 								<button v-for="f in skillStatusFilters" :key="f.value" type="button" :aria-pressed="skillStatusFilter === f.value"
@@ -149,6 +149,7 @@
 import { computed, defineComponent, inject, ref, toRef } from "vue";
 import CodingSkillsPanel from "../skills/CodingSkillsPanel.vue";
 import { settingsViewContextKey } from "./context";
+import SearchInput from "../ui/SearchInput.vue";
 
 interface Skill {
 	name: string;
@@ -162,7 +163,7 @@ type SourceFilter = "all" | "builtin" | "disk";
 
 export default defineComponent({
 	name: "SettingsSkillsTab",
-	components: { CodingSkillsPanel },
+	components: { CodingSkillsPanel, SearchInput },
 	setup() {
 		const settings = inject(settingsViewContextKey);
 		if (!settings) {

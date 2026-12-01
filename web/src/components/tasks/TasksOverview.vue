@@ -63,7 +63,7 @@
 					<span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400 dark:text-gray-500" aria-hidden="true">
 						<MagnifyingGlassIcon class="h-4 w-4" />
 					</span>
-					<input v-model="search" type="search" aria-label="Search tasks" placeholder="Search tasks…" class="field-input pl-9!" />
+					<SearchInput v-model="search" name="task-search" label="Search tasks" placeholder="Search tasks…" class="field-input pl-9!" />
 				</div>
 				<div role="group" aria-label="Task filter" class="flex flex-wrap items-center gap-1.5">
 					<button v-for="f in FILTERS" :key="f.key" type="button" :aria-pressed="filter === f.key"
@@ -206,6 +206,7 @@ import TaskActions from "./TaskActions.vue";
 import TaskAnalytics from "./TaskAnalytics.vue";
 import TaskEnabledSwitch from "./TaskEnabledSwitch.vue";
 import type { TaskAction, TaskRow } from "./types";
+import SearchInput from "../ui/SearchInput.vue";
 
 const props = defineProps<{ agent: string }>();
 

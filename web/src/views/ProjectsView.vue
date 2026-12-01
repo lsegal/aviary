@@ -135,7 +135,7 @@
 									aria-hidden="true" data-testid="search-icon">
 									<MagnifyingGlassIcon class="h-4 w-4" />
 								</span>
-								<input v-model="search" type="search" aria-label="Search jobs" placeholder="Search jobs, logs, #issue, #PR, session…"
+								<SearchInput v-model="search" name="job-search" label="Search jobs" placeholder="Search jobs, logs, #issue, #PR, session…"
 									class="field-input h-9 py-0! pl-9!" />
 							</div>
 							<BoardStateFilter ref="stateFilter" :filters="filters" :counts="filterCounts" :collapsed="filtersCollapsed"
@@ -291,6 +291,7 @@ import {
 	targetURL,
 } from "../lib/projects";
 import { taskSessionPath, useSettingsStore } from "../stores/settings";
+import SearchInput from "../components/ui/SearchInput.vue";
 
 const route = useRoute();
 const router = useRouter();

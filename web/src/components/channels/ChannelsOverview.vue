@@ -66,7 +66,7 @@
 							<span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400 dark:text-gray-500" aria-hidden="true">
 								<MagnifyingGlassIcon class="h-4 w-4" />
 							</span>
-							<input v-model="search" type="search" aria-label="Search recent messages" placeholder="Search messages…"
+							<SearchInput v-model="search" name="message-search" label="Search recent messages" placeholder="Search messages…"
 								data-testid="channels-overview-search" class="field-input pl-9!" />
 						</div>
 					</SectionHeading>
@@ -99,6 +99,7 @@ import ChannelCard from "./ChannelCard.vue";
 import ChannelMessagesCard from "./ChannelMessagesCard.vue";
 import { ago, type ChannelActivity } from "./channelActivity";
 import WorkflowCard from "./WorkflowCard.vue";
+import SearchInput from "../ui/SearchInput.vue";
 
 // The Channels page before a channel is picked: a summary of the agent's
 // channels, a card per channel, every workflow, and each channel's latest

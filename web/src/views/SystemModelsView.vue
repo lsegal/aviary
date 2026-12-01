@@ -27,9 +27,10 @@
 
         <div class="mb-6 rounded-3xl border border-gray-200 bg-white/90 p-4 shadow-sm backdrop-blur dark:border-gray-800 dark:bg-gray-900/90">
           <div class="space-y-4">
-            <input
+            <SearchInput
               v-model="search"
-              type="search"
+              name="model-search"
+              label="Search provider/model pairs"
               placeholder="Search provider/model pairs"
               class="w-full min-w-0 rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-sky-500 focus:outline-none dark:border-gray-700 dark:bg-gray-950 dark:text-white dark:placeholder-gray-500"
             />
@@ -122,6 +123,7 @@ import {
 	modelNameOf,
 	providerOf,
 } from "../constants/models";
+import SearchInput from "../components/ui/SearchInput.vue";
 
 type ModelEntry = {
 	id: string;

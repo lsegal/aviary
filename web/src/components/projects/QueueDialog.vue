@@ -22,7 +22,7 @@
 						<span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400" aria-hidden="true">
 							<MagnifyingGlassIcon class="h-4 w-4" />
 						</span>
-						<input v-model="search" type="search" data-testid="queue-search" :aria-label="`Search ${copy.noun}s`"
+						<SearchInput v-model="search" name="queue-search" data-testid="queue-search" :label="`Search ${copy.noun}s`"
 							:placeholder="`Search ${copy.noun}s by number, title or author`" class="field-input pl-9!" />
 					</div>
 					<p v-if="unavailable" data-testid="queue-unavailable" role="status"
@@ -145,6 +145,7 @@ import {
 	type QueueResult,
 	type QueueSkill,
 } from "../../lib/projects";
+import SearchInput from "../ui/SearchInput.vue";
 
 const props = defineProps<{
 	target: string;
