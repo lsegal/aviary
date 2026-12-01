@@ -201,3 +201,108 @@ func TestConfigRejectsADefaultModelItsOwnAllowListDenies(t *testing.T) {
 		t.Fatalf("Load() error = %v, want it to name the field", err)
 	}
 }
+
+// TestConfigRejectsDefinitionsThatCannotBeEncoded checks a section holding a
+// value JSON has no form for is rejected and named, not dropped.
+func TestConfigRejectsDefinitionsThatCannotBeEncoded(t *testing.T) {
+	_, err := Load(map[string]any{"acme": map[string]any{"binary": make(chan int)}})
+	if err == nil {
+		t.Fatal("Load() error = nil, want the unencodable section rejected")
+	}
+	if !strings.HasPrefix(err.Error(), "cli_definitions: ") {
+		t.Fatalf("Load() error = %v, want it to name cli_definitions", err)
+	}
+}
+
+// TestConfigNullDefinitionKeepsTheBuiltin checks an agent key with no body,
+// which YAML decodes to null, overrides nothing: the built-in stays as it was.
+func TestConfigNullDefinitionKeepsTheBuiltin(t *testing.T) {
+	builtin, err := Builtin()
+	if err != nil {
+		t.Fatalf("Builtin() error = %v", err)
+	}
+	want, _ := builtin.Lookup("claude")
+	registry, err := Load(definitions(t, `{"claude":null}`))
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	got, ok := registry.Lookup("claude")
+	if !ok {
+		t.Fatal("claude was not registered")
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("claude = %#v, want the built-in unchanged", got)
+	}
+	requireRegistered(t, registry, "claude", "codex")
+}
+
+// TestConfigNullDefinitionForANewAgentIsRejected checks an unknown agent key
+// with no body is not registered as an empty agent: it fails validation and
+// names the agent.
+func TestConfigNullDefinitionForANewAgentIsRejected(t *testing.T) {
+	_, err := Load(definitions(t, `{"acme":null}`))
+	if err == nil {
+		t.Fatal("Load() error = nil, want the empty agent rejected")
+	}
+	if !strings.Contains(err.Error(), `agent "acme"`) {
+		t.Fatalf("Load() error = %v, want it to name the agent", err)
+	}
+}
+
+// TestConfigKeyNamesTheAgentWhenTheNameFieldIsUnusable checks a "name" field
+// that is not a usable string cannot conflict with the key: the key is the
+// agent's name, so the definition still overrides that agent.
+func TestConfigKeyNamesTheAgentWhenTheNameFieldIsUnusable(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		document string
+	}{
+		{name: "not a string", document: `{"claude":{"name":5,"binary":"/opt/claude"}}`},
+		{name: "blank", document: `{"claude":{"name":"  ","binary":"/opt/claude"}}`},
+		{name: "matches the key", document: `{"claude":{"name":"claude","binary":"/opt/claude"}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			registry, err := Load(definitions(t, test.document))
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			claude, ok := registry.Lookup("claude")
+			if !ok {
+				t.Fatal("claude was not registered")
+			}
+			if claude.Name != "claude" || claude.Binary != "/opt/claude" {
+				t.Fatalf("claude = name %q binary %q, want the key's name and the override", claude.Name, claude.Binary)
+			}
+			requireRegistered(t, registry, "claude", "codex")
+		})
+	}
+}
+
+// TestDocumentName checks the name a definition document declares, and the
+// errors for each way it can fail to declare one.
+func TestDocumentName(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		fields  rawDefinition
+		want    string
+		wantErr string
+	}{
+		{name: "declared", fields: rawDefinition{"name": json.RawMessage(`"acme"`)}, want: "acme"},
+		{name: "missing", fields: rawDefinition{}, wantErr: `field "name" is required`},
+		{name: "not a string", fields: rawDefinition{"name": json.RawMessage(`5`)}, wantErr: `field "name": `},
+		{name: "blank", fields: rawDefinition{"name": json.RawMessage(`" \t"`)}, wantErr: `field "name" is required`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := documentName(test.fields)
+			if test.wantErr != "" {
+				if err == nil || !strings.HasPrefix(err.Error(), test.wantErr) {
+					t.Fatalf("documentName() = %q, %v, want error %q", got, err, test.wantErr)
+				}
+				return
+			}
+			if err != nil || got != test.want {
+				t.Fatalf("documentName() = %q, %v, want %q", got, err, test.want)
+			}
+		})
+	}
+}
