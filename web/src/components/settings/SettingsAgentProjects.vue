@@ -65,7 +65,7 @@
 				<ProjectScopeChip :target="selected" />
 				<span>Changes on this tab apply to {{ selected }} only. What it doesn't override comes from {{ agentLabel }} and the shared settings below.</span>
 			</p>
-			<div class="space-y-5 p-4">
+			<div class="space-y-5 p-2 sm:p-4">
 		<section :class="CARD" data-testid="agent-project-models">
 			<h3 :class="CARD_HEAD">Job models <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE">The provider and model {{ selected }}'s jobs run on</span></h3>
 			<div class="space-y-3 p-4">
@@ -80,7 +80,7 @@
 						<button type="button" data-testid="project-models-reset" :class="LINK_BTN" @click="setModels('', [])">Reset to inherited</button>
 					</template>
 				</div>
-				<div class="grid gap-4 sm:grid-cols-2">
+				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 					<label class="block">
 						<span :class="LABEL">Model</span>
 						<ModelSelector :model-value="selectedModels.model" :options="cliModelOptions" data-field="project_model"
@@ -112,7 +112,7 @@
 						<button v-else-if="row.inheritedSpec" type="button" :data-testid="`project-${row.kind}-models-override`" :class="LINK_BTN"
 							@click="setModels(row.inheritedSpec, [], row.kind)">Override for this project</button>
 					</div>
-					<div class="grid gap-4 sm:grid-cols-2">
+					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 						<label class="block">
 							<span :class="LABEL">Model</span>
 							<ModelSelector :model-value="row.models.model" :options="cliModelOptions" :data-field="`project_${row.kind}_model`"
@@ -143,7 +143,7 @@
 							@click="store(withMode(section, selected, 'inherit'))">Reset to inherited</button>
 					</template>
 				</div>
-				<div :class="scopeClass(modeOverridden)" :data-overridden="modeOverridden" class="grid gap-2 sm:grid-cols-2">
+				<div :class="scopeClass(modeOverridden)" :data-overridden="modeOverridden" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 					<label v-for="option in PROJECT_MODES" :key="option.value" :data-testid="`project-mode-option-${option.value}`"
 						class="flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm"
 						:class="selectedMode === option.value ? 'border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/40' : 'border-gray-300 dark:border-gray-700'">
