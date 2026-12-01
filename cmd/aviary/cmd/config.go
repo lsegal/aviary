@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
@@ -97,18 +96,19 @@ func runConfigGetSet(_ *cobra.Command, args []string) error {
 	if err := configSetKey(cfg, key, args[1]); err != nil {
 		return err
 	}
-	if err := checkConfigSet(os.Stderr, before, config.Validate(cfg, nil)); err != nil {
+	if err := checkConfigSet(before, config.Validate(cfg, nil)); err != nil {
 		return err
 	}
 	return config.Save(cfgFile, cfg)
 }
 
-// checkConfigSet prints the validation issues a set introduced and returns an
-// error when any of them is an error, so a bad value never reaches
-// aviary.yaml where `aviary serve` would refuse to start. Errors the file already had do
-// not block the set, so they can be fixed one key at a time. Credentials are
-// not checked: they live in the auth store and may be added after the config.
-func checkConfigSet(w io.Writer, before, after []config.Issue) error {
+// checkConfigSet prints the validation issues a set introduced to stderr and
+// returns an error when any of them is an error, so a bad value never reaches
+// aviary.yaml where `aviary serve` would refuse to start. Errors the file
+// already had do not block the set, so they can be fixed one key at a time.
+// Credentials are not checked: they live in the auth store and may be added
+// after the config.
+func checkConfigSet(before, after []config.Issue) error {
 	existing := make(map[config.Issue]bool, len(before))
 	for _, issue := range before {
 		existing[issue] = true
@@ -118,7 +118,7 @@ func checkConfigSet(w io.Writer, before, after []config.Issue) error {
 		if existing[issue] {
 			continue
 		}
-		fmt.Fprintf(w, "[%s] %s: %s\n", issue.Level, issue.Field, issue.Message)
+		fmt.Fprintf(os.Stderr, "[%s] %s: %s\n", issue.Level, issue.Field, issue.Message)
 		if issue.Level == config.LevelError {
 			nerrs++
 		}
