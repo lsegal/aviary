@@ -2,11 +2,7 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,72 +18,17 @@ import (
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/projects"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
-// recordingModel is an OpenAI-compatible chat endpoint that records each
-// request's raw body and answers with a fixed reply. While block is set it
-// holds every request until the client goes away; a nonzero status fails
-// every request with it.
-type recordingModel struct {
-	mu       sync.Mutex
-	bodies   []string
-	block    bool
-	status   int
-	received chan struct{}
-}
-
-func (m *recordingModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(r.Body)
-	m.mu.Lock()
-	m.bodies = append(m.bodies, string(body))
-	block, status := m.block, m.status
-	m.mu.Unlock()
-	if m.received != nil {
-		select {
-		case m.received <- struct{}{}:
-		default:
-		}
-	}
-	if block {
-		<-r.Context().Done()
-		return
-	}
-	if status != 0 {
-		http.Error(w, `{"error":{"message":"model rejected the request"}}`, status)
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	for _, delta := range []struct {
-		delta  map[string]any
-		finish any
-	}{
-		{map[string]any{"role": "assistant", "content": "on it"}, nil},
-		{map[string]any{}, "stop"},
-	} {
-		data, _ := json.Marshal(map[string]any{
-			"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m",
-			"choices": []any{map[string]any{"index": 0, "delta": delta.delta, "finish_reason": delta.finish}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-	}
-	_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
-}
-
-func (m *recordingModel) requests() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]string(nil), m.bodies...)
-}
-
 // newProjectsAgentServer returns a server whose agents, "bot" and the
-// built-in Code Loop agent, talk to a recording model.
-func newProjectsAgentServer(t *testing.T) (*Server, *recordingModel) {
+// built-in Code Loop agent, talk to a fake model that replies "on it".
+func newProjectsAgentServer(t *testing.T) (*Server, *fakemodel.Model) {
 	t.Helper()
 	setupServerDataDir(t)
 	resetSlogForTest()
-	model := &recordingModel{received: make(chan struct{}, 1)}
-	llmSrv := httptest.NewServer(model)
-	t.Cleanup(llmSrv.Close)
+	model := fakemodel.New(fakemodel.Reply("on it"))
+	modelURL := model.Serve(t)
 
 	cfg := &config.Config{
 		Agents:   []config.AgentConfig{{Name: "bot", Model: "vllm/test"}},
@@ -97,7 +38,7 @@ func newProjectsAgentServer(t *testing.T) (*Server, *recordingModel) {
 	srv.agents.Stop()
 	srv.agents = agent.NewManager(llm.NewFactory(func(string) (string, error) { return "", nil }).
 		WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
-			return llm.ProviderOptions{BaseURI: llmSrv.URL + "/v1"}, true
+			return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
 		}))
 	srv.agents.Reconcile(cfg)
 	t.Cleanup(func() {
@@ -150,7 +91,7 @@ func TestPromptProjectsAgent_SendsPromptToHiddenChatSession(t *testing.T) {
 	assert.Equal(t, "why did job 7 stop?", user.Content)
 	assert.True(t, hasAssistant(msgs), "the agent answers in the same session")
 
-	reqs := model.requests()
+	reqs := model.Bodies()
 	require.Len(t, reqs, 1)
 	assert.Contains(t, reqs[0], "why did job 7 stop?")
 	assert.Contains(t, reqs[0], "request_context", "the Code Loop chat context rides along")
@@ -168,7 +109,7 @@ func TestPromptProjectsAgent_Errors(t *testing.T) {
 		srv.agents = agent.NewManager(llm.NewFactory(func(string) (string, error) { return "", nil }))
 		err := srv.promptProjectsAgent(context.Background(), "hi")
 		assert.EqualError(t, err, `agent "projects" is not running`)
-		assert.Empty(t, model.requests())
+		assert.Empty(t, model.Bodies())
 	})
 
 	t.Run("session unavailable", func(t *testing.T) {
@@ -176,7 +117,7 @@ func TestPromptProjectsAgent_Errors(t *testing.T) {
 		blockSessions(t, config.ProjectsAgentName)
 		err := srv.promptProjectsAgent(context.Background(), "hi")
 		assert.ErrorContains(t, err, "opening the Code Loop agent's session")
-		assert.Empty(t, model.requests())
+		assert.Empty(t, model.Bodies())
 	})
 }
 
@@ -209,7 +150,7 @@ func TestRunProjectsJobTurn_RunsInMainSessionWithMedia(t *testing.T) {
 	assert.Equal(t, "fix issue 12", user.Content)
 	assert.Equal(t, []string{"https://example.com/shot.png"}, user.MediaURLs)
 
-	reqs := model.requests()
+	reqs := model.Bodies()
 	require.Len(t, reqs, 1)
 	assert.Contains(t, reqs[0], "fix issue 12")
 	assert.Contains(t, reqs[0], "https://example.com/shot.png")
@@ -225,7 +166,7 @@ func TestRunProjectsJobTurn_Errors(t *testing.T) {
 		srv, model := newProjectsAgentServer(t)
 		err := srv.runProjectsJobTurn(context.Background(), projects.AviaryAgentRun{Agent: "ghost", Prompt: "hi"})
 		assert.EqualError(t, err, `agent "ghost" not found`)
-		assert.Empty(t, model.requests())
+		assert.Empty(t, model.Bodies())
 	})
 
 	t.Run("session unavailable", func(t *testing.T) {
@@ -233,24 +174,24 @@ func TestRunProjectsJobTurn_Errors(t *testing.T) {
 		blockSessions(t, "bot")
 		err := srv.runProjectsJobTurn(context.Background(), projects.AviaryAgentRun{Agent: "bot", Prompt: "hi"})
 		assert.ErrorContains(t, err, `opening agent "bot"'s session`)
-		assert.Empty(t, model.requests())
+		assert.Empty(t, model.Bodies())
 	})
 
 	t.Run("run fails", func(t *testing.T) {
 		srv, model := newProjectsAgentServer(t)
-		model.status = http.StatusBadRequest
+		model.Fail(http.StatusBadRequest, "model rejected the request")
 		err := srv.runProjectsJobTurn(context.Background(), projects.AviaryAgentRun{Agent: "bot", Prompt: "hi"})
 		assert.ErrorContains(t, err, "model rejected the request")
-		assert.NotEmpty(t, model.requests())
+		assert.NotEmpty(t, model.Bodies())
 	})
 
 	t.Run("cancelled", func(t *testing.T) {
 		srv, model := newProjectsAgentServer(t)
-		model.block = true
+		model.Block()
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
 			select {
-			case <-model.received:
+			case <-model.Started():
 			case <-time.After(10 * time.Second):
 			}
 			cancel()

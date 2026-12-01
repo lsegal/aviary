@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 func TestAgentRun_SendsToMainSessionMissingItsHeader(t *testing.T) {
@@ -18,7 +19,7 @@ func TestAgentRun_SendsToMainSessionMissingItsHeader(t *testing.T) {
 		"id": "msg_1", "role": "user", "content": "hi", "timestamp": "2026-11-21T12:29:00Z",
 	}))
 
-	model.set("agent_list", map[string]any{})
+	model.SetScript(fakemodel.CallTool("agent_list", map[string]any{}))
 	out, err := d.CallTool(context.Background(), "agent_run", map[string]any{
 		"name": "bot", "session_id": "main", "message": "hey it looks like the tool call thing is resolved?",
 	})
