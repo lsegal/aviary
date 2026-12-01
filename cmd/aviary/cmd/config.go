@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -31,7 +32,12 @@ Set a value:
 Unset a value so its default applies:
   aviary config server.port null
 
-Keys must be part of the config schema; unknown keys are rejected.`,
+Keys must be part of the config schema; unknown keys are rejected.
+
+A set is validated before it is saved: when the new value causes a
+configuration error, such as an out-of-range port or an unknown model
+provider, the errors are printed, aviary.yaml is left unchanged and the
+command exits non-zero. Credentials are not checked.`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: runConfigGetSet,
 }
@@ -91,10 +97,41 @@ func runConfigGetSet(_ *cobra.Command, args []string) error {
 		return nil
 	}
 
+	before := config.Validate(cfg, nil)
 	if err := configSetKey(cfg, key, args[1]); err != nil {
 		return err
 	}
+	if err := checkConfigSet(before, config.Validate(cfg, nil)); err != nil {
+		return err
+	}
 	return config.SaveKey(cfgFile, cfg, strings.Split(key, "."))
+}
+
+// checkConfigSet prints the validation issues a set introduced to stderr and
+// returns an error when any of them is an error, so a bad value never reaches
+// aviary.yaml where `aviary serve` would refuse to start. Errors the file
+// already had do not block the set, so they can be fixed one key at a time.
+// Credentials are not checked: they live in the auth store and may be added
+// after the config.
+func checkConfigSet(before, after []config.Issue) error {
+	existing := make(map[config.Issue]bool, len(before))
+	for _, issue := range before {
+		existing[issue] = true
+	}
+	nerrs := 0
+	for _, issue := range after {
+		if existing[issue] {
+			continue
+		}
+		fmt.Fprintf(os.Stderr, "[%s] %s: %s\n", issue.Level, issue.Field, issue.Message)
+		if issue.Level == config.LevelError {
+			nerrs++
+		}
+	}
+	if nerrs > 0 {
+		return fmt.Errorf("config not saved: the new value causes %d configuration error(s)", nerrs)
+	}
+	return nil
 }
 
 // configGetKey reads a dot-separated key from cfg (using YAML field names).

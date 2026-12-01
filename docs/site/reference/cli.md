@@ -349,6 +349,8 @@ aviary config scheduler.concurrency 4
 
 **Getting** a key that isn't written in the file prints `not found`, even when it has a default (such as `browser.cdp_port`, or `models.defaults.model` on a fresh config): `aviary config` reads the file, not the effective settings. A boolean saved as `false` is also reported as `not found` when its field is omitted from the file at its zero value (such as `server.no_tls`). Lists and maps print in Go's `map[...]` form. Secrets written inline in the file are printed in plain text; keep secrets in the auth store and refer to them as `auth:<name>`.
 
+**Setting** a value validates the updated config first. When the new value causes a configuration error that `aviary serve` would refuse to start with, such as `server.port 99999` or an agent whose model names an unknown provider, the errors are printed as `[ERROR] <field>: <message>`, `aviary.yaml` is left unchanged and the command exits non-zero. New warnings are printed but don't block the save. Errors the file already had don't block a set, so they can be fixed one key at a time. Credentials aren't checked; `aviary doctor` reports missing ones.
+
 **Setting** a value keeps the previous file as `backups/aviary.yml.bak.1` next to `aviary.yaml`, rotating older copies up to `aviary.yml.bak.5`.
 
 ### aviary config convert-task-to-script

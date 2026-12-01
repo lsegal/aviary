@@ -254,6 +254,56 @@ func TestRunConfigGetSet_SetErrorsLeaveFileUnchanged(t *testing.T) {
 	}
 }
 
+// setConfigCapturingStderr runs `aviary config key value` and returns what it
+// printed to stderr.
+func setConfigCapturingStderr(t *testing.T, key, value string) (string, error) {
+	t.Helper()
+	return captureStderr(t, func() error {
+		_, err := runConfigCommand(t, key, value)
+		return err
+	})
+}
+
+func TestRunConfigGetSet_SetRejectsInvalidConfig(t *testing.T) {
+	const contents = "server:\n  port: 8123\n"
+	tests := []struct {
+		name    string
+		key     string
+		value   string
+		wantErr string
+	}{
+		{"port out of range", "server.port", "99999", "server.port: port 99999 is out of range"},
+		{"negative port", "server.port", "-5", "server.port: port -5 is out of range"},
+		{"unknown model provider", "agents", "[{name: bot, model: x/y}]", `agents[0].model: unknown provider "x"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := useConfigureCfgFile(t, contents)
+
+			stderr, err := setConfigCapturingStderr(t, tt.key, tt.value)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "config not saved")
+			assert.Contains(t, stderr, "[ERROR] "+tt.wantErr)
+			assertFileContents(t, path, contents)
+		})
+	}
+}
+
+func TestRunConfigGetSet_SetAllowsExistingErrors(t *testing.T) {
+	path := useConfigureCfgFile(t, "server:\n  port: 99999\n")
+
+	stderr, err := setConfigCapturingStderr(t, "browser.cdp_port", "9333")
+	require.NoError(t, err, "an error the file already had does not block an unrelated set")
+	assert.Empty(t, stderr)
+
+	_, err = runConfigCommand(t, "server.port", "8123")
+	require.NoError(t, err, "the existing error can be fixed")
+	cfg, err := config.Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, 8123, cfg.Server.Port)
+	assert.Equal(t, 9333, cfg.Browser.CDPPort)
+}
+
 func TestConfigNullValues(t *testing.T) {
 	got, err := getInMap(map[string]any{"a": map[string]any{"b": nil}}, []string{"a", "b"})
 	require.NoError(t, err)
