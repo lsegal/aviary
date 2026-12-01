@@ -263,3 +263,108 @@ func TestEngineReportsTunnelHealthToTheDashboards(t *testing.T) {
 		t.Fatalf("WebhookOnline went %v, want online, then offline while the restart failed, then online", states)
 	}
 }
+
+// TestTunnelSupervisorStopsOnACancelledCheck checks a check cut short by the
+// run ending neither restarts the tunnel nor reports it down, so shutting
+// aviary down is not mistaken for a dead tunnel.
+func TestTunnelSupervisorStopsOnACancelledCheck(t *testing.T) {
+	tunnel := &fakeTunnel{url: "https://one.ngrok.app"}
+	gh := &endpointConfigurer{}
+	var logs []string
+	s := newTestSupervisor(tunnel, gh, &logs)
+	ctx, cancel := context.WithCancel(context.Background())
+	s.probe = func(context.Context, string) error {
+		cancel()
+		return context.Canceled
+	}
+	s.start = func(context.Context) (webhookTunnel, error) {
+		t.Fatal("a cancelled check restarted the tunnel")
+		return nil, nil
+	}
+	s.reconcile(ctx)
+	if tunnel.closed || s.tunnel != tunnel || !s.online() || len(logs) != 0 || len(gh.endpoints) != 0 {
+		t.Fatalf("closed=%v kept=%v online=%v logs=%q configured=%q, want nothing changed",
+			tunnel.closed, s.tunnel == tunnel, s.online(), logs, gh.endpoints)
+	}
+}
+
+// TestTunnelSupervisorQuietWhenRestartIsCancelled checks a restart that fails
+// because the run ended is not logged as a failure or reported as an outage.
+func TestTunnelSupervisorQuietWhenRestartIsCancelled(t *testing.T) {
+	var logs []string
+	s := newTestSupervisor(&fakeTunnel{url: "https://one.ngrok.app"}, &endpointConfigurer{}, &logs)
+	s.tunnel = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	s.start = func(context.Context) (webhookTunnel, error) {
+		cancel()
+		return nil, context.Canceled
+	}
+	s.check(ctx)
+	if !s.online() || len(logs) != 0 || s.tunnel != nil {
+		t.Fatalf("online=%v logs=%q tunnel=%v, want a cancelled restart left unreported", s.online(), logs, s.tunnel)
+	}
+}
+
+// TestTunnelSupervisorRejectsATunnelWithABadURL checks a restarted tunnel whose
+// public URL cannot carry the webhook path is stopped, reported down, and
+// retried on the next check rather than kept.
+func TestTunnelSupervisorRejectsATunnelWithABadURL(t *testing.T) {
+	var logs []string
+	s := newTestSupervisor(&fakeTunnel{url: "https://one.ngrok.app"}, &endpointConfigurer{}, &logs)
+	s.tunnel = nil
+	bad := &fakeTunnel{url: "not a url"}
+	s.start = func(context.Context) (webhookTunnel, error) { return bad, nil }
+	s.check(context.Background())
+	if !bad.closed || s.tunnel != nil || s.online() {
+		t.Fatalf("closed=%v tunnel=%v online=%v, want the bad tunnel stopped and webhooks offline", bad.closed, s.tunnel, s.online())
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], `invalid ngrok public URL "not a url"`) || !strings.Contains(logs[0], "retrying on the next check") {
+		t.Fatalf("logs = %q, want the bad URL and the retry reported", logs)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close with no tunnel: %v", err)
+	}
+}
+
+// TestTunnelSupervisorRestartAtTheSameURL checks a tunnel restarted at the URL
+// the webhooks already use is logged without re-pointing them, and keeps the
+// failures already reported for them.
+func TestTunnelSupervisorRestartAtTheSameURL(t *testing.T) {
+	dead := &fakeTunnel{url: "https://one.ngrok.app"}
+	var logs []string
+	s := newTestSupervisor(dead, &endpointConfigurer{}, &logs)
+	s.reconciler.reported = map[string]string{"o/r": "boom"}
+	probes := 0
+	s.probe = func(context.Context, string) error {
+		probes++
+		return errors.New("connection refused")
+	}
+	replacement := &fakeTunnel{url: "https://one.ngrok.app"}
+	s.start = func(context.Context) (webhookTunnel, error) { return replacement, nil }
+	s.check(context.Background())
+	if !dead.closed || s.tunnel != replacement || !s.online() {
+		t.Fatalf("closed=%v replaced=%v online=%v, want the tunnel replaced and online", dead.closed, s.tunnel == replacement, s.online())
+	}
+	if s.reconciler.endpoint != "https://one.ngrok.app/webhook" || s.reconciler.reported["o/r"] != "boom" {
+		t.Fatalf("endpoint=%q reported=%v, want both unchanged", s.reconciler.endpoint, s.reconciler.reported)
+	}
+	if len(logs) != 2 || logs[1] != "ngrok tunnel restarted at https://one.ngrok.app" {
+		t.Fatalf("logs = %q, want the restart at the same URL reported", logs)
+	}
+}
+
+// TestTunnelSupervisorCloseWithoutATunnel checks Close is a no-op when no
+// tunnel is running, as after every restart failed.
+func TestTunnelSupervisorCloseWithoutATunnel(t *testing.T) {
+	if err := (&tunnelSupervisor{}).Close(); err != nil {
+		t.Fatalf("Close: %v, want nil with no tunnel", err)
+	}
+}
+
+// TestProbeTunnelRejectsABadEndpoint checks an endpoint the request cannot be
+// built for is reported as an error instead of a reachable tunnel.
+func TestProbeTunnelRejectsABadEndpoint(t *testing.T) {
+	if err := probeTunnel(context.Background(), "http://bad host\x7f/webhook"); err == nil {
+		t.Fatal("probe of an unparsable endpoint succeeded")
+	}
+}
