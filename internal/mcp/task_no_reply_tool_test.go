@@ -14,6 +14,7 @@ import (
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/scheduler"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 func TestTaskNoReplyNeedsARun(t *testing.T) {
@@ -26,7 +27,7 @@ func TestTaskNoReplyNeedsARun(t *testing.T) {
 // #1030: a run that calls task_no_reply delivers nothing, even though the
 // model still writes a final message, and records why in its run.
 func TestTaskNoReplySkipsDelivery(t *testing.T) {
-	setupScriptedAgentWithTasks := func(t *testing.T) (*scheduler.Scheduler, *scriptedToolModel) {
+	setupScriptedAgentWithTasks := func(t *testing.T) (*scheduler.Scheduler, *fakemodel.Model) {
 		_, model := setupScriptedAgent(t)
 		mgr := GetDeps().Agents
 		cfg := &config.Config{Agents: []config.AgentConfig{{
@@ -60,7 +61,7 @@ func TestTaskNoReplySkipsDelivery(t *testing.T) {
 		delivered = append(delivered, route+": "+text)
 		return nil, nil
 	})
-	model.set(TaskNoReplyTool, map[string]any{"reason": "message was negative"})
+	model.SetScript(fakemodel.CallTool(TaskNoReplyTool, map[string]any{"reason": "message was negative"}))
 
 	waitDone := func(jobID string) domain.Job {
 		t.Helper()

@@ -24,6 +24,7 @@ import (
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/saferestart"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -56,62 +57,9 @@ func tcCorruptConfig(t *testing.T) {
 	require.NoError(t, os.WriteFile(config.DefaultPath(), []byte("agents: [unclosed\n"), 0o600))
 }
 
-// tcModel is an OpenAI-compatible chat endpoint whose behavior is set by
-// mode: "text" streams a reply, "fail" rejects the request, "block" holds
-// the request open until the client goes away, and "tool" defers to a
-// scriptedToolModel.
-type tcModel struct {
-	mu      sync.Mutex
-	mode    string
-	started chan struct{}
-	release chan struct{}
-	tool    scriptedToolModel
-}
-
-func (m *tcModel) setMode(mode string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.mode = mode
-}
-
-func (m *tcModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	m.mu.Lock()
-	mode := m.mode
-	m.mu.Unlock()
-	switch mode {
-	case "fail":
-		http.Error(w, "model exploded", http.StatusBadRequest)
-	case "block":
-		select {
-		case m.started <- struct{}{}:
-		default:
-		}
-		select {
-		case <-r.Context().Done():
-		case <-m.release:
-		}
-	case "tool":
-		m.tool.ServeHTTP(w, r)
-	default:
-		w.Header().Set("Content-Type", "text/event-stream")
-		for _, part := range []string{"hello ", "world"} {
-			data, _ := json.Marshal(map[string]any{
-				"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m",
-				"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "content": part}}},
-			})
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-		}
-		data, _ := json.Marshal(map[string]any{
-			"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m",
-			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
-	}
-}
-
-// tcSetupModelAgent wires the agent "bot" to a tcModel endpoint.
-func tcSetupModelAgent(t *testing.T) (*Dispatcher, *tcModel) {
+// tcSetupModelAgent wires the agent "bot" to a fake model that replies
+// "hello world" in two deltas.
+func tcSetupModelAgent(t *testing.T) (*Dispatcher, *fakemodel.Model) {
 	t.Helper()
 	cfg := &config.Config{Agents: []config.AgentConfig{{
 		Name:        "bot",
@@ -122,29 +70,17 @@ func tcSetupModelAgent(t *testing.T) (*Dispatcher, *tcModel) {
 	agent.SetToolClientFactory(NewAgentToolClient)
 	t.Cleanup(func() { agent.SetToolClientFactory(nil) })
 
-	model := &tcModel{mode: "text", started: make(chan struct{}, 1), release: make(chan struct{})}
-	srv := httptest.NewServer(model)
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { close(model.release) })
+	model := fakemodel.New(fakemodel.Reply("hello ", "world"))
+	modelURL := model.Serve(t)
 	factory := llm.NewFactory(func(string) (string, error) { return "", nil }).
 		WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
-			return llm.ProviderOptions{BaseURI: srv.URL + "/v1"}, true
+			return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
 		})
 	mgr := agent.NewManager(factory)
 	t.Cleanup(mgr.Stop)
 	mgr.Reconcile(cfg)
 	SetDeps(&Deps{Agents: mgr, Scheduler: s})
 	return NewDispatcher("https://localhost:16677", ""), model
-}
-
-// tcWaitStarted waits for the model to receive a blocking request.
-func tcWaitStarted(t *testing.T, m *tcModel) {
-	t.Helper()
-	select {
-	case <-m.started:
-	case <-time.After(15 * time.Second):
-		t.Fatal("model never received the request")
-	}
 }
 
 // ── agent_run ─────────────────────────────────────────────────────────────────
@@ -164,9 +100,8 @@ func TestToolsCoreAgentRunStreamsTextAndToolProgress(t *testing.T) {
 	assert.Equal(t, "hello world", out)
 	assert.Equal(t, []string{"hello ", "world"}, progress, "each text delta is a progress message")
 
-	model.setMode("tool")
 	require.NoError(t, os.WriteFile(store.AgentRulesPath("bot"), []byte("rules-marker"), 0o600))
-	model.tool.set("agent_rules_get", map[string]any{"name": "bot"})
+	model.SetScript(fakemodel.CallTool("agent_rules_get", map[string]any{"name": "bot"}))
 	progress = nil
 	out, isError, err = d.CallToolWithProgress(context.Background(), "agent_run", map[string]any{
 		"name": "bot", "session": "tools", "message": "read your rules", "include_tool_progress": true,
@@ -189,7 +124,7 @@ func TestToolsCoreAgentRunStreamsTextAndToolProgress(t *testing.T) {
 
 func TestToolsCoreAgentRunModelErrorIsToolError(t *testing.T) {
 	d, model := tcSetupModelAgent(t)
-	model.setMode("fail")
+	model.Fail(http.StatusBadRequest, "model exploded")
 
 	c, err := d.Resolve(context.Background())
 	require.NoError(t, err)
@@ -225,7 +160,7 @@ func TestToolsCoreAgentRunSessionIDResumesThatSession(t *testing.T) {
 
 func TestToolsCoreStopCommandsCancelARunningTurn(t *testing.T) {
 	d, model := tcSetupModelAgent(t)
-	model.setMode("block")
+	model.Block()
 	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "work")
 	require.NoError(t, err)
 
@@ -255,7 +190,7 @@ func TestToolsCoreStopCommandsCancelARunningTurn(t *testing.T) {
 	}
 
 	done := run()
-	tcWaitStarted(t, model)
+	model.WaitStarted(t, 15*time.Second)
 	require.Eventually(t, func() bool { return agent.IsSessionProcessing("bot", sess.ID) }, 10*time.Second, 10*time.Millisecond)
 
 	var turn agent.ActiveTurn
@@ -270,7 +205,7 @@ func TestToolsCoreStopCommandsCancelARunningTurn(t *testing.T) {
 	assert.NotContains(t, out, "context canceled", "a stopped run is not reported as an internal failure")
 
 	done = run()
-	tcWaitStarted(t, model)
+	model.WaitStarted(t, 15*time.Second)
 	require.Eventually(t, func() bool { return agent.IsSessionProcessing("bot", sess.ID) }, 10*time.Second, 10*time.Millisecond)
 	assert.Contains(t, tcCall(t, d, "session_stop", map[string]any{"agent": "bot", "session_id": sess.ID}),
 		fmt.Sprintf("stopped 1 active run(s) in session %q", sess.ID))
@@ -914,7 +849,7 @@ func TestToolsCoreAgentStopLeavesAgentUsable(t *testing.T) {
 	assert.Equal(t, "hello world", tcCall(t, d, "agent_run", map[string]any{"name": "bot", "message": "hi"}))
 
 	// Stopping a run in flight ends it as stopped, and the next run works.
-	model.setMode("block")
+	model.Block()
 	done := make(chan string, 1)
 	go func() {
 		out, isError, err := d.CallToolWithProgress(context.Background(), "agent_run",
@@ -926,7 +861,7 @@ func TestToolsCoreAgentStopLeavesAgentUsable(t *testing.T) {
 		}
 		done <- out
 	}()
-	tcWaitStarted(t, model)
+	model.WaitStarted(t, 15*time.Second)
 	tcCall(t, d, "agent_stop", map[string]any{"name": "bot"})
 	select {
 	case out := <-done:
@@ -935,6 +870,6 @@ func TestToolsCoreAgentStopLeavesAgentUsable(t *testing.T) {
 		t.Fatal("agent_run did not return after agent_stop")
 	}
 
-	model.setMode("text")
+	model.Respond()
 	assert.Equal(t, "hello world", tcCall(t, d, "agent_run", map[string]any{"name": "bot", "message": "again"}))
 }

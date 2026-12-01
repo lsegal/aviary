@@ -28,6 +28,7 @@ import (
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/projects"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 type stubChannel struct{}
@@ -2585,66 +2586,43 @@ func TestDeliverToChannel_Errors(t *testing.T) {
 	}
 }
 
-// twoToolModel is an OpenAI-compatible chat endpoint that answers a user
-// turn by calling two tools at once, then replies "all done" once their
-// results are in. With fail set it rejects every request.
-type twoToolModel struct{ fail bool }
-
-func (m twoToolModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if m.fail {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = fmt.Fprint(w, `{"error":{"message":"model rejected the request","type":"invalid_request_error"}}`)
-		return
-	}
-	var req struct {
-		Messages []struct {
-			Role string `json:"role"`
-		} `json:"messages"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	w.Header().Set("Content-Type", "text/event-stream")
-	chunk := func(delta map[string]any, finish any) {
-		data, _ := json.Marshal(map[string]any{
-			"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m",
-			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-	}
+// twoToolScript answers a user turn by calling two tools at once, then
+// replies "all done" once their results are in.
+func twoToolScript(r fakemodel.Request) fakemodel.Response {
 	// Only the opening user turn gets tool calls; anything after (tool
 	// results, or a note that a tool is unavailable) gets the answer.
 	users, last := 0, ""
-	for _, m := range req.Messages {
+	for _, m := range r.Messages {
 		if m.Role == "user" {
 			users++
 		}
 		last = m.Role
 	}
 	if users > 1 || last != "user" {
-		chunk(map[string]any{"role": "assistant", "content": "all done"}, nil)
-		chunk(map[string]any{}, "stop")
-	} else {
-		call := func(i int, path string) map[string]any {
-			args, _ := json.Marshal(map[string]any{"path": path})
-			return map[string]any{"index": i, "id": fmt.Sprintf("call_%d", i), "type": "function",
-				"function": map[string]any{"name": "file_read", "arguments": string(args)}}
-		}
-		chunk(map[string]any{"role": "assistant", "tool_calls": []any{call(0, "a.txt"), call(1, "b.txt")}}, nil)
-		chunk(map[string]any{}, "tool_calls")
+		return fakemodel.Response{Text: []string{"all done"}}
 	}
-	_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+	return fakemodel.Response{ToolCalls: []fakemodel.ToolCall{
+		{Name: "file_read", Args: map[string]any{"path": "a.txt"}},
+		{Name: "file_read", Args: map[string]any{"path": "b.txt"}},
+	}}
+}
+
+// failingModel rejects every request.
+func failingModel() *fakemodel.Model {
+	model := fakemodel.New(nil)
+	model.Fail(http.StatusBadRequest, "model rejected the request")
+	return model
 }
 
 // scriptedChannelServer runs a verbose agent "bot" on model.
-func scriptedChannelServer(t *testing.T, model twoToolModel) *Server {
+func scriptedChannelServer(t *testing.T, model *fakemodel.Model) *Server {
 	t.Helper()
 	setupServerDataDir(t)
 	resetSlogForTest()
-	llmSrv := httptest.NewServer(model)
-	t.Cleanup(llmSrv.Close)
+	modelURL := model.Serve(t)
 	verbose := true
 	cfg := &config.Config{
-		Models: config.ModelsConfig{Providers: map[string]config.ProviderConfig{"vllm": {BaseURI: llmSrv.URL + "/v1"}}},
+		Models: config.ModelsConfig{Providers: map[string]config.ProviderConfig{"vllm": {BaseURI: modelURL + "/v1"}}},
 		Agents: []config.AgentConfig{{
 			Name: "bot", Model: "vllm/test", Verbose: &verbose,
 			// file_read needs a preset that enables file tools.
@@ -2710,7 +2688,7 @@ func TestHandleIncomingChannelMessage_VerboseStatusLines(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := scriptedChannelServer(t, twoToolModel{})
+			srv := scriptedChannelServer(t, fakemodel.New(twoToolScript))
 			rec := &statusChannel{}
 			srv.handleIncomingChannelMessage(context.Background(), "bot", "signal", "+100", tt.ch(rec), channels.IncomingMessage{
 				Type: "signal", Channel: "+200", From: "+200", Text: "read both files",
@@ -2732,7 +2710,7 @@ func TestHandleIncomingChannelMessage_VerboseStatusLines(t *testing.T) {
 }
 
 func TestHandleIncomingChannelMessage_SlackThreadShowsToolsAndAnswer(t *testing.T) {
-	srv := scriptedChannelServer(t, twoToolModel{})
+	srv := scriptedChannelServer(t, fakemodel.New(twoToolScript))
 	ch := &slackBlocksChannel{}
 	srv.handleIncomingChannelMessage(context.Background(), "bot", "slack", "alerts", ch, channels.IncomingMessage{
 		Type: "slack", Channel: "C1", ThreadTS: "171.5", From: "U1", Text: "read both files",
@@ -2752,7 +2730,7 @@ func TestHandleIncomingChannelMessage_SlackThreadShowsToolsAndAnswer(t *testing.
 }
 
 func TestHandleIncomingChannelMessage_SlackThreadReportsModelError(t *testing.T) {
-	srv := scriptedChannelServer(t, twoToolModel{fail: true})
+	srv := scriptedChannelServer(t, failingModel())
 	ch := &slackBlocksChannel{}
 	srv.handleIncomingChannelMessage(context.Background(), "bot", "slack", "alerts", ch, channels.IncomingMessage{
 		Type: "slack", Channel: "C1", ThreadTS: "171.5", From: "U1", Text: "hello",
