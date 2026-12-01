@@ -20,7 +20,7 @@ Get a value:
   aviary config server.port
 
 Set a value:
-	aviary config browser.profile_directory Aviary
+  aviary config browser.profile_directory Aviary
   aviary config browser.binary /usr/bin/chromium
   aviary config browser.cdp_port 9333
   aviary config browser.reuse_tabs false
