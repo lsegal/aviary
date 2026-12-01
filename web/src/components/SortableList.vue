@@ -1,7 +1,12 @@
 <template>
-	<ol ref="listEl" class="relative space-y-1" :data-dragging="drag ? 'true' : undefined">
-		<!-- The landing spot while a row is dragged. -->
-		<li v-if="drag" aria-hidden="true" data-testid="sortable-placeholder"
+	<ol ref="listEl" class="relative" :class="listClass ?? 'space-y-1'" :data-dragging="drag ? 'true' : undefined">
+		<!-- The landing spot while a row is dragged: a dashed outline of the
+		     row, or a line at its top edge. -->
+		<li v-if="drag && indicator === 'line'" aria-hidden="true" data-testid="sortable-placeholder"
+			data-indicator="line"
+			class="pointer-events-none absolute inset-x-1 z-20 !mt-0 h-0.5 -translate-y-1/2 rounded-full bg-blue-500"
+			:class="settleTransition" :style="{ top: `${placeholder.top - placeholderGap / 2}px` }" />
+		<li v-else-if="drag" aria-hidden="true" data-testid="sortable-placeholder"
 			class="pointer-events-none absolute inset-x-0 !mt-0 rounded-lg border-2 border-dashed border-blue-400/70 bg-blue-50/60 dark:border-blue-500/60 dark:bg-blue-950/30"
 			:class="settleTransition"
 			:style="{ top: `${placeholder.top}px`, height: `${placeholder.height}px` }" />
@@ -21,15 +26,22 @@
 // so a swipe still scrolls. While dragging, the row lifts and follows the
 // pointer, the other rows slide out of the way around a placeholder at the
 // landing spot, and the list's scroll container scrolls near its edges.
-// Dropping settles the row into place, then emits the new order. The
-// handle's Up and Down arrow keys move its row one place. Motion follows
-// prefers-reduced-motion.
+// Dropping settles the row into place, then emits the new order; the click
+// that ends a mouse drag doesn't reach the row, so a link it holds doesn't
+// open. The handle's Up and Down arrow keys move its row one place, with Alt
+// held when altArrows is set. Motion follows prefers-reduced-motion.
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 
 const props = defineProps<{
 	items: T[];
 	/** Extra attributes for an item's row. */
 	rowAttrs?: (item: T) => Record<string, unknown>;
+	/** The list's spacing classes in place of `space-y-1`. */
+	listClass?: string;
+	/** The landing spot: an outline of the row, or a line. */
+	indicator?: "box" | "line";
+	/** Moves a row with Alt+Up and Alt+Down, leaving plain arrows alone. */
+	altArrows?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -89,6 +101,9 @@ const placeholder = computed(() => {
 		d.to > d.from ? d.tops[d.to] + d.heights[d.to] - height : d.tops[d.to];
 	return { top, height };
 });
+
+/** Half of it sits above the landing row, where the line goes. */
+const placeholderGap = computed(() => drag.value?.gap ?? 0);
 
 function rowClass(key: string): string {
 	const d = drag.value;
@@ -231,6 +246,12 @@ function start(key: string, grabClientY: number, pointerY: number) {
 		drag.value.to = drag.value.from;
 		drop();
 	};
+	// The click that ends the drag, as over a link, doesn't reach the row.
+	const swallowClick = (ev: MouseEvent) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+	};
+	window.addEventListener("click", swallowClick, true);
 	const onUp = () => drop();
 	const onCancel = () => {
 		if (drag.value) drag.value.to = drag.value.from;
@@ -248,6 +269,8 @@ function start(key: string, grabClientY: number, pointerY: number) {
 		window.removeEventListener("pointercancel", onCancel);
 		window.removeEventListener("touchmove", onTouchMove);
 		window.removeEventListener("keydown", onKey, true);
+		// After the click the pointerup that ended the drag fires, if any.
+		setTimeout(() => window.removeEventListener("click", swallowClick, true));
 		cleanup = null;
 	};
 }
@@ -318,7 +341,7 @@ async function commit(d: Drag) {
 
 function onHandleKey(e: KeyboardEvent, key: string) {
 	const delta = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
-	if (!delta || drag.value) return;
+	if (!delta || drag.value || e.altKey !== !!props.altArrows) return;
 	e.preventDefault();
 	const keys = props.items.map((item) => item.key);
 	const from = keys.indexOf(key);

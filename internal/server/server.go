@@ -371,6 +371,7 @@ func (s *Server) registerRoutes() {
 	// The web UI's navigation order and visibility, kept per user.
 	s.mux.Handle("/api/preferences/navigation", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(navPreferencesHandler)))
 	s.mux.Handle("/api/preferences/display", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(displayPreferencesHandler)))
+	s.mux.Handle("/api/preferences/sidebar-order", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(sidebarOrderHandler)))
 	s.mux.Handle("/api/preferences/notifications", BearerMiddleware(s.token.Get, s.authDisabled.Load, http.HandlerFunc(notificationPreferencesHandler)))
 
 	// Notifications: the bell's history, the notify endpoint, and the

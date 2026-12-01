@@ -52,21 +52,83 @@ func cleanNavPreferences(nav store.NavPreferences) store.NavPreferences {
 	clean := func(in map[string][]string) map[string][]string {
 		out := map[string][]string{}
 		for list, keys := range in {
-			seen := map[string]bool{}
-			var kept []string
-			for _, k := range keys {
-				if k != "" && !seen[k] {
-					seen[k] = true
-					kept = append(kept, k)
-				}
-			}
-			if list != "" && len(kept) > 0 {
+			if kept := cleanKeys(keys); list != "" && len(kept) > 0 {
 				out[list] = kept
 			}
 		}
 		return out
 	}
 	return store.NavPreferences{Order: clean(nav.Order), Hidden: clean(nav.Hidden)}
+}
+
+// cleanKeys drops duplicate and empty keys, keeping the first of each.
+func cleanKeys(keys []string) []string {
+	seen := map[string]bool{}
+	var kept []string
+	for _, k := range keys {
+		if k != "" && !seen[k] {
+			seen[k] = true
+			kept = append(kept, k)
+		}
+	}
+	return kept
+}
+
+// sidebarOrderUpdate saves one sidebar section's item order; an empty
+// Order restores the section's default order.
+type sidebarOrderUpdate struct {
+	Section string   `json:"section"`
+	Order   []string `json:"order"`
+}
+
+// sidebarOrderHandler reads (GET) the order of the items inside each sidebar
+// section, saves one section's order (PUT), or resets every section (DELETE)
+// (#2102). Saving one section at a time keeps two devices arranging
+// different sections from undoing each other.
+func sidebarOrderHandler(w http.ResponseWriter, r *http.Request) {
+	var (
+		prefs *store.Preferences
+		err   error
+	)
+	switch r.Method {
+	case http.MethodGet:
+		prefs, err = store.ReadPreferences()
+	case http.MethodPut:
+		var update sidebarOrderUpdate
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPreferencesBytes)).Decode(&update); err != nil || update.Section == "" {
+			http.Error(w, "invalid sidebar order", http.StatusBadRequest)
+			return
+		}
+		prefs, err = store.UpdatePreferences(func(p *store.Preferences) {
+			keys := cleanKeys(update.Order)
+			if len(keys) == 0 {
+				delete(p.SidebarOrder, update.Section)
+				return
+			}
+			if p.SidebarOrder == nil {
+				p.SidebarOrder = map[string][]string{}
+			}
+			p.SidebarOrder[update.Section] = keys
+		})
+	case http.MethodDelete:
+		prefs, err = store.UpdatePreferences(func(p *store.Preferences) {
+			p.SidebarOrder = nil
+		})
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err != nil {
+		slog.Warn("server: sidebar order", "err", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	order := prefs.SidebarOrder
+	if order == nil {
+		order = map[string][]string{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(order)
 }
 
 // displayThemes and displayTextSizes are the display options the web UI

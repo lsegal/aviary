@@ -255,6 +255,7 @@ import {
 	useProjectList,
 	useProjectSchedules,
 } from "../composables/useProjects";
+import { useSidebarOrder } from "../composables/useSidebarOrder";
 import { useTaskPause } from "../composables/useTaskPause";
 import { filterCounts as countFilters } from "../lib/boardFilterRow";
 import {
@@ -291,6 +292,7 @@ import {
 	targetLink,
 	targetURL,
 } from "../lib/projects";
+import { sidebarSection } from "../lib/sidebarOrder";
 import { taskSessionPath, useSettingsStore } from "../stores/settings";
 
 const route = useRoute();
@@ -312,12 +314,19 @@ const routeAgent = computed(() =>
 // Without a project the route is the agent's Code Loop: one board of
 // every project it owns.
 const aggregate = computed(() => !project.value && !!routeAgent.value);
+// The agent's projects follow the user's sidebar order (#2102), so the
+// project tabs and the board's grouping match the sidebar.
+const sidebarOrder = useSidebarOrder();
 const targets = computed(() =>
 	project.value
 		? [project.value]
-		: projectTargets(
-				settingsStore.config?.agents.find((a) => a.name === routeAgent.value)
-					?.projects,
+		: sidebarOrder.arrange(
+				sidebarSection("projects", routeAgent.value),
+				projectTargets(
+					settingsStore.config?.agents.find((a) => a.name === routeAgent.value)
+						?.projects,
+				),
+				(name) => name,
 			),
 );
 const settingsPath = computed(() =>

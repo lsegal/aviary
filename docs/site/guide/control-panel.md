@@ -23,6 +23,12 @@ On narrow screens the sidebar becomes a row of buttons along the top: one per ag
 
 The **Pages** order is shared: every agent's pages in the sidebar, the collapsed rail and the top row on narrow screens all follow it. When pages are hidden, the sidebar offers **Show N hidden pages** to list them for the current visit. **Reset sidebar** restores the built-in order and shows every page again.
 
+### Reordering a section's items
+
+The items inside an agent's **Code Loop**, **Channels**, **Scheduled Tasks** and **Chats** sections can be put in any order, within their own section. Press an item and drag it: it follows the pointer and a line marks where it will land. On touch screens, long-press the item to pick it up; a quick swipe still scrolls and a tap still opens it. From the keyboard, focus an item and press **Alt+↑** or **Alt+↓**, or use **Move up** and **Move down** in its **…** menu; each move is announced to screen readers. Once a section has its own order, its items' **…** menus offer **Reset order**, which restores the default.
+
+The order is saved on the server per user, so it follows you to other devices and the installed app. A new item takes its default place without disturbing the rest, and a deleted one drops out. The same order applies to the narrow-screen row and the collapsed rail's lists, the project tabs and project grouping on an agent's Code Loop board, the **Channels** page, the **Scheduled Tasks** page and the items behind **More**.
+
 ### Navigation
 
 Every page shares one page header, the same on System pages, settings pages, Code Loop boards, channels, chats, files, scheduled tasks and job details. It has two rows:
@@ -91,7 +97,7 @@ Browse and edit root-level markdown files in the agent's data directory (RULES.m
 
 ### Channels (`/agents/<agent>/channels`)
 
-The agent's Slack, Discord and Signal channels, listed in the sidebar below **Code Loop**. **+** adds a channel and creates its session. Clicking a channel opens its conversation (`/agents/<agent>/channels/<name>`) in the chat UI; the header's gear opens its settings (`/agents/<agent>/channels/<name>/settings`): connection, deliver-to conversation, model, tools and `allow_from` rules. Slack channels can also validate the bot token and browse visible workspace channels. A channel's **…** menu offers **Enable** or **Disable**, **Rename** (keeping its session), **Settings** and **Delete**, which deletes its sessions or keeps them as regular chats (see [Deleting data with an object](#deleting-data-with-an-object)). A new channel starts disabled until its connection settings are filled in. Disabled channels are greyed out with a disabled marker in the sidebar and the narrow-screen row, and listed after the enabled ones. The old `/agents/<agent>/settings/channels` address redirects here.
+The agent's Slack, Discord and Signal channels, listed in the sidebar below **Code Loop**. **+** adds a channel and creates its session. Clicking a channel opens its conversation (`/agents/<agent>/channels/<name>`) in the chat UI; the header's gear opens its settings (`/agents/<agent>/channels/<name>/settings`): connection, deliver-to conversation, model, tools and `allow_from` rules. Slack channels can also validate the bot token and browse visible workspace channels. A channel's **…** menu offers **Enable** or **Disable**, **Rename** (keeping its session), **Settings** and **Delete**, which deletes its sessions or keeps them as regular chats (see [Deleting data with an object](#deleting-data-with-an-object)). A new channel starts disabled until its connection settings are filled in. Disabled channels are greyed out with a disabled marker in the sidebar and the narrow-screen row, and listed after the enabled ones unless you [reordered the channels](#reordering-a-section-s-items). The old `/agents/<agent>/settings/channels` address redirects here.
 
 ### Agent Settings (`/agents/<agent>/settings`)
 

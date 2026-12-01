@@ -68,6 +68,7 @@ import MessagingLogo from "../components/MessagingLogo.vue";
 import { AppSelect } from "../components/ui/select";
 import { useChannelDialogs } from "../composables/useChannelDialogs";
 import { useMCP } from "../composables/useMCP";
+import { useSidebarOrder } from "../composables/useSidebarOrder";
 import { useWorkflowStatus } from "../composables/useWorkflowStatus";
 import {
 	type ChannelSession,
@@ -82,6 +83,7 @@ import {
 	HEADER_ICON_CLS,
 	HEADER_SELECT_CLS,
 } from "../lib/headerActions";
+import { sidebarSection } from "../lib/sidebarOrder";
 import { isWorkflow, useSettingsStore } from "../stores/settings";
 import ChatView from "./ChatView.vue";
 
@@ -97,9 +99,14 @@ const channelParam = computed(() =>
 	typeof route.params.channel === "string" ? route.params.channel : "",
 );
 
-const channels = computed(
-	() =>
+// In the user's sidebar order (#2102), else config order.
+const sidebarOrder = useSidebarOrder();
+const channels = computed(() =>
+	sidebarOrder.arrange(
+		sidebarSection("channels", agent.value),
 		settings.config?.agents.find((a) => a.name === agent.value)?.channels ?? [],
+		channelName,
+	),
 );
 const channel = computed(() =>
 	channelParam.value

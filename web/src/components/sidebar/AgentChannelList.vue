@@ -1,12 +1,14 @@
 <template>
-	<SidebarItemList :items="channels" :item-key="(c) => channelName(c)" more-testid="sidebar-channels-more"
+	<SidebarItemList :items="channels" :item-key="(c) => channelName(c)" :item-label="(c) => channelName(c)"
+		:section="sidebarSection('channels', agent)" more-testid="sidebar-channels-more"
 		empty="No channels yet" data-testid="sidebar-channels">
-		<template #default="{ item: c }">
+		<template #default="{ item: c, order }">
 			<SidebarItemRow data-testid="channel-row" :data-channel="channelName(c)" :data-disabled="isDisabled(c)"
 				:to="channelPath(agent, channelName(c))" :label="channelName(c)" :active="channelName(c) === activeName"
-				:muted="isDisabled(c)" :tooltip="isDisabled(c) ? 'Disabled' : undefined" :actions="actionsFor(c)"
+				:muted="isDisabled(c)" :tooltip="isDisabled(c) ? 'Disabled' : undefined"
+				:actions="withOrderActions(actionsFor(c), order)" :handle="order?.handle"
 				menu-testid="channel-menu-button"
-				:editing="editing === channelName(c)" @select="(key) => select(key, channelName(c))"
+				:editing="editing === channelName(c)" @select="(key) => order?.select(key) || select(key, channelName(c))"
 				@dblclick="startRename(channelName(c))">
 				<template #editor>
 					<input :ref="setEditInput" v-model="editName" data-testid="channel-rename-input"
@@ -41,10 +43,11 @@ import {
 	channelPath,
 	channelSettingsPath,
 } from "../../lib/channels";
+import { sidebarSection } from "../../lib/sidebarOrder";
 import { type AgentChannel, useSettingsStore } from "../../stores/settings";
 import SidebarItemList from "./SidebarItemList.vue";
 import SidebarItemRow from "./SidebarItemRow.vue";
-import type { SidebarItemAction } from "./types";
+import { type SidebarItemAction, withOrderActions } from "./types";
 
 const props = defineProps<{ agent: string }>();
 
@@ -57,7 +60,8 @@ const { setChannelEnabled, isPending } = useChannelEnabled();
 
 const isDisabled = (c: AgentChannel) => c.enabled === false;
 
-// Disabled channels sort after the enabled ones, each kept in config order.
+// By default disabled channels sort after the enabled ones, each kept in
+// config order; the user's order, if any, replaces that (#2102).
 const channels = computed(() => {
 	const all =
 		settings.config?.agents.find((a) => a.name === props.agent)?.channels ?? [];

@@ -511,6 +511,8 @@ test("the … menu opens a task's settings and deletes tasks", async () => {
 		"Pause",
 		"Settings",
 		"Duplicate…",
+		"Move up",
+		"Move down",
 		"Delete",
 	]);
 	await page.getByRole("menuitem", { name: "Settings" }).click();

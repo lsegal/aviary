@@ -219,13 +219,27 @@ test("the sidebar menu pauses and resumes a task without navigating", async () =
 	await openRowMenu("nightly");
 	await expect
 		.poll(() => texts(page.getByRole("menuitem")))
-		.toEqual(["Resume", "Settings", "Duplicate…", "Delete"]);
+		.toEqual([
+			"Resume",
+			"Settings",
+			"Duplicate…",
+			"Move up",
+			"Move down",
+			"Delete",
+		]);
 	await commands.keyPress("Escape");
 
 	await openRowMenu("daily-report");
 	await expect
 		.poll(() => texts(page.getByRole("menuitem")))
-		.toEqual(["Pause", "Settings", "Duplicate…", "Delete"]);
+		.toEqual([
+			"Pause",
+			"Settings",
+			"Duplicate…",
+			"Move up",
+			"Move down",
+			"Delete",
+		]);
 	await page.getByRole("menuitem", { name: "Pause" }).click();
 
 	// The sidebar, and the open editor, show it paused; the page stays put.

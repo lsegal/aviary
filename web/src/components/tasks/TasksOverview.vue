@@ -183,8 +183,10 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAgentItemDialogs } from "../../composables/useAgentItemDialogs";
 import { useMCP } from "../../composables/useMCP";
+import { useSidebarOrder } from "../../composables/useSidebarOrder";
 import { useTaskPause } from "../../composables/useTaskPause";
 import { age, parseToolJSON, until } from "../../lib/projects";
+import { sidebarSection } from "../../lib/sidebarOrder";
 import { taskSummary } from "../../lib/taskSummary";
 import {
 	formatDuration,
@@ -235,11 +237,16 @@ function onDatesChanged() {
 	void jobs.fetchTaskCompiles();
 }
 
-const tasks = computed(
-	(): AgentTask[] =>
+// In the user's sidebar order (#2102), else config order.
+const sidebarOrder = useSidebarOrder();
+const tasks = computed((): AgentTask[] =>
+	sidebarOrder.arrange(
+		sidebarSection("tasks", props.agent),
 		settings.config?.agents
 			.find((a) => a.name === props.agent)
 			?.tasks?.filter((t) => t.name && !isWorkflow(t)) ?? [],
+		(t) => t.name,
+	),
 );
 
 // ── Upcoming fires, as the scheduler predicts them ──────────────────────────
