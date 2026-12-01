@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/llm"
+	"github.com/lsegal/aviary/internal/transcript"
 )
 
 // fakeGeneric stands in for a CLI driven only through its definition. It
@@ -308,4 +311,115 @@ func TestDefinitionSession_WithoutMCPURLPassesNoServer(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"mcp_aviary_echo", "read_file"}, tools, "without Aviary's server every tool is the CLI's own")
+}
+
+func TestRenderDefinition_UnknownBackendRendersNothing(t *testing.T) {
+	opts := useGenericDefinition(t, clidefs.AssignEngine)
+	assert.Equal(t, []string{"--session-id", "s1", "--mode", "ro", "-p", "hi"},
+		renderDefinition(opts.Backend, clidefs.ModeRun, clidefs.Values{Prompt: "hi", Session: "s1", ApprovalArgs: []string{"--mode", "ro"}}))
+	assert.Nil(t, renderDefinition("nosuchcli", clidefs.ModeRun, clidefs.Values{Prompt: "hi"}),
+		"a backend without a definition renders no arguments")
+}
+
+func TestDefinitionSession_AssignsRandomUUIDWithoutNewSessionID(t *testing.T) {
+	s := &definitionSession{definition: clidefs.Definition{Session: clidefs.Session{Assign: clidefs.AssignEngine}}}
+	mode, session, assigned := s.turnSession()
+	assert.Equal(t, clidefs.ModeRun, mode)
+	assert.Equal(t, session, assigned)
+	assert.Regexp(t, `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`, assigned,
+		"an assigned ID is a version 4 UUID")
+	_, other, _ := s.turnSession()
+	assert.NotEqual(t, assigned, other, "each fresh session gets its own ID")
+
+	s.opts.Ephemeral = true
+	_, session, assigned = s.turnSession()
+	assert.Empty(t, session, "an ephemeral session assigns no ID")
+	assert.Empty(t, assigned)
+	assert.NoError(t, s.Close())
+}
+
+func TestDefinitionSession_TurnText(t *testing.T) {
+	s := &definitionSession{}
+	text, cleanup, err := s.turnText(context.Background(), Turn{}, clidefs.ModeRun)
+	require.NoError(t, err)
+	cleanup()
+	assert.Equal(t, " ", text, "an empty turn still sends a non-empty prompt")
+
+	text, cleanup, err = s.turnText(context.Background(), Turn{Text: "look", MediaURLs: []string{redPixel}}, clidefs.ModeRun)
+	require.NoError(t, err)
+	_, path, ok := strings.Cut(text, "look\n\nAttached images: ")
+	require.True(t, ok, text)
+	assert.FileExists(t, path, "the image is written to the path the prompt names")
+	cleanup()
+	assert.NoFileExists(t, path, "cleanup removes the image")
+
+	_, _, err = s.turnText(context.Background(), Turn{Text: "x", MediaURLs: []string{"data:image/png,notbase64"}}, clidefs.ModeRun)
+	assert.Error(t, err, "an unreadable image fails the turn")
+}
+
+func TestDefinitionSession_TurnError(t *testing.T) {
+	s := &definitionSession{}
+	failed := fmt.Errorf("exit status 3")
+
+	assert.NoError(t, s.turnError("cli", clidefs.ModeRun, nil, 0, "", ""))
+	assert.NoError(t, s.turnError("cli", clidefs.ModeResume, nil, 1, "session not found", ""),
+		"a resume that produced messages succeeded")
+	assert.EqualError(t, s.turnError("cli", clidefs.ModeRun, failed, 0, "  boom \n", "out"), "cli exited: boom")
+	assert.EqualError(t, s.turnError("cli", clidefs.ModeRun, failed, 0, "", " stdout says why \n"), "cli exited: stdout says why",
+		"without stderr or messages the output explains the failure")
+	err := s.turnError("cli", clidefs.ModeRun, failed, 2, "", "partial answer")
+	assert.EqualError(t, err, "cli exited: exit status 3", "output that held messages is not an error message")
+	assert.ErrorIs(t, err, failed)
+	assert.NoError(t, s.turnError("cli", clidefs.ModeResume, nil, 0, "", ""),
+		"a silent resume that names no lost session is not an error")
+	assert.EqualError(t, s.turnError("cli", clidefs.ModeResume, nil, 0, "", "Error: Session not found\n"), "cli exited: Error: Session not found",
+		"a resume whose output says the session is gone fails even when the CLI exits cleanly")
+}
+
+func TestDefinitionSession_MissingSessionPatterns(t *testing.T) {
+	s := &definitionSession{definition: clidefs.Definition{MissingSession: []string{"", "Thread Expired"}}}
+	assert.True(t, s.missingSession("error: THREAD EXPIRED"), "custom phrases match case-insensitively")
+	assert.True(t, s.missingSession("no session found"), "default phrases still apply")
+	assert.False(t, s.missingSession("all good"), "an empty phrase matches nothing")
+}
+
+func TestDefinitionSession_SendErrors(t *testing.T) {
+	ctx := context.Background()
+
+	s := &definitionSession{opts: Options{Backend: "emptycli"}}
+	_, err := s.Send(ctx, Turn{Text: "hi", MediaURLs: []string{"data:image/png,notbase64"}}, nil)
+	assert.Error(t, err, "an unreadable image fails before the CLI starts")
+
+	_, err = s.Send(ctx, Turn{Text: "hi"}, nil)
+	assert.EqualError(t, err, "the emptycli CLI definition renders no run arguments")
+
+	opts := useGenericDefinition(t, clidefs.AssignEngine)
+	opts.Binary = filepath.Join(t.TempDir(), "no-such-binary")
+	sess, err := NewSession(opts)
+	require.NoError(t, err)
+	_, err = sess.Send(ctx, Turn{Text: "hi"}, nil)
+	assert.ErrorContains(t, err, "starting fakecli")
+}
+
+func TestSessionCapture_WriteKeepsBoundedPartialLine(t *testing.T) {
+	c := &sessionCapture{pattern: regexp.MustCompile(`session id: (\S+)`)}
+	n, err := c.Write([]byte(strings.Repeat("x", 70*1024)))
+	require.NoError(t, err)
+	assert.Equal(t, 70*1024, n)
+	assert.Len(t, c.partial, 64*1024, "an unterminated line is trimmed to its tail")
+	_, _ = c.Write([]byte(" session id: abc\n"))
+	assert.Equal(t, "abc", c.captured(), "an ID at the end of a long line is still found")
+}
+
+func TestDefinitionMapper_SkipsBlankAndNonMessageEvents(t *testing.T) {
+	var events []Event
+	m := newDefinitionMapper(clidefs.Definition{Output: clidefs.Output{Format: clidefs.FormatGeminiJSON}}, "", collect(&events))
+	m.events([]transcript.Event{
+		{Kind: transcript.KindMessage, Text: "  "},
+		{Kind: transcript.KindMessage, Text: "first"},
+		{Kind: transcript.KindMessage, Text: "second"},
+	})
+	assert.Equal(t, 2, m.messages, "a blank message is not counted")
+	assert.Equal(t, "second", m.lastMessage)
+	assert.Equal(t, []Event{{Type: EventText, Text: "first"}, {Type: EventText, Text: "\n\n"}, {Type: EventText, Text: "second"}}, events)
 }
