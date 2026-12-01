@@ -353,9 +353,14 @@ describe("ChatComposer attachments", () => {
 
 	it("attaches pasted files and blocks the default paste", async () => {
 		const w = mountComposer();
-		const event = fireWith(w.get("textarea").element, "paste", "clipboardData", {
-			files: [file("shot.png", "image/png"), file("junk.bin")],
-		});
+		const event = fireWith(
+			w.get("textarea").element,
+			"paste",
+			"clipboardData",
+			{
+				files: [file("shot.png", "image/png"), file("junk.bin")],
+			},
+		);
 		expect(event.defaultPrevented).toBe(true);
 		await flushPromises();
 		const next = lastEmitted<ChatAttachment[]>(w, "update:attachments");
@@ -365,9 +370,14 @@ describe("ChatComposer attachments", () => {
 
 	it("leaves a text-only paste to the textarea", async () => {
 		const w = mountComposer();
-		const event = fireWith(w.get("textarea").element, "paste", "clipboardData", {
-			files: [],
-		});
+		const event = fireWith(
+			w.get("textarea").element,
+			"paste",
+			"clipboardData",
+			{
+				files: [],
+			},
+		);
 		expect(event.defaultPrevented).toBe(false);
 		await flushPromises();
 		expect(w.emitted("update:attachments")).toBeUndefined();
