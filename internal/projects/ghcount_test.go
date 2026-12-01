@@ -183,3 +183,109 @@ func TestRunReportsDirectGHCalls(t *testing.T) {
 		})
 	}
 }
+
+// setTempDir points os.TempDir at dir for the test on every platform.
+func setTempDir(t *testing.T, dir string) {
+	t.Helper()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, dir)
+	}
+}
+
+// A shim that cannot make its directory fails, and a run whose shim fails
+// gets none, so it calls the real gh as it would have without one.
+func TestGHShimFailsWithoutATempDir(t *testing.T) {
+	realDir, _ := writeFakeGH(t)
+	setTempDir(t, filepath.Join(t.TempDir(), "missing"))
+
+	shim, err := newGHShim(filepath.Join(realDir, "gh"))
+	assert.Nil(t, shim)
+	assert.Error(t, err)
+	assert.Nil(t, ghShimFor([]string{"PATH=" + realDir}), "gh is on PATH but the shim cannot be written")
+}
+
+// A temp directory holding a double quote would break the batch shim's
+// quoting, so the shim refuses it and removes what it made. Windows paths
+// cannot hold a double quote.
+func TestGHShimRefusesAQuotedTempDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows paths cannot hold a double quote")
+	}
+	tmp := filepath.Join(t.TempDir(), `a"b`)
+	require.NoError(t, os.Mkdir(tmp, 0o700))
+	setTempDir(t, tmp)
+
+	shim, err := newGHShim("/usr/bin/gh")
+	assert.Nil(t, shim)
+	assert.ErrorContains(t, err, "gh shim path")
+	entries, err := os.ReadDir(tmp)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the half-made shim directory is removed")
+}
+
+// A shim whose count file is gone, such as after it was removed, reports no
+// calls instead of failing.
+func TestGHShimCallsWithoutACountFile(t *testing.T) {
+	dir := t.TempDir()
+	shim := &ghShim{dir: dir, countFile: filepath.Join(dir, "calls")}
+	assert.Equal(t, ghCalls{}, shim.calls())
+	assert.Equal(t, "0", shim.calls().String())
+}
+
+func TestPathKeyMatchesThePlatformsCase(t *testing.T) {
+	assert.True(t, pathKey("PATH"))
+	assert.False(t, pathKey("PATHEXT"))
+	assert.Equal(t, runtime.GOOS == "windows", pathKey("Path"), "only Windows names PATH case-insensitively")
+}
+
+// lookPathIn skips empty PATH entries, missing files, directories, and on
+// Unix files without an execute bit, and returns the first real executable.
+func TestLookPathInSkipsEntriesThatAreNotExecutables(t *testing.T) {
+	name := "gh"
+	if runtime.GOOS == "windows" {
+		name = "gh.exe"
+	}
+	missing := t.TempDir()
+	directory := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(directory, name), 0o700))
+	notExecutable := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(notExecutable, name), []byte("#!/bin/sh\n"), 0o600))
+	real := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(real, name), []byte("#!/bin/sh\n"), 0o700))
+
+	sep := string(os.PathListSeparator)
+	dirs := []string{"", missing, directory}
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, notExecutable)
+	}
+	path := strings.Join(dirs, sep)
+
+	_, err := lookPathIn("gh", []string{"HOME=h", "PATH=" + path})
+	assert.ErrorIs(t, err, exec.ErrNotFound)
+	_, err = lookPathIn("gh", []string{"HOME=h"})
+	assert.ErrorIs(t, err, exec.ErrNotFound, "no PATH finds nothing")
+
+	found, err := lookPathIn("gh", []string{"PATH=" + path + sep + real})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(real, name), found)
+}
+
+// An issue without its own target is reported under the runner's repository,
+// and a run handed the MCP read tools reports its covered gh reads as
+// fallbacks.
+func TestReportGHCallsUsesTheRunnersRepositoryAndCountsFallbacks(t *testing.T) {
+	var logs []string
+	var updates []AgentSession
+	runner := CommandRunner{Repo: "o/r", Logf: func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}}
+	calls := ghCalls{Total: 3, By: map[string]int{"api": 1, "pr": 2}, Reads: 2, ReadsBy: map[string]int{"pr view": 2}}
+
+	runner.reportGHCalls(Issue{Number: 9}, calls, true, func(update AgentSession) { updates = append(updates, update) })
+
+	assert.Equal(t, []string{
+		"Code Loop job o/r#9 direct gh calls: 3 (api 1, pr 2)",
+		"Code Loop job o/r#9 gh fallbacks from its MCP read tools: 2 (pr view 2)",
+	}, logs)
+	assert.Equal(t, []AgentSession{{GHCalls: 3, GHFallbacks: 2}}, updates)
+}
