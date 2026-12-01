@@ -326,6 +326,26 @@ type JobListQuery struct {
 	Delta bool
 }
 
+// JobStatuses are the engine statuses a job can have, which a JobListQuery
+// Status filters on.
+var JobStatuses = []string{"active", "waiting", "queued", "paused", "stopping", "failed", "complete"}
+
+// Validate rejects a query whose status is not one of JobStatuses or whose
+// offset or limit is negative, which would otherwise match nothing or be
+// replaced silently.
+func (q JobListQuery) Validate() error {
+	if q.Status != "" && !slices.Contains(JobStatuses, q.Status) {
+		return fmt.Errorf("unknown status %q: must be one of %s", q.Status, strings.Join(JobStatuses, ", "))
+	}
+	if q.Offset < 0 {
+		return fmt.Errorf("offset must not be negative, got %d", q.Offset)
+	}
+	if q.Limit < 0 {
+		return fmt.Errorf("limit must not be negative, got %d", q.Limit)
+	}
+	return nil
+}
+
 // ListJobs is project_job_list without card output or a revision; see
 // ListJobsPage.
 func (m *Manager) ListJobs(targets []string, status string, states, kinds []string, query string, offset, limit int) map[string]any {
