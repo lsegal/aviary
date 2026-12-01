@@ -180,7 +180,7 @@ func Shutdown() {
 	memory = nil
 
 	stdlog.SetOutput(os.Stderr)
-	stderrHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})
+	stderrHandler := NewOrderedTextHandler(os.Stderr, slog.LevelDebug)
 	slog.SetDefault(slog.New(stderrHandler))
 
 	once = sync.Once{}
@@ -198,11 +198,11 @@ func configureLocked(console bool) {
 		return
 	}
 
-	fileHandler := slog.NewJSONHandler(sink, &slog.HandlerOptions{Level: slog.LevelDebug})
+	fileHandler := NewOrderedJSONHandler(sink, slog.LevelDebug)
 	handler := slog.Handler(fileHandler)
 	output := sink
 	if console {
-		stderrHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})
+		stderrHandler := NewOrderedTextHandler(os.Stderr, slog.LevelDebug)
 		handler = &teeHandler{a: stderrHandler, b: fileHandler}
 		output = io.MultiWriter(os.Stderr, sink)
 	}

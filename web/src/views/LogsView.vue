@@ -80,8 +80,10 @@
                 bytes</button>
             </template>
             <template v-else>
+              <span v-for="(val, key) in priorityAttrs(entry)" :key="key" class="mr-1 text-gray-500"
+                data-testid="log-priority-attr">{{ key }}=<span class="text-gray-400">{{ val }}</span></span>
               {{ entry.msg }}
-              <span v-for="(val, key) in entry.attrs" :key="key" class="ml-1 text-gray-500">{{ key }}=<span
+              <span v-for="(val, key) in restAttrs(entry)" :key="key" class="ml-1 text-gray-500">{{ key }}=<span
                   class="text-gray-400">{{ val }}</span></span>
               <button v-if="isLong(entry)"
                 class="ml-1.5 shrink-0 rounded-full border border-gray-600 bg-gray-800 px-1.5 py-0 text-xs text-gray-400 hover:border-gray-400 hover:text-gray-200"
@@ -131,12 +133,36 @@ type LogEntry = (typeof logs.filtered.value)[number];
 
 const LONG_THRESHOLD = 2000;
 
-function entryText(entry: LogEntry): string {
-	let text = entry.msg;
-	for (const [key, val] of Object.entries(entry.attrs ?? {})) {
-		text += ` ${key}=${val}`;
+// Attributes shown ahead of the message, in this order, matching the
+// server's text log order (component has its own chip).
+const PRIORITY_ATTRS = ["tool"];
+
+function priorityAttrs(entry: LogEntry): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const key of PRIORITY_ATTRS) {
+		const val = entry.attrs?.[key];
+		if (val !== undefined) out[key] = val;
 	}
-	return text;
+	return out;
+}
+
+function restAttrs(entry: LogEntry): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const [key, val] of Object.entries(entry.attrs ?? {})) {
+		if (!PRIORITY_ATTRS.includes(key)) out[key] = val;
+	}
+	return out;
+}
+
+function entryText(entry: LogEntry): string {
+	const parts = Object.entries(priorityAttrs(entry)).map(
+		([k, v]) => `${k}=${v}`,
+	);
+	parts.push(entry.msg);
+	for (const [key, val] of Object.entries(restAttrs(entry))) {
+		parts.push(`${key}=${val}`);
+	}
+	return parts.join(" ");
 }
 
 function isLong(entry: LogEntry): boolean {

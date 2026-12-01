@@ -169,6 +169,38 @@ describe("log rows", () => {
 		expect(w.text()).not.toContain("No log entries yet.");
 	});
 
+	it("shows tool before the message and the other attrs after it", () => {
+		logs.entries.value = [
+			entry(1, {
+				component: "mcp",
+				msg: "mcp: tool call",
+				attrs: {
+					source: "http",
+					tool: "server_version_check",
+					arguments: "{}",
+				},
+			}),
+		];
+		const w = mountView();
+		const [row] = rows(w);
+		const text = row.findAll(":scope > span")[3].text().replace(/\s+/g, " ");
+		// Attr spans sit next to each other, spaced by margin only.
+		expect(text).toBe(
+			"tool=server_version_check mcp: tool call source=httparguments={}",
+		);
+		expect(row.findAll('[data-testid="log-priority-attr"]')).toHaveLength(1);
+	});
+
+	it("shows no tool placeholder when the entry has none", () => {
+		logs.entries.value = [entry(1, { msg: "hello", attrs: { a: "1" } })];
+		const w = mountView();
+		const [row] = rows(w);
+		expect(row.findAll('[data-testid="log-priority-attr"]')).toHaveLength(0);
+		expect(row.findAll(":scope > span")[3].text().replace(/\s+/g, " ")).toBe(
+			"hello a=1",
+		);
+	});
+
 	it("colours each level and falls back for an unknown one", () => {
 		logs.entries.value = [
 			entry(1, { level: "debug" }),
