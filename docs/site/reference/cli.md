@@ -334,7 +334,7 @@ List all configured agents and their current state.
 aviary agent list
 ```
 
-Prints the [`agent_list`](mcp/agents.md#agent_list) result: each agent's `id`, `name`, `model` and `state`. `state` is `running` while a prompt is in flight, `stopped` once the agent's runner has stopped, and `idle` otherwise.
+Prints the [`agent_list`](mcp/agents.md#agent-list) result: each agent's `id`, `name`, `model` and `state`. `state` is `running` while a prompt is in flight, `stopped` once the agent's runner has stopped, and `idle` otherwise.
 
 ### aviary agent run
 
