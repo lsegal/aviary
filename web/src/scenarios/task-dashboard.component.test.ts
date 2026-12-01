@@ -15,6 +15,7 @@ import {
 	TASK_CHAT_DEFAULT_HEIGHT,
 	useTaskChatPanel,
 } from "../composables/useTaskChatPanel";
+import { dragBy } from "./helpers/drag";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -513,13 +514,7 @@ test("the chat panel toggles and resizes, and both persist", async () => {
 
 	// Dragging the top edge up makes the panel taller.
 	const handle = page.getByTestId("task-chat-resize");
-	const h = box(handle);
-	const x = h.x + h.width / 2;
-	const y = h.y + h.height / 2;
-	await commands.mouseMove(x, y);
-	await commands.mouseDown();
-	await commands.mouseMove(x, y - 80, 4);
-	await commands.mouseUp();
+	await dragBy(handle, 0, -80, 4);
 	await expect.poll(() => heightOf(panel)).toBe(400);
 
 	// It stops at its bounds.

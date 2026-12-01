@@ -6,6 +6,7 @@ import { declarePages } from "../component-test/routes";
 import { mockMCP } from "../component-test/server";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { chooseOption, expectValue, optionLabels } from "./helpers/select";
+import { syntheticTap } from "./helpers/touch";
 import {
 	expectSavedTrigger,
 	expectTrigger,
@@ -185,26 +186,6 @@ async function uncheck(loc: Locator) {
 	await expect.element(loc).toBeChecked();
 	await loc.click();
 	await expect.element(loc).not.toBeChecked();
-}
-
-/** A touch tap, as Playwright's locator.tap with hasTouch. */
-async function tap(loc: Locator) {
-	await expect.element(loc).toBeVisible();
-	const el = loc.element() as HTMLElement;
-	const r = el.getBoundingClientRect();
-	const init: PointerEventInit = {
-		bubbles: true,
-		cancelable: true,
-		composed: true,
-		pointerType: "touch",
-		isPrimary: true,
-		pointerId: 1,
-		clientX: r.left + r.width / 2,
-		clientY: r.top + r.height / 2,
-	};
-	el.dispatchEvent(new PointerEvent("pointerdown", init));
-	el.dispatchEvent(new PointerEvent("pointerup", init));
-	el.click();
 }
 
 async function openAdd(kind: "tasks" | "files") {
@@ -730,13 +711,13 @@ describe("on a phone", () => {
 		await page.viewport(390, 844);
 		mockAgent([], FILES);
 		await renderApp("/agents/assistant/files");
-		await tap(page.getByRole("link", { name: "IDENTITY.md" }));
+		await syntheticTap(page.getByRole("link", { name: "IDENTITY.md" }));
 		await expect.poll(currentURL).toMatch(/\?file=IDENTITY\.md$/);
 		await expect
 			.element(page.getByTestId("settings-title"))
 			.toHaveText("IDENTITY.md");
 
-		await tap(page.getByTestId("mobile-row-action"));
+		await syntheticTap(page.getByTestId("mobile-row-action"));
 		await expect
 			.element(page.getByRole("dialog", { name: "Add file" }))
 			.toBeVisible();
@@ -818,7 +799,7 @@ describe("on a phone", () => {
 				true,
 			);
 
-			await tap(add);
+			await syntheticTap(add);
 			await expect
 				.element(page.getByRole("dialog", { name: "Add task" }))
 				.toBeVisible();

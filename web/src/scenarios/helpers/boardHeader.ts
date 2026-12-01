@@ -1,31 +1,8 @@
 // Component-test helper, ported from the Playwright helper of the same name (#1636).
 import { expect } from "vitest";
-import { commands, type Locator, page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { isVisible } from "../../component-test/assertions";
-
-/**
- * A touch tap, as Playwright's locator.tap with hasTouch: touch pointer
- * events (so hover handlers that only answer the mouse stay out of it),
- * then the click a tap fires.
- */
-async function touchTap(locator: Locator) {
-	await expect.element(locator).toBeVisible();
-	const el = locator.element() as HTMLElement;
-	const r = el.getBoundingClientRect();
-	const init: PointerEventInit = {
-		bubbles: true,
-		cancelable: true,
-		composed: true,
-		pointerType: "touch",
-		isPrimary: true,
-		pointerId: 1,
-		clientX: r.left + r.width / 2,
-		clientY: r.top + r.height / 2,
-	};
-	el.dispatchEvent(new PointerEvent("pointerdown", init));
-	el.dispatchEvent(new PointerEvent("pointerup", init));
-	el.click();
-}
+import { syntheticTap } from "./touch";
 
 /**
  * Opens the Code Loop board's details popover (#1570), which holds the issue
@@ -36,7 +13,7 @@ export async function openBoardInfo(tap = false) {
 	const popover = page.getByTestId("board-info-popover");
 	if (!isVisible(popover)) {
 		const trigger = page.getByTestId("board-info");
-		await (tap ? touchTap(trigger) : trigger.click());
+		await (tap ? syntheticTap(trigger) : trigger.click());
 	}
 	await expect.element(popover).toBeVisible();
 	return popover;
