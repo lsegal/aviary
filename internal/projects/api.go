@@ -15,7 +15,8 @@ import (
 )
 
 // ErrNotWatching is returned by calls that need a running engine when no
-// project is watched.
+// project is saved or watched; with projects but no engine they return
+// ErrEngineNotRunning instead (issue #2051).
 var ErrNotWatching = errors.New("no projects are being watched; add one with project_add or aviary watch")
 
 // Defaults for the job tools.
@@ -546,7 +547,7 @@ func (m *Manager) ExplainJob(target string, number int) (map[string]any, error) 
 func (m *Manager) JobAction(ctx context.Context, action, target string, number int) (map[string]any, error) {
 	engine := m.engine()
 	if engine == nil {
-		return nil, ErrNotWatching
+		return nil, m.notRunning()
 	}
 	job, err := findJob(m.currentSnapshot().Jobs, target, number)
 	if err != nil {
@@ -597,7 +598,7 @@ func (m *Manager) JobAction(ctx context.Context, action, target string, number i
 func (m *Manager) Refresh(target string) (map[string]any, error) {
 	engine := m.engine()
 	if engine == nil {
-		return nil, ErrNotWatching
+		return nil, m.notRunning()
 	}
 	if target != "" && !slices.Contains(engine.Targets, target) {
 		return nil, fmt.Errorf("%s is not watched", target)
@@ -610,7 +611,7 @@ func (m *Manager) Refresh(target string) (map[string]any, error) {
 func (m *Manager) CloneList(ctx context.Context) (core.ClonesSnapshot, error) {
 	engine := m.engine()
 	if engine == nil {
-		return core.ClonesSnapshot{}, ErrNotWatching
+		return core.ClonesSnapshot{}, m.notRunning()
 	}
 	return engine.ListClones(ctx)
 }
@@ -619,7 +620,7 @@ func (m *Manager) CloneList(ctx context.Context) (core.ClonesSnapshot, error) {
 func (m *Manager) CloneClear(ctx context.Context) (core.ClearClonesResult, error) {
 	engine := m.engine()
 	if engine == nil {
-		return core.ClearClonesResult{}, ErrNotWatching
+		return core.ClearClonesResult{}, m.notRunning()
 	}
 	return engine.ClearClones(ctx)
 }
@@ -629,7 +630,7 @@ func (m *Manager) CloneClear(ctx context.Context) (core.ClearClonesResult, error
 func (m *Manager) UnblockRun(target string, number int) (map[string]any, error) {
 	engine := m.engine()
 	if engine == nil {
-		return nil, ErrNotWatching
+		return nil, m.notRunning()
 	}
 	if target != "" && number <= 0 {
 		return nil, errors.New("a target needs a job number")
@@ -657,7 +658,7 @@ func (m *Manager) UnblockRun(target string, number int) (map[string]any, error) 
 func (m *Manager) IssueComment(ctx context.Context, repository string, number int, text string, attachments []string) (map[string]any, error) {
 	engine := m.engine()
 	if engine == nil {
-		return nil, ErrNotWatching
+		return nil, m.notRunning()
 	}
 	if number <= 0 {
 		return nil, errors.New("an issue or pull request number is required")
@@ -685,7 +686,7 @@ func (m *Manager) IssueComment(ctx context.Context, repository string, number in
 func (m *Manager) IssueCreate(ctx context.Context, request core.IssueCreate) (map[string]any, error) {
 	engine := m.engine()
 	if engine == nil {
-		return nil, ErrNotWatching
+		return nil, m.notRunning()
 	}
 	repository := request.Repository
 	if strings.TrimSpace(request.Text) == "" {

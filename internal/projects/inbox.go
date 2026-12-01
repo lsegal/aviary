@@ -277,7 +277,7 @@ func scheduleInboxKey(target, scheduleID string) string {
 func (m *Manager) SendJobMessage(ctx context.Context, target string, number int, message InboxMessage, options JobDeliveryOptions) (string, core.JobSnapshot, error) {
 	engine := m.engine()
 	if engine == nil {
-		return "", core.JobSnapshot{}, ErrNotWatching
+		return "", core.JobSnapshot{}, m.notRunning()
 	}
 	target = strings.TrimSpace(target)
 	jobs := m.currentSnapshot().Jobs

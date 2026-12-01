@@ -15,6 +15,7 @@ import (
 var cliToolHints = strings.NewReplacer(
 	"use agent_list", "run `aviary agent list`",
 	"use task_list", "run `aviary task list`",
+	"add one with project_add or aviary watch", "add one with `aviary project add` or `aviary watch`",
 )
 
 // callTool calls an MCP tool through d for cmd. A result the tool marked as an

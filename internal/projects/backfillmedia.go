@@ -54,7 +54,7 @@ var filedIssueURL = regexp.MustCompile(`^https://github\.com/([^/]+/[^/]+)/issue
 func (m *Manager) BackfillIssueMedia(ctx context.Context, repository string, numbers []int, dryRun bool) (map[string]any, error) {
 	engine := m.engine()
 	if engine == nil {
-		return nil, ErrNotWatching
+		return nil, m.notRunning()
 	}
 	if len(numbers) == 0 {
 		return nil, errors.New("name the issue numbers to backfill")

@@ -53,7 +53,7 @@ func (m *Manager) RunProjectTask(ctx context.Context, run scheduler.ProjectRun) 
 	}
 	engine := m.engine()
 	if engine == nil {
-		return "", ErrNotWatching
+		return "", m.notRunning()
 	}
 	return engine.runProjectTask(ctx, run, issueRepository(run.Project, Issue{}), session)
 }
@@ -104,7 +104,7 @@ func (m *Manager) projectAgentLocked(target string) string {
 // returns "" for any other job, which JobAction retries itself.
 func (m *Manager) ScheduledRetry(target string, number int) (string, error) {
 	if m.engine() == nil {
-		return "", ErrNotWatching
+		return "", m.notRunning()
 	}
 	job, err := findJob(m.currentSnapshot().Jobs, target, number)
 	if err != nil {

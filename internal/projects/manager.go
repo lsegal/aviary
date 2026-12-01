@@ -105,9 +105,15 @@ type Manager struct {
 	quotas    atomic.Pointer[map[string]string]
 
 	// loginRetry is the pending retry of an engine start whose gh login
-	// lookup failed, and loginRetryDelay the wait before the next one.
+	// lookup failed, loginRetryAt when it fires, and loginRetryDelay the wait
+	// before the one after it.
 	loginRetry      *time.Timer
+	loginRetryAt    time.Time
 	loginRetryDelay time.Duration
+	// startErr is why the engine last failed to start, without the retry
+	// wait lastError adds, so the tools that need an engine report it
+	// (issue #2051). It is empty while an engine runs or none should.
+	startErr string
 	// ghRunCommand replaces the engine's gh calls in tests.
 	ghRunCommand func(context.Context, ...string) ([]byte, error)
 	// sites holds the hosts project_site_fetch may read, and siteClient
@@ -929,6 +935,7 @@ func (m *Manager) refresh() error {
 	settings, err := m.settingsLocked()
 	if err != nil {
 		m.lastError = err.Error()
+		m.startErr = err.Error()
 		m.mu.Unlock()
 		m.logf("projects settings rejected: %v", err)
 		return err
@@ -951,7 +958,7 @@ func (m *Manager) refresh() error {
 		m.stopRun(run, exitFinal)
 	}
 	if len(settings.Targets) == 0 || engineOff {
-		m.setError("")
+		m.setStartError("")
 		m.snapshot.Store(nil)
 		return nil
 	}
@@ -961,7 +968,7 @@ func (m *Manager) refresh() error {
 			m.retryLoginLater(err)
 			return err
 		}
-		m.setError(err.Error())
+		m.setStartError(err.Error())
 		m.logf("projects engine failed to start: %v", err)
 		return err
 	}
@@ -974,15 +981,26 @@ func (m *Manager) refresh() error {
 	}
 	m.running = next
 	m.lastError = ""
+	m.startErr = ""
 	m.mu.Unlock()
 	return nil
 }
 
 // retryLoginLater schedules another engine start after the gh login lookup
-// failed, doubling the wait each time up to loginRetryMax.
+// failed, doubling the wait each time up to loginRetryMax. A start a settings
+// change forced while a retry was already pending keeps that retry and its
+// wait, so adding projects in quick succession does not push the next attempt
+// further out (issue #2051).
 func (m *Manager) retryLoginLater(err error) {
 	m.mu.Lock()
 	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
+	m.startErr = err.Error()
+	if m.loginRetry != nil {
+		delay := time.Until(m.loginRetryAt).Round(time.Second)
+		m.lastError = fmt.Sprintf("waiting %s to retry starting the engine: %v", delay, err)
 		m.mu.Unlock()
 		return
 	}
@@ -991,10 +1009,19 @@ func (m *Manager) retryLoginLater(err error) {
 		delay = loginRetryInitial
 	}
 	m.loginRetryDelay = min(2*delay, loginRetryMax)
-	if m.loginRetry != nil {
-		m.loginRetry.Stop()
-	}
-	m.loginRetry = time.AfterFunc(delay, func() { _ = m.refresh() })
+	var timer *time.Timer
+	// The callback takes m.mu before reading timer, which is assigned while
+	// m.mu is still held here.
+	timer = time.AfterFunc(delay, func() {
+		m.mu.Lock()
+		if m.loginRetry == timer {
+			m.loginRetry = nil
+		}
+		m.mu.Unlock()
+		_ = m.refresh()
+	})
+	m.loginRetry = timer
+	m.loginRetryAt = time.Now().Add(delay)
 	m.lastError = fmt.Sprintf("waiting %s to retry starting the engine: %v", delay, err)
 	m.mu.Unlock()
 	m.logf("projects engine waiting %s to retry starting: %v", delay, err)
@@ -1007,13 +1034,49 @@ func (m *Manager) cancelLoginRetryLocked() {
 		m.loginRetry.Stop()
 		m.loginRetry = nil
 	}
+	m.loginRetryAt = time.Time{}
 	m.loginRetryDelay = 0
 }
 
-func (m *Manager) setError(text string) {
+// setStartError records why the engine failed to start, or clears it.
+func (m *Manager) setStartError(text string) {
 	m.mu.Lock()
 	m.lastError = text
+	m.startErr = text
 	m.mu.Unlock()
+}
+
+// ErrEngineNotRunning is returned by calls that need a running engine when
+// projects are watched but the engine is not running, wrapped with why.
+var ErrEngineNotRunning = errors.New("the Code Loop engine is not running")
+
+// notRunning is the error a call that needs the engine returns without one:
+// ErrNotWatching only when no project is saved or watched, and otherwise why
+// the engine is not running, such as its startup error and when the next
+// start is tried (issue #2051).
+func (m *Manager) notRunning() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	settings, err := m.settingsLocked()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrEngineNotRunning, err)
+	}
+	if len(settings.Targets) == 0 {
+		return ErrNotWatching
+	}
+	switch {
+	case m.startErr != "" && m.loginRetry != nil:
+		wait := max(time.Until(m.loginRetryAt).Round(time.Second), 0)
+		return fmt.Errorf("%w: %s; retrying in %s", ErrEngineNotRunning, m.startErr, wait)
+	case m.startErr != "":
+		return fmt.Errorf("%w: %s", ErrEngineNotRunning, m.startErr)
+	case m.engineOff:
+		return fmt.Errorf("%w: starting it is turned off", ErrEngineNotRunning)
+	case m.held.Load():
+		return fmt.Errorf("%w: a safe restart is holding it", ErrEngineNotRunning)
+	default:
+		return fmt.Errorf("%w: it is still starting; try again", ErrEngineNotRunning)
+	}
 }
 
 // applyLive pushes the settings a running engine accepts without a restart.
@@ -1198,7 +1261,7 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 	go func() {
 		defer close(run.done)
 		if err := engine.Run(ctx); err != nil && ctx.Err() == nil {
-			m.setError(err.Error())
+			m.setStartError(err.Error())
 			m.logf("projects engine stopped: %v", err)
 		}
 	}()

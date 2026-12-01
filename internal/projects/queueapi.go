@@ -37,7 +37,7 @@ func queueTarget(engine *Engine, target string) (string, error) {
 func (m *Manager) QueueJobs(ctx context.Context, target, repository, skill string, numbers []int, titles map[int]string) (map[string]any, error) {
 	engine := m.engine()
 	if engine == nil {
-		return nil, ErrNotWatching
+		return nil, m.notRunning()
 	}
 	target, err := queueTarget(engine, target)
 	if err != nil {
@@ -104,7 +104,7 @@ func (m *Manager) queueFixes(ctx context.Context, target, repository string, num
 func (m *Manager) QueueCandidates(ctx context.Context, target, repository, skill string) (map[string]any, error) {
 	engine := m.engine()
 	if engine == nil {
-		return nil, ErrNotWatching
+		return nil, m.notRunning()
 	}
 	target, err := queueTarget(engine, target)
 	if err != nil {
