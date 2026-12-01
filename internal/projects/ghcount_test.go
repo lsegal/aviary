@@ -250,8 +250,8 @@ func TestLookPathInSkipsEntriesThatAreNotExecutables(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(directory, name), 0o700))
 	notExecutable := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(notExecutable, name), []byte("#!/bin/sh\n"), 0o600))
-	real := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(real, name), []byte("#!/bin/sh\n"), 0o700))
+	executable := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(executable, name), []byte("#!/bin/sh\n"), 0o700))
 
 	sep := string(os.PathListSeparator)
 	dirs := []string{"", missing, directory}
@@ -265,9 +265,9 @@ func TestLookPathInSkipsEntriesThatAreNotExecutables(t *testing.T) {
 	_, err = lookPathIn("gh", []string{"HOME=h"})
 	assert.ErrorIs(t, err, exec.ErrNotFound, "no PATH finds nothing")
 
-	found, err := lookPathIn("gh", []string{"PATH=" + path + sep + real})
+	found, err := lookPathIn("gh", []string{"PATH=" + path + sep + executable})
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(real, name), found)
+	assert.Equal(t, filepath.Join(executable, name), found)
 }
 
 // An issue without its own target is reported under the runner's repository,
