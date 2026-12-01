@@ -798,6 +798,29 @@ func (m *Manager) IsSavedProject(target string) bool {
 	return slices.Contains(config.AgentProjectsConfig(m.list).Targets(), strings.TrimSpace(target))
 }
 
+// ResolveTarget returns the spelling under which target is watched, saved
+// or as a runtime watch, when it names a watched project spelled another way
+// (such as a repository URL for an OWNER/REPO project). Otherwise it returns
+// target trimmed.
+func (m *Manager) ResolveTarget(target string) string {
+	target = strings.TrimSpace(target)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	watched := config.AgentProjectsConfig(m.list).Targets()
+	for _, watch := range m.watches {
+		watched = append(watched, watch.Targets...)
+	}
+	if slices.Contains(watched, target) {
+		return target
+	}
+	for _, existing := range watched {
+		if core.SameTarget(existing, target) {
+			return existing
+		}
+	}
+	return target
+}
+
 // ProjectModels returns the effective job model of every watched target.
 func (m *Manager) ProjectModels() map[string]ProjectModel {
 	m.mu.Lock()

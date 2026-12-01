@@ -316,6 +316,61 @@ aviary configure notifications
 
 ---
 
+## aviary config
+
+Get or set a single value in `aviary.yaml` from the command line, git-style. With one argument it prints the value; with two it sets it and saves the file. Use [`aviary configure`](#aviary-configure) for the interactive editor.
+
+```
+aviary config <key> [value]
+```
+
+Get a value:
+
+```
+aviary config browser.profile_directory
+aviary config server.port
+```
+
+Set a value:
+
+```
+aviary config browser.profile_directory Aviary
+aviary config browser.binary /usr/bin/chromium
+aviary config browser.cdp_port 9333
+aviary config browser.reuse_tabs false
+aviary config server.port 8080
+aviary config models.defaults.model anthropic/claude-sonnet-5-5
+aviary config scheduler.concurrency 4
+```
+
+**Keys** are the YAML field names from the [configuration reference](/reference/config), joined with dots. List items can't be addressed by index: `aviary config agents.0.name` fails with `cannot traverse into []interface {}`. Replace a whole list instead, for example `aviary config agents '[{name: a, model: anthropic/claude-sonnet-5-5}]'`.
+
+**Values** are parsed as YAML, so `false`, `4` and `null` are stored as a boolean, a number and null, and a quoted or bracketed value can set a string, list or map. A value that starts with `-` is read as a flag; put `--` before the arguments: `aviary config -- browser.profile_directory -work`.
+
+**Getting** a key that isn't written in the file prints `not found`, even when it has a default (such as `browser.cdp_port`, or `models.defaults.model` on a fresh config): `aviary config` reads the file, not the effective settings. A boolean saved as `false` is also reported as `not found` when its field is omitted from the file at its zero value (such as `server.no_tls`). Lists and maps print in Go's `map[...]` form. Secrets written inline in the file are printed in plain text; keep secrets in the auth store and refer to them as `auth:<name>`.
+
+**Setting** a value validates the updated config first. When the new value causes a configuration error that `aviary serve` would refuse to start with, such as `server.port 99999` or an agent whose model names an unknown provider, the errors are printed as `[ERROR] <field>: <message>`, `aviary.yaml` is left unchanged and the command exits non-zero. New warnings are printed but don't block the save. Errors the file already had don't block a set, so they can be fixed one key at a time. Credentials aren't checked; `aviary doctor` reports missing ones.
+
+**Setting** a value keeps the previous file as `backups/aviary.yml.bak.1` next to `aviary.yaml`, rotating older copies up to `aviary.yml.bak.5`.
+
+### aviary config convert-task-to-script
+
+Turn precompile on for a prompt task, project task or prompt workflow and compile a Lua script for it. See [Precompiling Existing Prompt Tasks](/guide/scheduled-tasks#precompiling-existing-prompt-tasks).
+
+```
+aviary config convert-task-to-script [agent] <task>
+```
+
+### aviary config move-task-to-file
+
+Move a task defined inline in `aviary.yaml` to `<task>.md` in the agent's `tasks/` directory. See [Migrating Inline Tasks](/guide/scheduled-tasks#migrating-inline-tasks).
+
+```
+aviary config move-task-to-file [agent] <task>
+```
+
+---
+
 ## aviary agent
 
 Manage agents.

@@ -21,13 +21,18 @@ Get a value:
   aviary config server.port
 
 Set a value:
-	aviary config browser.profile_directory Aviary
+  aviary config browser.profile_directory Aviary
   aviary config browser.binary /usr/bin/chromium
   aviary config browser.cdp_port 9333
   aviary config browser.reuse_tabs false
   aviary config server.port 8080
   aviary config models.defaults.model anthropic/claude-sonnet-5-5
   aviary config scheduler.concurrency 4
+
+Unset a value so its default applies:
+  aviary config server.port null
+
+Keys must be part of the config schema; unknown keys are rejected.
 
 A set is validated before it is saved: when the new value causes a
 configuration error, such as an out-of-range port or an unknown model
@@ -145,7 +150,9 @@ func configGetKey(cfg *config.Config, key string) (string, error) {
 	return fmt.Sprintf("%v", val), nil
 }
 
-// configSetKey writes value at the dot-separated key in cfg (using YAML field names).
+// configSetKey writes value at the dot-separated key in cfg (using YAML field
+// names). A key that is not part of the config schema is rejected, and a null
+// or empty value resets the field to its default by leaving it unset.
 func configSetKey(cfg *config.Config, key, value string) error {
 	m, err := configToMap(cfg)
 	if err != nil {
@@ -155,6 +162,21 @@ func configSetKey(cfg *config.Config, key, value string) error {
 		return fmt.Errorf("config key %q: %w", key, err)
 	}
 	return mapToConfig(m, cfg)
+}
+
+// unknownConfigKeyError reports the first key in data that matches no config
+// field, with the closest known field as a hint when there is one.
+func unknownConfigKeyError(data []byte) error {
+	issues := config.UnknownFields(data)
+	if len(issues) == 0 {
+		return nil
+	}
+	issue := issues[0]
+	hint := strings.TrimSpace(strings.TrimPrefix(issue.Message, "unknown field"))
+	if hint != "" {
+		return fmt.Errorf("unknown config key %q %s", issue.Field, hint)
+	}
+	return fmt.Errorf("unknown config key %q", issue.Field)
 }
 
 // configToMap marshals cfg through YAML to produce a map keyed by YAML field names.
@@ -168,12 +190,23 @@ func configToMap(cfg *config.Config) (map[string]any, error) {
 }
 
 // mapToConfig round-trips a map back into cfg via YAML marshal/unmarshal.
+// It decodes into a fresh Config so a null leaf leaves its field at the zero
+// value (unset, so the runtime default applies) instead of keeping the old
+// value, and it rejects keys that are not part of the config schema.
 func mapToConfig(m map[string]any, cfg *config.Config) error {
 	data, err := yaml.Marshal(m)
 	if err != nil {
 		return err
 	}
-	return yaml.Unmarshal(data, cfg)
+	if err := unknownConfigKeyError(data); err != nil {
+		return err
+	}
+	var fresh config.Config
+	if err := yaml.Unmarshal(data, &fresh); err != nil {
+		return err
+	}
+	*cfg = fresh
+	return nil
 }
 
 // getInMap navigates parts into m, returning the leaf value.

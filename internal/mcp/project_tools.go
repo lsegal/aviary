@@ -256,6 +256,20 @@ func projectManager() (*projects.Manager, error) {
 }
 
 // projectResult runs fn against the manager and returns its value as JSON.
+// savedProjectOwner returns the saved target that names the same project as
+// target, however either is spelled, and the agent that owns it; both are ""
+// when no agent watches it.
+func savedProjectOwner(cfg *config.Config, target string) (existing, owner string) {
+	for _, agent := range cfg.Agents {
+		for _, saved := range agent.Projects.Targets() {
+			if projectscore.SameTarget(saved, target) {
+				return saved, agent.Name
+			}
+		}
+	}
+	return "", ""
+}
+
 // removedProject is project_remove's result, starting the purge of the
 // removed project's data when deleteData asks for it.
 func removedProject(m *projects.Manager, target string, stopped []int, deleteData bool) map[string]any {
@@ -455,6 +469,10 @@ func registerProjectTools(s *sdkmcp.Server) {
 			if target == "" {
 				return nil, errors.New("target is required")
 			}
+			target, err := projectscore.CanonicalTarget(target)
+			if err != nil {
+				return nil, err
+			}
 			mode, err := config.NormalizeProjectModeOverride(args.Mode)
 			if err != nil {
 				return nil, err
@@ -511,7 +529,10 @@ func registerProjectTools(s *sdkmcp.Server) {
 			if err := cfg.ValidateProjectReports(args.Reports); err != nil {
 				return nil, err
 			}
-			if owner := cfg.ProjectOwner(target); owner != "" {
+			if existing, owner := savedProjectOwner(cfg, target); owner != "" {
+				if existing != target {
+					return nil, fmt.Errorf("%s is already watched as %s by agent %q", target, existing, owner)
+				}
 				return nil, fmt.Errorf("%s is already watched by agent %q", target, owner)
 			}
 			agent := strings.TrimSpace(args.Agent)
@@ -597,7 +618,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 		Annotations: destructiveTool,
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args projectRemoveArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
-			target := strings.TrimSpace(args.Target)
+			target := m.ResolveTarget(args.Target)
 			stopped := m.InFlightJobs(target)
 			runtime := m.RemoveWatchInBackground(target)
 			if args.Runtime {
@@ -615,7 +636,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 				list := cfg.Agents[i].Projects
 				before := len(list)
 				cfg.Agents[i].Projects = slices.DeleteFunc(list, func(p config.ProjectConfig) bool {
-					return strings.TrimSpace(p.Target) == target
+					return projectscore.SameTarget(p.Target, target)
 				})
 				saved = saved || len(cfg.Agents[i].Projects) != before
 			}
@@ -771,7 +792,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 // otherwise on its saved entry, sets or clears a saved project's own model
 // and fallbacks, then checks the project for work.
 func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateArgs) (map[string]any, error) {
-	target := strings.TrimSpace(args.Target)
+	target := m.ResolveTarget(args.Target)
 	if target == "" {
 		return nil, errors.New("target is required")
 	}
@@ -883,7 +904,7 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 		found := false
 		for i := range cfg.Agents {
 			for j := range cfg.Agents[i].Projects {
-				if strings.TrimSpace(cfg.Agents[i].Projects[j].Target) != target {
+				if !projectscore.SameTarget(cfg.Agents[i].Projects[j].Target, target) {
 					continue
 				}
 				found = true

@@ -239,6 +239,8 @@ func TestRunConfigGetSet_SetErrorsLeaveFileUnchanged(t *testing.T) {
 		{"value does not decode into field", "server.port", "not-a-number", "cannot unmarshal"},
 		{"traverses through a scalar", "server.port.deeper", "1", "cannot unmarshal"},
 		{"value is invalid YAML", "server.port", "[unterminated", "invalid config value"},
+		{"misspelled key", "server.prot", "8080", `unknown config key "server.prot" (did you mean "port"?)`},
+		{"unknown top-level key", "nosuchsection.key", "1", `unknown config key "nosuchsection"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -308,8 +310,25 @@ func TestConfigNullValues(t *testing.T) {
 	assert.Nil(t, got)
 
 	cfg := config.Default()
+	cfg.Browser.Binary = "/usr/bin/chromium"
 	require.NoError(t, configSetKey(&cfg, "browser.binary", "~"))
 	assert.Empty(t, cfg.Browser.Binary, "YAML null clears the value")
+}
+
+func TestRunConfigGetSet_NullOrEmptyResetsField(t *testing.T) {
+	for _, value := range []string{"null", "~", ""} {
+		t.Run(value, func(t *testing.T) {
+			path := useConfigureCfgFile(t, "server:\n  port: 16999\n  external_access: true\n")
+
+			_, err := runConfigCommand(t, "server.port", value)
+			require.NoError(t, err)
+
+			cfg, err := config.Load(path)
+			require.NoError(t, err)
+			assert.Zero(t, cfg.Server.Port, "port is unset so the runtime default applies")
+			assert.True(t, cfg.Server.ExternalAccess, "other fields are kept")
+		})
+	}
 }
 
 func assertFileContents(t *testing.T, path, want string) {
