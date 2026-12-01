@@ -341,21 +341,42 @@ func TestQuotaReadingKeepsAGoodReading(t *testing.T) {
 	}
 }
 
+// codexRateLimitReply is a real `account/rateLimits/read` reply from codex-cli
+// 0.172.0 (account IDs and reset credits trimmed): the 5h window untouched
+// and 17% of the weekly window used (#2105).
+const codexRateLimitReply = `{"id":2,"result":{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","limitName":null,"normalModelSlug":null,"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1796176031},"secondary":{"usedPercent":17,"windowDurationMins":10080,"resetsAt":1796166978},"credits":{"hasCredits":false,"unlimited":false,"balance":"0"},"individualLimit":null,"spendControlReached":false,"planType":"plus","rateLimitReachedType":null},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1796176031},"secondary":{"usedPercent":17,"windowDurationMins":10080,"resetsAt":1796166978}}}}}`
+
 // TestScanCodexQuotaReadsTheRateLimitReply checks the app-server reply parser
-// skips the initialize reply and stray output, formats the rate limit reply,
-// and reports a failed or missing rate limit reply instead of an empty quota.
+// skips the initialize reply and stray output, labels the 5h and weekly
+// windows, and reports a failed or missing rate limit reply instead of an
+// empty quota.
 func TestScanCodexQuotaReadsTheRateLimitReply(t *testing.T) {
-	weekly := `{"id":1,"result":{}}` + "\n" + "not json\n" +
-		`{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":30,"windowDurationMins":10080}}}}` + "\n"
-	if got, err := scanCodexQuota(strings.NewReader(weekly)); got != "weekly 70% left" || err != nil {
-		t.Fatalf("weekly quota = %q (err %v)", got, err)
+	// The initialize reply and notifications codex-cli 0.172.0 sends first.
+	real := `{"id":1,"result":{"userAgent":"aviary/0.172.0","codexHome":"/home/u/.codex","platformFamily":"unix","platformOs":"macos"}}` + "\n" +
+		`{"method":"configWarning","params":{"summary":"deprecated","details":null},"emittedAtMs":1796158030718}` + "\n" +
+		"not json\n" + codexRateLimitReply + "\n"
+	if got, err := scanCodexQuota(strings.NewReader(real)); got != "5h 100% left, week 83% left" || err != nil {
+		t.Fatalf("real reply quota = %q (err %v)", got, err)
 	}
-	session := `{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":120,"windowDurationMins":300}}}}`
-	if got, err := scanCodexQuota(strings.NewReader(session)); got != "quota 0% left" || err != nil {
+	over := `{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":120,"windowDurationMins":300},"secondary":{"usedPercent":99.6,"windowDurationMins":10080}}}}`
+	if got, err := scanCodexQuota(strings.NewReader(over)); got != "5h 0% left, week 0% left" || err != nil {
 		t.Fatalf("over-limit quota = %q (err %v), want it clamped at 0%%", got, err)
 	}
-	if got, err := scanCodexQuota(strings.NewReader(`{"id":2,"result":{"rateLimits":{}}}`)); got != "" || err != nil {
-		t.Fatalf("quota without a primary limit = %q (err %v), want empty", got, err)
+	weekOnly := `{"id":2,"result":{"rateLimits":{"primary":null,"secondary":{"usedPercent":30,"windowDurationMins":10080}}}}`
+	if got, err := scanCodexQuota(strings.NewReader(weekOnly)); got != "week 70% left" || err != nil {
+		t.Fatalf("weekly-only quota = %q (err %v)", got, err)
+	}
+	// No usage figure anywhere is no reading, never a made-up "100% left".
+	for name, reply := range map[string]string{
+		"no windows":       `{"id":2,"result":{"rateLimits":{}}}`,
+		"empty windows":    `{"id":2,"result":{"rateLimits":{"primary":{},"secondary":{}}}}`,
+		"null rate limits": `{"id":2,"result":{"rateLimits":null}}`,
+		"empty result":     `{"id":2,"result":{}}`,
+	} {
+		got, err := scanCodexQuota(strings.NewReader(reply))
+		if got != "" || err == nil || !strings.Contains(err.Error(), "no usage windows") {
+			t.Fatalf("%s: quota = %q (err %v), want no reading and an error", name, got, err)
+		}
 	}
 	_, err := scanCodexQuota(strings.NewReader(`{"id":2,"error":{"message":"not signed in"}}`))
 	if err == nil || !strings.Contains(err.Error(), "not signed in") {
@@ -364,6 +385,28 @@ func TestScanCodexQuotaReadsTheRateLimitReply(t *testing.T) {
 	_, err = scanCodexQuota(strings.NewReader(`{"id":1,"result":{}}`))
 	if err == nil || !strings.Contains(err.Error(), "not received") {
 		t.Fatalf("missing reply err = %v, want not received", err)
+	}
+}
+
+// TestCodexWindowLabel checks windows are named by their length, falling
+// back to the slot Codex reports them in when the length is missing.
+func TestCodexWindowLabel(t *testing.T) {
+	minutes := func(n int64) *int64 { return &n }
+	for _, c := range []struct {
+		minutes *int64
+		slot    int
+		want    string
+	}{
+		{minutes(300), 0, "5h"},
+		{minutes(10080), 1, "week"},
+		{minutes(30 * 24 * 60), 1, "30d"},
+		{minutes(90), 0, "90m"},
+		{nil, 0, "5h"},
+		{nil, 1, "week"},
+	} {
+		if got := codexWindowLabel(c.minutes, c.slot); got != c.want {
+			t.Fatalf("codexWindowLabel(%v, %d) = %q, want %q", c.minutes, c.slot, got, c.want)
+		}
 	}
 }
 
@@ -380,8 +423,8 @@ while read -r line; do
 done`, counter))
 	reader := &codexQuotaReader{Binary: binary}
 	for range 2 {
-		if got, err := reader.Read(context.Background()); got != "quota 55% left" || err != nil {
-			t.Fatalf("quota = %q (err %v), want %q", got, err, "quota 55% left")
+		if got, err := reader.Read(context.Background()); got != "5h 55% left" || err != nil {
+			t.Fatalf("quota = %q (err %v), want %q", got, err, "5h 55% left")
 		}
 	}
 	runs, err := os.ReadFile(counter)

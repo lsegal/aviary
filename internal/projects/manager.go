@@ -1463,6 +1463,35 @@ type StatusCLI struct {
 	Name   string   `json:"name"`
 	Models []string `json:"models"`
 	Quota  string   `json:"quota"`
+	// QuotaState tells the boards why Quota is what it is (#2105).
+	QuotaState QuotaState `json:"quota_state"`
+}
+
+// QuotaState is whether a provider's quota has been read.
+type QuotaState string
+
+const (
+	// QuotaKnown is a reading, or a tracked provider's "unavailable" reason.
+	QuotaKnown QuotaState = "known"
+	// QuotaPending is a provider whose quota has not been read yet, such as
+	// before the engine's first quota refresh finishes after a start.
+	QuotaPending QuotaState = "pending"
+	// QuotaUntracked is a provider aviary has no quota reader for.
+	QuotaUntracked QuotaState = "untracked"
+)
+
+// quotaState classifies a provider's entry in the quota readings, where a
+// missing entry is one not read yet and an empty one a provider with no
+// reader (clidoctor.QuotaReading).
+func quotaState(quotas map[string]string, name string) QuotaState {
+	quota, ok := quotas[name]
+	switch {
+	case !ok:
+		return QuotaPending
+	case strings.TrimSpace(quota) == "":
+		return QuotaUntracked
+	}
+	return QuotaKnown
 }
 
 // statusCLIs lists each provider once: those the agent specs name, in spec
@@ -1475,7 +1504,7 @@ func statusCLIs(specs []string, quotas map[string]string) []StatusCLI {
 			return i
 		}
 		index[name] = len(clis)
-		clis = append(clis, StatusCLI{Name: name, Models: []string{}, Quota: quotas[name]})
+		clis = append(clis, StatusCLI{Name: name, Models: []string{}, Quota: quotas[name], QuotaState: quotaState(quotas, name)})
 		return len(clis) - 1
 	}
 	for _, value := range specs {
