@@ -18,27 +18,29 @@ import (
 // fakeHandover stands in for the browser a sign-in window takes the profile
 // from, recording what the manager did to it.
 type fakeHandover struct {
-	mu       sync.Mutex
-	calls    []string
-	onResume func()
+	mu         sync.Mutex
+	calls      []string
+	onResume   func()
+	suspendErr error
+	resumeErr  error
 }
 
 func (f *fakeHandover) Suspend() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "suspend")
-	return nil
+	return f.suspendErr
 }
 
 func (f *fakeHandover) Resume() error {
 	f.mu.Lock()
 	f.calls = append(f.calls, "resume")
-	onResume := f.onResume
+	onResume, resumeErr := f.onResume, f.resumeErr
 	f.mu.Unlock()
 	if onResume != nil {
 		onResume()
 	}
-	return nil
+	return resumeErr
 }
 
 func (f *fakeHandover) recorded() []string {
@@ -148,6 +150,86 @@ func TestManagerImportRestartsTheBrowserAroundTheImport(t *testing.T) {
 	}
 	if got := strings.Join(handover.recorded(), ","); got != "suspend,resume,suspend,resume" {
 		t.Fatalf("a failed import left the browser stopped: %q", got)
+	}
+}
+
+// signedInProfile is a profile directory holding a saved GitHub sign-in.
+func signedInProfile(t *testing.T) string {
+	t.Helper()
+	from := t.TempDir()
+	saved := `[{"name":"user_session","value":"abc","domain":"github.com","path":"/"}]`
+	if err := os.WriteFile(filepath.Join(from, "aviary-session-cookies.json"), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return from
+}
+
+func TestManagerImportRequiresAProfile(t *testing.T) {
+	m, handover := browserManager(t, nil, func() (string, error) { return "", nil })
+	result, err := m.ImportBrowserProfile("")
+	if err == nil || result != nil || !strings.Contains(err.Error(), "profile is required") {
+		t.Fatalf("ImportBrowserProfile(\"\") = %v, %v", result, err)
+	}
+	if len(handover.recorded()) != 0 {
+		t.Fatalf("stopped the browser for an import with no profile: %v", handover.recorded())
+	}
+}
+
+func TestManagerImportWithoutARunningBrowser(t *testing.T) {
+	m, err := NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := filepath.Join(t.TempDir(), "profile")
+	m.SetBrowser(config.BrowserConfig{ProfileDir: profile})
+
+	result, err := m.ImportBrowserProfile(signedInProfile(t))
+	if err != nil || result["imported"] != true {
+		t.Fatalf("ImportBrowserProfile = %v, %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(profile, "aviary-session-cookies.json")); err != nil {
+		t.Fatalf("the sign-in was not copied into Aviary's browser profile: %v", err)
+	}
+
+	result, err = m.ImportBrowserProfile(t.TempDir())
+	if !errors.Is(err, browser.ErrNoSavedSession) || result != nil {
+		t.Fatalf("import from a profile without a sign-in = %v, %v", result, err)
+	}
+	if !strings.Contains(err.Error(), "Sign in to GitHub in Aviary's browser on a machine with a display first") {
+		t.Fatalf("import error %q does not say how to get a signed-in profile", err)
+	}
+}
+
+func TestManagerImportWhenTheBrowserWillNotStop(t *testing.T) {
+	m, handover := browserManager(t, nil, func() (string, error) { return "", nil })
+	handover.suspendErr = errors.New("browser busy")
+	result, err := m.ImportBrowserProfile(signedInProfile(t))
+	if err == nil || result != nil || !errors.Is(err, handover.suspendErr) || !strings.Contains(err.Error(), "stop Aviary's browser") {
+		t.Fatalf("ImportBrowserProfile with a browser that will not stop = %v, %v", result, err)
+	}
+	if got := strings.Join(handover.recorded(), ","); got != "suspend" {
+		t.Fatalf("browser calls %q, want only the failed suspend", got)
+	}
+	imported := filepath.Join(m.running.settings.Browser.Profile, "aviary-session-cookies.json")
+	if _, err := os.Stat(imported); !os.IsNotExist(err) {
+		t.Fatalf("imported into the profile of a browser still running: %v", err)
+	}
+}
+
+func TestManagerImportWhenTheBrowserWillNotRestart(t *testing.T) {
+	m, handover := browserManager(t, nil, func() (string, error) { return "", nil })
+	handover.resumeErr = errors.New("chrome exited")
+	result, err := m.ImportBrowserProfile(signedInProfile(t))
+	if err == nil || result != nil || !errors.Is(err, handover.resumeErr) || !strings.Contains(err.Error(), "restart Aviary's browser after the import") {
+		t.Fatalf("ImportBrowserProfile with a browser that will not restart = %v, %v", result, err)
+	}
+	if got := strings.Join(handover.recorded(), ","); got != "suspend,resume" {
+		t.Fatalf("browser calls %q", got)
+	}
+	// The copy itself went in before the restart failed.
+	imported := filepath.Join(m.running.settings.Browser.Profile, "aviary-session-cookies.json")
+	if _, err := os.Stat(imported); err != nil {
+		t.Fatalf("the import was not written before the restart: %v", err)
 	}
 }
 
