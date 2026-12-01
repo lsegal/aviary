@@ -126,8 +126,8 @@ Watch a project. A saved project is added to its agent's `projects:` list.
 
 **Arguments:**
 
-- `target`: `owner/repo`, a repository URL, a Project board, or a Discussions board.
-- `agent` (required unless `runtime` is set): the Aviary agent that owns the project; its model and fallbacks are the jobs' provider and model defaults. A target another agent already owns is refused. For a runtime watch it names the agent the watch runs under; left out, a runtime watch uses the target's owning agent, or `models.defaults`.
+- `target`: `owner/repo`, a repository URL, a Project board, or a Discussions board. Anything else is refused. A repository URL, with or without `.git`, is saved as its `owner/repo`.
+- `agent` (required unless `runtime` is set): the Aviary agent that owns the project; its model and fallbacks are the jobs' provider and model defaults. A target already watched by an agent, under any spelling of the same repository or board, is refused. `project_update` and `project_remove` also accept any spelling of a watched target. For a runtime watch it names the agent the watch runs under; left out, a runtime watch uses the target's owning agent, or `models.defaults`.
 - `reports` (optional, saved projects only): send this project's job events through an Aviary agent's channels, as `{agent, targets, events}`. See [Reports](/guide/projects#reports).
 - `runtime` (optional): watch until the server stops without writing `aviary.yaml`.
 - `mode` (optional): the project's own mode, overriding the shared `projects.mode`: `watch` picks up open issues matching the filter; `manual` never searches the project for issues. Left out, or `inherit`, the project follows the shared mode. See [Manual mode](/guide/projects#manual-mode). The result reports the effective `mode` and its `mode_source`.

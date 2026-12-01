@@ -62,6 +62,42 @@ func ParseTarget(value string) (Target, error) {
 	return Target{}, fmt.Errorf("target must be OWNER/REPO or a GitHub repository/project URL")
 }
 
+// CanonicalTarget validates a watch target and returns the spelling it is
+// saved under: a repository URL becomes its OWNER/REPO, while OWNER/REPO and
+// project and discussions URLs are kept as written, trimmed.
+func CanonicalTarget(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	target, err := ParseTarget(value)
+	if err != nil {
+		return "", err
+	}
+	if !target.IsProject && !target.IsDiscussion {
+		return target.Repo, nil
+	}
+	return value, nil
+}
+
+// SameTarget reports whether a and b name the same watch target, however
+// each is spelled: OWNER/REPO, a repository URL with or without .git, or a
+// project or discussions URL. GitHub names are case-insensitive. A value that
+// is not a valid target only matches the same trimmed text.
+func SameTarget(a, b string) bool {
+	return targetKey(a) == targetKey(b)
+}
+
+// targetKey is the comparison key SameTarget uses.
+func targetKey(value string) string {
+	value = strings.TrimSpace(value)
+	target, err := ParseTarget(value)
+	if err != nil {
+		return "raw:" + value
+	}
+	return strings.ToLower(strings.Join([]string{
+		target.Repo, target.Owner, target.ProjectID, target.ProjectOwnerType,
+		fmt.Sprint(target.IsProject), fmt.Sprint(target.IsDiscussion), target.DiscussionCategory,
+	}, "\x00"))
+}
+
 // isBareGitHubURL reports whether u is an https://github.com URL with no
 // query or fragment.
 func isBareGitHubURL(u *url.URL) bool {

@@ -381,3 +381,53 @@ func TestManualTargetsConcurrent(t *testing.T) {
 		t.Fatalf("List() after concurrent Set = %v, want exactly one of a/r or b/r", got)
 	}
 }
+
+// #2050: a saved target is validated and a repository URL saved as OWNER/REPO.
+func TestCanonicalTarget(t *testing.T) {
+	valid := map[string]string{
+		"foo/bar":                                "foo/bar",
+		" foo/bar ":                              "foo/bar",
+		"https://github.com/foo/bar":             "foo/bar",
+		"https://github.com/foo/bar.git":         "foo/bar",
+		"https://github.com/foo/bar/":            "foo/bar",
+		"https://github.com/orgs/o/projects/1":   "https://github.com/orgs/o/projects/1",
+		"https://github.com/foo/bar/discussions": "https://github.com/foo/bar/discussions",
+	}
+	for in, want := range valid {
+		got, err := CanonicalTarget(in)
+		if err != nil || got != want {
+			t.Errorf("CanonicalTarget(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"../../etc", "a b/c;d", "", "foo", "http://github.com/foo/bar", "https://example.com/foo/bar"} {
+		if got, err := CanonicalTarget(in); err == nil {
+			t.Errorf("CanonicalTarget(%q) = %q, want an error", in, got)
+		}
+	}
+}
+
+func TestSameTarget(t *testing.T) {
+	same := [][2]string{
+		{"foo/bar", "https://github.com/foo/bar"},
+		{"foo/bar", "https://github.com/foo/bar.git"},
+		{"Foo/Bar", "foo/bar"},
+		{"https://github.com/orgs/o/projects/1", "https://github.com/orgs/O/projects/1/"},
+		{"bad target", " bad target "},
+	}
+	for _, pair := range same {
+		if !SameTarget(pair[0], pair[1]) {
+			t.Errorf("SameTarget(%q, %q) = false, want true", pair[0], pair[1])
+		}
+	}
+	different := [][2]string{
+		{"foo/bar", "foo/baz"},
+		{"foo/bar", "https://github.com/foo/bar/discussions"},
+		{"https://github.com/foo/bar/discussions", "https://github.com/foo/bar/discussions/categories/q-a"},
+		{"https://github.com/orgs/o/projects/1", "https://github.com/users/o/projects/1"},
+	}
+	for _, pair := range different {
+		if SameTarget(pair[0], pair[1]) {
+			t.Errorf("SameTarget(%q, %q) = true, want false", pair[0], pair[1])
+		}
+	}
+}
