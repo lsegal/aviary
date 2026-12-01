@@ -87,8 +87,20 @@ it("has no tag without an instance ID", async () => {
 // #1580, #1714: the agent models and quota live only in the details popover, and the
 // closed icon warns, with a description, when one of them has a problem.
 const CLIS = [
-	{ name: "claude", models: ["opus"], quota: "week 70% left", signedIn: true },
-	{ name: "gemini", models: [], quota: "signed out", signedIn: false },
+	{
+		name: "claude",
+		models: ["opus"],
+		quota: "week 70% left",
+		quotaState: "known" as const,
+		signedIn: true,
+	},
+	{
+		name: "gemini",
+		models: [],
+		quota: "signed out",
+		quotaState: "known" as const,
+		signedIn: false,
+	},
 ];
 
 it("marks the details icon when a CLI provider has a problem", async () => {

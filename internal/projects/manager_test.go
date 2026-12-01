@@ -103,7 +103,7 @@ func TestManagerSettingsMergeConfigAndWatches(t *testing.T) {
 	// Each provider is listed once, carrying the models its jobs run on,
 	// including the default model a bare provider spec resolves to.
 	// codex declares no default, so a bare codex spec adds no model (#1914).
-	want := []StatusCLI{{Name: "codex", Models: []string{}}, {Name: "claude", Models: []string{"opus"}}}
+	want := []StatusCLI{{Name: "codex", Models: []string{}, QuotaState: QuotaPending}, {Name: "claude", Models: []string{"opus"}, QuotaState: QuotaPending}}
 	if got := m.Status(t.Context(), 0, nil)["clis"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("status clis = %+v", got)
 	}
@@ -115,12 +115,36 @@ func TestStatusCLIsListEachProviderOnce(t *testing.T) {
 		map[string]string{"claude": "week 66% left", "gemini": "signed out"},
 	)
 	want := []StatusCLI{
-		{Name: "claude", Models: []string{"opus", "sonnet"}, Quota: "week 66% left"},
-		{Name: "codex", Models: []string{}},
-		{Name: "gemini", Models: []string{}, Quota: "signed out"},
+		{Name: "claude", Models: []string{"opus", "sonnet"}, Quota: "week 66% left", QuotaState: QuotaKnown},
+		{Name: "codex", Models: []string{}, QuotaState: QuotaPending},
+		{Name: "gemini", Models: []string{}, Quota: "signed out", QuotaState: QuotaKnown},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("statusCLIs = %+v, want %+v", got, want)
+	}
+}
+
+// TestStatusCLIsTellQuotaStatesApart checks a provider with a reading, one
+// not read yet and one with no quota reader are reported apart, so the boards
+// never show all three as the same "no quota reported" (#2105).
+func TestStatusCLIsTellQuotaStatesApart(t *testing.T) {
+	got := statusCLIs(
+		[]string{"codex/gpt-6.1-terra", "claude/opus", "quiet"},
+		map[string]string{"codex": "5h 100% left, week 83% left", "quiet": ""},
+	)
+	want := []StatusCLI{
+		{Name: "codex", Models: []string{"gpt-6.1-terra"}, Quota: "5h 100% left, week 83% left", QuotaState: QuotaKnown},
+		{Name: "claude", Models: []string{"opus"}, QuotaState: QuotaPending},
+		{Name: "quiet", Models: []string{}, QuotaState: QuotaUntracked},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("statusCLIs = %+v, want %+v", got, want)
+	}
+	// Before the engine's first quota refresh there are no readings at all.
+	for _, cli := range statusCLIs([]string{"codex/gpt-6.1-terra"}, nil) {
+		if cli.QuotaState != QuotaPending {
+			t.Fatalf("%s quota state = %q before any reading, want pending", cli.Name, cli.QuotaState)
+		}
 	}
 }
 
@@ -851,6 +875,20 @@ func TestManagerSavedProjectModel(t *testing.T) {
 	scoped := m.Status(context.Background(), 0, []string{"o/own"})["clis"].([]StatusCLI)
 	if len(scoped) != 2 || scoped[0].Name != "codex" || scoped[1].Name != "gemini" {
 		t.Fatalf("a project's board should list its own providers: %+v", scoped)
+	}
+	if scoped[0].QuotaState != QuotaPending {
+		t.Fatalf("codex quota before any reading = %+v, want pending", scoped[0])
+	}
+	// Once read, a project's own provider shows its quota on the project's
+	// board, looked up by provider, not by the project's provider/model spec
+	// (#2105).
+	m.Snapshot(core.Snapshot{Quotas: map[string]string{"codex": "5h 100% left, week 83% left", "claude": "week 99% left"}})
+	scoped = m.Status(context.Background(), 0, []string{"o/own"})["clis"].([]StatusCLI)
+	if scoped[0].Quota != "5h 100% left, week 83% left" || scoped[0].QuotaState != QuotaKnown || !reflect.DeepEqual(scoped[0].Models, []string{"gpt-5"}) {
+		t.Fatalf("a project's board should show its codex quota: %+v", scoped[0])
+	}
+	if scoped[1].QuotaState != QuotaPending {
+		t.Fatalf("gemini without a reading = %+v, want pending", scoped[1])
 	}
 
 	// A job on the project runs on its model, falling back down its own list

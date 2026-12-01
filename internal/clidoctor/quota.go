@@ -20,14 +20,19 @@ import (
 	"github.com/lsegal/aviary/internal/process"
 )
 
-type codexPrimaryRateLimit struct {
-	UsedPercent        int    `json:"usedPercent"`
-	WindowDurationMins *int64 `json:"windowDurationMins"`
+// codexRateLimitWindow is one of the windows `account/rateLimits/read`
+// reports: primary is the short (5h) window, secondary the weekly one. Both
+// fields are pointers so a window the reply leaves out, or one with no usage
+// figure, is told apart from a real 0% used.
+type codexRateLimitWindow struct {
+	UsedPercent        *float64 `json:"usedPercent"`
+	WindowDurationMins *int64   `json:"windowDurationMins"`
 }
 
 type codexRateLimitResponse struct {
 	RateLimits struct {
-		Primary *codexPrimaryRateLimit `json:"primary"`
+		Primary   *codexRateLimitWindow `json:"primary"`
+		Secondary *codexRateLimitWindow `json:"secondary"`
 	} `json:"rateLimits"`
 }
 
@@ -128,7 +133,12 @@ func scanCodexQuota(stdout io.Reader) (string, error) {
 		if message.Result == nil {
 			return "", fmt.Errorf("codex rate limit request failed: %s", message.Error)
 		}
-		return formatCodexQuota(message.Result.RateLimits.Primary), nil
+		limits := message.Result.RateLimits
+		quota := formatCodexQuota(limits.Primary, limits.Secondary)
+		if quota == "" {
+			return "", fmt.Errorf("codex rate limit reply carried no usage windows")
+		}
+		return quota, nil
 	}
 	if err := scanner.Err(); err != nil {
 		return "", err
@@ -144,16 +154,42 @@ func codexQuotaRequests() []string {
 	}
 }
 
-func formatCodexQuota(primary *codexPrimaryRateLimit) string {
-	if primary == nil {
-		return ""
+// formatCodexQuota renders each window that carries a usage figure, such as
+// "5h 100% left, week 83% left". A window without one is left out rather than
+// read as 0% used, so a reply with no figures at all renders as "" and never
+// as a made-up "100% left".
+func formatCodexQuota(windows ...*codexRateLimitWindow) string {
+	var parts []string
+	for i, window := range windows {
+		if window == nil || window.UsedPercent == nil {
+			continue
+		}
+		used := int(math.Round(*window.UsedPercent))
+		parts = append(parts, fmt.Sprintf("%s %d%% left", codexWindowLabel(window.WindowDurationMins, i), min(100, max(0, 100-used))))
 	}
-	remaining := max(0, 100-primary.UsedPercent)
-	window := "quota"
-	if primary.WindowDurationMins != nil && *primary.WindowDurationMins >= 7*24*60 {
-		window = "weekly"
+	return strings.Join(parts, ", ")
+}
+
+// codexWindowLabel names a window by its length: "5h", "week", "30d" and so
+// on. A window whose length the reply leaves out is named by its slot, since
+// Codex reports the 5h window as primary and the weekly one as secondary.
+func codexWindowLabel(minutes *int64, slot int) string {
+	if minutes == nil || *minutes <= 0 {
+		if slot == 0 {
+			return "5h"
+		}
+		return "week"
 	}
-	return fmt.Sprintf("%s %d%% left", window, remaining)
+	mins := *minutes
+	switch {
+	case mins == 7*24*60:
+		return "week"
+	case mins%(24*60) == 0:
+		return fmt.Sprintf("%dd", mins/(24*60))
+	case mins%60 == 0:
+		return fmt.Sprintf("%dh", mins/60)
+	}
+	return fmt.Sprintf("%dm", mins)
 }
 
 type claudeQuotaReader struct {

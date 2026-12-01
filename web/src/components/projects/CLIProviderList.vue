@@ -7,7 +7,7 @@
 			<span class="h-1.5 w-1.5 rounded-full" :class="cli.signedIn ? 'bg-green-500' : 'bg-gray-400'" />
 			<b class="text-gray-800 dark:text-gray-100">{{ cli.name }}</b>
 			<span v-if="cli.models.length" class="text-gray-600 dark:text-gray-300">{{ cli.models.join(", ") }}</span>
-			<span class="text-gray-500">{{ cli.quota || "no quota reported" }}</span>
+			<span class="text-gray-500" data-testid="cli-quota" :data-quota-state="cli.quotaState">{{ cliQuotaText(cli) }}</span>
 		</span>
 	</section>
 </template>
@@ -17,7 +17,7 @@
 // status dot, name, the models its jobs run on and its quota. It shows
 // stacked in the header's details popover, or in "…" when the details moved
 // there, at every width (#1580, #1714).
-import type { CLIStatus } from "../../lib/projects";
+import { type CLIStatus, cliQuotaText } from "../../lib/projects";
 
 defineProps<{
 	clis: readonly CLIStatus[];
