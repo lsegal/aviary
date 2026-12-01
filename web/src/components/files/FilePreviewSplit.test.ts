@@ -35,7 +35,12 @@ const StubPreview = defineComponent({
 vi.mock("./previewers", () => ({
 	findFilePreviewer: (name: string) =>
 		name.endsWith(".md")
-			? { id: "stub", label: "Stub", extensions: ["md"], component: StubPreview }
+			? {
+					id: "stub",
+					label: "Stub",
+					extensions: ["md"],
+					component: StubPreview,
+				}
 			: undefined,
 }));
 
@@ -49,7 +54,9 @@ interface FakeQuery {
 }
 
 let query: FakeQuery;
-let observerCallback: ((entries: { contentRect: { width: number } }[]) => void) | undefined;
+let observerCallback:
+	| ((entries: { contentRect: { width: number } }[]) => void)
+	| undefined;
 const observe = vi.fn();
 const disconnect = vi.fn();
 const wrappers: VueWrapper[] = [];
@@ -143,9 +150,9 @@ describe("FilePreviewSplit on narrow screens", () => {
 		expect(wrapper.find('[data-testid="file-preview-divider"]').exists()).toBe(
 			false,
 		);
-		expect(wrapper.get('[data-testid="file-preview"]').attributes("aria-label")).toBe(
-			"Stub preview",
-		);
+		expect(
+			wrapper.get('[data-testid="file-preview"]').attributes("aria-label"),
+		).toBe("Stub preview");
 		expect(wrapper.get('[data-testid="stub-preview"]').text()).toBe("# Hello");
 
 		await edit.trigger("click");
@@ -245,7 +252,9 @@ describe("FilePreviewSplit on wide screens", () => {
 	it("resets the width to the default on double-click", async () => {
 		layout.width.value = 300;
 		const wrapper = mountSplit();
-		await wrapper.get('[data-testid="file-preview-divider"]').trigger("dblclick");
+		await wrapper
+			.get('[data-testid="file-preview-divider"]')
+			.trigger("dblclick");
 		expect(layout.width.value).toBe(480);
 	});
 });
