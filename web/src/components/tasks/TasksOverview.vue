@@ -199,6 +199,7 @@ import {
 	useSettingsStore,
 } from "../../stores/settings";
 import EmptyStateCard from "../ui/EmptyStateCard.vue";
+import SearchInput from "../ui/SearchInput.vue";
 import StatCard from "../ui/StatCard.vue";
 import CompiledStatusChip from "./CompiledStatusChip.vue";
 import PausedChip from "./PausedChip.vue";
@@ -206,7 +207,6 @@ import TaskActions from "./TaskActions.vue";
 import TaskAnalytics from "./TaskAnalytics.vue";
 import TaskEnabledSwitch from "./TaskEnabledSwitch.vue";
 import type { TaskAction, TaskRow } from "./types";
-import SearchInput from "../ui/SearchInput.vue";
 
 const props = defineProps<{ agent: string }>();
 

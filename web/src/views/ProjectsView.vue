@@ -242,6 +242,7 @@ import StatChipRow, {
 } from "../components/projects/StatChipRow.vue";
 import UpNextStrip from "../components/projects/UpNextStrip.vue";
 import HeaderOverflow from "../components/ui/HeaderOverflow.vue";
+import SearchInput from "../components/ui/SearchInput.vue";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { useFilterRowFit } from "../composables/useFilterRowFit";
 import {
@@ -291,7 +292,6 @@ import {
 	targetURL,
 } from "../lib/projects";
 import { taskSessionPath, useSettingsStore } from "../stores/settings";
-import SearchInput from "../components/ui/SearchInput.vue";
 
 const route = useRoute();
 const router = useRouter();

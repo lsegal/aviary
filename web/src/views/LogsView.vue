@@ -112,10 +112,10 @@ import { ref } from "vue";
 import AppLayout from "../components/AppLayout.vue";
 import MoreBelowPill from "../components/MoreBelowPill.vue";
 import SystemSettingsLink from "../components/SystemSettingsLink.vue";
+import SearchInput from "../components/ui/SearchInput.vue";
 import { AppSelect, type SelectOption } from "../components/ui/select";
 import { useAutoFollow } from "../composables/useAutoFollow";
 import { type LogLevel, useLogs } from "../composables/useLogs";
-import SearchInput from "../components/ui/SearchInput.vue";
 
 const LEVEL_OPTIONS: SelectOption<LogLevel>[] = [
 	{ value: "debug", label: "DEBUG+" },

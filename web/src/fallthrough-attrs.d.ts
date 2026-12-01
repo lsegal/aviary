@@ -23,7 +23,7 @@ type ForwardedAttributes = Pick<
 	| "onPointerenter"
 	| "onPointerleave"
 > &
-	Pick<InputHTMLAttributes, "placeholder"> &
+	Pick<InputHTMLAttributes, "placeholder" | "autocomplete"> &
 	Pick<ButtonHTMLAttributes, "disabled">;
 
 declare module "vue" {

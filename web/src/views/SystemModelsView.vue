@@ -116,6 +116,7 @@
 import { computed, ref } from "vue";
 import AppLayout from "../components/AppLayout.vue";
 import SystemSettingsLink from "../components/SystemSettingsLink.vue";
+import SearchInput from "../components/ui/SearchInput.vue";
 import { useProviderStatus } from "../composables/useProviderAuth";
 import {
 	formatTokenCount,
@@ -123,7 +124,6 @@ import {
 	modelNameOf,
 	providerOf,
 } from "../constants/models";
-import SearchInput from "../components/ui/SearchInput.vue";
 
 type ModelEntry = {
 	id: string;

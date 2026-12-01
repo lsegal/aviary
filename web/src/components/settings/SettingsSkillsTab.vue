@@ -148,8 +148,8 @@
 <script lang="ts">
 import { computed, defineComponent, inject, ref, toRef } from "vue";
 import CodingSkillsPanel from "../skills/CodingSkillsPanel.vue";
-import { settingsViewContextKey } from "./context";
 import SearchInput from "../ui/SearchInput.vue";
+import { settingsViewContextKey } from "./context";
 
 interface Skill {
 	name: string;
