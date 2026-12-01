@@ -14,6 +14,22 @@ declarePages(() => import("../views/SettingsView.vue"));
 /** An attribute of the page's root element, where the display prefs show. */
 const htmlAttr = (name: string) => document.documentElement.getAttribute(name);
 
+/** Every per-project card's contents stay inside it (#2104): the cards sit
+ * one level deeper than the page's, so a control's min-content width can
+ * spill past its card without the page itself scrolling. */
+function expectProjectCardsFit() {
+	const spills: string[] = [];
+	for (const card of document.querySelectorAll(
+		"[data-testid=project-scope-panel] section",
+	)) {
+		const right = card.getBoundingClientRect().right;
+		for (const el of card.querySelectorAll("*"))
+			if (el.getBoundingClientRect().right > right + 0.5)
+				spills.push(`${card.getAttribute("data-testid")} ${el.tagName}`);
+	}
+	expect(spills).toEqual([]);
+}
+
 // Settings pages fit a phone at the largest text size (#1093). Its own file
 // because the display preferences are read once per page (module state):
 // this page must load the server's xlarge choice fresh.
@@ -44,6 +60,7 @@ test("settings pages fit a phone at the largest text size (#1093)", async () => 
 		first = false;
 		await expect.poll(() => htmlAttr("data-text-size")).toBe("xlarge");
 		await expectNoHorizontalOverflow(url);
+		if (url === "/projects/settings") expectProjectCardsFit();
 	}
 	// The tab bar scrolls sideways, keeping the open tab in view.
 	await expect
