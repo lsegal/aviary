@@ -3,10 +3,12 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func writeSaveKeyFile(t *testing.T, contents string) string {
@@ -84,4 +86,189 @@ func TestSaveKeyFallsBackWhenParentIsNotMapping(t *testing.T) {
 	got, err := Load(path)
 	require.NoError(t, err)
 	assert.Equal(t, 9002, got.Server.Port)
+}
+
+func TestSaveKeyDefaultPathWhenEmpty(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	path := filepath.Join(xdg, "aviary", "aviary.yaml")
+	require.Equal(t, path, DefaultPath())
+	cfg := &Config{}
+	cfg.Server.Port = 9003
+
+	require.NoError(t, SaveKey("", cfg, []string{"server", "port"}))
+
+	got, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, 9003, got.Server.Port)
+}
+
+func TestSaveKeyWithoutPartsRewritesWholeFile(t *testing.T) {
+	path := writeSaveKeyFile(t, "# dropped by a full save\nserver:\n  port: 16999\n")
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	cfg.Server.Port = 9004
+
+	require.NoError(t, SaveKey(path, cfg, nil))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "# dropped by a full save")
+	got, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, 9004, got.Server.Port)
+}
+
+func TestSaveKeyReportsUnreadableConfig(t *testing.T) {
+	// A directory at the config path cannot be read as a file, and the error
+	// is not "not exist", so SaveKey must report it rather than overwrite.
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	require.NoError(t, os.Mkdir(path, 0o750))
+
+	err := SaveKey(path, &Config{}, []string{"server", "port"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "reading config")
+	info, statErr := os.Stat(path)
+	require.NoError(t, statErr)
+	assert.True(t, info.IsDir())
+}
+
+func TestSaveKeyReportsInvalidYAML(t *testing.T) {
+	const contents = "server: [unclosed\n"
+	path := writeSaveKeyFile(t, contents)
+
+	err := SaveKey(path, &Config{}, []string{"server", "port"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parsing config")
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Equal(t, contents, string(data))
+}
+
+func TestSaveKeyFallsBackToSaveForNonMappingDocument(t *testing.T) {
+	for name, contents := range map[string]string{
+		"empty":          "",
+		"comment only":   "# nothing here\n",
+		"top-level list": "- a\n- b\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := writeSaveKeyFile(t, contents)
+			cfg := &Config{}
+			cfg.Server.Port = 9005
+
+			require.NoError(t, SaveKey(path, cfg, []string{"server", "port"}))
+
+			got, err := Load(path)
+			require.NoError(t, err)
+			assert.Equal(t, 9005, got.Server.Port)
+		})
+	}
+}
+
+func TestSaveKeyCreatesMissingParentMapping(t *testing.T) {
+	path := writeSaveKeyFile(t, "# top\nbrowser:\n  binary: /opt/chromium # pinned\n")
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	cfg.Server.Port = 9006
+
+	require.NoError(t, SaveKey(path, cfg, []string{"server", "port"}))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "# top\nbrowser:\n  binary: /opt/chromium # pinned\nserver:\n  port: 9006\n", string(data))
+}
+
+func TestSaveKeyAddsLeafToExistingMapping(t *testing.T) {
+	path := writeSaveKeyFile(t, "server:\n  port: 16999 # main\n")
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	cfg.Browser.CDPPort = 9444
+
+	require.NoError(t, SaveKey(path, cfg, []string{"browser", "cdp_port"}))
+	cfg.Server.Port = 17002
+	require.NoError(t, SaveKey(path, cfg, []string{"server", "port"}))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "server:\n  port: 17002 # main\nbrowser:\n  cdp_port: 9444\n", string(data))
+}
+
+func TestSaveKeyRemovingAbsentValueLeavesFileContent(t *testing.T) {
+	path := writeSaveKeyFile(t, "# keep\nserver:\n  port: 16999\n")
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	cfg.Browser.CDPPort = 0
+
+	require.NoError(t, SaveKey(path, cfg, []string{"browser", "cdp_port"}))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "# keep\nserver:\n  port: 16999\n", string(data))
+	assert.NotContains(t, string(data), "browser")
+}
+
+func TestSaveKeyReportsBackupFailure(t *testing.T) {
+	const contents = "server:\n  port: 16999\n"
+	path := writeSaveKeyFile(t, contents)
+	// A regular file where the backups directory belongs makes the backup fail.
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(path), "backups"), nil, 0o600))
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	cfg.Server.Port = 9007
+
+	err = SaveKey(path, cfg, []string{"server", "port"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "backup")
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Equal(t, contents, string(data))
+}
+
+func TestSaveKeyReportsWriteFailure(t *testing.T) {
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
+	const contents = "server:\n  port: 16999\n"
+	path := writeSaveKeyFile(t, contents)
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	cfg.Server.Port = 9008
+	require.NoError(t, os.Chmod(path, 0o400))
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+	err = SaveKey(path, cfg, []string{"server", "port"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "writing config")
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Equal(t, contents, string(data))
+}
+
+func TestLookupMappingPath(t *testing.T) {
+	var doc yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte("server:\n  port: 1\nlist:\n  - a\n"), &doc))
+
+	got := lookupMappingPath(&doc, []string{"server", "port"})
+	require.NotNil(t, got)
+	assert.Equal(t, "1", got.Value)
+	assert.Equal(t, yaml.MappingNode, lookupMappingPath(&doc, []string{"server"}).Kind)
+	assert.Nil(t, lookupMappingPath(&doc, []string{"server", "missing"}))
+	assert.Nil(t, lookupMappingPath(&doc, []string{"list", "item"}), "sequence is not a mapping")
+	assert.Nil(t, lookupMappingPath(&doc, []string{"server", "port", "deeper"}), "scalar is not a mapping")
+}
+
+func TestSetMappingPathReplacesNonScalarValue(t *testing.T) {
+	var doc yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte("tags:\n  - a # first\n"), &doc))
+	value := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "b"}
+
+	require.True(t, setMappingPath(doc.Content[0], []string{"tags"}, value))
+
+	got := lookupMappingPath(&doc, []string{"tags"})
+	require.Same(t, value, got)
+	assert.Empty(t, got.LineComment)
 }
