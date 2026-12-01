@@ -532,6 +532,8 @@ aviary project issue comment <number> --text TEXT [--repository R]
 aviary project issue create --text TEXT [--repository R] [--model M]
 ```
 
+An unknown subcommand, such as `aviary project bogus`, fails with an `unknown command` error and exits 1, as it does for every command group; the group name alone prints its help.
+
 `project remove --delete_data` also deletes the project's job records, job transcripts and the clones no job still uses, once its jobs have stopped; without it they stay on disk.
 
 ---
