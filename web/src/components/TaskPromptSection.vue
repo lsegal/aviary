@@ -22,7 +22,7 @@
 				<div class="min-w-0">
 					<textarea :id="`${idPrefix}-prompt`" v-model="prompt" name="prompt" :data-testid="promptTestId" :rows="rows"
 						class="field-input font-mono text-xs" :class="promptClass"
-						:placeholder="type === 'script' ? 'print(\'hello from lua\')' : promptPlaceholder" />
+						:placeholder="type === 'script' ? 'print(\'hello from lua\')' : promptPlaceholder" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					<p v-if="$slots.hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
 						<slot name="hint" />
 					</p>
@@ -41,7 +41,7 @@
 		<div v-if="showPrecompile" class="flex items-start gap-3" :class="canPrecompile ? '' : 'opacity-60'">
 			<input :id="`${idPrefix}-precompile`" v-model="precompile" type="checkbox" name="precompile"
 				:disabled="!canPrecompile" :aria-describedby="`${idPrefix}-precompile-help`"
-				class="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed dark:border-gray-600 dark:bg-gray-800" />
+				class="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 			<div>
 				<label :for="`${idPrefix}-precompile`" class="text-sm text-gray-700 dark:text-gray-300"
 					:class="canPrecompile ? 'cursor-pointer' : 'cursor-not-allowed'">Try to precompile</label>

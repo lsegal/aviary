@@ -28,7 +28,7 @@
           </div>
 
           <!-- Text search -->
-          <input v-model="logs.filterText.value" type="search" placeholder="Filter…"
+          <SearchInput v-model="logs.filterText.value" name="log-filter" label="Filter logs" placeholder="Filter…"
             class="ml-auto rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-xs text-gray-700 placeholder-gray-400 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-400"
             style="min-width: 120px; max-width: 200px" />
 
@@ -112,6 +112,7 @@ import { ref } from "vue";
 import AppLayout from "../components/AppLayout.vue";
 import MoreBelowPill from "../components/MoreBelowPill.vue";
 import SystemSettingsLink from "../components/SystemSettingsLink.vue";
+import SearchInput from "../components/ui/SearchInput.vue";
 import { AppSelect, type SelectOption } from "../components/ui/select";
 import { useAutoFollow } from "../composables/useAutoFollow";
 import { type LogLevel, useLogs } from "../composables/useLogs";

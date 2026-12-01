@@ -20,7 +20,7 @@
 			<ComboboxInput ref="inputRef" :id="id" :data-value="dataValue" :aria-label="ariaLabel" :aria-invalid="invalid ? 'true' : undefined"
 				:aria-describedby="ariaDescribedby" :placeholder="multiple ? (selectedKeys.length ? '' : placeholder) : placeholder"
 				class="min-w-[4rem] flex-1 bg-transparent p-0 text-inherit outline-none placeholder:text-gray-400 dark:placeholder:text-gray-500"
-				@focus="open = true" @click="open = true" @keydown.backspace="onBackspace" />
+				@focus="open = true" @click="open = true" @keydown.backspace="onBackspace" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 			<button v-if="clearable && !multiple && selectedKeys" type="button" aria-label="Clear selection"
 				class="shrink-0 rounded text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200"
 				@mousedown.stop.prevent @click.stop="clear">

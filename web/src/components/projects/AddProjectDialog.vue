@@ -3,7 +3,7 @@
 		@click.self="emit('close')" @keydown.esc="emit('close')">
 		<div role="dialog" aria-modal="true" aria-labelledby="add-project-title"
 			class="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-gray-900">
-			<form class="px-5 pt-5 sm:px-6" @submit.prevent="start">
+			<form class="px-5 pt-5 sm:px-6" @submit.prevent="start" autocomplete="off">
 				<h2 id="add-project-title" class="text-lg font-semibold text-gray-900 dark:text-white">Watch a repository</h2>
 				<p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
 					{{ effectiveMode === "manual"
@@ -14,7 +14,7 @@
 				<label for="add-project-target" class="mt-5 block text-xs font-medium text-gray-700 dark:text-gray-300">
 					Repository or project board
 				</label>
-				<input id="add-project-target" ref="input" v-model="target" type="text" autocomplete="off" spellcheck="false"
+				<input id="add-project-target" ref="input" v-model="target" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" spellcheck="false"
 					placeholder="owner/repo"
 					class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-mono text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200 dark:border-gray-700 dark:bg-gray-950 dark:text-white" />
 
@@ -25,7 +25,7 @@
 							class="flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm"
 							:class="effectiveMode === option.value ? 'border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/40' : 'border-gray-300 dark:border-gray-700'">
 							<input type="radio" name="add-project-mode" :value="option.value" class="mt-0.5"
-								:checked="effectiveMode === option.value" @change="picked = option.value" />
+								:checked="effectiveMode === option.value" @change="picked = option.value" autocomplete="off" />
 							<span class="flex flex-col">
 								<span class="font-medium text-gray-900 dark:text-white">{{ option.label }}</span>
 								<span class="text-xs text-gray-500 dark:text-gray-400">{{ option.hint }}</span>

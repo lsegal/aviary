@@ -2,7 +2,7 @@
 	<label class="flex cursor-pointer items-center gap-3">
 		<input :checked="modelValue" type="checkbox" data-testid="disable-token-auth"
 			class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-			@click="onClick" />
+			@click="onClick" autocomplete="off" />
 		<span class="text-sm text-gray-700 dark:text-gray-300">
 			Disable token authentication
 			<span class="ml-1 text-xs text-gray-400 dark:text-gray-500">(anyone who can reach the server can use it — not

@@ -36,7 +36,7 @@
 
 		<!-- Add or edit one workflow: the task form, with a source entry and
 			text match where the schedule would be. -->
-		<form v-else data-testid="workflow-form" class="space-y-3" @submit.prevent="save">
+		<form v-else data-testid="workflow-form" class="space-y-3" @submit.prevent="save" autocomplete="off">
 			<div class="flex items-center justify-between">
 				<h4 class="text-sm font-semibold text-gray-800 dark:text-gray-200">{{ original ? `Edit ${original}` : "New workflow" }}</h4>
 				<label class="inline-flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
@@ -48,7 +48,7 @@
 				<div>
 					<label class="field-label" for="workflow-name">Name</label>
 					<input id="workflow-name" v-model="form.name" data-testid="workflow-name" type="text" class="field-input font-mono"
-						placeholder="triage-crashes" autocomplete="off" />
+						placeholder="triage-crashes" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</div>
 				<div>
 					<label class="field-label">Type</label>
@@ -71,7 +71,7 @@
 					<div>
 						<label class="field-label" for="workflow-match">Text match</label>
 						<input id="workflow-match" v-model="form.match" data-testid="workflow-match" type="text" class="field-input font-mono"
-							placeholder="*" autocomplete="off" spellcheck="false" />
+							placeholder="*" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" spellcheck="false" />
 						<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
 							A case-insensitive wildcard over the whole message: <code>*</code> matches anything, <code>?</code> one character.
 							Use <code>*crash*</code> for messages containing "crash".

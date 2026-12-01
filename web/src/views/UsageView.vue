@@ -18,11 +18,11 @@
         <div class="flex flex-wrap items-center gap-1 text-sm">
           <input v-model="store.startDate" type="date"
             class="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-            @change="activePreset = null; store.applyFilters()" />
+            @change="activePreset = null; store.applyFilters()" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
           <span class="text-gray-400">to</span>
           <input v-model="store.endDate" type="date"
             class="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-            @change="activePreset = null; store.applyFilters()" />
+            @change="activePreset = null; store.applyFilters()" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
         </div>
         <span class="ml-auto text-sm font-semibold text-gray-700 dark:text-gray-300">
           {{ fmtTokens(store.totalTokens) }} tokens<template v-if="store.totalCost !== null">

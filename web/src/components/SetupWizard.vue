@@ -131,7 +131,7 @@
 										code</label>
 									<input v-model="oauthCode" type="text" placeholder="Paste code here..."
 										class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500"
-										@keyup.enter="completeAnthropicOAuth" />
+										@keyup.enter="completeAnthropicOAuth" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 								</div>
 								<button type="button" :disabled="!oauthCode.trim() || credSaving"
 									class="w-full rounded-lg bg-orange-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-400 disabled:opacity-40"
@@ -268,7 +268,7 @@
 									class="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800">
 									<input :value="copilotUserCode" readonly type="text"
 										class="field-input flex-1 bg-white py-2 text-center font-mono text-2xl font-bold tracking-widest text-gray-900 dark:bg-gray-900 dark:text-white"
-										@click="selectCopilotCode" />
+										@click="selectCopilotCode" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									<button type="button"
 										class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-700"
 										@click="copyCopilotCode">
@@ -289,7 +289,7 @@
 							<label class="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-400">Base URI
 								(optional)</label>
 							<div class="relative">
-								<input v-model="baseURI" type="text" autocomplete="off"
+								<input v-model="baseURI" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
 									:placeholder="currentProvider?.baseURIPlaceholder"
 									class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 pr-11 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500"
 									@blur="testDynamicProvider" @keyup.enter="saveApiKey" />
@@ -325,7 +325,7 @@
 							</p>
 						</div>
 						<label class="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-400">API Key</label>
-						<input v-model="apiKey" type="password" autocomplete="off" :placeholder="currentProvider?.keyPlaceholder"
+						<input v-model="apiKey" type="password" autocomplete="new-password" :placeholder="currentProvider?.keyPlaceholder"
 							class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500"
 							@keyup.enter="saveApiKey" />
 						<p v-if="currentProvider?.keyHelp" class="mt-2 text-xs text-gray-400 dark:text-gray-500">
@@ -364,7 +364,7 @@
 						<div>
 							<label class="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-400">Agent name</label>
 							<input v-model="agentName" type="text" placeholder="default"
-								class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500" />
+								class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">Lowercase letters, numbers, and hyphens only.</p>
 						</div>
 						<div>

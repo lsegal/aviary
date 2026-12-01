@@ -75,7 +75,7 @@
 
 					<div v-if="installedSkills.length" data-testid="skill-filters"
 						class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-						<input v-model="skillSearch" type="search" placeholder="Search installed skills" class="field-input" />
+						<SearchInput v-model="skillSearch" name="skill-search" label="Search installed skills" placeholder="Search installed skills" class="field-input" />
 						<div class="flex flex-wrap items-center justify-between gap-3 text-xs">
 							<div class="flex items-center gap-1" role="group" aria-label="Status">
 								<button v-for="f in skillStatusFilters" :key="f.value" type="button" :aria-pressed="skillStatusFilter === f.value"
@@ -120,7 +120,7 @@
 							<label
 								class="inline-flex cursor-pointer items-center gap-2 self-start pt-0.5 text-sm text-gray-700 md:justify-self-end dark:text-gray-300">
 								<input v-model="skillConfig(skill.name).enabled" type="checkbox"
-									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 								Enabled
 							</label>
 						</div>
@@ -130,10 +130,10 @@
 								<label class="field-label">{{ skillSettingLabel(key, schema) }}</label>
 								<input v-if="skillSettingInputKind(schema) === 'string'" :value="skillStringSetting(skill.name, key)"
 									type="text" class="field-input" :placeholder="skillSettingPlaceholder(schema)"
-									@input="setSkillStringSetting(skill.name, key, $event)" />
+									@input="setSkillStringSetting(skill.name, key, $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 								<input v-else :value="skillArraySetting(skill.name, key)" type="text" class="field-input"
 									:placeholder="skillSettingPlaceholder(schema)"
-									@input="setSkillArraySetting(skill.name, key, $event)" />
+									@input="setSkillArraySetting(skill.name, key, $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 								<p v-if="typeof schema.description === 'string' && schema.description"
 									class="mt-1 text-xs text-gray-400 dark:text-gray-500">
 									{{ schema.description }}
@@ -148,6 +148,7 @@
 <script lang="ts">
 import { computed, defineComponent, inject, ref, toRef } from "vue";
 import CodingSkillsPanel from "../skills/CodingSkillsPanel.vue";
+import SearchInput from "../ui/SearchInput.vue";
 import { settingsViewContextKey } from "./context";
 
 interface Skill {
@@ -162,7 +163,7 @@ type SourceFilter = "all" | "builtin" | "disk";
 
 export default defineComponent({
 	name: "SettingsSkillsTab",
-	components: { CodingSkillsPanel },
+	components: { CodingSkillsPanel, SearchInput },
 	setup() {
 		const settings = inject(settingsViewContextKey);
 		if (!settings) {

@@ -12,7 +12,7 @@
 					<input :ref="setEditInput" v-model="editName" data-testid="channel-rename-input"
 						:aria-label="`Rename ${channelName(c)}`"
 						class="m-0.5 min-w-0 flex-1 rounded-md border border-blue-500 bg-white px-2.5 py-1.5 text-sm text-gray-900 focus:outline-none dark:bg-gray-900 dark:text-white"
-						@keydown.enter.prevent="saveRename" @keydown.esc.prevent="cancelRename" @blur="saveRename" />
+						@keydown.enter.prevent="saveRename" @keydown.esc.prevent="cancelRename" @blur="saveRename" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</template>
 				<template #meta>
 					<span v-if="isDisabled(c)" data-testid="channel-row-disabled" title="Disabled"

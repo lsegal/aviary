@@ -36,10 +36,10 @@
 			</div>
 		</div>
 		<form v-if="!session.signingIn && session.windowUnavailable" class="mt-3 flex flex-col gap-2 sm:flex-row"
-			@submit.prevent="profile.trim() && emit('import', profile.trim())">
+			@submit.prevent="profile.trim() && emit('import', profile.trim())" autocomplete="off">
 			<label class="sr-only" for="github-profile-import">Aviary browser profile to import</label>
 			<input id="github-profile-import" v-model="profile" type="text" placeholder="/path/to/aviary/browser"
-				class="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-mono text-xs text-gray-900 dark:border-amber-800 dark:bg-gray-900 dark:text-gray-100" />
+				class="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-mono text-xs text-gray-900 dark:border-amber-800 dark:bg-gray-900 dark:text-gray-100" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 			<button type="submit" :disabled="busy || !profile.trim()"
 				class="rounded-lg border border-amber-400 px-3 py-1.5 font-medium hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:hover:bg-amber-900/40">
 				Import profile
