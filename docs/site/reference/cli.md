@@ -71,6 +71,14 @@ aviary logs [flags]
 | `-f, --follow` | `true` | Follow log output as it is written |
 | `-n, --lines <n>` | `200` | Number of trailing lines to show before following |
 
+Each log line starts with `time` and `level`, then the `component` and `tool` attributes when the line has them, then `msg`, and then every other attribute in its original order. The stderr text output and the JSON log file that `aviary logs` prints use the same order, for example:
+
+```
+time=2026-11-30T17:31:15.667-08:00 level=INFO component=mcp tool=server_version_check msg="mcp: tool call" source=http arguments={}
+```
+
+The Logs page in the web UI follows it too, showing `tool=` before the message and the other attributes after it.
+
 ---
 
 ## aviary token
@@ -101,7 +109,7 @@ aviary ui [project]
 
 ## aviary doctor
 
-Validate `aviary.yaml` and verify that required credentials exist in the auth store. Exits with status 1 if any errors are found.
+Validate `aviary.yaml` and verify that required credentials exist in the auth store. Exits with status 1 if any errors are found. The closing `N error(s), M warning(s)` summary counts exactly the `[ERROR]` and `[WARN]` lines the doctor printed.
 
 The `System information` block starts with the Aviary version and an `Install type` line naming how the binary was built:
 
@@ -109,7 +117,15 @@ The `System information` block starts with the Aviary version and an `Install ty
 - `dev build from the source checkout at <dir>`: a dev build that found its checkout, which upgrades with `git pull`.
 - `dev build without a source checkout`: a dev build with no checkout to pull, such as `go run` without `AVIARY_CHECKOUT`, or a dev build inside Docker.
 
-The `Validation` block warns about every key in `aviary.yaml` that matches no setting, naming its path and, for a likely typo, the setting it probably meant, such as `[WARN] agents[0].permisions: unknown field (did you mean "permissions"?)`. Aviary ignores those keys, so a misspelled block such as `permisions` leaves the default in effect. They are warnings rather than errors so a config written for a newer version still loads; `aviary serve` prints the same warnings at startup.
+The `Config` block reports whether the config file loaded:
+
+- `[OK] loaded`: the file was found and parsed. When `aviary.yaml` is missing but `aviary.yml` sits beside it, that file counts as found, the same way Aviary loads it.
+- `[WARN] file not found`: neither file exists, so Aviary uses its built-in defaults. This counts as a warning.
+- `[ERROR] <parse error>`: the file could not be parsed. The sections that need your config are skipped. The ones that don't, `Code Loop agents` and `Browser profile`, still run against the built-in defaults, the summary still prints, and the doctor exits with status 1.
+
+The `Validation` block warns about every key in `aviary.yaml` that matches no setting, naming its path and, for a likely typo, the setting it probably meant, such as `[WARN] agents[0].permisions: unknown field (did you mean "permissions"?)`. Aviary ignores those keys, so a misspelled block such as `permisions` leaves the default in effect. They are warnings rather than errors so a config written for a newer version still loads; `aviary serve` prints the same warnings at startup. Validation does not check whether model credentials exist.
+
+The `Model credentials` block is the only one that reports whether each configured provider's credentials exist. It marks a provider it does not recognize `[SKIP] unknown provider; see Validation`, which is not counted, since Validation already reports that provider as an error.
 
 When the server is running, a `Startup` line summarizes its latest boot: total boot time, when `/mcp` became ready, any subsystems still initializing, and the slowest phases.
 
@@ -317,6 +333,8 @@ List all configured agents and their current state.
 ```
 aviary agent list
 ```
+
+Prints the [`agent_list`](mcp/agents.md#agent_list) result: each agent's `id`, `name`, `model` and `state`. `state` is `running` while a prompt is in flight, `stopped` once the agent's runner has stopped, and `idle` otherwise.
 
 ### aviary agent run
 
