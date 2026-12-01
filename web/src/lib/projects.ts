@@ -86,7 +86,23 @@ export interface CLIStatus {
 	name: string;
 	models: string[];
 	quota: string;
+	/**
+	 * Whether the quota has been read (#2105): known (a reading, or why a
+	 * tracked read failed), pending (tracked, not read yet since the watch
+	 * started) or untracked (no quota reader for this provider).
+	 */
+	quotaState: CLIQuotaState;
 	signedIn: boolean;
+}
+
+export type CLIQuotaState = "known" | "pending" | "untracked";
+
+/** The quota text a CLI provider shows for its quota state. */
+export function cliQuotaText(cli: CLIStatus): string {
+	if (cli.quota) return cli.quota;
+	return cli.quotaState === "pending"
+		? "quota not read yet"
+		: "quota not tracked";
 }
 
 /**
@@ -804,10 +820,16 @@ export function normalizeStatus(v: unknown): ProjectStatus {
 			.filter((c) => str(c.name))
 			.map((c) => {
 				const quota = str(c.quota);
+				const state = str(c.quota_state);
 				return {
 					name: str(c.name),
 					models: arr(c.models).map(str).filter(Boolean),
 					quota,
+					quotaState: (state === "pending" || state === "untracked"
+						? state
+						: quota
+							? "known"
+							: "untracked") as CLIQuotaState,
 					signedIn: !/signed out|not signed in|unauthenticated/i.test(quota),
 				};
 			}),

@@ -352,10 +352,10 @@ const codexRateLimitReply = `{"id":2,"result":{"ordinaryUsageAllowed":true,"rate
 // empty quota.
 func TestScanCodexQuotaReadsTheRateLimitReply(t *testing.T) {
 	// The initialize reply and notifications codex-cli 0.172.0 sends first.
-	real := `{"id":1,"result":{"userAgent":"aviary/0.172.0","codexHome":"/home/u/.codex","platformFamily":"unix","platformOs":"macos"}}` + "\n" +
+	stream := `{"id":1,"result":{"userAgent":"aviary/0.172.0","codexHome":"/home/u/.codex","platformFamily":"unix","platformOs":"macos"}}` + "\n" +
 		`{"method":"configWarning","params":{"summary":"deprecated","details":null},"emittedAtMs":1796158030718}` + "\n" +
 		"not json\n" + codexRateLimitReply + "\n"
-	if got, err := scanCodexQuota(strings.NewReader(real)); got != "5h 100% left, week 83% left" || err != nil {
+	if got, err := scanCodexQuota(strings.NewReader(stream)); got != "5h 100% left, week 83% left" || err != nil {
 		t.Fatalf("real reply quota = %q (err %v)", got, err)
 	}
 	over := `{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":120,"windowDurationMins":300},"secondary":{"usedPercent":99.6,"windowDurationMins":10080}}}}`

@@ -3,8 +3,10 @@ import {
 	type CLIStatus,
 	cliProblem,
 	cliProblemSummary,
+	cliQuotaText,
 	issueSearchURL,
 	normalizeSchedule,
+	normalizeStatus,
 	normalizeUpcoming,
 	targetLink,
 	UP_NEXT_WINDOW_MS,
@@ -98,6 +100,7 @@ const cli = (name: string, quota: string, signedIn = true): CLIStatus => ({
 	name,
 	models: [],
 	quota,
+	quotaState: quota ? "known" : "untracked",
 	signedIn,
 });
 
@@ -209,5 +212,38 @@ describe("targetLink (#1724)", () => {
 		expect(q("is:closed label:bug")).toBe("is:issue is:closed label:bug");
 		expect(q("is:pr is:open")).toBe("is:pr is:open");
 		expect(q("state:open type:issue")).toBe("state:open type:issue");
+	});
+});
+
+// #2105: a project's board tells a quota reading, a tracked quota not read
+// yet and an untracked provider apart, instead of "no quota reported".
+describe("CLI quota states (#2105)", () => {
+	const clis = normalizeStatus({
+		clis: [
+			{
+				name: "codex",
+				models: ["gpt-6.1-terra"],
+				quota: "5h 100% left, week 83% left",
+				quota_state: "known",
+			},
+			{ name: "claude", models: ["opus"], quota: "", quota_state: "pending" },
+			{ name: "quiet", models: [], quota: "", quota_state: "untracked" },
+		],
+	}).clis;
+
+	it("reads each provider's quota state", () => {
+		expect(clis.map((c) => [c.name, c.quotaState])).toEqual([
+			["codex", "known"],
+			["claude", "pending"],
+			["quiet", "untracked"],
+		]);
+	});
+
+	it("names each state in its own words", () => {
+		expect(clis.map(cliQuotaText)).toEqual([
+			"5h 100% left, week 83% left",
+			"quota not read yet",
+			"quota not tracked",
+		]);
 	});
 });
