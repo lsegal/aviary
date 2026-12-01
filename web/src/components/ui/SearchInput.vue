@@ -11,6 +11,8 @@
 // Bitwarden opt-outs. Keep it out of a <form>, which invites autofill. The
 // value is never saved, so an autofill could not be restored on a later load
 // even if one got through.
-withDefaults(defineProps<{ label: string; name?: string }>(), { name: "search" });
+withDefaults(defineProps<{ label: string; name?: string }>(), {
+	name: "search",
+});
 const model = defineModel<string>({ required: true });
 </script>

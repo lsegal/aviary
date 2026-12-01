@@ -171,9 +171,9 @@
 								<span class="mr-1 text-xs font-semibold text-gray-700 dark:text-gray-200">{{ providerAddLabel }}</span>
 								<template v-if="providerAddSelection.endsWith(':endpoint')">
 									<input v-model="providerBaseURIValue" type="text" class="field-input min-w-[260px] max-w-[320px]"
-										placeholder="Base URI (optional)" />
+										placeholder="Base URI (optional)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									<input v-model="providerApiKeyValue" type="password" class="field-input max-w-[240px]"
-										placeholder="Bearer token (optional)" />
+										placeholder="Bearer token (optional)" autocomplete="new-password" />
 									<button type="button"
 										class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
 										@click="addProviderEndpoint">
@@ -182,7 +182,7 @@
 								</template>
 								<template v-if="providerAddSelection.endsWith(':apikey')">
 									<input v-model="providerApiKeyValue" type="password" class="field-input max-w-[260px]"
-										placeholder="API key…" />
+										placeholder="API key…" autocomplete="new-password" />
 									<button type="button"
 										class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
 										:disabled="!providerApiKeyValue.trim()" @click="addProviderApiKey">Add</button>
@@ -216,7 +216,7 @@
 							<a :href="anthropicUrl" target="_blank" rel="noreferrer"
 								class="block truncate text-xs text-blue-600 hover:text-blue-500 dark:text-blue-400">{{ anthropicUrl }}</a>
 							<div class="flex gap-2">
-								<input v-model="anthropicCode" type="text" class="field-input" placeholder="Paste code here…" />
+								<input v-model="anthropicCode" type="text" class="field-input" placeholder="Paste code here…" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 								<button type="button"
 									class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
 									:disabled="oauthBusy || !anthropicCode.trim()" @click="completeAnthropic">Complete</button>
@@ -277,7 +277,7 @@
 										readonly
 										type="text"
 										class="field-input flex-1 bg-white py-2 text-center font-mono text-lg font-bold tracking-widest text-gray-900 dark:bg-gray-900 dark:text-white"
-										@click="selectCode"
+										@click="selectCode" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
 									/>
 									<button
 										type="button"
@@ -316,10 +316,10 @@
 									<tr class="border-b border-gray-200 dark:border-gray-700">
 										<td class="px-2 py-1.5">
 											<input v-model="secretName" type="text" class="field-input py-1.5 font-mono text-xs"
-												placeholder="brave_api_key" />
+												placeholder="brave_api_key" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 										</td>
 										<td class="px-2 py-1.5">
-											<input v-model="secretValue" type="password" class="field-input py-1.5 text-xs" placeholder="…" />
+											<input v-model="secretValue" type="password" class="field-input py-1.5 text-xs" placeholder="…" autocomplete="new-password" />
 										</td>
 										<td class="px-2 py-1.5">
 											<button type="button"

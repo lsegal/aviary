@@ -45,18 +45,18 @@
 						<div class="grid gap-4 lg:grid-cols-2">
 							<div>
 								<label class="field-label">Browser binary</label>
-								<input v-model="draft.browser.binary" type="text" class="field-input" placeholder="/usr/bin/chromium" />
+								<input v-model="draft.browser.binary" type="text" class="field-input" placeholder="/usr/bin/chromium" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</div>
 							<div>
 								<label class="field-label">CDP port</label>
 								<input :value="cdpPortInput" type="text" inputmode="numeric" pattern="[0-9]*" class="field-input"
-									placeholder="9222" @input="updateCDPPortInput" />
+									placeholder="9222" @input="updateCDPPortInput" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</div>
 						</div>
 						<div class="mt-4 flex flex-wrap gap-6">
 							<label class="flex cursor-pointer items-center gap-3">
 								<input v-model="draft.browser.headless" type="checkbox"
-									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 								<span class="text-sm text-gray-700 dark:text-gray-300">
 									Run headless
 									<span class="block text-xs text-gray-500 dark:text-gray-400">No visible browser window</span>
@@ -64,7 +64,7 @@
 							</label>
 							<label class="flex cursor-pointer items-center gap-3">
 								<input v-model="draft.browser.reuse_tabs" type="checkbox"
-									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 								<span class="text-sm text-gray-700 dark:text-gray-300">
 									Reuse matching tabs
 									<span class="block text-xs text-gray-500 dark:text-gray-400">browser_open reuses an existing tab when the URL matches exactly</span>
@@ -78,7 +78,7 @@
 						<div class="grid gap-4 lg:grid-cols-2">
 							<div>
 								<label class="field-label">Concurrency</label>
-								<input v-model="concurrencyInput" type="text" class="field-input" placeholder="auto or number" />
+								<input v-model="concurrencyInput" type="text" class="field-input" placeholder="auto or number" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</div>
 						</div>
 					</div>
@@ -109,22 +109,22 @@
 							<div>
 								<label class="field-label">Port</label>
 								<input :value="serverPortInput" type="text" inputmode="numeric" pattern="[0-9]*" class="field-input"
-									placeholder="16677" @input="updateServerPortInput" />
+									placeholder="16677" @input="updateServerPortInput" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</div>
 							<div>
 								<label class="field-label">TLS Cert</label>
 								<input v-model="draft.server.tls.cert" type="text" class="field-input"
-									placeholder="/path/to/cert.pem" />
+									placeholder="/path/to/cert.pem" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</div>
 							<div>
 								<label class="field-label">TLS Key</label>
-								<input v-model="draft.server.tls.key" type="text" class="field-input" placeholder="/path/to/key.pem" />
+								<input v-model="draft.server.tls.key" type="text" class="field-input" placeholder="/path/to/key.pem" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</div>
 						</div>
 						<div class="mt-4 flex flex-wrap gap-6">
 							<label class="flex cursor-pointer items-center gap-3">
 								<input v-model="draft.server.external_access" type="checkbox"
-									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 								<span class="text-sm text-gray-700 dark:text-gray-300">
 									Expose service externally
 									<span class="ml-1 text-xs text-gray-400 dark:text-gray-500">(bind to 0.0.0.0 instead of
@@ -133,7 +133,7 @@
 							</label>
 							<label class="flex cursor-pointer items-center gap-3">
 								<input v-model="draft.server.no_tls" type="checkbox"
-									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 								<span class="text-sm text-gray-700 dark:text-gray-300">
 									Disable TLS
 									<span class="ml-1 text-xs text-gray-400 dark:text-gray-500">(plain HTTP — not recommended)</span>
@@ -141,7 +141,7 @@
 							</label>
 							<label class="flex cursor-pointer items-center gap-3">
 								<input v-model="draft.server.auto_update" type="checkbox" data-testid="auto-update"
-									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 								<span class="text-sm text-gray-700 dark:text-gray-300">
 									Update automatically
 									<span class="ml-1 text-xs text-gray-400 dark:text-gray-500">(applies updates as soon as they are available)</span>

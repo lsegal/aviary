@@ -9,12 +9,12 @@
 		<div v-if="picked && issueOptions" class="mt-2 flex flex-col gap-1">
 			<label class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
 				<input type="checkbox" :checked="!!picked.resume" data-testid="codeloop-resume"
-					@change="setOption('resume', ($event.target as HTMLInputElement).checked)" />
+					@change="setOption('resume', ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 				Resume the job if it is paused
 			</label>
 			<label class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
 				<input type="checkbox" :checked="!!picked.reopen" data-testid="codeloop-reopen"
-					@change="setOption('reopen', ($event.target as HTMLInputElement).checked)" />
+					@change="setOption('reopen', ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 				Reopen the job if it is complete
 			</label>
 		</div>

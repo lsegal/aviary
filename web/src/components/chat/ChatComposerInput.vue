@@ -1,5 +1,5 @@
 <template>
-	<textarea ref="textarea" :value="modelValue" rows="1" @input="onInput" @keydown="onKeydown" />
+	<textarea ref="textarea" :value="modelValue" rows="1" @input="onInput" @keydown="onKeydown" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 </template>
 
 <script setup lang="ts">

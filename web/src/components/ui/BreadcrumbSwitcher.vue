@@ -21,7 +21,7 @@
 					:aria-label="`Find ${noun}`" :placeholder="`Find a ${noun}…`" aria-autocomplete="list"
 					aria-expanded="true" :aria-controls="listId"
 					:aria-activedescendant="shown.length ? optionId(active) : undefined"
-					class="w-full rounded-md border border-gray-300 bg-white py-1 pl-7 pr-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+					class="w-full rounded-md border border-gray-300 bg-white py-1 pl-7 pr-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 			</div>
 			<ul :id="listId" role="listbox" :aria-label="title"
 				class="min-h-0 flex-1 overflow-y-auto border-t border-gray-100 p-1 dark:border-gray-800">

@@ -20,11 +20,11 @@
 							title="Not saved yet" @click="removeProject(t)">✕</button>
 					</li>
 				</ul>
-				<form class="space-y-2" @submit.prevent="addProject">
+				<form class="space-y-2" @submit.prevent="addProject" autocomplete="off">
 					<label class="block">
 						<span :class="LABEL">Add a repository or project board</span>
 						<div class="flex gap-2">
-							<input ref="newTargetInput" v-model="newTarget" type="text" autocomplete="off" spellcheck="false" placeholder="owner/repo"
+							<input ref="newTargetInput" v-model="newTarget" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" spellcheck="false" placeholder="owner/repo"
 								:class="[INPUT, 'font-mono']" data-field="new_project" />
 							<button type="submit" :disabled="!canAdd"
 								class="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">Add</button>
@@ -117,7 +117,7 @@
 						class="flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm"
 						:class="selectedMode === option.value ? 'border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/40' : 'border-gray-300 dark:border-gray-700'">
 						<input type="radio" name="project-mode" data-field="mode" :value="option.value" class="mt-0.5"
-							:checked="selectedMode === option.value" @change="store(withMode(section, selected, projectModeOverride(option.value, globalMode)))" />
+							:checked="selectedMode === option.value" @change="store(withMode(section, selected, projectModeOverride(option.value, globalMode)))" autocomplete="off" />
 						<span class="flex flex-col">
 							<span class="font-medium text-gray-900 dark:text-white">{{ option.label }}</span>
 							<span class="text-xs text-gray-500 dark:text-gray-400">{{ option.hint }}</span>
@@ -141,7 +141,7 @@
 				<label class="block max-w-xs">
 					<span :class="LABEL">Keep done and failed jobs for</span>
 					<input :value="selectedTTL" type="text" data-field="finished_ttl" :class="INPUT"
-						:placeholder="`Inherit (global: ${globalTTL})`" @change="setTTL(($event.target as HTMLInputElement).value)" />
+						:placeholder="`Inherit (global: ${globalTTL})`" @change="setTTL(($event.target as HTMLInputElement).value)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					<span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">Such as 336h, 14d or 2w; 0 keeps them
 						until cleared. Empty follows the global setting.</span>
 				</label>
@@ -191,7 +191,7 @@
 						<div class="flex flex-wrap gap-4">
 							<label v-for="e in REPORT_EVENTS" :key="e.key" class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
 								<input type="checkbox" :checked="reports.events.includes(e.key)" :data-field="`report_${e.key}`"
-									@change="toggleReportEvent(e.key)" />
+									@change="toggleReportEvent(e.key)" autocomplete="off" />
 								{{ e.label }}
 							</label>
 						</div>

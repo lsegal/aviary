@@ -63,7 +63,7 @@
 							class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
 							<label class="flex min-w-0 flex-1 basis-56 items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
 								<input type="checkbox" class="h-4 w-4 rounded border-gray-300" data-testid="notification-event-enabled"
-									:checked="prefs.events[t.type]?.enabled" @change="setEvent(t.type, { enabled: ($event.target as HTMLInputElement).checked })" />
+									:checked="prefs.events[t.type]?.enabled" @change="setEvent(t.type, { enabled: ($event.target as HTMLInputElement).checked })" autocomplete="off" />
 								<span class="min-w-0">{{ t.label }}</span>
 							</label>
 							<div class="flex flex-wrap items-center gap-2">
@@ -140,7 +140,7 @@
 						<span class="field-label">Volume <span class="text-gray-500">{{ prefs.sound.volume }}%</span></span>
 						<input type="range" min="0" max="100" step="5" data-testid="notifications-volume" aria-label="Volume"
 							class="mt-2 w-full" :disabled="!prefs.sound.enabled" :value="prefs.sound.volume"
-							@change="setSound({ volume: Number(($event.target as HTMLInputElement).value) })" />
+							@change="setSound({ volume: Number(($event.target as HTMLInputElement).value) })" autocomplete="off" />
 					</label>
 				</div>
 			</div>
@@ -158,12 +158,12 @@
 					<label class="block">
 						<span class="field-label">From</span>
 						<input type="time" data-testid="notifications-quiet-start" class="field-input" :disabled="!prefs.quietHours.enabled"
-							:value="prefs.quietHours.start" @change="setQuiet({ start: ($event.target as HTMLInputElement).value })" />
+							:value="prefs.quietHours.start" @change="setQuiet({ start: ($event.target as HTMLInputElement).value })" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					</label>
 					<label class="block">
 						<span class="field-label">To</span>
 						<input type="time" data-testid="notifications-quiet-end" class="field-input" :disabled="!prefs.quietHours.enabled"
-							:value="prefs.quietHours.end" @change="setQuiet({ end: ($event.target as HTMLInputElement).value })" />
+							:value="prefs.quietHours.end" @change="setQuiet({ end: ($event.target as HTMLInputElement).value })" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					</label>
 				</div>
 			</div>

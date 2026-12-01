@@ -14,11 +14,11 @@
 				<div class="flex items-center gap-1">
 					<input v-model="jobs.startDate" type="date" aria-label="Start date"
 						class="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-						@change="onDatesChanged" />
+						@change="onDatesChanged" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					<span class="text-gray-400">to</span>
 					<input v-model="jobs.endDate" type="date" aria-label="End date"
 						class="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-						@change="onDatesChanged" />
+						@change="onDatesChanged" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</div>
 			</div>
 

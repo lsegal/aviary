@@ -136,7 +136,7 @@
             data-testid="coding-skills-auto-update"
             :checked="autoUpdate"
             :disabled="savingSettings"
-            @change="saveSetting('auto_update', ($event.target as HTMLInputElement).checked)"
+            @change="saveSetting('auto_update', ($event.target as HTMLInputElement).checked)" autocomplete="off"
           />
           <span>Update skills whenever Aviary updates, so each release runs with the skills it was tested against</span>
         </label>
@@ -147,7 +147,7 @@
             data-testid="coding-skills-install-new"
             :checked="installNewCLIs"
             :disabled="savingSettings"
-            @change="saveSetting('install_new_clis', ($event.target as HTMLInputElement).checked)"
+            @change="saveSetting('install_new_clis', ($event.target as HTMLInputElement).checked)" autocomplete="off"
           />
           <span>Install for any CLI provider I set up later</span>
         </label>

@@ -33,7 +33,9 @@ describe("SearchInput", () => {
 	});
 
 	it("defaults to a neutral name", () => {
-		wrapper = mount(SearchInput, { props: { modelValue: "", label: "Search" } });
+		wrapper = mount(SearchInput, {
+			props: { modelValue: "", label: "Search" },
+		});
 		expect(wrapper.get("input").attributes("name")).toBe("search");
 	});
 
@@ -48,7 +50,9 @@ describe("SearchInput", () => {
 	});
 
 	it("starts empty and emits what the user types", async () => {
-		wrapper = mount(SearchInput, { props: { modelValue: "", label: "Search" } });
+		wrapper = mount(SearchInput, {
+			props: { modelValue: "", label: "Search" },
+		});
 		const input = wrapper.get("input");
 		expect((input.element as HTMLInputElement).value).toBe("");
 		await input.setValue("deploy");

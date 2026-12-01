@@ -13,10 +13,10 @@
 		</button>
 	</span>
 	<form v-else data-testid="issue-filter-editor" class="flex w-full min-w-0 flex-wrap items-center gap-1 py-0.5 align-middle sm:inline-flex sm:w-auto sm:max-w-full"
-		@submit.prevent="save">
+		@submit.prevent="save" autocomplete="off">
 		<label :for="inputId" class="sr-only">Issue filter for {{ target }}</label>
 		<input :id="inputId" ref="input" v-model="draft" data-testid="issue-filter-input" type="text"
-			spellcheck="false" autocomplete="off" autocapitalize="off" :aria-invalid="!!error"
+			spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" autocapitalize="off" :aria-invalid="!!error"
 			:aria-describedby="statusId"
 			class="min-w-0 flex-1 basis-40 rounded border sm:w-72 sm:flex-none px-1.5 py-0.5 font-mono text-sm text-gray-900 focus:outline-none focus:ring-2 dark:bg-gray-900 dark:text-gray-100"
 			:class="error ? 'border-red-400 focus:ring-red-400 dark:border-red-700' : 'border-gray-300 focus:ring-blue-500 dark:border-gray-700'"

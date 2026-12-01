@@ -216,7 +216,7 @@
 		>
 			<form
 				class="w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-gray-800 dark:bg-gray-900"
-				@submit.prevent="saveWebSearchSecret"
+				@submit.prevent="saveWebSearchSecret" autocomplete="off"
 			>
 				<div class="flex items-start justify-between gap-4">
 					<div>
@@ -240,7 +240,7 @@
 							v-model="webSearchSecretModalName"
 							type="text"
 							class="field-input font-mono text-sm"
-							:placeholder="secretModalNamePlaceholder"
+							:placeholder="secretModalNamePlaceholder" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
 						/>
 					</div>
 					<div>
@@ -249,7 +249,7 @@
 							v-model="webSearchSecretModalValue"
 							type="password"
 							class="field-input text-sm"
-							:placeholder="secretModalValuePlaceholder"
+							:placeholder="secretModalValuePlaceholder" autocomplete="new-password"
 						/>
 					</div>
 				</div>

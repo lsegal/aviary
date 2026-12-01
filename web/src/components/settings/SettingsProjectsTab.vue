@@ -36,7 +36,7 @@
 			<div class="grid gap-4 sm:grid-cols-2">
 				<label class="block">
 					<span :class="LABEL">Jobs at once, across every project <DefaultTag :on="isDefault('concurrency')" /></span>
-					<input v-model.number="form.concurrency" type="number" min="1" :class="INPUT" data-field="concurrency" />
+					<input v-model.number="form.concurrency" type="number" min="1" :class="INPUT" data-field="concurrency" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</label>
 				<label class="block">
 					<span :class="LABEL">How to read GitHub <DefaultTag :on="isDefault('delivery')" /></span>
@@ -54,14 +54,14 @@
 			<label class="block max-w-md" data-testid="project-default-finished-ttl">
 				<span :class="LABEL">Keep done and failed jobs for <DefaultTag :on="isDefault('finishedTTL')" /></span>
 				<input v-model="form.finishedTTL" type="text" :placeholder="`${DEFAULT_FINISHED_TTL} (0 keeps them until cleared)`"
-					:class="INPUT" data-field="finished_ttl" />
+					:class="INPUT" data-field="finished_ttl" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				<span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">How long finished jobs stay on the
 					board and in the job store, such as 336h, 14d or 2w. Each project can override it in its own settings.</span>
 			</label>
 			<label class="block">
 				<span :class="LABEL">Who can steer jobs through comments</span>
 				<input v-model="commentersText" type="text" placeholder="Only you (the signed-in gh user)" :class="[INPUT, 'font-mono']"
-					data-field="allowed_commenters" @input="form.commenters = parseList(commentersText)" />
+					data-field="allowed_commenters" @input="form.commenters = parseList(commentersText)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 			</label>
 			<div class="space-y-3">
 				<label v-for="t in toggles" :key="t.key" class="flex cursor-pointer items-center gap-3 text-sm text-gray-800 dark:text-gray-200">
@@ -104,30 +104,30 @@
 						<label class="block">
 							<span :class="LABEL">Issue filter, one term group per line <DefaultTag :on="isDefault('filter')" /></span>
 							<textarea v-model="filterText" rows="2" :disabled="form.allIssues" :class="[INPUT, 'font-mono disabled:opacity-50']"
-								data-field="filter" @input="form.filter = lines(filterText)" />
+								data-field="filter" @input="form.filter = lines(filterText)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 						</label>
 						<label class="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
-							<input v-model="form.allIssues" type="checkbox" data-field="all_issues" /> Every ready issue, not just filtered ones
+							<input v-model="form.allIssues" type="checkbox" data-field="all_issues" autocomplete="off" /> Every ready issue, not just filtered ones
 						</label>
 					</div>
 					<div class="space-y-3">
 						<label class="block">
 							<span :class="LABEL">Check interval</span>
-							<input v-model="form.interval" type="text" :placeholder="defaultInterval(form.delivery)" :class="INPUT" data-field="interval" />
+							<input v-model="form.interval" type="text" :placeholder="defaultInterval(form.delivery)" :class="INPUT" data-field="interval" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 						</label>
 						<label class="block">
 							<span :class="LABEL">Board ready status</span>
-							<input v-model="form.readyState" type="text" placeholder="Auto-detect Todo or Ready" :class="INPUT" data-field="ready_state" />
+							<input v-model="form.readyState" type="text" placeholder="Auto-detect Todo or Ready" :class="INPUT" data-field="ready_state" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 						</label>
 						<label class="block">
 							<span :class="LABEL">Stuck-job watchdog interval</span>
-							<input v-model="form.unblockInterval" type="text" placeholder="Default (0 turns it off)" :class="INPUT" data-field="unblock_interval" />
+							<input v-model="form.unblockInterval" type="text" placeholder="Default (0 turns it off)" :class="INPUT" data-field="unblock_interval" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 						</label>
 					</div>
 					<label class="block sm:col-span-2">
 						<span :class="LABEL">Clone into, one directory per line (first with 2 GiB free)</span>
 						<textarea v-model="tempDirsText" rows="2" placeholder="System temp directory" :class="[INPUT, 'font-mono']"
-							data-field="temp_dirs" @input="form.tempDirs = lines(tempDirsText)" />
+							data-field="temp_dirs" @input="form.tempDirs = lines(tempDirsText)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					</label>
 				</div>
 			</details>

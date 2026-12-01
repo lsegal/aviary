@@ -154,7 +154,7 @@
 				<div class="flex items-center gap-3 border-b border-slate-800 px-4 py-2 text-xs">
 					<b class="text-sm text-white">Output</b>
 					<label class="ml-auto flex shrink-0 items-center gap-1 text-slate-400">
-						<input v-model="showHeartbeats" data-testid="raw-output-heartbeats" type="checkbox" class="h-3 w-3" /> heartbeats
+						<input v-model="showHeartbeats" data-testid="raw-output-heartbeats" type="checkbox" class="h-3 w-3" autocomplete="off" /> heartbeats
 					</label>
 					<button type="button" aria-label="Close raw output" title="Hide the raw CLI output"
 						class="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white" @click="showRaw = false">

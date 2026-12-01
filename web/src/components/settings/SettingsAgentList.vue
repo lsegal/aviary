@@ -54,14 +54,14 @@
 			<DialogOverlay class="fixed inset-0 z-50 bg-black/50" />
 			<DialogContent data-testid="rename-agent-dialog"
 				class="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-900">
-				<form @submit.prevent="confirmRename">
+				<form @submit.prevent="confirmRename" autocomplete="off">
 					<DialogTitle class="text-base font-bold text-gray-900 dark:text-white">Rename agent</DialogTitle>
 					<DialogDescription class="mt-2 text-sm text-gray-600 dark:text-gray-400">
 						Its projects, scheduled tasks and sessions move with it.
 					</DialogDescription>
 					<label class="field-label mt-4" for="rename-agent-name">Name</label>
 					<input id="rename-agent-name" v-model="renameValue" type="text" class="field-input"
-						data-testid="rename-agent-input" autocomplete="off" />
+						data-testid="rename-agent-input" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					<p v-if="renameError" role="alert" data-testid="rename-agent-error" class="mt-2 text-sm text-red-600 dark:text-red-400">
 						{{ renameError }}
 					</p>
