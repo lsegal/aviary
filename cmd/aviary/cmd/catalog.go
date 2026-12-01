@@ -16,8 +16,12 @@ import (
 // with it empty so they never reach the network; tests that download set it.
 var catalogURL = defaultCatalogURL()
 
+// isGoTestProcess reports whether the binary is a Go test; tests replace it to
+// cover the release-binary default.
+var isGoTestProcess = testenv.IsGoTestProcess
+
 func defaultCatalogURL() string {
-	if testenv.IsGoTestProcess() {
+	if isGoTestProcess() {
 		return ""
 	}
 	return models.CatalogURL
