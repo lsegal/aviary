@@ -162,7 +162,7 @@ test("narrow screens pick the project from a picker", async () => {
 	const picker = page.getByTestId("project-tab-picker");
 	await expect.element(picker).toBeVisible();
 	await expect.element(page.getByTestId("project-tabs")).not.toBeVisible();
-	await picker.selectOptions("lsegal/zvid");
+	await chooseValue(picker, "lsegal/zvid");
 	await expect
 		.element(page.getByTestId("project-scope-panel"))
 		.toHaveAttribute("data-target", "lsegal/zvid");

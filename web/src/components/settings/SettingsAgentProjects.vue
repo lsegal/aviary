@@ -316,7 +316,8 @@ const LABEL =
 	"mb-1 flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-300";
 const INPUT =
 	"w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white";
-const LINK_BTN = "font-medium text-blue-600 hover:underline dark:text-blue-400";
+const LINK_BTN =
+	"text-xs font-medium text-blue-600 hover:underline dark:text-blue-400";
 // A project's own override has an accent rule and an inherited value a
 // muted one, so the two read differently at a glance (#2104).
 const scopeClass = (overridden: boolean) =>
