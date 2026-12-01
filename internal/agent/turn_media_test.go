@@ -76,3 +76,60 @@ func TestWithTurnMediaKeepsACopy(t *testing.T) {
 	assert.Equal(t, []string{"a"}, TurnMediaFromContext(ctx))
 	assert.Nil(t, TurnMediaFromContext(WithTurnMedia(context.Background(), nil)))
 }
+
+func TestMediaExtension(t *testing.T) {
+	assert.Equal(t, ".jpg", mediaExtension("image/jpeg"))
+	assert.Equal(t, ".mov", mediaExtension("video/quicktime"))
+	assert.Equal(t, ".pdf", mediaExtension("application/pdf"))
+	assert.Equal(t, "", mediaExtension("application/x-aviary-unknown"))
+	assert.Equal(t, "", mediaExtension(""))
+}
+
+func TestTruncateMediaURL(t *testing.T) {
+	short := strings.Repeat("a", 40)
+	assert.Equal(t, short, truncateMediaURL(short))
+	long := "https://example.com/" + strings.Repeat("b", 40)
+	assert.Equal(t, long[:40]+"...", truncateMediaURL(long))
+
+	_, err := MediaFile(long)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), long[:40]+"...")
+	assert.NotContains(t, err.Error(), long)
+}
+
+// A data URL whose type has no known extension is saved without one.
+func TestMediaFileUnknownTypeHasNoExtension(t *testing.T) {
+	setTestDataDir(t)
+	path, err := MediaFile("data:application/x-aviary-unknown;base64,Zmlyc3Q=")
+	require.NoError(t, err)
+	assert.True(t, strings.HasSuffix(path, "_attachment"), path)
+}
+
+// When the turn media directory cannot be created, the error is returned
+// and no path is reported.
+func TestMediaFileMediaDirIsAFile(t *testing.T) {
+	setTestDataDir(t)
+	dir := TurnMediaDir()
+	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o700))
+	require.NoError(t, os.WriteFile(dir, []byte("not a dir"), 0o600))
+
+	path, err := MediaFile("data:image/png;base64,Zmlyc3Q=")
+	assert.Error(t, err)
+	assert.Empty(t, path)
+}
+
+// When the media file cannot be written, the error is returned and no path
+// is reported.
+func TestMediaFileWriteFails(t *testing.T) {
+	setTestDataDir(t)
+	const dataURL = "data:image/png;base64,Zmlyc3Q="
+	path, err := MediaFile(dataURL)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(path))
+	// A directory where the file belongs makes the write fail.
+	require.NoError(t, os.Mkdir(path, 0o700))
+
+	got, err := MediaFile(dataURL)
+	assert.Error(t, err)
+	assert.Empty(t, got)
+}
