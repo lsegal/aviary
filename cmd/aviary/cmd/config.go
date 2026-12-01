@@ -99,7 +99,7 @@ func runConfigGetSet(_ *cobra.Command, args []string) error {
 	if err := checkConfigSet(before, config.Validate(cfg, nil)); err != nil {
 		return err
 	}
-	return config.Save(cfgFile, cfg)
+	return config.SaveKey(cfgFile, cfg, strings.Split(key, "."))
 }
 
 // checkConfigSet prints the validation issues a set introduced to stderr and
