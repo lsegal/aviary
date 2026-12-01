@@ -302,8 +302,19 @@ describe("ChatSessionList", () => {
 				row(w, id)
 					.findAll("[data-action]")
 					.map((b) => b.text());
-			expect(actions("m1")).toEqual(["Rename", "Clear"]);
-			expect(actions("c-new")).toEqual(["Rename", "Delete"]);
+			// The order actions (#2102) sit ahead of Clear and Delete.
+			expect(actions("m1")).toEqual([
+				"Rename",
+				"Move up",
+				"Move down",
+				"Clear",
+			]);
+			expect(actions("c-new")).toEqual([
+				"Rename",
+				"Move up",
+				"Move down",
+				"Delete",
+			]);
 		});
 
 		it("tracks which row's menu is open", async () => {
