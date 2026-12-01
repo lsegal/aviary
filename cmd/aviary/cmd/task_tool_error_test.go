@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	internalmcp "github.com/lsegal/aviary/internal/mcp"
+	"github.com/lsegal/aviary/internal/projects"
 )
 
 // A tool that reports an error fails the command instead of printing the
@@ -53,4 +54,12 @@ func TestRootCommand_ToolErrorSkipsUsage(t *testing.T) {
 	require.ErrorContains(t, err, `task "nosuch" not found`)
 	assert.Empty(t, stdout)
 	assert.Equal(t, "Error: "+err.Error()+"\n", stderr)
+}
+
+// The Code Loop tools' no-projects hint names the CLI commands, not the
+// project_add MCP tool (issue #2051).
+func TestCLIToolHints_RewriteProjectAdd(t *testing.T) {
+	assert.Equal(t,
+		"no projects are being watched; add one with `aviary project add` or `aviary watch`",
+		cliToolHints.Replace(projects.ErrNotWatching.Error()))
 }
