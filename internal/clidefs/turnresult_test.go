@@ -1,6 +1,8 @@
 package clidefs
 
 import (
+	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/lsegal/aviary/internal/transcript"
@@ -83,5 +85,90 @@ func TestBuiltinJSONLDefinitionsDeclareTheirFinalResult(t *testing.T) {
 				t.Fatalf("%s = %v, want it not to end the turn", test.unfinished, got)
 			}
 		})
+	}
+}
+
+func TestLookupJSONLWalksFieldPaths(t *testing.T) {
+	var event any
+	if err := json.Unmarshal([]byte(`{
+		"type": "message",
+		"empty": null,
+		"count": 3,
+		"message": {"role": "assistant", "meta": {"id": "m1"}},
+		"content": [
+			{"type": "text", "text": "first"},
+			"not an object",
+			{"type": "tool_use"},
+			{"type": "text", "text": "last", "parts": [{"text": "a"}, {"text": "b"}]}
+		],
+		"scalar": "not an array"
+	}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		path string
+		want []any
+	}{
+		{"type", []any{"message"}},
+		{"count", []any{float64(3)}},
+		{"message.role", []any{"assistant"}},
+		{"message.meta.id", []any{"m1"}},
+		{"content[].text", []any{"first", "last"}},
+		{"content[].parts[].text", []any{"a", "b"}},
+		{"missing", nil},
+		{"empty", nil},
+		{"message.missing.deeper", nil},
+		{"type.nested", nil},
+		{"scalar[]", nil},
+		{"scalar[].text", nil},
+		{"content[].missing", nil},
+	} {
+		if got := LookupJSONL(event, test.path); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("LookupJSONL(%q) = %#v, want %#v", test.path, got, test.want)
+		}
+	}
+
+	whole := LookupJSONL(event, "")
+	if len(whole) != 1 || !reflect.DeepEqual(whole[0], event) {
+		t.Fatalf("LookupJSONL with an empty path = %#v, want the event itself", whole)
+	}
+	if got := LookupJSONL("plain string", "type"); got != nil {
+		t.Fatalf("LookupJSONL on a non-object = %#v, want nil", got)
+	}
+	if got := LookupJSONL(nil, "type"); got != nil {
+		t.Fatalf("LookupJSONL on nil = %#v, want nil", got)
+	}
+}
+
+func TestJSONLStringsKeepsOnlyNonEmptyTrimmedStrings(t *testing.T) {
+	var event any
+	if err := json.Unmarshal([]byte(`{"items":[{"v":"  one  "},{"v":"   "},{"v":2},{"v":"two"},{"v":true}]}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := jsonlStrings(event, "items[].v"), []string{"one", "two"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("jsonlStrings = %#v, want %#v", got, want)
+	}
+}
+
+func TestJSONLResultUsesTheFirstStatusValue(t *testing.T) {
+	output := Output{Format: FormatJSONL, JSONL: &JSONL{
+		Type:   "type",
+		Result: &JSONLResult{Event: "done", Status: "steps[].status", Success: []string{"ok"}},
+	}}
+	for _, test := range []struct {
+		line string
+		want transcript.TurnOutcome
+	}{
+		{`{"type":"done","steps":[{"status":"ok"},{"status":"failed"}]}`, transcript.TurnSucceeded},
+		{`{"type":"done","steps":[{"status":"failed"},{"status":"ok"}]}`, transcript.TurnFailed},
+		{`{"type":"done","steps":[{"status":" ok "}]}`, transcript.TurnSucceeded},
+		{`{"type":"done","steps":[{"status":"   "}]}`, transcript.TurnSucceeded},
+		{`{"type":"done","steps":"not an array"}`, transcript.TurnSucceeded},
+		{`{"type":["done"]}`, transcript.TurnUnfinished},
+		{``, transcript.TurnUnfinished},
+	} {
+		if got := output.TurnResult([]byte(test.line)); got != test.want {
+			t.Errorf("TurnResult(%s) = %v, want %v", test.line, got, test.want)
+		}
 	}
 }
