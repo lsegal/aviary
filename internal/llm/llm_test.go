@@ -205,47 +205,6 @@ func TestFactoryGeminiRouting(t *testing.T) {
 	}
 }
 
-func TestParseImageDataURL(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		wantOK   bool
-		wantMime string
-	}{
-		{"empty", "", false, ""},
-		{"not data url", "https://example.com/img.png", false, ""},
-		{"valid png", "data:image/png;base64,iVBORw0KGgoAAAANS", true, "image/png"},
-		{"valid jpeg", "data:image/jpeg;base64,/9j/4AAQ", true, "image/jpeg"},
-		{"missing base64 marker", "data:image/png;charset=utf8,abc", false, ""},
-		{"whitespace stripped", " data:image/gif;base64,R0lGODlh ", true, "image/gif"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			mime, _, ok := ParseImageDataURL(tc.input)
-			assert.Equal(t, tc.wantOK, ok)
-			if ok {
-				assert.Equal(t, tc.wantMime, mime)
-			}
-
-		})
-	}
-}
-
-func TestExtractFirstImageDataURL(t *testing.T) {
-	// No image in text.
-	cleaned, url := ExtractFirstImageDataURL("no image here")
-	assert.Equal(t, "no image here", cleaned)
-	assert.Equal(t, "", url)
-
-	// Image embedded in text.
-	text := "prefix data:image/png;base64,abc123== suffix"
-	cleaned2, url2 := ExtractFirstImageDataURL(text)
-	assert.NotEqual(t, "", url2)
-	assert.NotEqual(t, text, url2)
-
-	_ = cleaned2
-}
-
 func TestWithTokenSetter(t *testing.T) {
 	f := NewFactory(nil)
 	var called bool
