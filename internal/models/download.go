@@ -88,6 +88,23 @@ func downloadCatalog(ctx context.Context, client *http.Client, url string) ([]by
 	return data, nil
 }
 
+// tempFile is the part of *os.File that writeFileAtomic uses.
+type tempFile interface {
+	io.Writer
+	Close() error
+	Name() string
+}
+
+// createTempFile creates writeFileAtomic's temporary file. Tests replace it
+// to simulate write and close failures.
+var createTempFile = func(dir, pattern string) (tempFile, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
 // writeFileAtomic writes data to path through a temporary file in the same
 // directory, so a failed write never leaves a partial catalog behind.
 func writeFileAtomic(path string, data []byte) error {
@@ -95,7 +112,7 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".catalog-*.json")
+	tmp, err := createTempFile(dir, ".catalog-*.json")
 	if err != nil {
 		return err
 	}
