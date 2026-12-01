@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -208,4 +209,49 @@ func TestSubcommandHelpShowsVersion(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "Version: 9.8.7\n")
+}
+
+// commandGroups returns every command below root that only groups
+// subcommands, with no run function of its own besides runCommandGroup.
+func commandGroups(c *cobra.Command) []*cobra.Command {
+	var groups []*cobra.Command
+	group := reflect.ValueOf(runCommandGroup).Pointer()
+	for _, sub := range c.Commands() {
+		if sub.HasSubCommands() && sub.Run == nil && (sub.RunE == nil || reflect.ValueOf(sub.RunE).Pointer() == group) {
+			groups = append(groups, sub)
+		}
+		groups = append(groups, commandGroups(sub)...)
+	}
+	return groups
+}
+
+// An unknown subcommand of any command group fails with cobra's
+// unknown-command error and usage instead of printing help and succeeding
+// (#2052), while the bare group still prints its help.
+func TestExecuteRootRejectsUnknownSubcommandOfEveryGroup(t *testing.T) {
+	setTokenDataDir(t, t.TempDir())
+	groups := commandGroups(rootCmd)
+	require.GreaterOrEqual(t, len(groups), 4, "project, task, job and auth at least")
+	for _, group := range groups {
+		path := strings.Fields(group.CommandPath())[1:]
+		t.Run(strings.Join(path, "_"), func(t *testing.T) {
+			stdout, stderr, err := runRoot(t, append(path, "bogus")...)
+			require.Error(t, err)
+			assert.Empty(t, stdout)
+			assert.True(t, strings.HasPrefix(stderr, fmt.Sprintf("Error: unknown command %q for %q\n", "bogus", group.CommandPath())), stderr)
+			assert.Contains(t, stderr, "Usage:")
+
+			stdout, _, err = runRoot(t, path...)
+			require.NoError(t, err)
+			assert.Contains(t, stdout, "Available Commands:")
+		})
+	}
+}
+
+// A near miss of a subcommand is suggested, as for a root command.
+func TestExecuteRootSuggestsSubcommand(t *testing.T) {
+	setTokenDataDir(t, t.TempDir())
+	_, stderr, err := runRoot(t, "project", "jbo")
+	require.Error(t, err)
+	assert.Contains(t, stderr, "Error: unknown command \"jbo\" for \"aviary project\"\n\nDid you mean this?\n\tjob\n")
 }

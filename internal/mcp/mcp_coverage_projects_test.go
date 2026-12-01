@@ -136,6 +136,9 @@ func TestProjectStatusAndJobsWithNothingWatched(t *testing.T) {
 	jobs := callJSON(t, d, "project_job_list", map[string]any{"status": "active"})
 	assert.Equal(t, []any{}, jobs["jobs"])
 	assert.EqualValues(t, 0, jobs["total"])
+	toolCallContains(t, d, "project_job_list", map[string]any{"status": "weird"}, `unknown status "weird": must be one of active, waiting, queued, paused, stopping, failed, complete`)
+	toolCallContains(t, d, "project_job_list", map[string]any{"limit": -1}, "limit must not be negative, got -1")
+	toolCallContains(t, d, "project_job_list", map[string]any{"offset": -1}, "offset must not be negative, got -1")
 
 	toolCallContains(t, d, "project_job_get", map[string]any{"number": 7}, "no job #7")
 	toolCallContains(t, d, "project_job_explain", map[string]any{"number": 7, "target": "o/r"}, "no job o/r#7")
