@@ -576,6 +576,9 @@ type fakeCDPOptions struct {
 	Tabs []ChromeTab
 	// NewTab is what PUT /json/new returns.
 	NewTab ChromeTab
+	// WebSocketURL is what /json/version reports; empty means
+	// fakeCDPWebSocketURL.
+	WebSocketURL string
 }
 
 // fakeCDPServer is a fake Chrome DevTools HTTP endpoint. It answers
@@ -596,11 +599,15 @@ func newFakeCDPServer(t *testing.T, opts fakeCDPOptions) *fakeCDPServer {
 	if tabs == nil {
 		tabs = []ChromeTab{}
 	}
+	wsURL := opts.WebSocketURL
+	if wsURL == "" {
+		wsURL = fakeCDPWebSocketURL
+	}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/json/version":
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(versionInfo{WebSocketDebuggerURL: fakeCDPWebSocketURL}) //nolint:errcheck
+			json.NewEncoder(w).Encode(versionInfo{WebSocketDebuggerURL: wsURL}) //nolint:errcheck
 		case r.URL.Path == "/json/list":
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(tabs) //nolint:errcheck
