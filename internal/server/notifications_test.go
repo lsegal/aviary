@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -417,4 +418,104 @@ func TestScheduledRunNoOp(t *testing.T) {
 		assert.Equal(t, want, scheduledRunNoOp(core.JobSnapshot{Summary: summary}), summary)
 	}
 	assert.False(t, scheduledRunNoOp(core.JobSnapshot{Summary: "nothing changed", PullRequest: 3}))
+}
+
+func TestNewNotifier_WiresTheLiveChannel(t *testing.T) {
+	for _, cfg := range []*config.Config{nil, {}} {
+		s := &Server{cfg: cfg}
+		n := s.newNotifier()
+		require.NotNil(t, n)
+		require.NotNil(t, n.Publish)
+		require.NotNil(t, n.Changed)
+		require.NotNil(t, n.Connected)
+		// With no web UI clients these broadcast to nobody.
+		n.Publish(notify.Notification{Title: "hello"})
+		n.Changed()
+		assert.Equal(t, wsClientCount() > 0, n.Connected())
+	}
+}
+
+func TestServer_NilNotifierIsQuiet(t *testing.T) {
+	s := &Server{}
+	assert.Nil(t, s.Notifier())
+	n, outcome := s.emit(notify.Event{Title: "x"})
+	assert.Equal(t, notify.Suppressed, outcome)
+	assert.Equal(t, notify.Notification{}, n)
+
+	// Paths that end a failure streak skip the missing notifier.
+	s.observeRun(domain.Job{ID: "j1", TaskID: "bot/digest"}, domain.TaskRunCompleted, "ok")
+	s.observeGitHubRateLimit(core.GitHubRateLimit{})
+	s.observeGitHubRateLimit(core.GitHubRateLimit{Limited: true})
+	s.observeCodeLoopJob(core.JobSnapshot{Target: "acme/app", Number: 1}, config.ProjectReportMerged, "done")
+
+	var delivery domain.JobDelivery
+	s.notifyTaskRun(domain.OutputSource{}, config.TaskTarget{Kind: config.TargetNotify}, "out", &delivery)
+	assert.Equal(t, notifyOutcomeMessage(notify.Suppressed), delivery.Message)
+
+	srv := &Server{notifier: notify.New()}
+	assert.Same(t, srv.notifier, srv.Notifier())
+}
+
+func TestNotifyOutcomeMessage(t *testing.T) {
+	assert.Contains(t, notifyOutcomeMessage(notify.Suppressed), "turned off")
+	assert.Contains(t, notifyOutcomeMessage(notify.Grouped), "grouped")
+	assert.Contains(t, notifyOutcomeMessage(notify.Merged), "merged")
+	assert.Equal(t, "sent as a notification", notifyOutcomeMessage(notify.Delivered))
+}
+
+func TestCapitalizeAndFirstNonEmpty(t *testing.T) {
+	assert.Equal(t, "", capitalize(""))
+	assert.Equal(t, "Task x", capitalize("task x"))
+	assert.Equal(t, "", firstNonEmpty())
+	assert.Equal(t, "", firstNonEmpty("", ""))
+	assert.Equal(t, "b", firstNonEmpty("", "b", "c"))
+}
+
+func TestTaskNotifyOnFinish_FallsBackToInherit(t *testing.T) {
+	s := &Server{cfg: &config.Config{Agents: []config.AgentConfig{
+		{Name: "other"},
+		{Name: "bot", Tasks: []config.TaskConfig{{Name: "nightly", NotifyOnFinish: config.TaskNotifyAlways}}},
+	}}}
+	assert.Equal(t, config.TaskNotifyAlways, s.taskNotifyOnFinish("bot/nightly"))
+	assert.Equal(t, config.TaskNotifyInherit, s.taskNotifyOnFinish("no-slash"))
+	assert.Equal(t, config.TaskNotifyInherit, s.taskNotifyOnFinish("bot/missing"))
+	assert.Equal(t, config.TaskNotifyInherit, s.taskNotifyOnFinish("ghost/nightly"))
+	assert.Equal(t, config.TaskNotifyInherit, (&Server{}).taskNotifyOnFinish("bot/nightly"))
+}
+
+func TestNotificationsHandlers_RejectBadRequests(t *testing.T) {
+	s, published := notifyServer(t, notify.DefaultSettings())
+	call := func(h http.HandlerFunc, method, body string) int {
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest(method, "/api/notifications", strings.NewReader(body)))
+		return rec.Code
+	}
+	assert.Equal(t, http.StatusMethodNotAllowed, call(s.notificationsHandler, http.MethodPut, ""))
+	assert.Equal(t, http.StatusMethodNotAllowed, call(s.notificationsReadHandler, http.MethodGet, ""))
+	assert.Equal(t, http.StatusMethodNotAllowed, call(s.notificationsTestHandler, http.MethodGet, ""))
+	assert.Equal(t, http.StatusMethodNotAllowed, call(notificationPreferencesHandler, http.MethodPost, ""))
+	assert.Equal(t, http.StatusBadRequest, call(s.notificationsHandler, http.MethodPost, "{"))
+	assert.Equal(t, http.StatusBadRequest, call(s.notificationsReadHandler, http.MethodPost, `{"ids":`))
+	assert.Empty(t, *published, "rejected requests send nothing")
+}
+
+func TestNotificationPreferencesHandler_ReportsStoreErrors(t *testing.T) {
+	dir := t.TempDir()
+	store.SetDataDir(dir)
+	t.Cleanup(func() { store.SetDataDir("") })
+	require.NoError(t, os.WriteFile(store.PreferencesPath(), []byte("{not json"), 0o600))
+
+	for _, tc := range []struct{ method, body string }{
+		{http.MethodGet, ""},
+		{http.MethodPut, `{"enabled":true}`},
+		{http.MethodDelete, ""},
+	} {
+		rec := httptest.NewRecorder()
+		notificationPreferencesHandler(rec, httptest.NewRequest(tc.method, "/api/preferences/notifications", strings.NewReader(tc.body)))
+		assert.Equal(t, http.StatusInternalServerError, rec.Code, tc.method)
+		assert.NotEmpty(t, strings.TrimSpace(rec.Body.String()), tc.method)
+	}
+	data, err := os.ReadFile(store.PreferencesPath())
+	require.NoError(t, err)
+	assert.Equal(t, "{not json", string(data), "a failed write leaves the file alone")
 }

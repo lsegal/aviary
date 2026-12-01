@@ -205,7 +205,7 @@
                     v-model="runModal.values[field.name]"
                     :placeholder="field.placeholder"
                     rows="5"
-                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
                   />
 
                   <input
@@ -213,7 +213,7 @@
                     v-model="runModal.values[field.name]"
                     type="text"
                     :placeholder="field.placeholder"
-                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
                   />
 
                   <p v-if="field.helpText" class="text-xs leading-5 text-gray-500 dark:text-gray-400">

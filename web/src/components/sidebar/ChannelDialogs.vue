@@ -5,14 +5,14 @@
 			<DialogOverlay class="fixed inset-0 z-50 bg-black/50" />
 			<DialogContent data-testid="channel-dialog"
 				class="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-900">
-				<form @submit.prevent="create">
+				<form @submit.prevent="create" autocomplete="off">
 					<DialogTitle class="text-base font-bold text-gray-900 dark:text-white">Add channel</DialogTitle>
 					<DialogDescription class="mt-1 text-sm text-gray-600 dark:text-gray-400">
 						The channel gets its own chat session. It starts disabled until you fill in its connection settings.
 					</DialogDescription>
 
 					<label for="channel-name" class="field-label mt-4">Channel name</label>
-					<input id="channel-name" v-model="form.name" type="text" autocomplete="off" spellcheck="false"
+					<input id="channel-name" v-model="form.name" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" spellcheck="false"
 						class="field-input" placeholder="Team Slack" />
 
 					<label for="channel-type" class="field-label mt-3">Type</label>

@@ -66,7 +66,7 @@
 							<span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400 dark:text-gray-500" aria-hidden="true">
 								<MagnifyingGlassIcon class="h-4 w-4" />
 							</span>
-							<input v-model="search" type="search" aria-label="Search recent messages" placeholder="Search messages…"
+							<SearchInput v-model="search" name="message-search" label="Search recent messages" placeholder="Search messages…"
 								data-testid="channels-overview-search" class="field-input pl-9!" />
 						</div>
 					</SectionHeading>
@@ -92,6 +92,7 @@ import type { WorkflowStatus } from "../../composables/useWorkflowStatus";
 import { channelName, channelWorkflows } from "../../lib/channels";
 import type { AgentChannel, AgentTask } from "../../stores/settings";
 import EmptyStateCard from "../ui/EmptyStateCard.vue";
+import SearchInput from "../ui/SearchInput.vue";
 import SectionHeading from "../ui/SectionHeading.vue";
 import StatCard from "../ui/StatCard.vue";
 import AddWorkflowMenu from "./AddWorkflowMenu.vue";

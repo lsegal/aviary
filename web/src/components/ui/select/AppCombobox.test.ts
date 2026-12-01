@@ -44,3 +44,18 @@ describe("AppCombobox model updates", () => {
 		expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([[]]);
 	});
 });
+
+describe("AppCombobox autofill", () => {
+	// #2060: browsers autofilled the owner's name into model pickers.
+	it("renders its text input with autofill turned off", () => {
+		wrapper = mount(AppCombobox, { props: { modelValue: "", options } });
+		expect(
+			wrapper.get('input:not([type="hidden"])').attributes(),
+		).toMatchObject({
+			autocomplete: "off",
+			"data-1p-ignore": "",
+			"data-lpignore": "true",
+			"data-form-type": "other",
+		});
+	});
+});

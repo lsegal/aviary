@@ -135,7 +135,7 @@
 									aria-hidden="true" data-testid="search-icon">
 									<MagnifyingGlassIcon class="h-4 w-4" />
 								</span>
-								<input v-model="search" type="search" aria-label="Search jobs" placeholder="Search jobs, logs, #issue, #PR, session…"
+								<SearchInput v-model="search" name="job-search" label="Search jobs" placeholder="Search jobs, logs, #issue, #PR, session…"
 									class="field-input h-9 py-0! pl-9!" />
 							</div>
 							<BoardStateFilter ref="stateFilter" :filters="filters" :counts="filterCounts" :collapsed="filtersCollapsed"
@@ -242,6 +242,7 @@ import StatChipRow, {
 } from "../components/projects/StatChipRow.vue";
 import UpNextStrip from "../components/projects/UpNextStrip.vue";
 import HeaderOverflow from "../components/ui/HeaderOverflow.vue";
+import SearchInput from "../components/ui/SearchInput.vue";
 import { useAgentItemDialogs } from "../composables/useAgentItemDialogs";
 import { useFilterRowFit } from "../composables/useFilterRowFit";
 import {

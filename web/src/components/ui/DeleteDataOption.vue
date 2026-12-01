@@ -2,7 +2,7 @@
 	<div class="mt-3 rounded-lg border border-gray-200 px-3 py-2.5 dark:border-gray-700" :data-testid="testId">
 		<label class="flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300">
 			<input v-model="checked" type="checkbox" :data-testid="`${testId}-checkbox`"
-				class="mt-0.5 h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800" />
+				class="mt-0.5 h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 			<span>
 				<span class="font-medium text-gray-900 dark:text-white">Delete session data and files</span>
 				<span class="block text-xs text-gray-500 dark:text-gray-400">{{ covers }}</span>

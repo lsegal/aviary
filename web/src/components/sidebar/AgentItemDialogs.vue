@@ -5,12 +5,12 @@
 			<DialogOverlay class="fixed inset-0 z-50 bg-black/50" />
 			<DialogContent :data-testid="`${dialog?.kind}-dialog`" :class="wide ? 'max-w-5xl' : 'max-w-2xl'"
 				class="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-1.5rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-900">
-				<form @submit.prevent="submit">
+				<form @submit.prevent="submit" autocomplete="off">
 					<DialogTitle class="text-base font-bold text-gray-900 dark:text-white">{{ title }}</DialogTitle>
 					<DialogDescription class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ description }}</DialogDescription>
 
 					<label for="agent-item-name" class="field-label mt-4">{{ dialog?.kind === "file" ? "File name" : "Task name" }}</label>
-					<input id="agent-item-name" v-model="form.name" type="text" autocomplete="off" spellcheck="false"
+					<input id="agent-item-name" v-model="form.name" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" spellcheck="false"
 						class="field-input font-mono" :placeholder="dialog?.kind === 'file' ? 'IDENTITY.md' : 'daily-briefing'" />
 
 					<template v-if="dialog?.kind === 'task'">

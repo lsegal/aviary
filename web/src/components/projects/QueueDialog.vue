@@ -15,14 +15,14 @@
 				<label v-if="skill === 'gh-fix'" class="mt-4 block text-sm">
 					<span class="text-gray-700 dark:text-gray-200">Issue numbers</span>
 					<input v-model="issueText" data-testid="queue-issues" type="text" placeholder="#1201, #1207"
-						class="field-input mt-1" @keydown.enter.prevent="submit" />
+						class="field-input mt-1" @keydown.enter.prevent="submit" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</label>
 				<template v-else>
 					<div v-if="!unavailable" class="relative mt-4">
 						<span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400" aria-hidden="true">
 							<MagnifyingGlassIcon class="h-4 w-4" />
 						</span>
-						<input v-model="search" type="search" data-testid="queue-search" :aria-label="`Search ${copy.noun}s`"
+						<SearchInput v-model="search" name="queue-search" data-testid="queue-search" :label="`Search ${copy.noun}s`"
 							:placeholder="`Search ${copy.noun}s by number, title or author`" class="field-input pl-9!" />
 					</div>
 					<p v-if="unavailable" data-testid="queue-unavailable" role="status"
@@ -60,7 +60,7 @@
 										<span v-if="order(c)" data-testid="queue-order"
 											class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">{{ order(c) }}</span>
 										<input v-else type="checkbox" :disabled="!!c.ownedBy || mergeOff" :aria-label="`Queue #${c.number}`"
-											class="h-4 w-4" @click.stop="toggle(c)" />
+											class="h-4 w-4" @click.stop="toggle(c)" autocomplete="off" />
 									</td>
 									<td class="max-w-xs px-3 py-2">
 										<a :href="c.url" target="_blank" rel="noreferrer" class="text-gray-500 hover:underline" @click.stop>#{{ c.number }}</a>
@@ -89,7 +89,7 @@
 						<span class="text-gray-700 dark:text-gray-200">Queue {{ shortNoun }} #…</span>
 						<input v-model="numberText" data-testid="queue-number" type="text" :disabled="mergeOff"
 							:placeholder="skill === 'gh-safe-merge' ? '#1156, #1159' : '#44'"
-							class="field-input mt-1" @keydown.enter.prevent="submit" />
+							class="field-input mt-1" @keydown.enter.prevent="submit" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					</label>
 					<p v-if="skill === 'gh-safe-merge'" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
 						Merges run side by side up to the agent slots, starting in the order picked; each updates and rechecks its branch if another merge lands first.
@@ -145,6 +145,7 @@ import {
 	type QueueResult,
 	type QueueSkill,
 } from "../../lib/projects";
+import SearchInput from "../ui/SearchInput.vue";
 
 const props = defineProps<{
 	target: string;

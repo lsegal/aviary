@@ -11,7 +11,7 @@
 			</button>
 			<label v-if="pausedCount" class="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
 				<input v-model="hidePaused" type="checkbox" data-testid="workflow-strip-hide-paused"
-					class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+					class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 				Hide paused
 			</label>
 		</div>

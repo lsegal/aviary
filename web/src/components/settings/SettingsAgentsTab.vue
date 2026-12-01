@@ -20,7 +20,7 @@
 								<div>
 									<label class="field-label">Name</label>
 									<input v-model="agent.name" type="text" class="field-input" placeholder="assistant"
-										@change="onAgentNameChange(agent)" />
+										@change="onAgentNameChange(agent)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 								</div>
 								<div>
 									<label class="field-label">Model</label>
@@ -35,12 +35,12 @@
 							<div>
 								<label class="field-label">Working directory</label>
 								<input v-model="agent.working_dir" type="text" class="field-input"
-									placeholder="Default: process working directory (e.g. /home/user/projects/myrepo)" />
+									placeholder="Default: process working directory (e.g. /home/user/projects/myrepo)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</div>
 							<div class="mt-2">
 								<label class="flex cursor-pointer items-center gap-3">
 									<input v-model="agent.verbose" type="checkbox"
-										class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+										class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 									<span class="text-sm text-gray-700 dark:text-gray-300">
 										Verbose mode
 										<span class="ml-1 text-xs text-gray-400 dark:text-gray-500">(send live status updates before each tool call on channels that don't support streaming)</span>
@@ -66,7 +66,7 @@
 									@keydown="(e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); void saveAgentFile(agent.name); } }"
 									class="min-h-0 w-full flex-1 resize-none overflow-y-auto border-0 bg-white px-4 py-4 font-mono text-sm leading-6 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-0 disabled:opacity-60 sm:px-6 dark:bg-gray-950 dark:text-gray-100 dark:placeholder-gray-500"
 									:disabled="!agent.name || !getAgentFileState(agent.name).selectedFile"
-									:placeholder="agent.name ? 'Pick a file in the sidebar, or add one with its +.' : 'Name the agent first to manage files.'" />
+									:placeholder="agent.name ? 'Pick a file in the sidebar, or add one with its +.' : 'Name the agent first to manage files.'" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</FilePreviewSplit>
 						</div>
 
@@ -90,7 +90,7 @@
 								<label class="inline-flex cursor-pointer items-center gap-2">
 									<input type="checkbox" :checked="hasToolRestriction(agent)"
 										class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-										@change="setToolRestriction(agent, ($event.target as HTMLInputElement).checked)" />
+										@change="setToolRestriction(agent, ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 									<span class="text-sm font-medium text-gray-700 dark:text-gray-300">Restrict tools</span>
 								</label>
 								<p class="pl-6 text-xs leading-5 text-gray-400 dark:text-gray-500">
@@ -109,7 +109,7 @@
 											:disabled="!isAgentCategoryAccessible(agent, cat)"
 											:data-testid="`agent-tool-group-checkbox-${agent.name || i}-${cat}`"
 											class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-											@change="toggleCategory(agent, cat, ($event.target as HTMLInputElement).checked)" />
+											@change="toggleCategory(agent, cat, ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 										<span class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
 											{{ toolCategoryLabel(cat) }}
 										</span>
@@ -121,7 +121,7 @@
 												:disabled="!isAgentToolAccessible(agent, tool.name)"
 												:data-testid="`agent-tool-checkbox-${agent.name || i}-${tool.name}`"
 												class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-												@change="toggleTool(agent, tool.name, ($event.target as HTMLInputElement).checked)" />
+												@change="toggleTool(agent, tool.name, ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 											<span class="font-mono text-xs text-gray-700 dark:text-gray-300">{{ tool.name }}</span>
 										</label>
 									</div>
@@ -160,7 +160,7 @@
 								<label class="field-label">Filesystem Allowed Paths</label>
 								<textarea :value="agentFilesystemAllowedPaths(agent)" class="field-input min-h-24 font-mono text-xs"
 									placeholder="@/**&#10;!@/token&#10;./docs/**"
-									@change="setAgentFilesystemAllowedPaths(agent, $event)" />
+									@change="setAgentFilesystemAllowedPaths(agent, $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 								<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
 									One rule per line. Rules are ordered; prefix with <code>!</code> to deny. <code>~</code> means home,
 									<code>@</code> means Aviary config dir.
@@ -172,7 +172,7 @@
 									<label class="field-label">Allowed Exec Commands</label>
 									<textarea :value="agentExecAllowedCommands(agent)" class="field-input min-h-24 font-mono text-xs"
 										placeholder="git status&#10;npm test&#10;python *.py&#10;!rm *"
-										@change="setAgentExecAllowedCommands(agent, $event)" />
+										@change="setAgentExecAllowedCommands(agent, $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
 										One ordered glob rule per line. Prefix with <code>!</code> to deny. The exec tool is unavailable
 										unless at least one allow rule is configured.
@@ -184,7 +184,7 @@
 										<label class="field-label">Exec Shell Override (optional)</label>
 										<input :value="agent.permissions?.exec?.shell ?? ''" type="text"
 											class="field-input font-mono text-xs" :placeholder="execShellPlaceholder"
-											@change="setAgentExecShell(agent, $event)" />
+											@change="setAgentExecShell(agent, $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 										<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
 											Overrides the shell used by the exec tool when command execution is permitted.
 										</p>
@@ -192,7 +192,7 @@
 									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input :checked="Boolean(agent.permissions?.exec?.shell_interpolate)" type="checkbox"
 											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-											@change="setAgentExecShellInterpolate(agent, ($event.target as HTMLInputElement).checked)" />
+											@change="setAgentExecShellInterpolate(agent, ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 										Enable shell interpolation
 									</label>
 								</div>
@@ -268,7 +268,7 @@
 											v-model="ch.primary"
 											type="text"
 											class="field-input"
-											:placeholder="channelPrimaryPlaceholder(ch)"
+											:placeholder="channelPrimaryPlaceholder(ch)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
 										/>
 										<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
 											{{ channelPrimaryHelp(ch) }}
@@ -280,7 +280,7 @@
 									<div>
 										<label class="field-label" for="channel-deliver-to">Deliver to</label>
 										<input id="channel-deliver-to" v-model="ch.deliver_to" data-testid="channel-deliver-to" type="text"
-											class="field-input" :placeholder="channelDeliverToPlaceholder(ch)" />
+											class="field-input" :placeholder="channelDeliverToPlaceholder(ch)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 										<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
 											Scheduled tasks, project reports and other deliveries pick this channel by name. They land in its
 											conversation here and are sent to this {{ ch.type === 'signal' ? 'number or group' : 'channel' }}.
@@ -369,14 +369,14 @@
 										<div class="grid gap-2 lg:grid-cols-[1fr_auto]">
 											<div>
 												<label class="field-label">From (*, user ID, phone number — comma-separated)</label>
-												<input v-model="entry.from" type="text" class="field-input" placeholder="*, +15551234567" />
+												<input v-model="entry.from" type="text" class="field-input" placeholder="*, +15551234567" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 											</div>
 										</div>
 										<div class="grid gap-2 lg:grid-cols-2">
 											<div>
 												<label class="field-label">Allowed Groups (* or specific group IDs, comma-separated)</label>
 												<input v-model="entry.allowed_groups" type="text" class="field-input"
-													placeholder="Leave empty for DMs only, * for any group" />
+													placeholder="Leave empty for DMs only, * for any group" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 											</div>
 											<div></div>
 										</div>
@@ -384,19 +384,19 @@
 											<div>
 												<label class="field-label">Mention Prefixes (comma-separated, case-insensitive)</label>
 												<input :value="entryMentionPrefixes(entry)" type="text" class="field-input"
-													placeholder="@bot, !help" @change="setEntryMentionPrefixes(entry, $event)" />
+													placeholder="@bot, !help" @change="setEntryMentionPrefixes(entry, $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 											</div>
 											<div>
 												<label class="field-label">Exclude Prefixes (comma-separated, case-insensitive)</label>
 												<input :value="entryExcludePrefixes(entry)" type="text" class="field-input" placeholder="!, /"
-													@change="setEntryExcludePrefixes(entry, $event)" />
+													@change="setEntryExcludePrefixes(entry, $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 											</div>
 										</div>
 										<div class="space-y-2 pt-1">
 											<label class="block cursor-pointer">
 												<div class="flex items-center gap-2">
 													<input type="checkbox" v-model="entry.respond_to_mentions"
-														class="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+														class="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 													<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Respond to @mentions</span>
 												</div>
 												<p class="mt-0.5 pl-5 text-[11px] leading-4 text-gray-400 dark:text-gray-500">Respond when the
@@ -406,7 +406,7 @@
 												<div class="flex items-center gap-2">
 													<input type="checkbox" :checked="entry.mention_prefix_group_only !== false"
 														class="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-														@change="entry.mention_prefix_group_only = ($event.target as HTMLInputElement).checked ? undefined : false" />
+														@change="entry.mention_prefix_group_only = ($event.target as HTMLInputElement).checked ? undefined : false" autocomplete="off" />
 													<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Group chats only</span>
 												</div>
 												<p class="mt-0.5 pl-5 text-[11px] leading-4 text-gray-400 dark:text-gray-500">Mention prefix and
@@ -416,7 +416,7 @@
 												<div class="flex items-center gap-2">
 													<input type="checkbox" :checked="entry.mention_prefix_group_only === false"
 														class="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-														@change="entry.mention_prefix_group_only = ($event.target as HTMLInputElement).checked ? false : undefined" />
+														@change="entry.mention_prefix_group_only = ($event.target as HTMLInputElement).checked ? false : undefined" autocomplete="off" />
 													<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Require mention prefix in
 														DMs</span>
 												</div>
@@ -445,7 +445,7 @@
 													<label class="inline-flex cursor-pointer items-center gap-2">
 														<input type="checkbox" :checked="hasEntryToolRestriction(entry)"
 															class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-															@change="setEntryToolRestriction(entry, ($event.target as HTMLInputElement).checked)" />
+															@change="setEntryToolRestriction(entry, ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 														<span class="text-sm font-medium text-gray-700 dark:text-gray-300">Restrict tools</span>
 													</label>
 													<button type="button"
@@ -468,7 +468,7 @@
 															:indeterminate="isEntryCategoryPartiallyEnabled(entry, cat)"
 															:disabled="draft.agents[i] && !isAgentCategoryAccessible(draft.agents[i], cat)"
 															class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-															@change="toggleEntryCategory(entry, cat, ($event.target as HTMLInputElement).checked)" />
+															@change="toggleEntryCategory(entry, cat, ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 														<span
 															class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
 															{{ toolCategoryLabel(cat) }}
@@ -484,7 +484,7 @@
 																:disabled="draft.agents[i] && !isAgentToolAccessible(draft.agents[i], tool.name)"
 																:data-testid="`entry-tool-checkbox-${agent.name || i}-${k}-${ei}-${tool.name}`"
 																class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
-																@change="toggleEntryTool(entry, tool.name, ($event.target as HTMLInputElement).checked)" />
+																@change="toggleEntryTool(entry, tool.name, ($event.target as HTMLInputElement).checked)" autocomplete="off" />
 															<span class="font-mono text-xs text-gray-700 dark:text-gray-300">{{ tool.name }}</span>
 														</label>
 													</div>
@@ -501,7 +501,7 @@
 								<div v-if="ch.type === 'slack'" class="grid gap-3 lg:grid-cols-2">
 									<div>
 										<label class="field-label">Integration ID</label>
-										<input v-model="ch.id" type="text" class="field-input" placeholder="workspace-bot" />
+										<input v-model="ch.id" type="text" class="field-input" placeholder="workspace-bot" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									</div>
 									<div>
 										<label class="field-label">App-Level Token (xapp-…)</label>
@@ -523,7 +523,7 @@
 									</div>
 									<label class="lg:col-span-2 flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input type="checkbox" v-model="ch.separate_top_level_sessions"
-											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Separate top-level Slack messages into thread sessions
 									</label>
 									<div class="lg:col-span-2 rounded-lg border border-gray-200 bg-gray-50/80 p-3 dark:border-gray-700 dark:bg-gray-950/40">
@@ -577,7 +577,7 @@
 								<div v-if="ch.type === 'discord'" class="grid gap-3 lg:grid-cols-2">
 									<div>
 										<label class="field-label">Channel ID</label>
-										<input v-model="ch.id" type="text" class="field-input" placeholder="server-bot" />
+										<input v-model="ch.id" type="text" class="field-input" placeholder="server-bot" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									</div>
 									<div>
 										<label class="field-label">Bot Token</label>
@@ -593,40 +593,40 @@
 								<div v-if="ch.type === 'signal'" class="grid gap-3 lg:grid-cols-2">
 									<div>
 										<label class="field-label">Channel ID (E.164)</label>
-										<input v-model="ch.id" type="text" class="field-input" placeholder="+15551234567" />
+										<input v-model="ch.id" type="text" class="field-input" placeholder="+15551234567" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									</div>
 									<div>
 										<label class="field-label">signal-cli Daemon Address</label>
-										<input v-model="ch.url" type="text" class="field-input" placeholder="127.0.0.1:7583" />
+										<input v-model="ch.url" type="text" class="field-input" placeholder="127.0.0.1:7583" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									</div>
 								</div>
 
 								<div class="flex flex-wrap gap-4 pt-1">
 									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input type="checkbox" v-model="ch.show_typing"
-											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Show typing indicator
 									</label>
 									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input type="checkbox" v-model="ch.reply_to_replies"
-											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Reply to replies
 									</label>
 									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input type="checkbox" v-model="ch.react_to_emoji"
-											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										React to emojis
 									</label>
 									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input type="checkbox" v-model="ch.send_read_receipts"
-											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
+											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Send read receipts
 									</label>
 								</div>
 								<div class="flex items-center gap-2 pt-1">
 									<label class="text-xs text-gray-600 dark:text-gray-400">Group chat history:</label>
 									<input type="number" v-model.number="ch.group_chat_history" min="-1" step="1" placeholder="50"
-										class="w-20 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200" />
+										class="w-20 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									<span class="text-xs text-gray-500 dark:text-gray-500">messages (0 = default 50, -1 = disabled)</span>
 								</div>
 							</div>
@@ -696,7 +696,7 @@
 <div>
 <label class="field-label">Task name</label>
 <input v-model="selectedTask.name" type="text" class="field-input font-mono" placeholder="daily-briefing"
-	@focus="onTaskNameFocus" @blur="onTaskNameBlur" :disabled="renamingTask" />
+	@focus="onTaskNameFocus" @blur="onTaskNameBlur" :disabled="renamingTask" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 </div>
 <div>
 <label class="field-label">Task type</label>
@@ -736,7 +736,7 @@ placeholder="Default project agent model"
 <div class="grid gap-3 lg:grid-cols-2 mt-3">
 <div v-if="selectedTask.type !== 'project'">
 <label class="field-label">Watch</label>
-<input v-model="selectedTask.watch" type="text" class="field-input" placeholder="./docs/**/*.md" />
+<input v-model="selectedTask.watch" type="text" class="field-input" placeholder="./docs/**/*.md" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 </div>
 <div>
 <label class="field-label">Send Via</label>

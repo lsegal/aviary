@@ -11,15 +11,15 @@
 			<div class="grid gap-3 sm:grid-cols-2">
 				<label v-if="value.trigger === 'once'" class="block text-sm">
 					<span class="text-gray-600 dark:text-gray-300">Start at</span>
-					<input v-model="startAtLocal" name="start_at" type="datetime-local" required :class="INPUT" />
+					<input v-model="startAtLocal" name="start_at" type="datetime-local" required :class="INPUT" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</label>
 				<label v-if="value.trigger === 'interval'" class="block text-sm">
 					<span class="text-gray-600 dark:text-gray-300">Every</span>
-					<input :value="value.every" name="every" required :class="INPUT" placeholder="30m, 2h, 1d" @input="setInput('every', $event)" />
+					<input :value="value.every" name="every" required :class="INPUT" placeholder="30m, 2h, 1d" @input="setInput('every', $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</label>
 				<label v-if="value.trigger === 'daily' || value.trigger === 'weekly'" class="block text-sm">
 					<span class="text-gray-600 dark:text-gray-300">At</span>
-					<input :value="value.at" name="at" required :class="INPUT" placeholder="09:00 or 09:00,17:30" @input="setInput('at', $event)" />
+					<input :value="value.at" name="at" required :class="INPUT" placeholder="09:00 or 09:00,17:30" @input="setInput('at', $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</label>
 				<div v-if="value.trigger === 'weekly'" class="text-sm sm:col-span-2">
 					<span class="text-gray-600 dark:text-gray-300">Days</span>
@@ -32,7 +32,7 @@
 				</div>
 				<label v-if="value.trigger === 'cron'" class="block text-sm sm:col-span-2">
 					<span class="text-gray-600 dark:text-gray-300">Cron expression</span>
-					<input :value="value.schedule" name="schedule" required :class="INPUT" class="font-mono" placeholder="0 9 * * 1-5" @input="setInput('schedule', $event)" />
+					<input :value="value.schedule" name="schedule" required :class="INPUT" class="font-mono" placeholder="0 9 * * 1-5" @input="setInput('schedule', $event)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 				</label>
 				<label class="block text-sm">
 					<span class="text-gray-600 dark:text-gray-300">Timezone</span>
