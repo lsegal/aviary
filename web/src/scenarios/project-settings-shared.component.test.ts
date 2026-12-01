@@ -39,15 +39,17 @@ test("a project's issue discovery mode is set in its settings", async () => {
 	const card = page.getByTestId("agent-project-mode");
 	// Only Watch and Manual, with the effective mode checked (#1461).
 	await expect.poll(() => count(card.getByRole("radio"))).toBe(2);
-	await expect
-		.element(card)
-		.not.toMatchTextContent(/inherit|overridden|reset to global/i);
+	// The radios are the only choices; the source line says whether the
+	// project follows the shared mode (#2104).
+	const source = card.getByTestId("project-mode-source");
+	await expect.element(source).toMatchTextContent("Follows the shared setting");
 	await expect
 		.element(card.getByRole("radio", { name: /Watch issues/ }))
 		.toBeChecked();
 	await setChecked(
 		card.getByRole("radio", { name: /Manual: only what I queue/ }),
 	);
+	await expect.element(source).toMatchTextContent("Set for this project");
 	await expect
 		.element(page.getByTestId("agent-project-yaml"))
 		.toMatchTextContent("mode: manual");

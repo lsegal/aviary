@@ -12,7 +12,7 @@
 					<li v-for="t in orderedTargets" :key="t" data-testid="agent-project" :data-target="t"
 						class="flex items-center gap-2 px-3 py-2" :class="t === selected ? 'bg-blue-50 dark:bg-blue-950/30' : ''">
 						<button type="button" class="min-w-0 flex-1 truncate text-left font-mono text-sm text-gray-900 dark:text-white"
-							:aria-pressed="t === selected" @click="selected = t">{{ t }}</button>
+							:aria-pressed="t === selected" @click="selectProject(t)">{{ t }}</button>
 						<router-link :to="projectPath(agent.name, t)" class="text-xs text-blue-600 hover:underline dark:text-blue-400">Board</router-link>
 						<button v-if="savedTargets.includes(t)" type="button" :class="ICON_BTN" :aria-label="`Delete ${t}`"
 							title="Delete project" @click="deleting = t">✕</button>
@@ -41,16 +41,8 @@
 			</div>
 		</section>
 
-		<section v-if="selected" :class="CARD" data-testid="project-scope-panel" :data-target="selected">
-			<h3 :class="CARD_HEAD">Project settings <span :class="CARD_NOTE">Each project's own settings, one tab per project</span></h3>
-			<ProjectSettingsTabs v-model="selected" :targets="orderedTargets" />
-			<p class="flex flex-wrap items-center gap-2 px-4 pt-3 text-xs text-gray-600 dark:text-gray-300" data-testid="project-scope-line">
-				<ProjectScopeChip :target="selected" />
-				<span>Changes on this tab apply to {{ selected }} only. What it doesn't override comes from {{ agentLabel }} and the shared settings below.</span>
-			</p>
-			<div class="space-y-5 p-4">
 		<section :class="CARD" data-testid="agent-project-job-chain">
-			<h3 :class="CARD_HEAD">Jobs run on <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE" data-testid="job-models-source">{{ modelsSourceNote }}, then down its fallbacks when quota runs out</span></h3>
+			<h3 :class="CARD_HEAD">Jobs run on <ProjectScopeChip v-if="selected" :target="selected" /> <span :class="CARD_NOTE" data-testid="job-models-source">{{ modelsSourceNote }}, then down its fallbacks when quota runs out</span></h3>
 			<div class="space-y-2 p-4">
 				<p v-if="!models.length" class="text-sm text-red-600 dark:text-red-400" data-testid="agent-problem">
 					{{ agentLabel }} has no model a job can run on. Set one on its Settings page.
@@ -66,6 +58,14 @@
 			</div>
 		</section>
 
+		<section v-if="selected" :class="CARD" data-testid="project-scope-panel" :data-target="selected">
+			<h3 :class="CARD_HEAD">Project settings <span :class="CARD_NOTE">Each project's own settings, one tab per project</span></h3>
+			<ProjectSettingsTabs :model-value="selected" :targets="orderedTargets" @update:model-value="selectProject" />
+			<p class="flex flex-wrap items-center gap-2 px-4 pt-3 text-xs text-gray-600 dark:text-gray-300" data-testid="project-scope-line">
+				<ProjectScopeChip :target="selected" />
+				<span>Changes on this tab apply to {{ selected }} only. What it doesn't override comes from {{ agentLabel }} and the shared settings below.</span>
+			</p>
+			<div class="space-y-5 p-4">
 		<section :class="CARD" data-testid="agent-project-models">
 			<h3 :class="CARD_HEAD">Job models <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE">The provider and model {{ selected }}'s jobs run on</span></h3>
 			<div class="space-y-3 p-4">
@@ -137,8 +137,8 @@
 			<div class="space-y-2 p-4">
 				<div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400" data-testid="project-mode-source">
 					<span :class="pillClass(modeOverridden)">{{ modeOverridden ? "Overridden" : "Inherited" }}</span>
-					<template v-if="!modeOverridden">Follows the shared setting: {{ projectModeLabel(globalMode) }}</template>
-					<template v-else>Set for this project (shared: {{ projectModeLabel(globalMode) }})
+					<template v-if="!modeOverridden">Follows the shared setting: {{ globalModeLabel }}</template>
+					<template v-else>Set for this project (shared: {{ globalModeLabel }})
 						<button type="button" data-testid="project-mode-reset" :class="LINK_BTN"
 							@click="store(withMode(section, selected, 'inherit'))">Reset to inherited</button>
 					</template>
@@ -288,7 +288,6 @@ import {
 } from "../../lib/projectSettings";
 import {
 	PROJECT_MODES,
-	projectModeLabel,
 	projectModeOverride,
 	projectPath,
 } from "../../lib/projects";
@@ -317,8 +316,7 @@ const LABEL =
 	"mb-1 flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-300";
 const INPUT =
 	"w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white";
-const LINK_BTN =
-	"font-medium text-blue-600 hover:underline dark:text-blue-400";
+const LINK_BTN = "font-medium text-blue-600 hover:underline dark:text-blue-400";
 // A project's own override has an accent rule and an inherited value a
 // muted one, so the two read differently at a glance (#2104).
 const scopeClass = (overridden: boolean) =>
@@ -369,18 +367,16 @@ const orderedTargets = computed(() =>
 		(t) => t,
 	),
 );
-const selected = ref(
-	queryTarget("project") || orderedTargets.value[0] || "",
-);
+const selected = ref(queryTarget("project") || orderedTargets.value[0] || "");
 watch(orderedTargets, (list) => {
 	if (!list.includes(selected.value)) selected.value = list[0] ?? "";
 });
-// The selected tab is deep-linkable as ?project=owner/repo (#2104).
+// Choosing a project is deep-linkable as ?project=owner/repo (#2104).
 const router = useRouter();
-watch(selected, (target) => {
-	if (!target || queryTarget("project") === target) return;
+function selectProject(target: string) {
+	selected.value = target;
 	void router.replace({ query: { ...route.query, project: target } });
-});
+}
 
 const newTarget = ref("");
 // The sidebar's + Add project opens this page with ?new to focus the input.
@@ -586,6 +582,11 @@ const selectedMode = computed(() =>
 // Picking the global mode removes the override, so a project overrides the
 // mode exactly when its effective mode differs.
 const modeOverridden = computed(() => selectedMode.value !== globalMode.value);
+const globalModeLabel = computed(
+	() =>
+		PROJECT_MODES.find((m) => m.value === globalMode.value)?.label ??
+		globalMode.value,
+);
 
 // The selected project's finished_ttl override (#1460), empty to follow the
 // shared value.

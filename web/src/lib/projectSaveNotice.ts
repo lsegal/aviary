@@ -8,7 +8,6 @@ import type { AgentProjectsSection, ProjectEntry } from "./projectSettings";
 /** The parts of a config a save notice compares. */
 export interface SaveNoticeConfig {
 	agents?: { name: string; projects?: AgentProjectsSection }[];
-	[key: string]: unknown;
 }
 
 // Each per-project field's area, as the project settings name it.
