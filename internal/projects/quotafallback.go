@@ -176,7 +176,7 @@ func (r CommandRunner) run(ctx context.Context, issue Issue, session AgentSessio
 		current := r.sessionSpec(session)
 		provider := agentProvider(current)
 		_, exhausted := r.providerShortfall(provider, 0)
-		if blocked[provider] || !(exhausted || quotaErrorFailure(runErr)) {
+		if blocked[provider] || (!exhausted && !quotaErrorFailure(runErr)) {
 			return runErr
 		}
 		if !exhausted && r.fallbackWithQuota(issue, current, map[string]bool{provider: true}) == "" {

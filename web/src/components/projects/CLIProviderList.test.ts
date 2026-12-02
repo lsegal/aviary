@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
-import type { CLIStatus } from "../../lib/projects";
+import type { CLIStatus, FallbackJob } from "../../lib/projects";
 import CLIProviderList from "./CLIProviderList.vue";
 
 // #1582: the board's list of agent models and their quota is labelled for
@@ -26,6 +26,7 @@ const CLIS: CLIStatus[] = [
 
 const render = (props: {
 	clis: readonly CLIStatus[];
+	fallbackJobs?: readonly FallbackJob[];
 	stacked?: boolean;
 	testid?: string;
 }) => renderToString(createSSRApp({ render: () => h(CLIProviderList, props) }));
@@ -75,4 +76,29 @@ it("shows a project's codex quota and a quota not read yet", async () => {
 it("stacks one agent per line in the details", async () => {
 	const html = await render({ clis: CLIS, stacked: true });
 	expect(html).toContain("flex-col items-start");
+});
+
+// #2132: the popover names the running jobs quota moved to a fallback model.
+it("lists the jobs running on fallback models", async () => {
+	const html = await render({
+		clis: CLIS,
+		stacked: true,
+		fallbackJobs: [
+			{
+				target: "o/r",
+				number: 42,
+				title: "Fix it",
+				quotaSwitch:
+					"switched codex/gpt-6.1-terra → claude/opus (codex 5h quota 0%)",
+			},
+		],
+	});
+	expect(html).toContain('data-testid="cli-fallback-jobs"');
+	expect(html).toContain("On fallback models");
+	expect(html.match(/data-testid="cli-fallback-job"/g)).toHaveLength(1);
+	expect(html).toContain("#42");
+	expect(html).toContain(
+		"switched codex/gpt-6.1-terra → claude/opus (codex 5h quota 0%)",
+	);
+	expect(await render({ clis: CLIS })).not.toContain("cli-fallback-jobs");
 });
