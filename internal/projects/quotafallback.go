@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -160,6 +161,19 @@ func (r CommandRunner) run(ctx context.Context, issue Issue, session AgentSessio
 			updateSession(update)
 		}
 	}
+	// resumePoint is session as a retry on the same provider resumes it: in
+	// the checkout and session the agent last reported.
+	resumePoint := func(session AgentSession) AgentSession {
+		checkoutMu.Lock()
+		defer checkoutMu.Unlock()
+		session.CheckoutDirectory = checkout
+		if reportedID != "" {
+			session.ID, session.Resume = reportedID, true
+		} else if session.ID != "" {
+			session.Resume = true
+		}
+		return session
+	}
 	// blocked holds the providers that failed this run with a quota error
 	// their reading did not show.
 	blocked := map[string]bool{}
@@ -169,12 +183,23 @@ func (r CommandRunner) run(ctx context.Context, issue Issue, session AgentSessio
 			return err
 		}
 		session = next
-		runErr := r.runResumable(ctx, issue, session, report, jobOutput)
+		current := r.sessionSpec(session)
+		provider := agentProvider(current)
+		runCtx, stopWatch := r.watchQuota(ctx, issue, current, maps.Clone(blocked))
+		runErr := r.runResumable(runCtx, issue, session, report, jobOutput)
+		midRun := stopWatch()
 		if runErr == nil || ctx.Err() != nil {
 			return runErr
 		}
-		current := r.sessionSpec(session)
-		provider := agentProvider(current)
+		if midRun != "" {
+			// The quota ran out while the agent was still working and a
+			// fallback has some: the run was stopped for the switch, which
+			// the next pass through awaitQuota makes.
+			session = resumePoint(session)
+			_, _ = fmt.Fprintf(out, "\n%s ran out of quota mid-run (%s); stopped it and checkpointing its work to continue on a fallback.\n", current, midRun)
+			r.checkpointForSwitch(ctx, issue, session.CheckoutDirectory, out)
+			continue
+		}
 		_, exhausted := r.providerShortfall(provider, 0)
 		if blocked[provider] || (!exhausted && !quotaErrorFailure(runErr)) {
 			return runErr
@@ -185,16 +210,58 @@ func (r CommandRunner) run(ctx context.Context, issue Issue, session AgentSessio
 			return runErr
 		}
 		blocked[provider] = true
-		checkoutMu.Lock()
-		session.CheckoutDirectory = checkout
-		if reportedID != "" {
-			session.ID, session.Resume = reportedID, true
-		} else if session.ID != "" {
-			session.Resume = true
-		}
-		checkoutMu.Unlock()
+		session = resumePoint(session)
 		_, _ = fmt.Fprintf(out, "\n%s ran out of quota mid-run (%s); checkpointing its work to continue on a fallback.\n", current, clipFirstLine(runErr))
 		r.checkpointForSwitch(ctx, issue, session.CheckoutDirectory, out)
+	}
+}
+
+// errQuotaSwitch is the cause a run is cancelled with when its provider's
+// quota runs out mid-run and a fallback has some.
+var errQuotaSwitch = errors.New("provider quota ran out mid-run; switching to a fallback")
+
+// watchQuota returns the context a run on current launches with, and a stop
+// function that ends the watch and returns why the run was stopped, or ""
+// when it was not. While the run lasts, the quota readings are reread every
+// quotaRecheck; once current's provider reads 0% in any window and one of
+// issue's other models still has quota, the context is cancelled so the job
+// moves to that fallback right away instead of running on until the provider
+// refuses it (#2134). With no fallback that has quota, the run is left alone.
+func (r CommandRunner) watchQuota(ctx context.Context, issue Issue, current string, blocked map[string]bool) (context.Context, func() string) {
+	if r.Quotas == nil || len(r.quotaCandidates(issue)) < 2 {
+		return ctx, func() string { return "" }
+	}
+	runCtx, cancel := context.WithCancelCause(ctx)
+	provider := agentProvider(current)
+	done := make(chan struct{})
+	stopped := make(chan string, 1)
+	go func() {
+		ticker := time.NewTicker(r.quotaRecheck())
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				stopped <- ""
+				return
+			case <-runCtx.Done():
+				stopped <- ""
+				return
+			case <-ticker.C:
+			}
+			window, short := r.providerShortfall(provider, 0)
+			if !short || r.fallbackWithQuota(issue, current, blocked) == "" {
+				continue
+			}
+			cancel(errQuotaSwitch)
+			stopped <- quotaReason(provider, window)
+			return
+		}
+	}()
+	return runCtx, func() string {
+		close(done)
+		reason := <-stopped
+		cancel(nil)
+		return reason
 	}
 }
 

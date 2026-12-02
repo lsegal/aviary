@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +45,8 @@ const (
 	fakeAgentMissingText = "AVIARY_FAKE_AGENT_MISSING_TEXT"
 	fakeAgentFailEnv     = "AVIARY_FAKE_AGENT_FAIL"
 	fakeAgentFailText    = "AVIARY_FAKE_AGENT_FAIL_TEXT"
+	fakeAgentHangEnv     = "AVIARY_FAKE_AGENT_HANG"
+	fakeAgentHangFor     = "AVIARY_FAKE_AGENT_HANG_FOR"
 )
 
 // fakeAgentCLI builds testdata/fakeagent once per test binary and returns the
@@ -107,6 +110,10 @@ type fakeAgentRun struct {
 	MissingText string
 	// FailText overrides what the FailOn invocation prints.
 	FailText string
+	// HangOn names the 0-based invocation that keeps running until it is
+	// killed or HangFor passes (30s when zero), as an agent mid-turn does.
+	HangOn  *int
+	HangFor time.Duration
 }
 
 // install points a definition at the fake agent and configures its behaviour
@@ -128,6 +135,12 @@ func (f fakeAgentRun) install(t *testing.T, definition clidefs.Definition) (clid
 	t.Setenv(fakeAgentMissingText, f.MissingText)
 	t.Setenv(fakeAgentFailEnv, invocationValue(f.FailOn))
 	t.Setenv(fakeAgentFailText, f.FailText)
+	t.Setenv(fakeAgentHangEnv, invocationValue(f.HangOn))
+	hangFor := ""
+	if f.HangFor > 0 {
+		hangFor = f.HangFor.String()
+	}
+	t.Setenv(fakeAgentHangFor, hangFor)
 	// A definition declaring a minimum CLI version has that version asked of
 	// its binary before every dispatch. The fake agent has no
 	// version of its own, so the check is answered here with exactly the
