@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -282,6 +283,11 @@ func TestWithUpdaterLock_RecordsHolderAndReturnsFnError(t *testing.T) {
 	want := errors.New("boom")
 	lockPath := filepath.Join(checkout, ".git", updaterLockName)
 	err := withUpdaterLock(WithCaller(context.Background(), "watch"), checkout, func() error {
+		// On Windows flock holds a byte-range lock that blocks every other
+		// handle, so the holder record cannot be written or read there.
+		if runtime.GOOS == "windows" {
+			return want
+		}
 		holder, err := os.ReadFile(lockPath)
 		if err != nil {
 			t.Errorf("reading the updater lock: %v", err)
