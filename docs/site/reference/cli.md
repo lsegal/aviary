@@ -345,11 +345,15 @@ aviary config scheduler.concurrency 4
 
 **Keys** are the YAML field names from the [configuration reference](/reference/config), joined with dots. List items can't be addressed by index: `aviary config agents.0.name` fails with `cannot traverse into []interface {}`. Replace a whole list instead, for example `aviary config agents '[{name: a, model: anthropic/claude-sonnet-5-5}]'`.
 
-**Values** are parsed as YAML, so `false`, `4` and `null` are stored as a boolean, a number and null, and a quoted or bracketed value can set a string, list or map. A value that starts with `-` is read as a flag; put `--` before the arguments: `aviary config -- browser.profile_directory -work`.
+**Values** are parsed as YAML, so `false` and `4` are stored as a boolean and a number, and a quoted or bracketed value can set a string, list or map. `null`, `~` and `""` unset the field, so its runtime default applies. A value that starts with `-` is read as a flag; put `--` before the arguments: `aviary config -- browser.profile_directory -work`.
 
 **Getting** a key that isn't written in the file prints `not found`, even when it has a default (such as `browser.cdp_port`, or `models.defaults.model` on a fresh config): `aviary config` reads the file, not the effective settings. A boolean saved as `false` is also reported as `not found` when its field is omitted from the file at its zero value (such as `server.no_tls`). Lists and maps print in Go's `map[...]` form. Secrets written inline in the file are printed in plain text; keep secrets in the auth store and refer to them as `auth:<name>`.
 
+**Setting** an unknown or misspelled key fails with an error such as `unknown config key "server.prot" (did you mean "port"?)`, exits non-zero, and leaves `aviary.yaml` unchanged.
+
 **Setting** a value validates the updated config first. When the new value causes a configuration error that `aviary serve` would refuse to start with, such as `server.port 99999` or an agent whose model names an unknown provider, the errors are printed as `[ERROR] <field>: <message>`, `aviary.yaml` is left unchanged and the command exits non-zero. New warnings are printed but don't block the save. Errors the file already had don't block a set, so they can be fixed one key at a time. Credentials aren't checked; `aviary doctor` reports missing ones.
+
+**Setting** a value changes only that key and keeps the file's comments, key order and formatting. It falls back to rewriting the whole file when the file is missing, isn't a YAML mapping, or a parent key of the one being set is a scalar or a list. The web UI and `aviary configure` still rewrite the whole file.
 
 **Setting** a value keeps the previous file as `backups/aviary.yml.bak.1` next to `aviary.yaml`, rotating older copies up to `aviary.yml.bak.5`.
 
