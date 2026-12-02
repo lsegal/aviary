@@ -22,6 +22,7 @@
 		"overrides": {
 			"adm-zip": "^0.6.1",
 			"brace-expansion@1": "^1.1.22",
+			"cross-spawn@7": "^7.1.0",
 			"glob@13": "^14.0.2",
 			"minimatch@10": "^11.0.1",
 			"nanoid@5": "^5.1.16",
