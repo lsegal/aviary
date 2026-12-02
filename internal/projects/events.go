@@ -3,6 +3,7 @@ package projects
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/lsegal/aviary/internal/projects/core"
@@ -117,6 +118,12 @@ func (p *projectStates) changed(snapshot core.Snapshot) []string {
 		live := targetLive(&snapshot, target)
 		count, counted := snapshot.IssueCounts[target]
 		running, waiting := 0, 0
+		// Each job's board state, pull request and checklist are part of
+		// the state too, so a job moving from Starting to Running, or
+		// showing the pull request its agent just opened, reaches the cards
+		// at once even when no count changed (issue #2128). Output is not:
+		// it changes on every line and the cards poll it.
+		var cards []string
 		for _, job := range snapshot.Jobs {
 			if job.Target != target {
 				continue
@@ -127,8 +134,10 @@ func (p *projectStates) changed(snapshot core.Snapshot) []string {
 			case "waiting", "paused", "queued":
 				waiting++
 			}
+			cards = append(cards, fmt.Sprintf("%s#%d:%s:%d:%s:%d/%d", job.Kind, job.Number, job.BoardState(), job.PullRequest, job.PullRequestState, job.TasksDone, job.TasksTotal))
 		}
-		next[target] = fmt.Sprintf("%t %t %d %d %d", live, counted, count, running, waiting)
+		slices.Sort(cards)
+		next[target] = fmt.Sprintf("%t %t %d %d %d %s", live, counted, count, running, waiting, strings.Join(cards, " "))
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
