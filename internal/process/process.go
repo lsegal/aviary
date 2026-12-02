@@ -293,11 +293,15 @@ func stopError(err error) error {
 // than once, so shutdown paths can call it defensively.
 func ReapAll() { childProcesses.reap() }
 
+// exitProcess ends aviary. It is os.Exit outside tests, which replace it so
+// ExitAfterReaping can be exercised without ending the test binary.
+var exitProcess = os.Exit
+
 // ExitAfterReaping terminates every owned subprocess before exiting, because
 // os.Exit runs no deferred cleanup.
 func ExitAfterReaping(code int) {
 	ReapAll()
-	os.Exit(code)
+	exitProcess(code)
 }
 
 // shutdownSignals are the signals that mean aviary should stop. Hangup is
