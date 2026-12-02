@@ -388,3 +388,236 @@ func TestThreadReadReadsIssuesAndCommitStatusesThroughREST(t *testing.T) {
 	_, err = m.ThreadRead(context.Background(), "o/r", 7, "", true)
 	assert.ErrorContains(t, err, "not a pull request")
 }
+
+func TestMergeableTextNamesEveryState(t *testing.T) {
+	yes, no := true, false
+	assert.Equal(t, "UNKNOWN", mergeableText(nil))
+	assert.Equal(t, "MERGEABLE", mergeableText(&yes))
+	assert.Equal(t, "CONFLICTING", mergeableText(&no))
+}
+
+func TestReviewDecisionFollowsEachReviewersLatestReview(t *testing.T) {
+	review := func(author, state string) ThreadComment { return ThreadComment{Author: author, State: state} }
+	cases := []struct {
+		name    string
+		reviews []ThreadComment
+		want    string
+	}{
+		{"no reviews", nil, ""},
+		{"comments only", []ThreadComment{review("a", "COMMENTED")}, ""},
+		{"approved", []ThreadComment{review("a", "approved")}, "APPROVED"},
+		{"changes requested wins", []ThreadComment{review("a", "APPROVED"), review("b", "CHANGES_REQUESTED")}, "CHANGES_REQUESTED"},
+		{"later approval replaces changes requested", []ThreadComment{review("a", "CHANGES_REQUESTED"), review("a", "APPROVED")}, "APPROVED"},
+		{"dismissed approval", []ThreadComment{review("a", "APPROVED"), review("a", "DISMISSED")}, ""},
+		{"comment keeps the earlier approval", []ThreadComment{review("a", "APPROVED"), review("a", "COMMENTED")}, "APPROVED"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, reviewDecision(tc.reviews))
+		})
+	}
+}
+
+func TestGHUserLoginWithoutAUser(t *testing.T) {
+	var missing *ghUser
+	assert.Empty(t, missing.login())
+	assert.Equal(t, "me", (&ghUser{Login: "me"}).login())
+}
+
+func TestWithJobToolStatsWithoutStatsKeepsTheContext(t *testing.T) {
+	ctx := context.Background()
+	assert.Equal(t, ctx, WithJobToolStats(ctx, nil))
+	assert.Nil(t, jobStats(ctx))
+	stats := &JobToolStats{}
+	assert.Same(t, stats, jobStats(WithJobToolStats(ctx, stats)))
+}
+
+func TestParseSinceAndWaitDurationBoundInput(t *testing.T) {
+	at, err := parseSince("  ")
+	require.NoError(t, err)
+	assert.True(t, at.IsZero())
+	at, err = parseSince(" 2026-11-28T10:00:00.5Z ")
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 11, 28, 10, 0, 0, 5e8, time.UTC), at)
+	_, err = parseSince("yesterday")
+	assert.ErrorContains(t, err, `invalid since "yesterday"`)
+
+	assert.Equal(t, defaultJobWait, waitDuration(0))
+	assert.Equal(t, defaultJobWait, waitDuration(-5))
+	assert.Equal(t, 30*time.Second, waitDuration(30))
+	assert.Equal(t, maxJobWait, waitDuration(int(time.Hour/time.Second)))
+}
+
+func TestThreadToolsRejectBadArguments(t *testing.T) {
+	fake := &threadGH{replies: []map[string]any{pullRequest("abc", nil)}}
+	m := threadTestManager(t, fake)
+	ctx := context.Background()
+
+	_, err := m.ThreadRead(ctx, "o/r", 0, "", false)
+	assert.ErrorContains(t, err, "number is required")
+	_, err = m.ThreadRead(ctx, "o/r", 7, "not-a-cursor", false)
+	assert.ErrorContains(t, err, "invalid since")
+	_, err = m.PRChecks(ctx, "o/r", -1, false, 0)
+	assert.ErrorContains(t, err, "number is required")
+	_, err = m.PRChecks(ctx, "x/y", 7, false, 0)
+	assert.ErrorContains(t, err, "not a watched repository")
+	assert.Zero(t, fake.count(), "bad arguments read nothing")
+
+	_, err = m.fetchThread(ctx, "not a repo", 7)
+	assert.ErrorContains(t, err, `invalid repository "not a repo"`)
+}
+
+func TestFetchThreadReportsEachFailedRead(t *testing.T) {
+	for _, path := range []string{
+		"issues/7", "pulls/7", "pulls/7/reviews?per_page=100", "commits/abc/check-runs?per_page=100",
+		"commits/abc/status", "issues/7/comments?per_page=100",
+	} {
+		t.Run(path, func(t *testing.T) {
+			pr := pullRequest("abc", nil)
+			delete(pr, path)
+			m := threadTestManager(t, &threadGH{replies: []map[string]any{pr}})
+
+			_, err := m.ThreadRead(context.Background(), "o/r", 7, "", false)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, "read o/r#7: HTTP 404: "+path)
+			_, err = m.PRChecks(context.Background(), "o/r", 7, false, 0)
+			assert.ErrorContains(t, err, "HTTP 404", "a failed read is not cached")
+		})
+	}
+}
+
+func TestFetchThreadReportsUndecodableResponses(t *testing.T) {
+	pr := pullRequest("abc", nil)
+	pr["pulls/7"] = "not an object"
+	m := threadTestManager(t, &threadGH{replies: []map[string]any{pr}})
+	_, err := m.ThreadRead(context.Background(), "o/r", 7, "", false)
+	assert.ErrorContains(t, err, "read o/r#7: json:")
+
+	pr = pullRequest("abc", nil)
+	pr["pulls/7/reviews?per_page=100"] = map[string]any{"message": "not a page"}
+	m = threadTestManager(t, &threadGH{replies: []map[string]any{pr}})
+	_, err = m.ThreadRead(context.Background(), "o/r", 7, "", false)
+	assert.ErrorContains(t, err, "read o/r#7: json:", "a paginated page that is not an array fails")
+}
+
+func TestFetchThreadReadsEveryPageAndSkipsPendingReviews(t *testing.T) {
+	pr := pullRequest("", nil)
+	pr["pulls/7"].(map[string]any)["merged"] = true
+	pages := map[string]string{
+		"pulls/7/reviews?per_page=100": `[{"id":1,"user":{"login":"a"},"state":"PENDING"}]` + "\n" +
+			`[{"id":2,"user":null,"state":"COMMENTED","body":"hm","submitted_at":"2026-11-28T10:00:00Z"}]`,
+		"issues/7/comments?per_page=100": "[]\n[]\n" + `[{"id":3,"user":{"login":"b"},"body":"late","created_at":"2026-11-28T11:00:00Z"}]`,
+	}
+	fake := &threadGH{replies: []map[string]any{pr}}
+	m := threadTestManager(t, fake)
+	m.ghRunCommand = func(ctx context.Context, args ...string) ([]byte, error) {
+		if page, ok := pages[strings.TrimPrefix(args[1], "repos/o/r/")]; ok {
+			assert.Contains(t, args, "--paginate")
+			return []byte(page), nil
+		}
+		return fake.run(ctx, args...)
+	}
+
+	view, err := m.ThreadRead(context.Background(), "o/r", 7, "", true)
+	require.NoError(t, err)
+	assert.Equal(t, "MERGED", view["state"], "a merged pull request reads as merged")
+	reviews := view["reviews"].([]ThreadComment)
+	require.Len(t, reviews, 1, "a pending review is left out")
+	assert.Equal(t, ThreadComment{ID: 2, Body: "hm", State: "COMMENTED", CreatedAt: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)}, reviews[0])
+	comments := view["comments"].([]ThreadComment)
+	require.Len(t, comments, 1, "empty pages add nothing")
+	assert.Equal(t, "b", comments[0].Author)
+	assert.NotContains(t, fake.paths, "commits//status", "a pull request without a head reads no checks")
+	assert.Empty(t, view["checks"])
+}
+
+func TestThreadCommentsReadThroughTheEngineFirst(t *testing.T) {
+	fake := &threadGH{replies: []map[string]any{pullRequest("abc", []map[string]any{comment(5, "2026-11-28T09:00:00Z", "from rest")})}}
+	m := threadTestManager(t, fake)
+	source := newFakeCommentClient()
+	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	source.inject("o/r", 7, Comment{ID: 1, URL: "https://github.com/o/r/pull/7#issuecomment-1", Author: "owner", Body: "from browser", CreatedAt: at})
+	m.running = &engineRun{engine: &Engine{Targets: []string{"o/r"}, Comments: source, Out: &syncBuffer{}}}
+	stats := &JobToolStats{}
+	ctx := WithJobToolStats(context.Background(), stats)
+
+	comments, err := m.threadComments(ctx, "o/r", 7)
+	require.NoError(t, err)
+	assert.Equal(t, []ThreadComment{{ID: 1, URL: "https://github.com/o/r/pull/7#issuecomment-1", Author: "owner", Body: "from browser", CreatedAt: at}}, comments)
+	assert.Equal(t, int64(1), stats.Comments.Load())
+	assert.Zero(t, stats.REST.Load())
+	assert.Empty(t, fake.paths, "the engine's source answers without REST")
+
+	source.listErr = fmt.Errorf("browser closed")
+	comments, err = m.threadComments(ctx, "o/r", 7)
+	require.NoError(t, err)
+	require.Len(t, comments, 1)
+	assert.Equal(t, "from rest", comments[0].Body, "a failed source falls back to REST")
+	assert.Equal(t, int64(2), stats.Comments.Load())
+	assert.Equal(t, int64(1), stats.REST.Load())
+}
+
+func TestPRChecksReportsFailuresAndRefusesIssues(t *testing.T) {
+	pr := pullRequest("abc", nil, checkRun("completed", "failure"), checkRun("completed", "success"))
+	pr["pulls/7"].(map[string]any)["mergeable"] = false
+	pr["pulls/7"].(map[string]any)["mergeable_state"] = "dirty"
+	m := threadTestManager(t, &threadGH{replies: []map[string]any{pr}})
+
+	result, err := m.PRChecks(context.Background(), "o/r", 7, true, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "failure", result["state"], "a failed check does not wait")
+	assert.Equal(t, false, result["timed_out"])
+	assert.Equal(t, false, result["head_moved"])
+	assert.Equal(t, "CONFLICTING", result["mergeable"])
+	assert.Equal(t, "DIRTY", result["merge_state"])
+	assert.Len(t, result["checks"], 2)
+
+	issue := &threadGH{replies: []map[string]any{{
+		"issues/7":                       map[string]any{"number": 7, "state": "open", "labels": []any{}},
+		"issues/7/comments?per_page=100": []any{},
+	}}}
+	m = threadTestManager(t, issue)
+	_, err = m.PRChecks(context.Background(), "o/r", 7, false, 0)
+	assert.ErrorContains(t, err, "o/r#7 is an issue, not a pull request")
+}
+
+func TestPRChecksWaitKeepsWaitingThroughAFailedRead(t *testing.T) {
+	fastWaits(t)
+	broken := pullRequest("abc", nil)
+	delete(broken, "pulls/7")
+	fake := &threadGH{replies: []map[string]any{
+		pullRequest("abc", nil, checkRun("in_progress", "")),
+		broken,
+		pullRequest("def", nil, checkRun("in_progress", "")),
+	}}
+	m := threadTestManager(t, fake)
+
+	result, err := m.PRChecks(context.Background(), "o/r", 7, true, 5)
+	require.NoError(t, err)
+	assert.Equal(t, true, result["head_moved"], "a push ends the wait")
+	assert.Equal(t, "def", result["head_sha"])
+	assert.Equal(t, "pending", result["state"])
+	assert.Equal(t, false, result["timed_out"])
+	assert.Equal(t, 3, fake.count())
+}
+
+func TestPRChecksWaitStopsWhenTheCallIsCancelled(t *testing.T) {
+	fastWaits(t)
+	m := threadTestManager(t, &threadGH{replies: []map[string]any{pullRequest("abc", nil, checkRun("queued", ""))}})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+
+	_, err := m.PRChecks(ctx, "o/r", 7, true, 60)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestWaitForReportsBadArgumentsAndFailedReads(t *testing.T) {
+	pr := pullRequest("abc", nil)
+	delete(pr, "issues/7")
+	m := threadTestManager(t, &threadGH{replies: []map[string]any{pr}})
+
+	_, err := m.WaitFor(context.Background(), "o/r", 7, WaitOptions{Since: "soon", TimeoutSeconds: 1})
+	assert.ErrorContains(t, err, "invalid since")
+	_, err = m.WaitFor(context.Background(), "o/r", 7, WaitOptions{TimeoutSeconds: 1})
+	assert.ErrorContains(t, err, "read o/r#7: HTTP 404: issues/7")
+}
