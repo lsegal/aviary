@@ -279,7 +279,7 @@ func watchBuildItems(jobs []watchJob, tasks []watchTask, upcoming []watchUpcomin
 		}
 		scheduled = append(scheduled, it)
 	}
-	slices.SortFunc(scheduled, watchCompareScheduled)
+	slices.SortStableFunc(scheduled, watchCompareScheduled)
 	return append(scheduled, items...)
 }
 
@@ -316,9 +316,18 @@ func watchScheduledTaskItems(tasks []watchTask, next map[string]string, entries 
 	return scheduled
 }
 
-// watchCompareScheduled orders scheduled items soonest first, then by name;
-// ones with no next run last.
+// watchCompareScheduled orders scheduled items with a run in flight first,
+// most recently started first, as the web board does (#2139); then the idle
+// ones soonest first, then by name, with ones with no next run last.
 func watchCompareScheduled(a, b watchItem) int {
+	if ar, br := a.runInFlight(), b.runInFlight(); ar != br {
+		if ar {
+			return -1
+		}
+		return 1
+	} else if ar {
+		return strings.Compare(b.job.Started, a.job.Started)
+	}
 	switch {
 	case a.nextRun == "" && b.nextRun != "":
 		return 1
@@ -329,6 +338,11 @@ func watchCompareScheduled(a, b watchItem) int {
 		return c
 	}
 	return strings.Compare(a.name, b.name)
+}
+
+// runInFlight reports whether a scheduled item has a run starting or running.
+func (it watchItem) runInFlight() bool {
+	return it.scheduleState == watchStarting || it.scheduleState == watchRunning
 }
 
 // watchScheduleState is a schedule entry's state: scheduled between runs,
