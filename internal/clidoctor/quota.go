@@ -289,12 +289,69 @@ func claudeQuotaRequest() string {
 }
 
 var (
-	claudeSessionUsagePattern = regexp.MustCompile(`Current session:\s*(\d+)% used`)
-	claudeWeekUsagePattern    = regexp.MustCompile(`Current week \(all models\):\s*(\d+)% used`)
+	// Each usage line may go on to say when its window resets, as in
+	// "Current week (all models): 100% used · resets Dec 2 at 6am
+	// (America/Los_Angeles)"; the rest of the line is captured for
+	// parseClaudeReset.
+	claudeSessionUsagePattern = regexp.MustCompile(`Current session:\s*(\d+)% used([^\n]*)`)
+	claudeWeekUsagePattern    = regexp.MustCompile(`Current week \(all models\):\s*(\d+)% used([^\n]*)`)
+	// claudeResetPattern reads the reset clause of a usage line: an optional
+	// "Dec 2 at" or "Nov 18," date, a 12-hour time, and an optional IANA zone
+	// in parentheses.
+	claudeResetPattern = regexp.MustCompile(`(?i)resets\s+(?:([A-Z][a-z]{2,8})\s+(\d{1,2})(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?`)
 )
 
+// parseClaudeReset reads when a window resets from the rest of its `/usage`
+// line. The report gives a wall-clock time in a named zone, with a month and
+// day when the reset is not today, and no year: a time alone is its next
+// occurrence, and a date is taken in whichever year puts it nearest ahead.
+func parseClaudeReset(text string, now time.Time) (time.Time, bool) {
+	match := claudeResetPattern.FindStringSubmatch(text)
+	if match == nil {
+		return time.Time{}, false
+	}
+	location := time.Local
+	if zone := strings.TrimSpace(match[6]); zone != "" {
+		if loaded, err := time.LoadLocation(zone); err == nil {
+			location = loaded
+		}
+	}
+	hour, _ := strconv.Atoi(match[3])
+	minute := 0
+	if match[4] != "" {
+		minute, _ = strconv.Atoi(match[4])
+	}
+	if hour < 1 || hour > 12 || minute > 59 {
+		return time.Time{}, false
+	}
+	hour %= 12
+	if strings.EqualFold(match[5], "pm") {
+		hour += 12
+	}
+	local := now.In(location)
+	if match[1] == "" {
+		reset := time.Date(local.Year(), local.Month(), local.Day(), hour, minute, 0, 0, location)
+		if reset.Before(local) {
+			reset = reset.AddDate(0, 0, 1)
+		}
+		return reset, true
+	}
+	month, err := time.Parse("Jan", match[1][:3])
+	if err != nil {
+		return time.Time{}, false
+	}
+	day, _ := strconv.Atoi(match[2])
+	reset := time.Date(local.Year(), month.Month(), day, hour, minute, 0, 0, location)
+	// A reset just passed is still this year's; one far behind is next year's,
+	// as a December report naming a January reset is.
+	if reset.Before(local.AddDate(0, 0, -1)) {
+		reset = reset.AddDate(1, 0, 0)
+	}
+	return reset, true
+}
+
 // formatClaudeQuota renders whichever of the session and week lines the
-// report carries. Either one is a reading: the CLI leaves the session line out
+// report carries, with the reset time of a window that has none left. Either one is a reading: the CLI leaves the session line out
 // entirely when no session window is open, and requiring it turned a report
 // with a perfectly good week percentage into no reading at all.
 func formatClaudeQuota(usageText string) string {
@@ -310,9 +367,21 @@ func formatClaudeQuota(usageText string) string {
 		if match == nil {
 			continue
 		}
-		if used, err := strconv.Atoi(match[1]); err == nil {
-			parts = append(parts, fmt.Sprintf("%s %d%% left", window.label, max(0, 100-used)))
+		used, err := strconv.Atoi(match[1])
+		if err != nil {
+			continue
 		}
+		left := max(0, 100-used)
+		part := fmt.Sprintf("%s %d%% left", window.label, left)
+		if left == 0 {
+			// An exhausted window says when it comes back, as a Codex one
+			// does, so a job waiting for quota can show it (#2135).
+			now := quotaNow()
+			if reset, ok := parseClaudeReset(match[2], now); ok {
+				part += " (resets " + formatQuotaReset(reset, now) + ")"
+			}
+		}
+		parts = append(parts, part)
 	}
 	return strings.Join(parts, ", ")
 }
