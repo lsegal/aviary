@@ -14,6 +14,7 @@ import {
 	FIRE,
 	ISSUE_JOB,
 	minutesFromNow,
+	SCHEDULED_ENTRY,
 	schedule,
 	setup,
 	shown,
@@ -110,34 +111,32 @@ test("board lists scheduled tasks as their own boxes with run details", async ()
 	await expectCount(boxes, 0);
 });
 
-test("scheduled cards sit behind running jobs unless their next run is within five minutes (#1207)", async () => {
-	const at = (name: string, minutes: number, fields = {}) =>
-		schedule({
-			id: `assistant/${name}`,
-			name,
-			prompt: `Run ${name}.`,
-			enabled: true,
-			every: "1d",
-			next_run: minutesFromNow(minutes),
-			...fields,
-		});
-	const issue = (number: number) => ({
-		...ISSUE_JOB,
-		key: `lsegal/aviary#${number}`,
-		number,
-		title: `Issue ${number}`,
+const timed = (name: string, minutes: number, fields = {}) =>
+	schedule({
+		id: `assistant/${name}`,
+		name,
+		prompt: `Run ${name}.`,
+		enabled: true,
+		every: "1d",
+		next_run: minutesFromNow(minutes),
+		...fields,
 	});
-	// As page.clock.install: the page's clock, which the test moves on.
-	vi.useFakeTimers({
-		toFake: ["Date", "setInterval", "clearInterval"],
-		shouldAdvanceTime: true,
-	});
+const issueJob = (number: number, fields = {}) => ({
+	...ISSUE_JOB,
+	key: `lsegal/aviary#${number}`,
+	number,
+	title: `Issue ${number}`,
+	...fields,
+});
+
+test("a running scheduled card leads the board with the running jobs; idle cards follow the waiting jobs by next run (#2139)", async () => {
 	setup({
-		// Listed by name; a running task sorts by its next run, never by when
-		// its run started.
+		// Listed by name. The running task's next run is the latest of all,
+		// but its run in flight puts it with the running jobs, by when it
+		// started (#2139); idle cards sort by their next run (#1207).
 		tasks: [
-			at("a-two-hours", 120),
-			at("b-running", 50, {
+			timed("a-two-hours", 120),
+			timed("b-running", 600, {
 				history: [
 					{
 						fire_time: minutesFromNow(-1),
@@ -146,11 +145,15 @@ test("scheduled cards sit behind running jobs unless their next run is within fi
 					},
 				],
 			}),
-			at("c-paused", 1, { enabled: false }),
-			at("d-twenty", 20),
-			at("e-three", 3),
+			timed("c-paused", 1, { enabled: false }),
+			timed("d-twenty", 20),
+			timed("e-three", 3),
 		],
-		jobs: [issue(11), issue(12)],
+		jobs: [
+			issueJob(11, { started: minutesFromNow(-5) }),
+			issueJob(12, { status: "waiting", state: "paused" }),
+			issueJob(13, { status: "failed", state: "failed" }),
+		],
 		entries: [],
 	});
 	await renderApp(BOARD);
@@ -159,27 +162,58 @@ test("scheduled cards sit behind running jobs unless their next run is within fi
 		.getByRole("region", { name: "Jobs" })
 		.locator("article h3");
 	await expectTexts(order, [
-		"e-three",
+		"b-running",
 		"#11 Issue 11",
 		"#12 Issue 12",
+		"e-three",
 		"d-twenty",
-		"b-running",
 		"a-two-hours",
 		"c-paused",
+		"#13 Issue 13",
+	]);
+});
+
+test("a scheduled card moves up when its run starts and back when it ends, without a reload (#2139)", async () => {
+	const finished = {
+		...SCHEDULED_ENTRY,
+		status: "complete",
+		state: "scheduled",
+		started: minutesFromNow(-1440),
+		next_run: { at: minutesFromNow(600), paused: false, queued: false },
+		recent_runs: SCHEDULED_ENTRY.recent_runs.slice(1),
+	};
+	const running = { ...SCHEDULED_ENTRY, started: minutesFromNow(-1) };
+	// The board's next polls read whatever the entry is then.
+	const entries: unknown[] = [finished];
+	setup({
+		tasks: [
+			timed("idle-soon", 30),
+			timed("idle-later", 120),
+			timed("nightly-triage", 600),
+		],
+		jobs: [issueJob(11, { started: minutesFromNow(-5) })],
+		entries,
+	});
+	await renderApp(BOARD);
+
+	const order = page
+		.getByRole("region", { name: "Jobs" })
+		.locator("article h3");
+	const idle = ["#11 Issue 11", "idle-soon", "idle-later", "nightly-triage"];
+	await expectTexts(order, idle);
+
+	// Its run starts: the card leads, ahead of the job that started earlier.
+	entries[0] = running;
+	await expectTexts(order, [
+		"nightly-triage",
+		"#11 Issue 11",
+		"idle-soon",
+		"idle-later",
 	]);
 
-	// Sixteen minutes on, the twenty-minute card is due within five minutes
-	// and moves up behind the overdue one, with no refresh of the board.
-	await vi.advanceTimersByTimeAsync(16 * 60_000);
-	await expectTexts(order, [
-		"e-three",
-		"d-twenty",
-		"#11 Issue 11",
-		"#12 Issue 12",
-		"b-running",
-		"a-two-hours",
-		"c-paused",
-	]);
+	// Its run ends: the card goes back among the idle cards by its next run.
+	entries[0] = finished;
+	await expectTexts(order, idle);
 });
 
 test("a scheduled card's footer runs, pauses and opens settings like a job card's (#948)", async () => {
