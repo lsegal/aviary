@@ -27,6 +27,8 @@ import (
 type codexRateLimitWindow struct {
 	UsedPercent        *float64 `json:"usedPercent"`
 	WindowDurationMins *int64   `json:"windowDurationMins"`
+	// ResetsAt is when the window resets, in Unix seconds.
+	ResetsAt *int64 `json:"resetsAt"`
 }
 
 type codexRateLimitResponse struct {
@@ -165,9 +167,29 @@ func formatCodexQuota(windows ...*codexRateLimitWindow) string {
 			continue
 		}
 		used := int(math.Round(*window.UsedPercent))
-		parts = append(parts, fmt.Sprintf("%s %d%% left", codexWindowLabel(window.WindowDurationMins, i), min(100, max(0, 100-used))))
+		left := min(100, max(0, 100-used))
+		part := fmt.Sprintf("%s %d%% left", codexWindowLabel(window.WindowDurationMins, i), left)
+		if left == 0 && window.ResetsAt != nil && *window.ResetsAt > 0 {
+			// An exhausted window says when it comes back, which is what a
+			// job waiting for quota shows (#2132).
+			part += " (resets " + formatQuotaReset(time.Unix(*window.ResetsAt, 0), quotaNow()) + ")"
+		}
+		parts = append(parts, part)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// quotaNow is the clock quota resets are rendered against, swapped in tests.
+var quotaNow = time.Now
+
+// formatQuotaReset renders a reset time in local time: "21:45" within a
+// day, else with its weekday, as "Mon 21:45".
+func formatQuotaReset(reset, now time.Time) string {
+	reset = reset.Local()
+	if reset.Sub(now) < 24*time.Hour {
+		return reset.Format("15:04")
+	}
+	return reset.Format("Mon 15:04")
 }
 
 // codexWindowLabel names a window by its length: "5h", "week", "30d" and so
