@@ -4,10 +4,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/clidefs"
 )
 
 func TestProjectsDefaults(t *testing.T) {
@@ -396,5 +399,183 @@ func TestValidateFinishedTTL(t *testing.T) {
 		if !slices.ContainsFunc(issues, func(issue Issue) bool { return issue.Field == field }) {
 			t.Errorf("an invalid %s passed validation: %+v", field, issues)
 		}
+	}
+}
+
+// TestValidateProjectReportsTargets checks each target rejection path and that
+// blank targets are skipped and channel targets resolve against the owner.
+func TestValidateProjectReportsTargets(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{
+		{Name: "other", Model: "m", Channels: []ChannelConfig{{Type: "slack", ID: "ops"}}},
+		{Name: "bot", Model: "m", Channels: []ChannelConfig{{Type: "slack", ID: "c1", Name: "Alerts"}}},
+	}}
+	valid := &ProjectReportsConfig{Agent: " bot ", Targets: []string{"", "  ", "channel:alerts", "session:main"}, Events: []string{" Merged "}}
+	if err := cfg.ValidateProjectReports(valid); err != nil {
+		t.Fatalf("valid reports: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		targets []string
+		want    string
+	}{
+		"silent target":      {[]string{"silent"}, `invalid report target "silent"`},
+		"notify target":      {[]string{"notify"}, `invalid report target "notify"`},
+		"codeloop target":    {[]string{"codeloop:o/r#1"}, `invalid report target "codeloop:o/r#1"`},
+		"unparsable target":  {[]string{"session:"}, `invalid report target "session:"`},
+		"other agent's chan": {[]string{"channel:ops"}, `agent "bot" has no channel named "ops"`},
+		"missing channel":    {[]string{"session:x", "channel:nope"}, `agent "bot" has no channel named "nope"`},
+	} {
+		err := cfg.ValidateProjectReports(&ProjectReportsConfig{Agent: "bot", Targets: tc.targets})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v; want it to contain %q", name, err, tc.want)
+		}
+	}
+	err := cfg.ValidateProjectReports(&ProjectReportsConfig{Agent: "bot", Targets: []string{"  "}})
+	if err == nil || !strings.Contains(err.Error(), "at least one target") {
+		t.Errorf("blank targets: err = %v; want a missing-target error", err)
+	}
+	err = cfg.ValidateProjectReports(&ProjectReportsConfig{Agent: "bot", Targets: []string{"session:x"}, Events: []string{"merged", "started"}})
+	if err == nil || !strings.Contains(err.Error(), `unknown report event "started"; use one of merged, failed, waiting`) {
+		t.Errorf("bad event: err = %v", err)
+	}
+}
+
+func TestJoinFilter(t *testing.T) {
+	for _, tc := range []struct {
+		filter []string
+		want   string
+	}{
+		{nil, ""},
+		{[]string{}, ""},
+		{[]string{"", "  ", "\t"}, ""},
+		{[]string{"label:bug"}, "label:bug"},
+		{[]string{"  label:bug  "}, "label:bug"},
+		{[]string{"label:bug", "assignee:@me"}, "label:bug assignee:@me"},
+		{[]string{" is:open  label:bug ", "", "assignee:@me\n"}, "is:open label:bug assignee:@me"},
+	} {
+		if got := JoinFilter(tc.filter); got != tc.want {
+			t.Errorf("JoinFilter(%q) = %q; want %q", tc.filter, got, tc.want)
+		}
+	}
+}
+
+func TestFilterFor(t *testing.T) {
+	defaults := ProjectsConfig{}
+	shared := ProjectsConfig{Filter: []string{"label:shared", "is:open"}}
+	for _, tc := range []struct {
+		name     string
+		shared   ProjectsConfig
+		override []string
+		want     string
+	}{
+		{"no override, no shared", defaults, nil, DefaultProjectsFilter},
+		{"blank override, no shared", defaults, []string{" ", ""}, DefaultProjectsFilter},
+		{"no override uses shared", shared, nil, "label:shared is:open"},
+		{"blank override uses shared", shared, []string{"  "}, "label:shared is:open"},
+		{"single override", shared, []string{"label:mine"}, "label:mine"},
+		{"multi override", defaults, []string{" label:mine ", "milestone:v2"}, "label:mine milestone:v2"},
+	} {
+		if got := tc.shared.FilterFor(tc.override); got != tc.want {
+			t.Errorf("%s: FilterFor(%q) = %q; want %q", tc.name, tc.override, got, tc.want)
+		}
+	}
+}
+
+func TestProjectFilters(t *testing.T) {
+	if got := (AgentProjectsConfig{}).Filters(); len(got) != 0 {
+		t.Fatalf("empty projects: Filters() = %v; want empty", got)
+	}
+	projects := AgentProjectsConfig{
+		{Target: "o/none"},
+		{Target: "o/blank", Filter: []string{" ", ""}},
+		{Target: "  ", Filter: []string{"label:orphan"}},
+		{Target: " o/single ", Filter: []string{"label:bug"}},
+		{Target: "o/multi", Filter: []string{"label:bug ", " assignee:@me"}},
+		{Target: "o/single", Filter: []string{"label:later"}},
+	}
+	want := map[string]string{
+		"o/single": "label:bug",
+		"o/multi":  "label:bug assignee:@me",
+	}
+	if got := projects.Filters(); !maps.Equal(got, want) {
+		t.Fatalf("Filters() = %v; want %v", got, want)
+	}
+}
+
+// TestProjectsOverride checks every field Override lays over the base, and
+// that unset overlay fields keep the base value.
+func TestProjectsOverride(t *testing.T) {
+	baseHook := &ProjectsWebhookConfig{Path: "/base"}
+	base := ProjectsConfig{
+		Concurrency:       2,
+		Interval:          "1m",
+		Delivery:          "poll",
+		ReadyState:        "Ready",
+		Filter:            []string{"label:base"},
+		AllIssues:         true,
+		AllowedCommenters: []string{"alice"},
+		Mode:              ProjectModeWatch,
+		FinishedTTL:       "7d",
+		ApprovalMode:      clidefs.ApprovalMode("base-mode"),
+		Yolo:              true,
+		BrowserVision:     true,
+		BrowserVisible:    true,
+		NoMerge:           true,
+		NoChangelog:       true,
+		Model:             "claude/sonnet",
+		Fallbacks:         []string{"gemini/base"},
+		QuotaLowWater:     10,
+		UnblockInterval:   "10m",
+		UnblockAgent:      "base-agent",
+		UnblockModel:      "claude/haiku",
+		ChatModel:         "claude/chat",
+		ChatFallbacks:     []string{"gemini/chat"},
+		TempDirs:          []string{"/tmp/base"},
+		Webhook:           baseHook,
+	}
+
+	if got := base.Override(ProjectsConfig{}); !reflect.DeepEqual(got, base) {
+		t.Fatalf("empty overlay changed base:\n got %+v\nwant %+v", got, base)
+	}
+	// Non-positive numbers and empty slices are unset too.
+	if got := base.Override(ProjectsConfig{Concurrency: -1, QuotaLowWater: -5, Filter: []string{}, Fallbacks: []string{}}); !reflect.DeepEqual(got, base) {
+		t.Fatalf("zero-valued overlay changed base:\n got %+v\nwant %+v", got, base)
+	}
+
+	overlayHook := &ProjectsWebhookConfig{Path: "/overlay"}
+	overlay := ProjectsConfig{
+		Concurrency:       5,
+		Interval:          "2m",
+		Delivery:          "webhook",
+		ReadyState:        "Todo",
+		Filter:            []string{"label:overlay"},
+		AllowedCommenters: []string{"bob"},
+		Mode:              ProjectModeManual,
+		FinishedTTL:       "1d",
+		ApprovalMode:      clidefs.ApprovalMode("overlay-mode"),
+		Model:             "claude/opus",
+		Fallbacks:         []string{"gemini/overlay"},
+		QuotaLowWater:     20,
+		UnblockInterval:   "0",
+		UnblockAgent:      "overlay-agent",
+		UnblockModel:      "claude/opus",
+		ChatModel:         "claude/chat2",
+		ChatFallbacks:     []string{"gemini/chat2"},
+		TempDirs:          []string{"/tmp/overlay"},
+		Webhook:           overlayHook,
+	}
+	want := overlay
+	// Booleans only ever turn on, so the base's true values survive.
+	want.AllIssues, want.Yolo, want.BrowserVision, want.BrowserVisible, want.NoMerge, want.NoChangelog = true, true, true, true, true, true
+	if got := base.Override(overlay); !reflect.DeepEqual(got, want) {
+		t.Fatalf("full overlay:\n got %+v\nwant %+v", got, want)
+	}
+	if base.Webhook != baseHook || base.Model != "claude/sonnet" {
+		t.Fatalf("Override mutated its receiver: %+v", base)
+	}
+
+	// An overlay turns booleans on over an empty base.
+	flags := ProjectsConfig{AllIssues: true, Yolo: true, BrowserVision: true, BrowserVisible: true, NoMerge: true, NoChangelog: true}
+	if got := (ProjectsConfig{}).Override(flags); !reflect.DeepEqual(got, flags) {
+		t.Fatalf("boolean overlay:\n got %+v\nwant %+v", got, flags)
 	}
 }
