@@ -228,7 +228,9 @@ func TestClineDispatchReportsItsCheckoutDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
-	if want := []AgentSession{{CheckoutDirectory: checkout}}; !reflect.DeepEqual(updates, want) {
+	// The first update is the agent's first output, which ends the job's
+	// Starting phase (issue #2128).
+	if want := []AgentSession{{Active: true}, {CheckoutDirectory: checkout}}; !reflect.DeepEqual(updates, want) {
 		t.Fatalf("captured metadata = %#v, want %#v", updates, want)
 	}
 	// The decoded output is unchanged: reading the marker off the raw stream
