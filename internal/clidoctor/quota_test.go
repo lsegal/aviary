@@ -544,3 +544,55 @@ func TestFormatCodexQuotaNamesTheResetOfAnExhaustedWindow(t *testing.T) {
 		t.Fatalf("weekly quota = %q, want %q", got, want)
 	}
 }
+
+// An exhausted Claude window says when it resets, read from its `/usage`
+// line and rendered in local time the way a Codex one is, so a job waiting
+// for quota can show it (#2135); a window with quota left does not.
+func TestFormatClaudeQuotaNamesTheResetOfAnExhaustedWindow(t *testing.T) {
+	pacific, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Skipf("no zone database: %v", err)
+	}
+	now := time.Date(2026, 12, 1, 21, 0, 0, 0, pacific)
+	original := quotaNow
+	quotaNow = func() time.Time { return now }
+	t.Cleanup(func() { quotaNow = original })
+	resets := func(reset time.Time) string { return " (resets " + formatQuotaReset(reset, now) + ")" }
+
+	report := "Current session: 100% used · resets 9:30pm (America/Los_Angeles)\n" +
+		"Current week (all models): 40% used · resets Dec 4 at 6am (America/Los_Angeles)\n"
+	want := "session 0% left" + resets(time.Date(2026, 12, 1, 21, 30, 0, 0, pacific)) + ", week 60% left"
+	if got := formatClaudeQuota(report); got != want {
+		t.Fatalf("session quota = %q, want %q", got, want)
+	}
+
+	report = "Current session: 100% used · resets 8pm (America/Los_Angeles)\n" +
+		"Current week (all models): 100% used · resets Dec 4, 5:59am (America/Los_Angeles)\n"
+	weekly := time.Date(2026, 12, 4, 5, 59, 0, 0, pacific)
+	want = "session 0% left" + resets(time.Date(2026, 12, 2, 20, 0, 0, 0, pacific)) +
+		", week 0% left" + resets(weekly)
+	if got := formatClaudeQuota(report); got != want {
+		t.Fatalf("exhausted quota = %q, want %q", got, want)
+	}
+	if !strings.Contains(want, weekly.Local().Format("Mon")+" ") {
+		t.Fatalf("weekly reset %q should name its weekday", want)
+	}
+}
+
+// parseClaudeReset takes a date without a year in the year that puts it
+// ahead, so a December report naming a January reset is not read as last
+// January, and an unreadable clause is no reset rather than a wrong one.
+func TestParseClaudeResetRollsADateIntoNextYear(t *testing.T) {
+	pacific, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Skipf("no zone database: %v", err)
+	}
+	now := time.Date(2026, 12, 31, 22, 0, 0, 0, pacific)
+	got, ok := parseClaudeReset(" · resets Jan 2 at 6am (America/Los_Angeles)", now)
+	if want := time.Date(2027, 1, 2, 6, 0, 0, 0, pacific); !ok || !got.Equal(want) {
+		t.Fatalf("reset = %v (ok %v), want %v", got, ok, want)
+	}
+	if got, ok := parseClaudeReset(" · resets soon", now); ok {
+		t.Fatalf("reset = %v, want none", got)
+	}
+}
