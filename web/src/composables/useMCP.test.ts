@@ -25,7 +25,8 @@ interface SentRequest {
 	};
 }
 
-const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+const fetchMock =
+	vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 let requests: SentRequest[] = [];
 let useMCP: UseMCP;
 
@@ -390,12 +391,13 @@ describe("useMCP initialization", () => {
 	it("shares one initialization between concurrent calls", async () => {
 		respond(initOk(), notifyOk(), toolText(2, "a"), toolText(3, "b"));
 		const { callTool } = useMCP();
-		await expect(Promise.all([callTool("x"), callTool("y")])).resolves.toEqual(
-			["a", "b"],
+		await expect(Promise.all([callTool("x"), callTool("y")])).resolves.toEqual([
+			"a",
+			"b",
+		]);
+		expect(requests.filter((r) => r.body.method === "initialize")).toHaveLength(
+			1,
 		);
-		expect(
-			requests.filter((r) => r.body.method === "initialize"),
-		).toHaveLength(1);
 	});
 
 	it("surfaces a failed initialize and retries it on the next call", async () => {
