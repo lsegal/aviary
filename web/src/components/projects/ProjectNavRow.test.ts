@@ -3,10 +3,10 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Ref, ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
-import type { ProjectStatus } from "../../lib/projects";
+import type { ProjectSummary } from "../../lib/projects";
 
 const state = vi.hoisted(() => ({
-	projects: null as unknown as Ref<Partial<ProjectStatus>[]>,
+	projects: null as unknown as Ref<Partial<ProjectSummary>[]>,
 	calls: [] as [number, boolean][],
 }));
 
@@ -36,10 +36,7 @@ afterEach(() => {
 	wrapper = undefined;
 });
 
-async function render(
-	props: { agent: string; targets: string[] },
-	path = "/",
-) {
+async function render(props: { agent: string; targets: string[] }, path = "/") {
 	await router.push(path);
 	await router.isReady();
 	wrapper = mount(ProjectNavRow, {
@@ -75,7 +72,15 @@ describe("ProjectNavRow", () => {
 		];
 		const w = await render({
 			agent: "",
-			targets: ["o/run", "o/one", "o/wait", "o/wait1", "o/load", "o/idle", "o/unknown"],
+			targets: [
+				"o/run",
+				"o/one",
+				"o/wait",
+				"o/wait1",
+				"o/load",
+				"o/idle",
+				"o/unknown",
+			],
 		});
 		const names = w
 			.findAll('[data-testid="project-nav-item"]')
@@ -104,14 +109,26 @@ describe("ProjectNavRow", () => {
 			expect(row.find('[data-testid="project-nav-count"]').text()).toBe(
 				`· ${count}`,
 			);
-			expect(row.find('[data-testid="project-nav-link"]').attributes("title")).toBe(
-				`Open ${name}: ${label}`,
-			);
+			expect(
+				row.find('[data-testid="project-nav-link"]').attributes("title"),
+			).toBe(`Open ${name}: ${label}`);
 		};
 		expectRow("o/run", "running", "bg-blue-500", "2 running", "2 running jobs");
 		expectRow("o/one", "running", "bg-blue-500", "1 running", "1 running job");
-		expectRow("o/wait", "waiting", "bg-amber-500", "3 waiting", "3 waiting jobs");
-		expectRow("o/wait1", "waiting", "bg-amber-500", "1 waiting", "1 waiting job");
+		expectRow(
+			"o/wait",
+			"waiting",
+			"bg-amber-500",
+			"3 waiting",
+			"3 waiting jobs",
+		);
+		expectRow(
+			"o/wait1",
+			"waiting",
+			"bg-amber-500",
+			"1 waiting",
+			"1 waiting job",
+		);
 		expectRow(
 			"o/load",
 			"loading",
@@ -122,9 +139,7 @@ describe("ProjectNavRow", () => {
 		expectRow("o/idle", "idle", "bg-gray-400", "0", "no active jobs");
 		expectRow("o/unknown", "idle", "bg-gray-400", "0", "no active jobs");
 		expect(
-			item(w, "o/idle")
-				.find('[data-testid="project-nav-dot"]')
-				.classes(),
+			item(w, "o/idle").find('[data-testid="project-nav-dot"]').classes(),
 		).not.toContain("animate-pulse");
 	});
 
@@ -168,14 +183,14 @@ describe("ProjectNavRow", () => {
 
 	it("updates as the live project list changes", async () => {
 		const w = await render({ agent: "", targets: ["o/r"] });
-		expect(item(w, "o/r").find('[data-testid="project-nav-count"]').text()).toBe(
-			"· 0",
-		);
+		expect(
+			item(w, "o/r").find('[data-testid="project-nav-count"]').text(),
+		).toBe("· 0");
 		state.projects.value = [{ name: "o/r", running: 3, scheduled: 1 }];
 		await flushPromises();
-		expect(item(w, "o/r").find('[data-testid="project-nav-count"]').text()).toBe(
-			"· 3 running",
-		);
+		expect(
+			item(w, "o/r").find('[data-testid="project-nav-count"]').text(),
+		).toBe("· 3 running");
 		expect(
 			item(w, "o/r").find('[data-testid="project-nav-scheduled"]').exists(),
 		).toBe(true);
@@ -186,11 +201,19 @@ describe("ProjectNavRow", () => {
 		const nav = w.find('[data-testid="project-nav"]');
 		const el = nav.element as HTMLElement;
 		expect(el.style.maskImage).toBe("");
-		Object.defineProperty(el, "clientWidth", { configurable: true, value: 100 });
-		Object.defineProperty(el, "scrollWidth", { configurable: true, value: 300 });
+		Object.defineProperty(el, "clientWidth", {
+			configurable: true,
+			value: 100,
+		});
+		Object.defineProperty(el, "scrollWidth", {
+			configurable: true,
+			value: 300,
+		});
 		Object.defineProperty(el, "scrollLeft", { configurable: true, value: 50 });
 		await nav.trigger("scroll");
 		expect(el.style.maskImage).toContain("transparent, #000 1.5rem");
-		expect(el.style.maskImage).toContain("#000 calc(100% - 1.5rem), transparent");
+		expect(el.style.maskImage).toContain(
+			"#000 calc(100% - 1.5rem), transparent",
+		);
 	});
 });
