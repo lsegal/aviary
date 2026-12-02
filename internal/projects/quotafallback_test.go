@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -280,4 +281,53 @@ func TestFallbackJobsListsRunningJobsOnFallbacks(t *testing.T) {
 		{"target": "o/r", "number": 1, "title": "one", "quota_switch": "switched a → b (a 5h quota 0%)"},
 	}, fallbackJobs(jobs, []string{"o/r"}))
 	assert.Len(t, fallbackJobs(jobs, nil), 2)
+}
+
+// dropQuotaOnceRunning sets provider's reading once the first invocation is
+// recorded, as a quota reading that reaches 0% while the agent is mid-turn.
+func (h *quotaHarness) dropQuotaOnceRunning(provider, reading string) {
+	go func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if recorded, _ := os.ReadFile(h.record); len(recorded) > 0 {
+				h.setQuota(provider, reading)
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+}
+
+// A job still running when its provider's reading drops to 0% is stopped,
+// checkpointed and continued on the first fallback with quota right away,
+// rather than running on until the provider refuses it (#2134).
+func TestQuotaDropMidRunSwitchesRunningJobToFallback(t *testing.T) {
+	h := newQuotaHarness(t, fakeAgentRun{HangOn: invocation(0)}, map[string]string{
+		"primary": "5h 40% left",
+		"backup":  "week 92% left",
+	})
+	h.dropQuotaOnceRunning("primary", "5h 0% left (resets 21:45)")
+	started := time.Now()
+	updates, output, err := h.run(AgentSession{Agent: "primary"}, nil)
+	require.NoError(t, err, "the job continued on the fallback")
+	assert.Less(t, time.Since(started), 20*time.Second, "the running agent was stopped, not left to finish its turn")
+	assert.Equal(t, []string{"primary-run", "backup-run"}, h.ran())
+	assert.Equal(t, []string{"switched primary → backup (primary 5h quota 0%)"}, quotaSwitches(updates))
+	assert.Contains(t, output, "primary ran out of quota mid-run (primary 5h quota 0%); stopped it")
+	assert.Contains(t, output, "switched primary → backup (primary 5h quota 0%)")
+}
+
+// A running job whose provider drops to 0% with no fallback left with quota
+// keeps running and finishes as it would have.
+func TestQuotaDropMidRunWithoutFallbackLeavesJobRunning(t *testing.T) {
+	h := newQuotaHarness(t, fakeAgentRun{HangOn: invocation(0), HangFor: 300 * time.Millisecond}, map[string]string{
+		"primary": "5h 40% left",
+		"backup":  "week 0% left",
+	})
+	h.dropQuotaOnceRunning("primary", "5h 0% left")
+	updates, output, err := h.run(AgentSession{Agent: "primary"}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"primary-run"}, h.ran())
+	assert.Empty(t, quotaSwitches(updates))
+	assert.NotContains(t, output, "mid-run")
 }

@@ -24,6 +24,10 @@
 //	AVIARY_FAKE_AGENT_FAIL     0-based invocation that exits non-zero
 //	AVIARY_FAKE_AGENT_FAIL_TEXT  what that invocation prints, such as a quota
 //	                          error
+//	AVIARY_FAKE_AGENT_HANG     0-based invocation that keeps running, as an agent
+//	                          mid-turn does, until it is killed or
+//	                          AVIARY_FAKE_AGENT_HANG_FOR (a Go duration,
+//	                          default 30s) passes, then exits cleanly
 package main
 
 import (
@@ -33,6 +37,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // record is one invocation, as the test reads it back.
@@ -80,6 +85,13 @@ func main() {
 		}
 		fmt.Fprintln(os.Stderr, text)
 		os.Exit(3)
+	}
+	if matchesInvocation("AVIARY_FAKE_AGENT_HANG", index) {
+		hang, err := time.ParseDuration(os.Getenv("AVIARY_FAKE_AGENT_HANG_FOR"))
+		if err != nil {
+			hang = 30 * time.Second
+		}
+		time.Sleep(hang)
 	}
 }
 
