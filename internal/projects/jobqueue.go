@@ -567,6 +567,7 @@ func (l *queueLoop) run(runCtx context.Context, item queuedJob) {
 		updateSession := func(update AgentSession) {
 			l.jobMu.Lock()
 			job := l.jobs[key]
+			applyQuotaUpdate(&job, update)
 			if update.ID != "" {
 				job.SessionID = update.ID
 			}
@@ -577,6 +578,9 @@ func (l *queueLoop) run(runCtx context.Context, item queuedJob) {
 			job.GHFallbacks += update.GHFallbacks
 			l.jobs[key] = job
 			l.jobMu.Unlock()
+			if update.QuotaSwitch != "" {
+				w.jobSystem(key, update.QuotaSwitch)
+			}
 			l.publish()
 		}
 		if runErr == nil {

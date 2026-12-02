@@ -118,6 +118,17 @@ export function cliProblem(cli: CLIStatus): string {
 	return "";
 }
 
+/**
+ * A running job moved off a model that ran out of quota, with the switch as
+ * "switched codex/gpt-6.1 → claude/opus (codex 5h quota 0%)" (#2132).
+ */
+export interface FallbackJob {
+	target: string;
+	number: number;
+	title: string;
+	quotaSwitch: string;
+}
+
 /** One sentence naming each CLI provider with a problem, or "". */
 export function cliProblemSummary(clis: readonly CLIStatus[]): string {
 	const problems = clis
@@ -175,6 +186,8 @@ export interface ProjectStatus {
 	merged24h: number;
 	targets: ProjectTarget[];
 	clis: CLIStatus[];
+	/** Running jobs moved to a fallback model by quota (#2132). */
+	fallbackJobs: FallbackJob[];
 	log: string[];
 	/** Browser delivery's GitHub sign-in; null in other delivery modes. */
 	github: GitHubSession | null;
@@ -263,6 +276,8 @@ export interface ProjectJob {
 	prState: PullRequestState;
 	waitingReason: string;
 	wakeAt: string;
+	/** The model switch quota forced on the job, or "" (#2132). */
+	quotaSwitch: string;
 	progressDone: number;
 	progressTotal: number;
 	startedAt: string;
@@ -511,6 +526,7 @@ export function normalizeJob(v: unknown): ProjectJob {
 		prState: normalizePullRequestState(raw.pull_request_state),
 		waitingReason: str(raw.wait_reason),
 		wakeAt: str(raw.wake_at),
+		quotaSwitch: str(raw.quota_switch),
 		progressDone: num(progress.done),
 		progressTotal: num(progress.total),
 		startedAt: str(raw.started),
@@ -833,6 +849,15 @@ export function normalizeStatus(v: unknown): ProjectStatus {
 					signedIn: !/signed out|not signed in|unauthenticated/i.test(quota),
 				};
 			}),
+		fallbackJobs: arr(raw.fallback_jobs)
+			.map(obj)
+			.filter((j) => str(j.quota_switch))
+			.map((j) => ({
+				target: str(j.target),
+				number: num(j.number),
+				title: str(j.title),
+				quotaSwitch: str(j.quota_switch),
+			})),
 		log: lines(raw.recent_logs),
 	};
 }

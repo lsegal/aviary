@@ -56,3 +56,16 @@ describe("JobCard rate-limit chip", () => {
 		expect(fine.find('[data-testid="job-rate-limited"]').exists()).toBe(false);
 	});
 });
+
+// #2132: a job quota moved to a fallback model says so on its card.
+describe("JobCard quota switch", () => {
+	it("names the switch and its reason", () => {
+		const switched =
+			"switched codex/gpt-6.1-terra → claude/opus (codex 5h quota 0%)";
+		const w = mountCard(job({ quotaSwitch: switched }), "");
+		expect(w.find('[data-testid="job-quota-switch"]').text()).toBe(switched);
+		expect(
+			mountCard(job({}), "").find('[data-testid="job-quota-switch"]').exists(),
+		).toBe(false);
+	});
+});

@@ -521,3 +521,26 @@ func TestReadQuotaUsesTheAgentsReader(t *testing.T) {
 		t.Fatalf("quiet quota = %q (err %v), want nothing", got, err)
 	}
 }
+
+// An exhausted Codex window says when it resets, in local time, so a job
+// waiting for quota can show it (#2132); a window with quota left does not.
+func TestFormatCodexQuotaNamesTheResetOfAnExhaustedWindow(t *testing.T) {
+	now := time.Date(2026, 12, 1, 21, 0, 0, 0, time.Local)
+	original := quotaNow
+	quotaNow = func() time.Time { return now }
+	t.Cleanup(func() { quotaNow = original })
+	used := func(percent float64) *float64 { return &percent }
+	mins := func(minutes int64) *int64 { return &minutes }
+	at := func(when time.Time) *int64 { unix := when.Unix(); return &unix }
+	got := formatCodexQuota(
+		&codexRateLimitWindow{UsedPercent: used(100), WindowDurationMins: mins(300), ResetsAt: at(now.Add(45 * time.Minute))},
+		&codexRateLimitWindow{UsedPercent: used(16), WindowDurationMins: mins(10080), ResetsAt: at(now.Add(72 * time.Hour))},
+	)
+	if want := "5h 0% left (resets 21:45), week 84% left"; got != want {
+		t.Fatalf("quota = %q, want %q", got, want)
+	}
+	got = formatCodexQuota(nil, &codexRateLimitWindow{UsedPercent: used(100), WindowDurationMins: mins(10080), ResetsAt: at(now.Add(72 * time.Hour))})
+	if want := "week 0% left (resets " + now.Add(72*time.Hour).Format("Mon") + " 21:00)"; got != want {
+		t.Fatalf("weekly quota = %q, want %q", got, want)
+	}
+}

@@ -22,6 +22,8 @@
 //	AVIARY_FAKE_AGENT_MISSING_TEXT  what that invocation prints, so a definition
 //	                          naming its own missing-session phrase is exercised
 //	AVIARY_FAKE_AGENT_FAIL     0-based invocation that exits non-zero
+//	AVIARY_FAKE_AGENT_FAIL_TEXT  what that invocation prints, such as a quota
+//	                          error
 package main
 
 import (
@@ -72,7 +74,11 @@ func main() {
 		os.Exit(1)
 	}
 	if matchesInvocation("AVIARY_FAKE_AGENT_FAIL", index) {
-		fmt.Fprintln(os.Stderr, "fakeagent: failing as instructed")
+		text := os.Getenv("AVIARY_FAKE_AGENT_FAIL_TEXT")
+		if text == "" {
+			text = "fakeagent: failing as instructed"
+		}
+		fmt.Fprintln(os.Stderr, text)
 		os.Exit(3)
 	}
 }

@@ -43,6 +43,7 @@ const (
 	fakeAgentMissingEnv  = "AVIARY_FAKE_AGENT_MISSING"
 	fakeAgentMissingText = "AVIARY_FAKE_AGENT_MISSING_TEXT"
 	fakeAgentFailEnv     = "AVIARY_FAKE_AGENT_FAIL"
+	fakeAgentFailText    = "AVIARY_FAKE_AGENT_FAIL_TEXT"
 )
 
 // fakeAgentCLI builds testdata/fakeagent once per test binary and returns the
@@ -104,6 +105,8 @@ type fakeAgentRun struct {
 	// MissingText overrides what a missing session is reported as, for a
 	// definition naming its own phrase.
 	MissingText string
+	// FailText overrides what the FailOn invocation prints.
+	FailText string
 }
 
 // install points a definition at the fake agent and configures its behaviour
@@ -124,6 +127,7 @@ func (f fakeAgentRun) install(t *testing.T, definition clidefs.Definition) (clid
 	t.Setenv(fakeAgentMissingEnv, invocationValue(f.MissingOn))
 	t.Setenv(fakeAgentMissingText, f.MissingText)
 	t.Setenv(fakeAgentFailEnv, invocationValue(f.FailOn))
+	t.Setenv(fakeAgentFailText, f.FailText)
 	// A definition declaring a minimum CLI version has that version asked of
 	// its binary before every dispatch. The fake agent has no
 	// version of its own, so the check is answered here with exactly the

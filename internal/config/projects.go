@@ -61,6 +61,10 @@ type ProjectsConfig struct {
 	// tried in order. Empty Model keeps the agent's.
 	Model     string   `yaml:"model,omitempty" json:"model,omitempty"`
 	Fallbacks []string `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
+	// QuotaLowWater is the percent of quota left below which new jobs start
+	// on the next model with quota rather than one about to run out. Zero,
+	// the default, moves new work only once a provider has 0% left.
+	QuotaLowWater int `yaml:"quota_low_water,omitempty" json:"quota_low_water,omitempty"`
 	// UnblockInterval is how often the stuck-job watchdog runs, as a Go
 	// duration; "0" turns it off.
 	UnblockInterval string `yaml:"unblock_interval,omitempty" json:"unblock_interval,omitempty"`
@@ -571,7 +575,7 @@ func (p ProjectsConfig) IsZero() bool {
 		p.ReadyState == "" && len(p.Filter) == 0 && !p.AllIssues &&
 		len(p.AllowedCommenters) == 0 && p.Mode == "" &&
 		p.ApprovalMode == "" && !p.Yolo && !p.NoMerge && !p.NoChangelog &&
-		p.Model == "" && len(p.Fallbacks) == 0 &&
+		p.Model == "" && len(p.Fallbacks) == 0 && p.QuotaLowWater == 0 &&
 		p.UnblockInterval == "" && p.UnblockAgent == "" && p.UnblockModel == "" &&
 		p.ChatModel == "" && len(p.ChatFallbacks) == 0 && len(p.TempDirs) == 0 && p.Webhook == nil
 }
@@ -617,6 +621,9 @@ func (p ProjectsConfig) Override(overlay ProjectsConfig) ProjectsConfig {
 	}
 	if len(overlay.Fallbacks) > 0 {
 		merged.Fallbacks = overlay.Fallbacks
+	}
+	if overlay.QuotaLowWater > 0 {
+		merged.QuotaLowWater = overlay.QuotaLowWater
 	}
 	if overlay.UnblockInterval != "" {
 		merged.UnblockInterval = overlay.UnblockInterval

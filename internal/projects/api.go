@@ -190,7 +190,25 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 	status["kind_models"] = kindModels
 	status["kind_model_labels"] = projectKindModelLabels(kindModels)
 	status["clis"] = statusCLIs(targetAgentSpecs(settings, targets), scopedQuotas(settings, targets, snapshot.Quotas))
+	status["fallback_jobs"] = fallbackJobs(snapshot.Jobs, targets)
 	return status
+}
+
+// fallbackJobs lists the running jobs of targets, or of every project with
+// no targets, that moved to a fallback model because theirs ran out of
+// quota, so the Models & quota popover can name them (#2132).
+func fallbackJobs(jobs []core.JobSnapshot, targets []string) []map[string]any {
+	list := []map[string]any{}
+	for _, job := range jobs {
+		if job.QuotaSwitch == "" || (job.Status != "active" && job.Status != "waiting") {
+			continue
+		}
+		if len(targets) > 0 && !slices.Contains(targets, job.Target) {
+			continue
+		}
+		list = append(list, map[string]any{"target": job.Target, "number": job.Number, "title": job.Title, "quota_switch": job.QuotaSwitch})
+	}
+	return list
 }
 
 // targetAgentSpecs lists the agent specs the jobs of targets run on, in
@@ -915,6 +933,9 @@ func jobSummary(job core.JobSnapshot) map[string]any {
 	}
 	if job.WaitReason != "" {
 		summary["wait_reason"] = job.WaitReason
+	}
+	if job.QuotaSwitch != "" {
+		summary["quota_switch"] = job.QuotaSwitch
 	}
 	if !job.WakeAt.IsZero() {
 		summary["wake_at"] = job.WakeAt
