@@ -92,14 +92,16 @@ test("board shows status, ordered job cards and live output", async () => {
 
 	const cards = page.getByTestId("job-card");
 	await expect.poll(() => cards.elements().length).toBe(5);
-	// Running and errored jobs come first, finished jobs last.
+	// Running jobs come first, then waiting and paused ones, then failed and
+	// finished jobs (#2139).
 	// #221's agent has not reported its clone yet, so it is still starting.
 	await expect.element(cards.nth(0)).toMatchTextContent("Starting");
 	await expect
 		.element(cards.nth(0).getByTestId("job-state"))
 		.toHaveClass(/orange/);
 	await expect.element(cards.nth(1)).toMatchTextContent("Running");
-	await expect.element(cards.nth(2)).toMatchTextContent("#209");
+	await expect.element(cards.nth(2)).toMatchTextContent("#214");
+	await expect.element(cards.nth(3)).toMatchTextContent("#209");
 	await expect.element(cards.nth(4)).toMatchTextContent("Done");
 	await expect
 		.element(cards.nth(0))
