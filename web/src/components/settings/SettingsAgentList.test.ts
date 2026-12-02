@@ -143,7 +143,9 @@ const tid = (id: string) => `[data-testid="${id}"]`;
 const rows = (w: VueWrapper) => w.findAll(tid("settings-agent-row"));
 
 async function select(w: VueWrapper, row: number, action: string) {
-	await rows(w)[row].get(tid(`settings-agent-${action}`)).trigger("click");
+	await rows(w)
+		[row].get(tid(`settings-agent-${action}`))
+		.trigger("click");
 	await flushPromises();
 }
 
@@ -193,9 +195,9 @@ describe("SettingsAgentList", () => {
 			"/agents/a%20b/settings",
 		);
 		expect(named.text()).toContain("anthropic/claude");
-		expect(
-			named.get(tid("settings-agent-menu")).attributes("aria-label"),
-		).toBe("More actions for a b");
+		expect(named.get(tid("settings-agent-menu")).attributes("aria-label")).toBe(
+			"More actions for a b",
+		);
 		expect(unsaved.find(tid("settings-agent-name")).exists()).toBe(false);
 		expect(unsaved.text()).toContain("New agent (unsaved)");
 		expect(
@@ -261,9 +263,7 @@ describe("SettingsAgentList", () => {
 			expect(wrapper.find(tid("rename-agent-dialog")).exists()).toBe(true);
 			reject(new Error("name in use"));
 			await flushPromises();
-			expect(wrapper.get(tid("rename-agent-error")).text()).toBe(
-				"name in use",
-			);
+			expect(wrapper.get(tid("rename-agent-error")).text()).toBe("name in use");
 			expect(confirm.text()).toBe("Rename");
 		});
 
@@ -349,18 +349,14 @@ describe("SettingsAgentList", () => {
 			tools.session_list = () => "not json";
 			const { wrapper } = await setup([agent("main"), agent("helper")]);
 			await select(wrapper, 1, "delete");
-			expect(wrapper.find(tid("delete-agent-dependents")).exists()).toBe(
-				false,
-			);
+			expect(wrapper.find(tid("delete-agent-dependents")).exists()).toBe(false);
 		});
 
 		it("ignores a session count that is not a list", async () => {
 			tools.session_list = () => JSON.stringify({ count: 4 });
 			const { wrapper } = await setup([agent("main"), agent("helper")]);
 			await select(wrapper, 1, "delete");
-			expect(wrapper.find(tid("delete-agent-dependents")).exists()).toBe(
-				false,
-			);
+			expect(wrapper.find(tid("delete-agent-dependents")).exists()).toBe(false);
 		});
 
 		it("does not count sessions for an unsaved agent", async () => {
@@ -388,9 +384,7 @@ describe("SettingsAgentList", () => {
 			resolve(JSON.stringify([{}]));
 			await flushPromises();
 			await select(wrapper, 0, "delete");
-			expect(wrapper.find(tid("delete-agent-dependents")).exists()).toBe(
-				false,
-			);
+			expect(wrapper.find(tid("delete-agent-dependents")).exists()).toBe(false);
 		});
 	});
 });
