@@ -49,9 +49,18 @@ function setGeometry(
 	el: Element,
 	{ scrollLeft, clientWidth, scrollWidth }: Record<string, number>,
 ) {
-	Object.defineProperty(el, "scrollLeft", { configurable: true, value: scrollLeft });
-	Object.defineProperty(el, "clientWidth", { configurable: true, value: clientWidth });
-	Object.defineProperty(el, "scrollWidth", { configurable: true, value: scrollWidth });
+	Object.defineProperty(el, "scrollLeft", {
+		configurable: true,
+		value: scrollLeft,
+	});
+	Object.defineProperty(el, "clientWidth", {
+		configurable: true,
+		value: clientWidth,
+	});
+	Object.defineProperty(el, "scrollWidth", {
+		configurable: true,
+		value: scrollWidth,
+	});
 }
 
 beforeEach(() => {
@@ -107,19 +116,31 @@ describe("StatChipRow", () => {
 		const row = wrapper.get('[data-testid="stat-row"]');
 		expect(row.attributes("style")).toBeUndefined();
 
-		setGeometry(row.element, { scrollLeft: 0, clientWidth: 100, scrollWidth: 300 });
+		setGeometry(row.element, {
+			scrollLeft: 0,
+			clientWidth: 100,
+			scrollWidth: 300,
+		});
 		await row.trigger("scroll");
 		const style = row.attributes("style") ?? "";
 		expect(style).toContain("mask-image");
 		expect(style).toContain("calc(100% - 1.5rem), transparent");
 		expect(style).not.toContain("transparent, #000");
 
-		setGeometry(row.element, { scrollLeft: 200, clientWidth: 100, scrollWidth: 300 });
+		setGeometry(row.element, {
+			scrollLeft: 200,
+			clientWidth: 100,
+			scrollWidth: 300,
+		});
 		await row.trigger("scroll");
 		expect(row.attributes("style")).toContain("transparent, #000 1.5rem");
 		expect(row.attributes("style")).not.toContain("calc(100%");
 
-		setGeometry(row.element, { scrollLeft: 0, clientWidth: 300, scrollWidth: 300 });
+		setGeometry(row.element, {
+			scrollLeft: 0,
+			clientWidth: 300,
+			scrollWidth: 300,
+		});
 		await row.trigger("scroll");
 		expect(row.attributes("style")).toBeUndefined();
 	});
