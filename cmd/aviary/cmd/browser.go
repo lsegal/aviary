@@ -5,7 +5,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lsegal/aviary/internal/browser"
 	internalmcp "github.com/lsegal/aviary/internal/mcp"
 )
 
@@ -19,13 +18,38 @@ var (
 var browserCmd = &cobra.Command{
 	Use:   "browser",
 	Short: "Control a Chromium browser via CDP",
-	PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
+	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 		markCommandStarted()
-		if internalmcp.GetDeps().Browser == nil {
-			internalmcp.GetDeps().Browser = browser.NewManager(browserBinary, browserCDPPort, browserProfileDir, false, true)
+		return applyBrowserFlags(cmd)
+	},
+}
+
+// browserConfigFlags maps each browser setting flag to its aviary.yaml key.
+var browserConfigFlags = []struct{ flag, key string }{
+	{"browser-binary", "browser.binary"},
+	{"cdp-port", "browser.cdp_port"},
+	{"profile-directory", "browser.profile_directory"},
+}
+
+// applyBrowserFlags hands --browser-binary, --cdp-port and --profile-directory
+// to the in-process server, where they override the config's browser
+// settings. A running server uses its own browser manager and cannot take
+// them, so passing any of them while it runs is an error.
+func applyBrowserFlags(cmd *cobra.Command) error {
+	if dispatcher != nil && dispatcher.ServerRunning() {
+		for _, f := range browserConfigFlags {
+			if flag := cmd.Flag(f.flag); flag != nil && flag.Changed {
+				return fmt.Errorf("--%s cannot be used while the Aviary server is running: the server uses its own browser settings; set %s in aviary.yaml instead, or stop the server", f.flag, f.key)
+			}
 		}
 		return nil
-	},
+	}
+	internalmcp.SetBrowserOverrides(internalmcp.BrowserOverrides{
+		Binary:     browserBinary,
+		CDPPort:    browserCDPPort,
+		ProfileDir: browserProfileDir,
+	})
+	return nil
 }
 
 var (

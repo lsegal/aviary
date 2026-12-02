@@ -57,6 +57,36 @@ func (d *Dispatcher) Resolve(ctx context.Context) (Client, error) {
 	return NewInProcessClient(ctx, srv)
 }
 
+// BrowserOverrides are browser settings that take precedence over the
+// config's browser section when the dispatcher starts an in-process server.
+// Empty or zero fields keep the config's value.
+type BrowserOverrides struct {
+	Binary     string
+	CDPPort    int
+	ProfileDir string
+}
+
+var browserOverrides BrowserOverrides
+
+// SetBrowserOverrides sets the browser settings an in-process server uses in
+// place of the config's. They have no effect on a running server, which uses
+// its own browser manager.
+func SetBrowserOverrides(o BrowserOverrides) { browserOverrides = o }
+
+// apply returns c with o's non-empty fields in place of c's.
+func (o BrowserOverrides) apply(c config.BrowserConfig) config.BrowserConfig {
+	if o.Binary != "" {
+		c.Binary = o.Binary
+	}
+	if o.CDPPort != 0 {
+		c.CDPPort = o.CDPPort
+	}
+	if o.ProfileDir != "" {
+		c.ProfileDir = o.ProfileDir
+	}
+	return c
+}
+
 func ensureInProcessDeps() error {
 	// If deps were explicitly set (by the server or tests), use them as-is.
 	if depsSet {
@@ -88,14 +118,15 @@ func ensureInProcessDeps() error {
 	agents := agent.NewManager(factory)
 	agents.Reconcile(cfg)
 
+	browserCfg := browserOverrides.apply(cfg.Browser)
 	SetDeps(&Deps{
 		Agents: agents,
 		Browser: browser.NewManager(
-			cfg.Browser.Binary,
-			cdpPortOrDefault(cfg.Browser.CDPPort),
-			cfg.Browser.ProfileDir,
-			cfg.Browser.Headless,
-			config.EffectiveBrowserReuseTabs(cfg.Browser),
+			browserCfg.Binary,
+			cdpPortOrDefault(browserCfg.CDPPort),
+			browserCfg.ProfileDir,
+			browserCfg.Headless,
+			config.EffectiveBrowserReuseTabs(browserCfg),
 		),
 		Auth: authStore,
 	})
@@ -199,6 +230,12 @@ func (d *Dispatcher) ListTools(ctx context.Context) ([]ToolInfo, error) {
 	}
 
 	return tools, nil
+}
+
+// ServerRunning reports whether calls go to a running Aviary server rather
+// than an in-process one.
+func (d *Dispatcher) ServerRunning() bool {
+	return d.isServerRunning()
 }
 
 // isServerRunning returns true if the Aviary server PID file exists and the process is alive.

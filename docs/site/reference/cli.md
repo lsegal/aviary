@@ -700,6 +700,8 @@ aviary browser <subcommand> [flags]
 | `--profile-directory <name>` | | Chrome profile directory name (e.g. `Default`, `Work`) |
 | `--tab <id>` | | CDP tab ID returned by `browser open` |
 
+`--browser-binary`, `--cdp-port` and `--profile-directory` override the `browser.binary`, `browser.cdp_port` and `browser.profile_directory` settings in `aviary.yaml`. They apply only when no Aviary server is running and the CLI runs the browser itself. A running server uses its own browser settings, so with a server running these flags fail with an error. Change the settings in `aviary.yaml` instead, or stop the server.
+
 ### aviary browser open
 
 Open a URL in a new browser tab. Prints the tab ID for use with `--tab`.

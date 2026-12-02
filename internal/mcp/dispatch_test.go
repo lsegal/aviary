@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/agent"
+	"github.com/lsegal/aviary/internal/config"
 )
 
 // useNoServer makes the server checker report no running server, restoring
@@ -260,4 +261,19 @@ func requireToolErrorText(t *testing.T, err error, msgAndArgs ...any) string {
 	var toolErr *ToolError
 	require.ErrorAs(t, err, &toolErr, msgAndArgs...)
 	return toolErr.Text
+}
+
+// Browser overrides replace only the config fields they set.
+func TestBrowserOverridesApply(t *testing.T) {
+	cfg := config.BrowserConfig{Binary: "/config/chrome", CDPPort: 9222, ProfileDir: "Default", Headless: true}
+
+	assert.Equal(t, cfg, BrowserOverrides{}.apply(cfg))
+	assert.Equal(t,
+		config.BrowserConfig{Binary: "/cli/chrome", CDPPort: 9333, ProfileDir: "Work", Headless: true},
+		BrowserOverrides{Binary: "/cli/chrome", CDPPort: 9333, ProfileDir: "Work"}.apply(cfg),
+	)
+	assert.Equal(t,
+		config.BrowserConfig{Binary: "/config/chrome", CDPPort: 1, ProfileDir: "Default", Headless: true},
+		BrowserOverrides{CDPPort: 1}.apply(cfg),
+	)
 }
