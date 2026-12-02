@@ -107,6 +107,13 @@ func removedDataOwners(prev, next *config.Config) []removedOwner {
 	return out
 }
 
+// releaseAgent and releaseTask dispose of a removed agent's or task's data;
+// tests replace them to exercise failures.
+var (
+	releaseAgent = sessiontarget.ReleaseAgent
+	releaseTask  = sessiontarget.ReleaseTask
+)
+
 // releaseRemoved disposes of the data of each removed task and agent:
 // deleting it when deleteData names it, and otherwise keeping it, with a
 // task's session kept as a regular chat.
@@ -123,9 +130,9 @@ func releaseRemoved(removed []removedOwner, deleteData []dataOwner) error {
 	for _, r := range removed {
 		var err error
 		if r.Kind == "agent" {
-			err = sessiontarget.ReleaseAgent(r.agent, wanted[r.dataOwner])
+			err = releaseAgent(r.agent, wanted[r.dataOwner])
 		} else {
-			err = sessiontarget.ReleaseTask(r.Agent, r.Name, wanted[r.dataOwner])
+			err = releaseTask(r.Agent, r.Name, wanted[r.dataOwner])
 		}
 		if err != nil {
 			return fmt.Errorf("%s %q: %w", r.Kind, r.Name, err)

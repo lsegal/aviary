@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/sessiontarget"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -183,4 +186,71 @@ func TestConfigSaveReleasesRemovedAgents(t *testing.T) {
 	saveWithout(t, d, func(cfg *config.Config) { cfg.Agents = cfg.Agents[:1] }, []map[string]any{{"kind": "agent", "name": "goner"}})
 	assert.FileExists(t, filepath.Join(store.AgentDir("keeper"), "MEMORY.md"), "an agent not listed is only deregistered")
 	assert.NoDirExists(t, store.AgentDir("goner"))
+}
+
+func TestDeletePreviewTaskNotFound(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	_, err := deletePreview(deletePreviewArgs{Kind: "task", Agent: "bot", Name: "ghost"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ghost")
+}
+
+func TestDeletePreviewChannelCountsNothingWhenUnused(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	counts, err := deletePreview(deletePreviewArgs{Kind: " Channel ", Agent: "bot", Name: "Team"})
+	require.NoError(t, err)
+	assert.Equal(t, sessiontarget.DataCounts{}, counts)
+}
+
+func TestDeletePreviewAgentConfigError(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	require.NoError(t, os.WriteFile(config.DefaultPath(), []byte("{ bad: yaml: ["), 0o600))
+	_, err := deletePreview(deletePreviewArgs{Kind: "agent", Name: "bot"})
+	require.Error(t, err)
+}
+
+func TestDeletePreviewProjectWithoutServer(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	prev := GetDeps()
+	t.Cleanup(func() { SetDeps(prev) })
+	deps := Deps{}
+	if prev != nil {
+		deps = *prev
+	}
+	deps.Projects = nil
+	SetDeps(&deps)
+	_, err := deletePreview(deletePreviewArgs{Kind: "project", Name: "o/r"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "projects are not available")
+}
+
+func TestReleaseRemovedStopsAtFirstFailure(t *testing.T) {
+	var released []string
+	prevAgent, prevTask := releaseAgent, releaseTask
+	t.Cleanup(func() { releaseAgent, releaseTask = prevAgent, prevTask })
+	releaseAgent = func(a config.AgentConfig, deleteData bool) error {
+		released = append(released, fmt.Sprintf("agent %s %v", a.Name, deleteData))
+		return nil
+	}
+	releaseTask = func(agentID, taskName string, deleteData bool) error {
+		released = append(released, fmt.Sprintf("task %s/%s %v", agentID, taskName, deleteData))
+		if taskName == "broken" {
+			return errors.New("disk full")
+		}
+		return nil
+	}
+	removed := []removedOwner{
+		{dataOwner{Kind: "agent", Name: "goner"}, config.AgentConfig{Name: "goner"}},
+		{dataOwner{Kind: "task", Agent: "bot", Name: "broken"}, config.AgentConfig{Name: "bot"}},
+		{dataOwner{Kind: "task", Agent: "bot", Name: "never"}, config.AgentConfig{Name: "bot"}},
+	}
+	err := releaseRemoved(removed, []dataOwner{{Kind: " AGENT ", Agent: "ignored", Name: " goner "}})
+	require.EqualError(t, err, `task "broken": disk full`)
+	assert.Equal(t, []string{"agent goner true", "task bot/broken false"}, released)
+}
+
+func TestDeletePreviewRejectsUnknownKind(t *testing.T) {
+	_, err := deletePreview(deletePreviewArgs{Kind: "space", Name: "x"})
+	require.EqualError(t, err, "kind must be task, workflow, channel, agent or project")
 }
