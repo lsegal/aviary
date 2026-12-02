@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -12,11 +13,12 @@ import (
 // updateCommentClient is a comment client that also posts updates.
 type updateCommentClient struct {
 	*fakeCommentClient
-	author string
+	author    string
+	authorErr error
 }
 
 func (c updateCommentClient) IssueAuthor(context.Context, string, int) (string, error) {
-	return c.author, nil
+	return c.author, c.authorErr
 }
 
 func (c updateCommentClient) PostCommentURL(ctx context.Context, repo string, number int, body string) (string, error) {
@@ -99,5 +101,59 @@ func TestGHCLIPostsUpdatesWithoutEditingBodies(t *testing.T) {
 		if !slices.Equal(calls[i], want[i]) {
 			t.Errorf("call %d = %q, want %q", i, calls[i], want[i])
 		}
+	}
+}
+
+// A failed author lookup or comment post fails the update without logging
+// it as posted, and no comment goes out when the author is unknown.
+func TestPostIssueUpdateReportsForgeFailures(t *testing.T) {
+	update := core.IssueUpdate{Repository: "o/r", Number: 2, Text: "x"}
+
+	authorErr := errors.New("author lookup failed")
+	comments := updateCommentClient{fakeCommentClient: newFakeCommentClient(), authorErr: authorErr}
+	logs := &syncBuffer{}
+	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: logs}
+	result, err := w.PostIssueUpdate(context.Background(), update)
+	if !errors.Is(err, authorErr) || result.URL != "" || result.Author != "" {
+		t.Errorf("author failure: result = %+v, err = %v", result, err)
+	}
+	if comments.posts != 0 {
+		t.Errorf("an update without a known author posted %d comments", comments.posts)
+	}
+
+	postErr := errors.New("comment post failed")
+	comments = updateCommentClient{fakeCommentClient: newFakeCommentClient(), author: "octo"}
+	comments.postErr = postErr
+	w.Comments = comments
+	result, err = w.PostIssueUpdate(context.Background(), update)
+	if !errors.Is(err, postErr) || result.URL != "" || result.Author != "" {
+		t.Errorf("post failure: result = %+v, err = %v", result, err)
+	}
+	if strings.Contains(logs.String(), "posted an update") {
+		t.Errorf("a failed update was logged as posted: %q", logs.String())
+	}
+}
+
+func TestGHCLIUpdateCallsReportGHFailures(t *testing.T) {
+	ghErr := errors.New("exit status 1")
+	failing := GHCLI{runCommand: func(context.Context, ...string) ([]byte, error) {
+		return []byte("  HTTP 404: Not Found\n"), ghErr
+	}}
+	author, err := failing.IssueAuthor(context.Background(), "o/r", 3)
+	if author != "" || !errors.Is(err, ghErr) || !strings.Contains(err.Error(), "read the author of o/r#3") || !strings.Contains(err.Error(), ": HTTP 404: Not Found") {
+		t.Errorf("author = %q, err = %v", author, err)
+	}
+	url, err := failing.PostCommentURL(context.Background(), "o/r", 3, "hi")
+	if url != "" || !errors.Is(err, ghErr) || !strings.Contains(err.Error(), "post comment on o/r#3") || !strings.Contains(err.Error(), ": HTTP 404: Not Found") {
+		t.Errorf("url = %q, err = %v", url, err)
+	}
+
+	// GitHub answering with no login is an error, not an empty author.
+	blank := GHCLI{runCommand: func(context.Context, ...string) ([]byte, error) {
+		return []byte(" \n"), nil
+	}}
+	author, err = blank.IssueAuthor(context.Background(), "o/r", 3)
+	if author != "" || err == nil || !strings.Contains(err.Error(), "GitHub named none") {
+		t.Errorf("blank author = %q, err = %v", author, err)
 	}
 }
