@@ -12,9 +12,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/lsegal/aviary/internal/browser"
-	internalmcp "github.com/lsegal/aviary/internal/mcp"
 )
 
 // browserCall is one browser tool call received by the fake server.
@@ -209,30 +206,43 @@ func TestBrowserCommandsRegistered(t *testing.T) {
 	assert.Equal(t, "500", browserQueryCmd.Flags().Lookup("max-length").DefValue)
 }
 
-// useBrowserDeps installs deps with the given browser manager, restoring the
-// previous deps in cleanup.
-func useBrowserDeps(t *testing.T, m *browser.Manager) *internalmcp.Deps {
+// setBrowserFlag sets a browser persistent flag as if passed on the command
+// line, restoring its value and unsetting it in cleanup.
+func setBrowserFlag(t *testing.T, name, value string) {
 	t.Helper()
-	prev := internalmcp.GetDeps()
-	deps := &internalmcp.Deps{Browser: m}
-	internalmcp.SetDeps(deps)
-	t.Cleanup(func() { internalmcp.SetDeps(prev) })
-	return deps
+	f := browserCmd.PersistentFlags().Lookup(name)
+	require.NotNil(t, f)
+	prev := f.Value.String()
+	require.NoError(t, browserCmd.PersistentFlags().Set(name, value))
+	t.Cleanup(func() {
+		require.NoError(t, f.Value.Set(prev))
+		f.Changed = false
+	})
 }
 
-func TestBrowserPersistentPreRunKeepsExistingManager(t *testing.T) {
-	existing := browser.NewManager("", 0, "", true)
-	deps := useBrowserDeps(t, existing)
+// A running server keeps its own browser manager, so the browser setting
+// flags are rejected rather than silently dropped.
+func TestBrowserPersistentPreRunRejectsSettingFlagsWithRunningServer(t *testing.T) {
+	for _, tc := range []struct{ flag, value, key string }{
+		{"browser-binary", "/opt/chromium", "browser.binary"},
+		{"cdp-port", "9333", "browser.cdp_port"},
+		{"profile-directory", "Work", "browser.profile_directory"},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			useRemoteDispatcher(t, "http://127.0.0.1:1")
+			setBrowserFlag(t, tc.flag, tc.value)
 
-	require.NoError(t, browserCmd.PersistentPreRunE(browserCmd, nil))
-	assert.Same(t, existing, deps.Browser)
+			err := browserCmd.PersistentPreRunE(browserCmd, nil)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "--"+tc.flag+" cannot be used while the Aviary server is running")
+			assert.Contains(t, err.Error(), tc.key)
+		})
+	}
 }
 
-func TestBrowserPersistentPreRunAssignsManager(t *testing.T) {
-	deps := useBrowserDeps(t, nil)
+func TestBrowserPersistentPreRunAllowsRunningServerWithoutSettingFlags(t *testing.T) {
+	useRemoteDispatcher(t, "http://127.0.0.1:1")
+	setBrowserFlag(t, "tab", "T1")
 
-	// The manager is only constructed; nothing launches Chrome until a tool
-	// uses it.
 	require.NoError(t, browserCmd.PersistentPreRunE(browserCmd, nil))
-	assert.NotNil(t, deps.Browser)
 }
