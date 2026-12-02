@@ -125,6 +125,7 @@ function makeStatus(over: Partial<ProjectStatus> = {}): ProjectStatus {
 		merged24h: 5,
 		targets: [{ name: "o/r", issues: 3 }],
 		clis: [],
+		fallbackJobs: [],
 		log: ["line one"],
 		github: null,
 		rateLimit: null,
