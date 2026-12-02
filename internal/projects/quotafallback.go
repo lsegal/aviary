@@ -309,3 +309,28 @@ func clipFirstLine(err error) string {
 	line, _, _ := strings.Cut(err.Error(), "\n")
 	return truncate(line, 200)
 }
+
+// applyQuotaUpdate records a session update's quota switch or wait on job,
+// reporting whether it changed anything: a switch moves the card to the new
+// model and session, and a wait shows the job waiting for quota until it ends.
+func applyQuotaUpdate(job *JobSnapshot, update AgentSession) bool {
+	changed := false
+	if update.QuotaSwitch != "" {
+		spec, _ := parseAgentSpec(update.Agent)
+		job.Agent, job.Model, job.Effort = spec.Name, spec.Model, spec.Level
+		job.SessionID, job.QuotaSwitch = update.ID, update.QuotaSwitch
+		changed = true
+	}
+	if update.QuotaWait != "" {
+		if job.Status == "active" {
+			job.Status = "waiting"
+		}
+		job.WaitReason, job.WakeAt = update.QuotaWait, time.Time{}
+		changed = true
+	}
+	if update.QuotaWaitOver && job.Status == "waiting" {
+		job.Status, job.WaitReason = "active", ""
+		changed = true
+	}
+	return changed
+}

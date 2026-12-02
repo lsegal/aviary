@@ -435,11 +435,13 @@ type engineSettings struct {
 	Browser           BrowserOptions `json:"browser"`
 	Concurrency       int            `json:"-"`
 	AllowedCommenters []string       `json:"-"`
-	NoMerge           bool           `json:"-"`
-	NoChangelog       bool           `json:"-"`
-	UnblockInterval   time.Duration  `json:"-"`
-	UnblockAgent      string         `json:"-"`
-	UnblockModel      string         `json:"-"`
+	// QuotaLowWater is projects.quota_low_water (#2132).
+	QuotaLowWater   int           `json:"quota_low_water,omitempty"`
+	NoMerge         bool          `json:"-"`
+	NoChangelog     bool          `json:"-"`
+	UnblockInterval time.Duration `json:"-"`
+	UnblockAgent    string        `json:"-"`
+	UnblockModel    string        `json:"-"`
 	// UnblockTargets maps each saved project with its own unblock_model to
 	// that model's agent spec, which the watchdog's call for its stuck jobs
 	// runs on in place of UnblockAgent and UnblockModel.
@@ -493,6 +495,7 @@ func (m *Manager) settingsLocked() (engineSettings, error) {
 		AllowedCommenters: cfg.AllowedCommenters,
 		NoMerge:           cfg.NoMerge,
 		NoChangelog:       cfg.NoChangelog,
+		QuotaLowWater:     cfg.QuotaLowWater,
 		UnblockInterval:   defaultUnblockInterval,
 		UnblockAgent:      strings.TrimSpace(cfg.UnblockAgent),
 		UnblockModel:      strings.TrimSpace(cfg.UnblockModel),
@@ -1204,6 +1207,7 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 		Transcripts:       m.transcripts,
 		CloneRoot:         func() (string, error) { return engine.CloneRoot() },
 		Quotas:            m.latestQuotas,
+		QuotaLowWater:     s.QuotaLowWater,
 		Logf:              m.logf,
 	}
 	if aviary := m.aviaryRunner.Load(); aviary != nil {

@@ -3407,6 +3407,36 @@ func (w *Engine) Run(ctx context.Context) error {
 							}
 						}
 					}
+					if update.QuotaSwitch != "" {
+						// The run moved to a fallback model in a fresh
+						// session, which later resumes continue (#2132).
+						workMu.Lock()
+						state := work[key]
+						state.Agent, state.SessionID = update.Agent, update.ID
+						work[key] = state
+						active[key] = update.ID
+						saveErr := saveScopedWorkState(w.StatePath, work, targets)
+						workMu.Unlock()
+						if saveErr != nil {
+							w.logf("issue #%d failed to save agent session: %v", i.Number, saveErr)
+						}
+						w.logf("issue #%d %s", i.Number, update.QuotaSwitch)
+						w.jobSystem(key, update.QuotaSwitch)
+					}
+					if update.QuotaSwitch != "" || update.QuotaWait != "" || update.QuotaWaitOver {
+						jobMu.Lock()
+						job := jobs[key]
+						changed := applyQuotaUpdate(&job, update)
+						jobs[key] = job
+						jobMu.Unlock()
+						if changed {
+							publish()
+						}
+						if update.QuotaWait != "" {
+							w.logf("issue #%d %s", i.Number, update.QuotaWait)
+						}
+						return
+					}
 					if update.GHCalls > 0 {
 						jobMu.Lock()
 						job := jobs[key]
@@ -3723,7 +3753,10 @@ func (w *Engine) Run(ctx context.Context) error {
 					// prompt. A turn that committed, opened a pull request,
 					// or commented is progress; enough turns in a row
 					// without any pause the job for the owner instead.
-					if current := core.WorkProgress(observed); keepalives > 0 && current == progress {
+					// A turn that ended because its model ran out of quota is
+					// not the agent failing to progress: the next resume moves
+					// it to a fallback or waits for quota instead (#2132).
+					if current := core.WorkProgress(observed); keepalives > 0 && current == progress && !quotaReadingExhausted(w.cachedQuotas()[agentProvider(state.Agent)]) {
 						stalled++
 					} else {
 						stalled = 0
@@ -4391,6 +4424,7 @@ func (w *Engine) Run(ctx context.Context) error {
 		updateSession := func(update AgentSession) {
 			jobMu.Lock()
 			job := jobs[key]
+			applyQuotaUpdate(&job, update)
 			if update.ID != "" {
 				job.SessionID = update.ID
 			}
@@ -4398,6 +4432,9 @@ func (w *Engine) Run(ctx context.Context) error {
 			job.GHFallbacks += update.GHFallbacks
 			jobs[key] = job
 			jobMu.Unlock()
+			if update.QuotaSwitch != "" {
+				w.jobSystem(key, update.QuotaSwitch)
+			}
 			publish()
 		}
 		err := w.runRelayingInbox(runCtx, inboxRun{key: key, subject: fmt.Sprintf("discussion #%d", i.Number), intro: intro, issue: i, output: output, updateSession: updateSession}, session)
@@ -4507,6 +4544,7 @@ func (w *Engine) Run(ctx context.Context) error {
 				updateSession := func(update AgentSession) {
 					jobMu.Lock()
 					job := jobs[key]
+					applyQuotaUpdate(&job, update)
 					if update.ID != "" {
 						job.SessionID = update.ID
 					}
@@ -4517,6 +4555,9 @@ func (w *Engine) Run(ctx context.Context) error {
 					job.GHFallbacks += update.GHFallbacks
 					jobs[key] = job
 					jobMu.Unlock()
+					if update.QuotaSwitch != "" {
+						w.jobSystem(key, update.QuotaSwitch)
+					}
 					publish()
 				}
 				// Output sent to the schedule between runs, or to this run

@@ -730,6 +730,9 @@ func (v *validator) checkProjectModels(p ProjectsConfig) {
 	if _, err := NormalizeProjectMode(p.Mode); err != nil {
 		v.errorf("projects.mode", "%v", err)
 	}
+	if p.QuotaLowWater < 0 || p.QuotaLowWater > 100 {
+		v.errorf("projects.quota_low_water", "must be a percent from 0 to 100, got %d", p.QuotaLowWater)
+	}
 	if strings.TrimSpace(p.FinishedTTL) != "" {
 		if _, err := ParseFinishedTTL(p.FinishedTTL); err != nil {
 			v.errorf("projects.finished_ttl", "%v", err)

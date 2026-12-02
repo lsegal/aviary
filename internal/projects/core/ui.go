@@ -94,6 +94,10 @@ type JobSnapshot struct {
 	// AgentActive marks a job whose agent has produced output in this
 	// dispatch, which ends its Starting phase on the board (issue #2128).
 	AgentActive bool
+	// QuotaSwitch says the job moved off a model that ran out of quota, as
+	// "switched codex/gpt-6.1 → claude/opus (codex 5h quota 0%)", and is
+	// empty for a job on the model it was dispatched with (#2132).
+	QuotaSwitch string
 }
 
 // Job kinds.

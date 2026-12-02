@@ -37,6 +37,11 @@ func (w *Engine) runRelayingInbox(ctx context.Context, r inboxRun, session Agent
 	current := session
 	update := func(reported AgentSession) {
 		mu.Lock()
+		if reported.QuotaSwitch != "" {
+			// The run moved to a fallback model in a fresh session, which
+			// is the one a resume continues (#2132).
+			current.ID, current.Agent, current.Model = reported.ID, reported.Agent, ""
+		}
 		if reported.ID != "" {
 			current.ID = reported.ID
 		}

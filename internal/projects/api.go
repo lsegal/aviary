@@ -916,6 +916,9 @@ func jobSummary(job core.JobSnapshot) map[string]any {
 	if job.WaitReason != "" {
 		summary["wait_reason"] = job.WaitReason
 	}
+	if job.QuotaSwitch != "" {
+		summary["quota_switch"] = job.QuotaSwitch
+	}
 	if !job.WakeAt.IsZero() {
 		summary["wake_at"] = job.WakeAt
 	}
