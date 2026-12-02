@@ -63,8 +63,13 @@ function combobox(w: VueWrapper) {
 	return w.findComponent(AppCombobox);
 }
 
+// AppCombobox is generic, so its wrapper's props() is untyped.
+function prop(w: VueWrapper, name: string): unknown {
+	return (combobox(w).props() as Record<string, unknown>)[name];
+}
+
 function options(w: VueWrapper): SelectOption[] {
-	return combobox(w).props("options") as SelectOption[];
+	return prop(w, "options") as SelectOption[];
 }
 
 function emitted(w: VueWrapper): string[] {
@@ -102,16 +107,12 @@ describe("CodeLoopJobSelect", () => {
 		);
 		wrapper = mount(CodeLoopJobSelect, { props: { modelValue: "" } });
 		await flushPromises();
-		expect(combobox(wrapper).props("placeholder")).toBe(
-			"Loading Code Loop jobs…",
-		);
+		expect(prop(wrapper, "placeholder")).toBe("Loading Code Loop jobs…");
 
 		resolveList?.(JSON.stringify({ jobs: listedJobs }));
 		resolveList = null;
 		await flushPromises();
-		expect(combobox(wrapper).props("placeholder")).toBe(
-			"Choose a Code Loop job…",
-		);
+		expect(prop(wrapper, "placeholder")).toBe("Choose a Code Loop job…");
 	});
 
 	it("lists every job grouped by project with its kind and status", async () => {
@@ -143,24 +144,24 @@ describe("CodeLoopJobSelect", () => {
 
 	it("uses the default aria label or the one it is given", async () => {
 		const w = await mountSelect("");
-		expect(combobox(w).props("ariaLabel")).toBe("Code Loop job");
+		expect(prop(w, "ariaLabel")).toBe("Code Loop job");
 		w.unmount();
 
 		const labelled = await mountSelect("", "Send output to");
-		expect(combobox(labelled).props("ariaLabel")).toBe("Send output to");
+		expect(prop(labelled, "ariaLabel")).toBe("Send output to");
 	});
 
 	it("treats a bare prefix as no job picked", async () => {
 		const w = await mountSelect("codeloop:");
-		expect(combobox(w).props("modelValue")).toBe("");
-		expect(combobox(w).props("invalid")).toBe(false);
+		expect(prop(w, "modelValue")).toBe("");
+		expect(prop(w, "invalid")).toBe(false);
 		expect(w.find('[data-testid="codeloop-job-warning"]').exists()).toBe(false);
 		expect(w.find('[data-testid="codeloop-resume"]').exists()).toBe(false);
 	});
 
 	it("selects the bare job and checks the options a target carries", async () => {
 		const w = await mountSelect("codeloop:acme/widgets#7?resume");
-		expect(combobox(w).props("modelValue")).toBe("codeloop:acme/widgets#7");
+		expect(prop(w, "modelValue")).toBe("codeloop:acme/widgets#7");
 		const resume = w.get<HTMLInputElement>('[data-testid="codeloop-resume"]');
 		const reopen = w.get<HTMLInputElement>('[data-testid="codeloop-reopen"]');
 		expect(resume.element.checked).toBe(true);
@@ -233,7 +234,7 @@ describe("CodeLoopJobSelect", () => {
 		expect(warning.text()).toBe(
 			"acme/widgets#99 no longer exists; deliveries to it will fail.",
 		);
-		expect(combobox(w).props("invalid")).toBe(true);
+		expect(prop(w, "invalid")).toBe(true);
 		expect(options(w).at(-1)).toEqual({
 			value: "codeloop:acme/widgets#99",
 			label: "#99 (no longer exists)",
@@ -267,7 +268,7 @@ describe("CodeLoopJobSelect", () => {
 		expect(w.get('[data-testid="codeloop-job-warning"]').text()).toBe(
 			"This target is not a Code Loop job.",
 		);
-		expect(combobox(w).props("modelValue")).toBe("codeloop:acme/widgets");
+		expect(prop(w, "modelValue")).toBe("codeloop:acme/widgets");
 		expect(w.find('[data-testid="codeloop-resume"]').exists()).toBe(false);
 	});
 
@@ -275,6 +276,6 @@ describe("CodeLoopJobSelect", () => {
 		mcp.callTool.mockRejectedValue(new Error("offline"));
 		const w = await mountSelect("");
 		expect(options(w)).toEqual([]);
-		expect(combobox(w).props("placeholder")).toBe("Choose a Code Loop job…");
+		expect(prop(w, "placeholder")).toBe("Choose a Code Loop job…");
 	});
 });
