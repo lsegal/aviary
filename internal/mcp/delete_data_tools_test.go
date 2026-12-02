@@ -249,3 +249,8 @@ func TestReleaseRemovedStopsAtFirstFailure(t *testing.T) {
 	require.EqualError(t, err, `task "broken": disk full`)
 	assert.Equal(t, []string{"agent goner true", "task bot/broken false"}, released)
 }
+
+func TestDeletePreviewRejectsUnknownKind(t *testing.T) {
+	_, err := deletePreview(deletePreviewArgs{Kind: "space", Name: "x"})
+	require.EqualError(t, err, "kind must be task, workflow, channel, agent or project")
+}
