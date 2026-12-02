@@ -1432,6 +1432,13 @@ type CommandRunner struct {
 	// Quotas reports the latest quota reading of each agent, keyed by agent
 	// name, so dispatch skips an agent with none left. Nil skips nothing.
 	Quotas func() map[string]string
+	// QuotaLowWater is the percent left below which a provider counts as out
+	// of quota for new work, so new jobs move to a fallback before the
+	// provider runs dry (#2132). Zero routes only at 0%.
+	QuotaLowWater int
+	// QuotaRecheck is how often a job waiting for quota rereads the quotas;
+	// zero means quotaRefreshInterval.
+	QuotaRecheck time.Duration
 	// agentCursor is shared across copies of CommandRunner (via pointer) so
 	// round robin selection advances consistently regardless of how many
 	// times the struct is copied.
@@ -1913,20 +1920,11 @@ func (r CommandRunner) firstWithQuota(specs []string) string {
 }
 
 // quotaExhausted reports whether the latest quota reading of spec's agent
-// shows a window with nothing left.
+// leaves no room for new work: a window with nothing left, or with less than
+// the QuotaLowWater mark when one is set.
 func (r CommandRunner) quotaExhausted(spec string) bool {
-	if r.Quotas == nil {
-		return false
-	}
-	return quotaReadingExhausted(r.Quotas()[agentProvider(spec)])
-}
-
-// exhaustedQuotaPattern matches a reading's "0% left" window, as every quota
-// reader renders one.
-var exhaustedQuotaPattern = regexp.MustCompile(`(^|[^0-9])0% left`)
-
-func quotaReadingExhausted(reading string) bool {
-	return exhaustedQuotaPattern.MatchString(reading)
+	_, short := r.providerShortfall(agentProvider(spec), r.QuotaLowWater)
+	return short
 }
 
 // AgentName returns the agent spec (agent/model:level) to use for the next
@@ -2299,7 +2297,7 @@ func (d *missingSessionDetector) sessionMissing() bool {
 	return d.missing
 }
 
-func (r CommandRunner) run(ctx context.Context, issue Issue, session AgentSession, updateSession func(AgentSession), jobOutput io.Writer) error {
+func (r CommandRunner) runResumable(ctx context.Context, issue Issue, session AgentSession, updateSession func(AgentSession), jobOutput io.Writer) error {
 	sessionMissing, runErr := r.runOnce(ctx, issue, session, updateSession, jobOutput)
 	if runErr == nil || !sessionMissing {
 		return runErr

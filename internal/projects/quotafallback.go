@@ -1,0 +1,311 @@
+package projects
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/domain"
+)
+
+// quotaWindowPattern matches one window of a quota reading, as every quota
+// reader renders one: an optional label, the percent left, and an optional
+// reset time, such as "5h 0% left (resets 21:45)".
+var quotaWindowPattern = regexp.MustCompile(`(?:([A-Za-z0-9]+) )?(\d+)% left(?: \(resets ([^)]+)\))?`)
+
+// quotaWindow is one window of a quota reading.
+type quotaWindow struct {
+	Label  string
+	Left   int
+	Resets string
+}
+
+// quotaWindows parses every window of a quota reading. A reading that is not
+// one, such as "unavailable: signed out", has none.
+func quotaWindows(reading string) []quotaWindow {
+	var windows []quotaWindow
+	for _, match := range quotaWindowPattern.FindAllStringSubmatch(reading, -1) {
+		left, err := strconv.Atoi(match[2])
+		if err != nil {
+			continue
+		}
+		windows = append(windows, quotaWindow{Label: match[1], Left: left, Resets: match[3]})
+	}
+	return windows
+}
+
+// quotaShortfall returns the first window of reading with nothing left, or,
+// when lowWater is above zero, with less than lowWater percent left.
+func quotaShortfall(reading string, lowWater int) (quotaWindow, bool) {
+	for _, window := range quotaWindows(reading) {
+		if window.Left == 0 || window.Left < lowWater {
+			return window, true
+		}
+	}
+	return quotaWindow{}, false
+}
+
+func quotaReadingExhausted(reading string) bool {
+	_, short := quotaShortfall(reading, 0)
+	return short
+}
+
+// providerShortfall reports the window that leaves provider short of quota,
+// by the latest reading, against lowWater as quotaShortfall reads it.
+func (r CommandRunner) providerShortfall(provider string, lowWater int) (quotaWindow, bool) {
+	if r.Quotas == nil {
+		return quotaWindow{}, false
+	}
+	return quotaShortfall(r.Quotas()[provider], lowWater)
+}
+
+// quotaReason says why provider is out of quota for a switch or a wait, such
+// as "codex 5h quota 0%".
+func quotaReason(provider string, window quotaWindow) string {
+	label := "quota"
+	if window.Label != "" {
+		label = window.Label + " quota"
+	}
+	return fmt.Sprintf("%s %s %d%%", provider, label, window.Left)
+}
+
+// quotaCandidates are the specs, in fallback order, a job on issue may run
+// on: its project's own models for the job's kind, else the project's job
+// models, else the shared agents.
+func (r CommandRunner) quotaCandidates(issue Issue) []string {
+	kind := ""
+	switch {
+	case issue.Skill == SkillSafeMerge:
+		kind = config.ProjectJobKindMerge
+	case issue.Skill == SkillDiscuss || isDiscussionTarget(issue.Target):
+		kind = config.ProjectJobKindDiscuss
+	}
+	if specs := r.KindAgents[kind][issue.Target]; kind != "" && len(specs) > 0 {
+		return specs
+	}
+	if specs := r.TargetAgents[issue.Target]; len(specs) > 0 {
+		return specs
+	}
+	return r.Agents
+}
+
+// sessionSpec is the agent spec session runs on.
+func (r CommandRunner) sessionSpec(session AgentSession) string {
+	if session.Agent != "" {
+		return session.Agent
+	}
+	return r.Agent
+}
+
+// fallbackWithQuota returns the first of issue's candidate specs, other than
+// current's provider, whose provider has quota left and has not hit a quota
+// error in this run, or "" when there is none.
+func (r CommandRunner) fallbackWithQuota(issue Issue, current string, blocked map[string]bool) string {
+	provider := agentProvider(current)
+	for _, spec := range r.quotaCandidates(issue) {
+		candidate := agentProvider(spec)
+		if candidate == provider || blocked[candidate] {
+			continue
+		}
+		if _, short := r.providerShortfall(candidate, 0); short {
+			continue
+		}
+		return spec
+	}
+	return ""
+}
+
+// quotaRecheck is how often a job waiting for quota rereads it.
+func (r CommandRunner) quotaRecheck() time.Duration {
+	if r.QuotaRecheck > 0 {
+		return r.QuotaRecheck
+	}
+	return quotaRefreshInterval
+}
+
+// run runs a coding agent on issue in session on a model with quota left
+// (#2132). Before every launch, a session whose provider has nothing left
+// moves to the first fallback that has some, or waits for the quota to reset
+// when none does. A run that dies on a quota or rate-limit error has its
+// checkout checkpointed and continues on a fallback in a fresh session, which
+// the re-entrant job prompt resumes from the branch and pull request.
+func (r CommandRunner) run(ctx context.Context, issue Issue, session AgentSession, updateSession func(AgentSession), jobOutput io.Writer) error {
+	out := jobOutput
+	if out == nil {
+		out = io.Discard
+	}
+	// The run's checkout, as the agent last reported it, is what a mid-run
+	// switch checkpoints.
+	// The session ID an agent reports after launch is what a retry on the
+	// same provider resumes.
+	var checkoutMu sync.Mutex
+	checkout, reportedID := session.CheckoutDirectory, ""
+	report := func(update AgentSession) {
+		checkoutMu.Lock()
+		if update.CheckoutDirectory != "" {
+			checkout = update.CheckoutDirectory
+		}
+		if update.ID != "" && update.QuotaSwitch == "" {
+			reportedID = update.ID
+		}
+		checkoutMu.Unlock()
+		if updateSession != nil {
+			updateSession(update)
+		}
+	}
+	// blocked holds the providers that failed this run with a quota error
+	// their reading did not show.
+	blocked := map[string]bool{}
+	for {
+		next, err := r.awaitQuota(ctx, issue, session, blocked, report, out)
+		if err != nil {
+			return err
+		}
+		session = next
+		runErr := r.runResumable(ctx, issue, session, report, jobOutput)
+		if runErr == nil || ctx.Err() != nil {
+			return runErr
+		}
+		current := r.sessionSpec(session)
+		provider := agentProvider(current)
+		_, exhausted := r.providerShortfall(provider, 0)
+		if blocked[provider] || !(exhausted || quotaErrorFailure(runErr)) {
+			return runErr
+		}
+		if !exhausted && r.fallbackWithQuota(issue, current, map[string]bool{provider: true}) == "" {
+			// Only the error says the quota ran out and there is nowhere to
+			// go, so the failure stands as it is.
+			return runErr
+		}
+		blocked[provider] = true
+		checkoutMu.Lock()
+		session.CheckoutDirectory = checkout
+		if reportedID != "" {
+			session.ID, session.Resume = reportedID, true
+		} else if session.ID != "" {
+			session.Resume = true
+		}
+		checkoutMu.Unlock()
+		_, _ = fmt.Fprintf(out, "\n%s ran out of quota mid-run (%s); checkpointing its work to continue on a fallback.\n", current, clipFirstLine(runErr))
+		r.checkpointForSwitch(ctx, issue, session.CheckoutDirectory, out)
+	}
+}
+
+// awaitQuota returns the session to launch: session itself while its
+// provider has quota left, else a fresh session on the first fallback with
+// some. With no model left with quota, it reports the job as waiting for
+// quota and rereads the quotas until one has some, returning only when the
+// job can run or ctx ends.
+func (r CommandRunner) awaitQuota(ctx context.Context, issue Issue, session AgentSession, blocked map[string]bool, report func(AgentSession), out io.Writer) (AgentSession, error) {
+	waiting := ""
+	for {
+		current := r.sessionSpec(session)
+		provider := agentProvider(current)
+		window, short := r.providerShortfall(provider, 0)
+		if !short && !blocked[provider] {
+			if waiting != "" {
+				report(AgentSession{QuotaWaitOver: true})
+			}
+			return session, nil
+		}
+		reason := provider + " quota error"
+		if short {
+			reason = quotaReason(provider, window)
+		}
+		if next := r.fallbackWithQuota(issue, current, blocked); next != "" {
+			if waiting != "" {
+				report(AgentSession{QuotaWaitOver: true})
+			}
+			return r.switchSession(session, current, next, reason, report, out), nil
+		}
+		if !short {
+			// Every fallback is out too, but this provider's reading says it
+			// has quota: try it again rather than wait on nothing.
+			delete(blocked, provider)
+			continue
+		}
+		message := "waiting for quota"
+		if window.Resets != "" {
+			message += " (resets at " + window.Resets + ")"
+		}
+		message += ": " + reason
+		if message != waiting {
+			waiting = message
+			_, _ = fmt.Fprintf(out, "Every model this job can run on is out of quota; %s.\n", message)
+			report(AgentSession{QuotaWait: message})
+		}
+		timer := time.NewTimer(r.quotaRecheck())
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return session, context.Cause(ctx)
+		case <-timer.C:
+		}
+		// Time has passed, so a quota error seen before the wait no longer
+		// says anything about the provider.
+		clear(blocked)
+	}
+}
+
+// switchSession moves a job from the current spec to next in a fresh session
+// in the same checkout, reporting the switch and its reason.
+func (r CommandRunner) switchSession(session AgentSession, current, next, reason string, report func(AgentSession), out io.Writer) AgentSession {
+	switched := AgentSession{Agent: next, CheckoutDirectory: session.CheckoutDirectory, RunDir: session.RunDir}
+	if definition, ok := r.definition(agentProvider(next)); !ok || definition.AssignsSessionID() {
+		if id, err := newSessionID(); err == nil {
+			switched.ID = id
+		}
+	}
+	message := fmt.Sprintf("switched %s → %s (%s)", current, next, reason)
+	_, _ = fmt.Fprintln(out, message+"; continuing in a fresh session.")
+	report(AgentSession{ID: switched.ID, Agent: next, QuotaSwitch: message})
+	return switched
+}
+
+// checkpointForSwitch commits and pushes what the run left in its checkout,
+// so the fallback continues from it.
+func (r CommandRunner) checkpointForSwitch(ctx context.Context, issue Issue, checkout string, out io.Writer) {
+	if checkout == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	result := checkpointCheckout(ctx, runCheckpointGit, checkpointRun{Target: issue.Target, Number: issue.Number, Checkout: checkout, Issue: issue})
+	if result.Detail != "" {
+		_, _ = fmt.Fprintf(out, "Checkpoint before the switch: %s (%s).\n", result.Outcome, result.Detail)
+	} else {
+		_, _ = fmt.Fprintf(out, "Checkpoint before the switch: %s.\n", result.Outcome)
+	}
+}
+
+// quotaErrorPattern matches what CLIs print when a provider refuses a turn
+// for quota or rate limits.
+var quotaErrorPattern = regexp.MustCompile(`(?i)\b(rate[ _-]?limit(ed)?|usage limit|quota (exceeded|exhausted)|insufficient[ _]quota|too many requests|hit your (usage )?limit|out of (credits|quota)|resource[ _]exhausted|status(code)?[ :=]*429)\b`)
+
+// quotaErrorLines is how many of a failed run's last output lines are read
+// for a quota error, so the agent's own talk about rate limits earlier in the
+// run does not count.
+const quotaErrorLines = 5
+
+// quotaErrorFailure reports whether a failed run ended on a quota or
+// rate-limit error.
+func quotaErrorFailure(err error) bool {
+	text := err.Error()
+	var failure *domain.RunFailure
+	if errors.As(err, &failure) {
+		text += "\n" + lastLines(failure.Output, quotaErrorLines)
+	}
+	return quotaErrorPattern.MatchString(text)
+}
+
+func clipFirstLine(err error) string {
+	line, _, _ := strings.Cut(err.Error(), "\n")
+	return truncate(line, 200)
+}

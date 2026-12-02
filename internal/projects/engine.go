@@ -225,6 +225,14 @@ type AgentSession struct {
 	// create printed, so the engine rereads the job's pull request at once
 	// instead of on its next tick (issue #2128). It is never saved.
 	PullRequest int `json:"-"`
+	// QuotaSwitch reports that the run moved to Agent, in the fresh session
+	// ID, because its model ran out of quota, saying so as "switched A → B
+	// (reason)" (#2132). QuotaWait reports the job waiting for quota with
+	// no model left that has some, and QuotaWaitOver the end of that wait.
+	// None of them is saved.
+	QuotaSwitch   string `json:"-"`
+	QuotaWait     string `json:"-"`
+	QuotaWaitOver bool   `json:"-"`
 }
 
 // SessionAgentRunner runs a coding agent in a session it can resume.
