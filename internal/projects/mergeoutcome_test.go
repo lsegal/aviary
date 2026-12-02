@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,9 +17,13 @@ import (
 type pullRequestSource struct {
 	*fakeSource
 	state PullRequestWorkState
+	err   error
 }
 
 func (s pullRequestSource) PullRequestState(_ context.Context, repo string, number int) (PullRequestWorkState, error) {
+	if s.err != nil {
+		return PullRequestWorkState{}, s.err
+	}
 	state := s.state
 	state.Repository, state.Number = repo, number
 	return state, nil
@@ -105,6 +110,7 @@ func TestSettleMergeJob(t *testing.T) {
 		{"merged before the owner stopped it", merged, projectTaskOutcome(nil, errWorkStoppedFromWebUI, ""), false, "pull request #4 merged; the run was stopped after it finished: stopped by the owner"},
 		{"unmerged failure stays failed", PullRequestWorkState{Repository: "o/r", Number: 4, State: "open"}, projectTaskResult{summary: "boom", err: fmt.Errorf("boom")}, true, "boom"},
 		{"clean run leaving it open needs attention", PullRequestWorkState{Repository: "o/r", Number: 4, State: "open"}, projectTaskResult{summary: "Conflict in go.mod I could not resolve"}, true, "pull request #4 is still open and was not merged: Conflict in go.mod I could not resolve"},
+		{"merged after an unclean exit without a summary", merged, projectTaskResult{err: errWaitDelayExit}, false, "pull request #4 merged; the agent exited uncleanly after finishing: " + errWaitDelayExit.Error()},
 		{"clean run that closed it stays as it was", PullRequestWorkState{Repository: "o/r", Number: 4, State: "closed"}, projectTaskResult{summary: "Closed as malicious"}, false, "Closed as malicious"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -116,6 +122,43 @@ func TestSettleMergeJob(t *testing.T) {
 			// A closed, unmerged pull request is no longer the card's.
 			if open := test.pullRequest.Merged || test.pullRequest.State == "open"; open && job.PullRequest != 4 {
 				t.Fatalf("job pull request = %d", job.PullRequest)
+			}
+		})
+	}
+}
+
+// mergeJobPullRequest reads a merge job's pull request back only when the
+// source can read pull requests, and reports false when GitHub does not answer.
+func TestMergeJobPullRequest(t *testing.T) {
+	merge := queuedJob{Skill: SkillSafeMerge, Target: "o/r", Repository: "o/r", Number: 7}
+	merged := PullRequestWorkState{State: "closed", Merged: true}
+	for _, test := range []struct {
+		name   string
+		issues IssueSource
+		item   queuedJob
+		ok     bool
+		logged string
+	}{
+		{"merge job reads its pull request", pullRequestSource{fakeSource: &fakeSource{}, state: merged}, merge, true, ""},
+		{"source without pull request reads", &fakeSource{}, merge, false, ""},
+		{"discuss job is not read back", pullRequestSource{fakeSource: &fakeSource{}, state: merged}, queuedJob{Skill: SkillDiscuss, Target: "o/r", Repository: "o/r", Number: 7}, false, ""},
+		{"GitHub does not answer", pullRequestSource{fakeSource: &fakeSource{}, err: errors.New("HTTP 502")}, merge, false, "reading its pull request after the run: HTTP 502"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var out bytes.Buffer
+			w := &Engine{Issues: test.issues, Out: &out}
+			got, ok := w.mergeJobPullRequest(context.Background(), test.item)
+			if ok != test.ok {
+				t.Fatalf("mergeJobPullRequest ok = %v; want %v", ok, test.ok)
+			}
+			if ok && (!got.Merged || got.Repository != "o/r" || got.Number != 7) {
+				t.Fatalf("mergeJobPullRequest = %+v", got)
+			}
+			if !ok && got != (PullRequestWorkState{}) {
+				t.Fatalf("mergeJobPullRequest = %+v; want zero state", got)
+			}
+			if logged := out.String(); (test.logged == "") != (logged == "") || !strings.Contains(logged, test.logged) {
+				t.Fatalf("log = %q; want %q", logged, test.logged)
 			}
 		})
 	}
