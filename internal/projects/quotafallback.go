@@ -179,8 +179,9 @@ func (r CommandRunner) run(ctx context.Context, issue Issue, session AgentSessio
 	// blocked holds the providers that failed this run with a quota error
 	// their reading did not show.
 	blocked := map[string]bool{}
+	wait := quotaWait{blocked: blocked, report: report, out: out}
 	for {
-		next, err := r.awaitQuota(ctx, issue, session, blocked, report, out)
+		next, err := r.awaitQuota(ctx, issue, session, wait)
 		if err != nil {
 			return err
 		}
@@ -267,12 +268,22 @@ func (r CommandRunner) watchQuota(ctx context.Context, issue Issue, current stri
 	}
 }
 
+// quotaWait carries what awaitQuota needs from its run: the providers that
+// failed this run with a quota error their reading did not show, the session
+// update callback, and where to write progress.
+type quotaWait struct {
+	blocked map[string]bool
+	report  func(AgentSession)
+	out     io.Writer
+}
+
 // awaitQuota returns the session to launch: session itself while its
 // provider has quota left, else a fresh session on the first fallback with
 // some. With no model left with quota, it reports the job as waiting for
 // quota and rereads the quotas until one has some, returning only when the
 // job can run or ctx ends.
-func (r CommandRunner) awaitQuota(ctx context.Context, issue Issue, session AgentSession, blocked map[string]bool, report func(AgentSession), out io.Writer) (AgentSession, error) {
+func (r CommandRunner) awaitQuota(ctx context.Context, issue Issue, session AgentSession, wait quotaWait) (AgentSession, error) {
+	blocked, report, out := wait.blocked, wait.report, wait.out
 	waiting := ""
 	for {
 		current := r.sessionSpec(session)

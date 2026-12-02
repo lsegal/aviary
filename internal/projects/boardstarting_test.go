@@ -24,7 +24,9 @@ func (*gatedOutputRunner) AgentName() string                { return "codex" }
 func (*gatedOutputRunner) Run(context.Context, Issue) error { return nil }
 
 func (r *gatedOutputRunner) RunWithOutput(ctx context.Context, issue Issue, output io.Writer) error {
-	return r.RunSessionWithOutput(ctx, issue, AgentSession{}, func(AgentSession) {}, output)
+	return r.RunSessionWithOutput(ctx, issue, AgentSession{}, func(AgentSession) {
+		// No-op: this test runner has no session updates to report.
+	}, output)
 }
 
 func (r *gatedOutputRunner) RunSessionWithOutput(ctx context.Context, _ Issue, _ AgentSession, update func(AgentSession), output io.Writer) error {
