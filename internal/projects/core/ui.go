@@ -91,6 +91,9 @@ type JobSnapshot struct {
 	// tools answer, made while it had them: fallbacks from those tools to gh
 	// (#1742).
 	GHFallbacks int
+	// AgentActive marks a job whose agent has produced output in this
+	// dispatch, which ends its Starting phase on the board (issue #2128).
+	AgentActive bool
 }
 
 // Job kinds.
@@ -154,7 +157,8 @@ const BoardScheduled = "scheduled"
 var BoardStates = []string{BoardStarting, BoardPaused, BoardRunning, BoardDone, BoardFailed}
 
 // BoardState is the state the board shows the job in. A queued job, and an
-// issue's run whose agent has not reported its clone yet, are starting; a job
+// issue's run still before its agent (claiming, cloning, launching the CLI),
+// are starting; a job
 // waiting out a wakeup is paused alongside paused work, with WaitReason saying
 // why.
 //
@@ -167,7 +171,7 @@ func (j JobSnapshot) BoardState() string {
 	case "queued":
 		return BoardStarting
 	case "active":
-		if j.Kind == JobKindIssue && j.CheckoutDirectory == "" {
+		if j.Kind == JobKindIssue && !j.agentStarted() {
 			return BoardStarting
 		}
 		return BoardRunning
@@ -182,6 +186,14 @@ func (j JobSnapshot) BoardState() string {
 		return BoardFailed
 	}
 	return BoardRunning
+}
+
+// agentStarted reports whether an issue's run is past its pre-agent phase:
+// its agent has produced output or reported its clone, or the job already has
+// a pull request or a plan checklist. A job with a pull request is never
+// Starting (issue #2128).
+func (j JobSnapshot) agentStarted() bool {
+	return j.AgentActive || j.CheckoutDirectory != "" || j.PullRequest > 0 || j.TasksTotal > 0
 }
 
 // Failed reports whether the job is Failed under the board's definition:

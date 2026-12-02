@@ -216,6 +216,15 @@ type AgentSession struct {
 	// GHFallbacks is how many of GHCalls were reads the run's MCP read
 	// tools answer, made by a run that had them (#1742). It is never saved.
 	GHFallbacks int `json:"-"`
+	// Active reports that the agent produced its first output, which moves
+	// the job from Starting to Running on the board (issue #2128). It is
+	// never saved.
+	Active bool `json:"-"`
+	// PullRequest is the number of a pull request in the issue's repository
+	// whose URL the agent's output just mentioned, such as the one gh pr
+	// create printed, so the engine rereads the job's pull request at once
+	// instead of on its next tick (issue #2128). It is never saved.
+	PullRequest int `json:"-"`
 }
 
 // SessionAgentRunner runs a coding agent in a session it can resume.
@@ -3350,7 +3359,46 @@ func (w *Engine) Run(ctx context.Context) error {
 					jobMu.Unlock()
 					publish()
 				}}
+				// markAgentActive ends the job's Starting phase the first
+				// time its agent produces anything (issue #2128).
+				markAgentActive := func() {
+					jobMu.Lock()
+					job, ok := jobs[key]
+					changed := ok && !job.AgentActive
+					if changed {
+						job.AgentActive = true
+						jobs[key] = job
+					}
+					jobMu.Unlock()
+					if changed {
+						publish()
+					}
+				}
+				// agentOutput is the output only the agent writes, apart from
+				// the engine's own notes in jobOutput.
+				agentOutput := jobOutputWriter{write: func(text string) {
+					markAgentActive()
+					jobOutput.write(text)
+				}}
 				updateSession := func(update AgentSession) {
+					if update.Active || update.CheckoutDirectory != "" {
+						markAgentActive()
+					}
+					if update.PullRequest > 0 {
+						// The agent just named a pull request, such as the
+						// one it opened: reread the job's pull request now
+						// so the card shows it without waiting for the
+						// watch's next tick.
+						jobMu.Lock()
+						known := jobs[key].PullRequest == update.PullRequest
+						jobMu.Unlock()
+						if !known {
+							select {
+							case nudge <- struct{}{}:
+							default:
+							}
+						}
+					}
 					if update.GHCalls > 0 {
 						jobMu.Lock()
 						job := jobs[key]
@@ -3557,9 +3605,9 @@ func (w *Engine) Run(ctx context.Context) error {
 						runErr, ran = cause, false
 					} else if w.UI != nil {
 						if runner, ok := activeRunner.(SessionAgentOutputRunner); ok {
-							runErr = runner.RunSessionWithOutput(runCtx, i, agentSession, updateSession, jobOutput)
+							runErr = runner.RunSessionWithOutput(runCtx, i, agentSession, updateSession, agentOutput)
 						} else if runner, ok := activeRunner.(AgentOutputRunner); ok {
-							runErr = runner.RunWithOutput(runCtx, i, jobOutput)
+							runErr = runner.RunWithOutput(runCtx, i, agentOutput)
 						} else {
 							runErr = activeRunner.Run(runCtx, i)
 						}

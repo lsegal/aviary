@@ -2441,6 +2441,14 @@ func (r CommandRunner) runOnce(ctx context.Context, issue Issue, session AgentSe
 		checkoutMarkers = &checkoutMarkerCaptureWriter{output: agentOutput, capture: checkout}
 		agentOutput = checkoutMarkers
 	}
+	// The agent's first output, and any pull request URL it prints, are read
+	// from the raw stream too: gh pr create prints its URL in a tool result
+	// no decoder maps (issue #2128).
+	var activity *agentActivityWriter
+	if updateSession != nil {
+		activity = newAgentActivityWriter(agentOutput, issueRepository(issue.Target, issue), updateSession)
+		agentOutput = activity
+	}
 	// The final result event is read from the raw stream too, so a run that
 	// finished is told apart from one that died once its process exits.
 	turnResult := newTurnResultDetector(definition.Output)
@@ -2487,6 +2495,9 @@ func (r CommandRunner) runOnce(ctx context.Context, issue Issue, session AgentSe
 	}
 	if checkoutMarkers != nil {
 		checkoutMarkers.Flush()
+	}
+	if activity != nil {
+		activity.Flush()
 	}
 	if metadataOutput != nil {
 		metadataOutput.Flush()
