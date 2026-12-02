@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -57,7 +58,7 @@ func printTail(w io.Writer, path string, lines int) error {
 	// do not count toward the requested number of lines.
 	var kept []string
 	for _, ln := range strings.Split(string(b), "\n") {
-		if ln = strings.TrimSpace(ln); ln != "" {
+		if ln, ok := logLine(ln); ok {
 			kept = append(kept, ln)
 		}
 	}
@@ -70,12 +71,15 @@ func printTail(w io.Writer, path string, lines int) error {
 	return nil
 }
 
-func followFile(cmd *cobra.Command, path string) error {
-	tail := &logTail{path: path, out: cmd.OutOrStdout()}
-	if st, err := os.Stat(path); err == nil {
-		tail.offset = st.Size()
-	}
+// logLine trims trailing whitespace (including the \r of CRLF endings) while
+// keeping indentation, and reports whether anything is left to print.
+func logLine(s string) (string, bool) {
+	s = strings.TrimRightFunc(s, unicode.IsSpace)
+	return s, s != ""
+}
 
+func followFile(cmd *cobra.Command, path string) error {
+	tail := newLogTail(path, cmd.OutOrStdout())
 	ticker := time.NewTicker(logsFollowInterval)
 	defer ticker.Stop()
 
@@ -96,10 +100,29 @@ type logTail struct {
 	out       io.Writer
 	offset    int64
 	remainder string
+	// info identifies the file last read, so a replacement file is read
+	// from its start even when it is already longer than offset. It always
+	// comes from an open handle: on Windows, os.SameFile on an os.Stat
+	// result reopens the path, which would identify the replacement instead.
+	info os.FileInfo
+}
+
+// newLogTail starts a logTail at the current end of path, or at its start
+// when path does not exist yet.
+func newLogTail(path string, out io.Writer) *logTail {
+	tail := &logTail{path: path, out: out}
+	if f, err := os.Open(path); err == nil {
+		if st, err := f.Stat(); err == nil {
+			tail.offset = st.Size()
+			tail.info = st
+		}
+		_ = f.Close()
+	}
+	return tail
 }
 
 // poll writes the lines appended since the last poll, starting over when the
-// file shrank. Read errors are skipped until the next poll.
+// file shrank or was replaced. Read errors are skipped until the next poll.
 func (t *logTail) poll() {
 	chunk := t.readNew()
 	if len(chunk) == 0 {
@@ -110,15 +133,14 @@ func (t *logTail) poll() {
 	parts := strings.Split(t.remainder+string(chunk), "\n")
 	t.remainder = parts[len(parts)-1]
 	for _, part := range parts[:len(parts)-1] {
-		part = strings.TrimSpace(part)
-		if part != "" {
-			_, _ = fmt.Fprintln(t.out, part)
+		if line, ok := logLine(part); ok {
+			_, _ = fmt.Fprintln(t.out, line)
 		}
 	}
 }
 
 // readNew reads the bytes past the offset, resetting the offset and the
-// partial line when the file was truncated.
+// partial line when the file was truncated or replaced by another file.
 func (t *logTail) readNew() []byte {
 	f, err := os.Open(t.path)
 	if err != nil {
@@ -129,7 +151,9 @@ func (t *logTail) readNew() []byte {
 	if err != nil {
 		return nil
 	}
-	if st.Size() < t.offset {
+	replaced := t.info != nil && !os.SameFile(t.info, st)
+	t.info = st
+	if replaced || st.Size() < t.offset {
 		t.offset = 0
 		t.remainder = ""
 	}
