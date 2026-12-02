@@ -136,7 +136,9 @@ func (r CommandRunner) quotaRecheck() time.Duration {
 // moves to the first fallback that has some, or waits for the quota to reset
 // when none does. A run that dies on a quota or rate-limit error has its
 // checkout checkpointed and continues on a fallback in a fresh session, which
-// the re-entrant job prompt resumes from the branch and pull request.
+// the re-entrant job prompt resumes from the branch and pull request. So does
+// a run still going when its provider reads 0%, once a fallback has quota
+// (#2134).
 func (r CommandRunner) run(ctx context.Context, issue Issue, session AgentSession, updateSession func(AgentSession), jobOutput io.Writer) error {
 	out := jobOutput
 	if out == nil {

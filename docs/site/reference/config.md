@@ -519,7 +519,7 @@ projects:
 | `no_merge` | bool | `false` | Leave finished pull requests ready for a human to merge |
 | `no_changelog` | bool | `false` | Skip changelog entries in `gh-fix` pull requests |
 | `model`, `fallbacks` | string, string[] | the owning agent's | [Job model override](/guide/projects#job-model-override): CLI provider models, such as `claude/opus` or `claude:opus`, that every project's jobs run on in place of the owning agent's model and fallbacks. Each CLI must be installed; `fallbacks` applies only with `model` set |
-| `quota_low_water` | int | `0` | Percent of quota left below which new jobs start on the next of their models with quota, so they don't start on a provider about to run out. `0` moves new work only at 0% left; a job already running moves to a fallback, or waits for the quota to reset, only once its provider has 0% left or fails with a quota error |
+| `quota_low_water` | int | `0` | Percent of quota left below which new jobs start on the next of their models with quota, so they don't start on a provider about to run out. `0` moves new work only at 0% left; a job already running moves to a fallback as soon as its provider has 0% left and a fallback has quota, and otherwise keeps running until it fails with a quota error, when it moves or waits for the quota to reset |
 | `unblock_interval` | duration | `15m` | How often the stuck-job watchdog runs; `0` turns it off |
 | `unblock_agent`, `unblock_model` | string | the coding agent | Agent spec and model for the watchdog's unblock call; a saved project's own [`unblock_model`](#agents-projects) wins for its jobs |
 | `chat_model`, `chat_fallbacks` | string, string[] | `models.defaults` | Model and fallbacks of the built-in `projects` agent behind the board's prompt chat |
