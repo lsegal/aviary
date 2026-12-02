@@ -7,7 +7,13 @@ import type { SwitcherItem } from "../../lib/switcher";
 import BreadcrumbSwitcher from "./BreadcrumbSwitcher.vue";
 
 const items: SwitcherItem[] = [
-	{ key: "a", label: "Alpha repo", to: "/p/alpha", icon: "repo", current: false },
+	{
+		key: "a",
+		label: "Alpha repo",
+		to: "/p/alpha",
+		icon: "repo",
+		current: false,
+	},
 	{
 		key: "b",
 		label: "Beta board",
@@ -147,9 +153,7 @@ describe("BreadcrumbSwitcher", () => {
 		expect(opts[1].dataset.current).toBe("true");
 		expect(opts[1].querySelector('[aria-label="Current"]')).not.toBeNull();
 		expect(opts[0].querySelector('[aria-label="Current"]')).toBeNull();
-		expect(searchBox()?.getAttribute("aria-activedescendant")).toBe(
-			opts[1].id,
-		);
+		expect(searchBox()?.getAttribute("aria-activedescendant")).toBe(opts[1].id);
 		// Messaging icons use their logo; others use the heroicon.
 		expect(opts[2].querySelector(".messaging-logo.slack")).not.toBeNull();
 		expect(opts[0].querySelector(".messaging-logo")).toBeNull();
