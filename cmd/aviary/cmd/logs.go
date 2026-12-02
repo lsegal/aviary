@@ -53,16 +53,18 @@ func printTail(w io.Writer, path string, lines int) error {
 	if err != nil {
 		return err
 	}
-	parts := strings.Split(string(b), "\n")
-	start := 0
-	if len(parts) > lines {
-		start = len(parts) - lines
-	}
-	for _, ln := range parts[start:] {
-		ln = strings.TrimSpace(ln)
-		if ln == "" {
-			continue
+	// Collect non-blank lines first so the trailing newline and blank lines
+	// do not count toward the requested number of lines.
+	var kept []string
+	for _, ln := range strings.Split(string(b), "\n") {
+		if ln = strings.TrimSpace(ln); ln != "" {
+			kept = append(kept, ln)
 		}
+	}
+	if len(kept) > lines {
+		kept = kept[len(kept)-lines:]
+	}
+	for _, ln := range kept {
 		_, _ = fmt.Fprintln(w, ln)
 	}
 	return nil

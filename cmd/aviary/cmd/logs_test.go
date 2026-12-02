@@ -103,12 +103,47 @@ func TestPrintTail(t *testing.T) {
 		want  string
 	}{
 		{name: "more lines than file", lines: 50, want: "one\ntwo\nthree\nfour\n"},
-		{name: "fewer lines than file", lines: 3, want: "three\nfour\n"},
+		{name: "fewer lines than file", lines: 3, want: "two\nthree\nfour\n"},
+		{name: "one line", lines: 1, want: "four\n"},
+		{name: "interior blank line not counted", lines: 2, want: "three\nfour\n"},
 		{name: "zero lines", lines: 0, want: ""},
 		{name: "negative lines", lines: -1, want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := printTail(&out, path, tt.lines); err != nil {
+				t.Fatalf("printTail: %v", err)
+			}
+			if got := out.String(); got != tt.want {
+				t.Fatalf("output = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPrintTailCountsNonBlankLines(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		lines   int
+		want    string
+	}{
+		{name: "trailing newline -n 1", content: "a\nb\nc\n", lines: 1, want: "c\n"},
+		{name: "trailing newline -n 2", content: "a\nb\nc\n", lines: 2, want: "b\nc\n"},
+		{name: "trailing newline -n 3", content: "a\nb\nc\n", lines: 3, want: "a\nb\nc\n"},
+		{name: "no trailing newline -n 1", content: "a\nb\nc", lines: 1, want: "c\n"},
+		{name: "no trailing newline -n 2", content: "a\nb\nc", lines: 2, want: "b\nc\n"},
+		{name: "interior blank lines", content: "a\n\nb\n\n\nc\n", lines: 2, want: "b\nc\n"},
+		{name: "CRLF and trailing blank lines", content: "a\r\nb\r\nc\r\n\r\n\n", lines: 2, want: "b\nc\n"},
+		{name: "empty file", content: "", lines: 3, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "aviary.log")
+			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			var out bytes.Buffer
 			if err := printTail(&out, path, tt.lines); err != nil {
 				t.Fatalf("printTail: %v", err)
@@ -238,9 +273,7 @@ func TestLogsCmdPrintsTailAndCreatesLogFile(t *testing.T) {
 	if err := logsCmd.RunE(newLogsTestCmd(context.Background(), out), nil); err != nil {
 		t.Fatalf("logs: %v", err)
 	}
-	if got, want := out.String(), "c\n"; got != want {
-		// Trailing newline makes the final split element empty, so -n 2
-		// yields the last line only.
+	if got, want := out.String(), "b\nc\n"; got != want {
 		t.Fatalf("output = %q, want %q", got, want)
 	}
 }
