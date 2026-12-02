@@ -171,6 +171,7 @@ function makeSchedule(
 		missed: "skip",
 		description: "",
 		nextRun: "",
+		history: [],
 		...over,
 	} as ProjectSchedule;
 }

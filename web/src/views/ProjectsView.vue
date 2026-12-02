@@ -479,16 +479,12 @@ const boardSchedules = computed(() =>
 	),
 );
 const boardJobs = computed(() => (showJobs.value ? jobs.value : []));
-// The list interleaves scheduled cards with the jobs by when they next run,
-// re-sorting as the clock ticks; the kanban's Scheduled column keeps that
-// order.
+// The list leads with running work, a scheduled card with a run in flight
+// among it, and puts idle scheduled cards behind the waiting jobs by when they
+// next run (#2139); it re-sorts as entries change, and the kanban's Scheduled
+// column keeps that order.
 const boardList = computed(() =>
-	boardItems(
-		boardSchedules.value,
-		scheduleEntries.value,
-		boardJobs.value,
-		now.value,
-	),
+	boardItems(boardSchedules.value, scheduleEntries.value, boardJobs.value),
 );
 const boardListSchedules = computed(() =>
 	boardList.value.flatMap((i) => (i.kind === "schedule" ? [i.schedule] : [])),

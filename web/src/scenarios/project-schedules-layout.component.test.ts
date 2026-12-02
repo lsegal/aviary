@@ -143,16 +143,24 @@ describe("a running scheduled card keeps its size (#1157)", () => {
 			.filter((b) => b.offsetParent)
 			.map((b) => b.offsetTop);
 	type Layout = {
-		cards: { x: number; y: number; width: number; height: number }[];
+		/** Each card's size by its task's name, wherever the card sorts. */
+		cards: Record<string, { width: number; height: number }>;
 		footerTops: number[];
 		gridHeight: number;
 	};
+	// The release card, wherever it sorts: a run in flight moves it to the
+	// front of the board (#2139).
+	const releaseCard = () =>
+		page.getByTestId("scheduled-card").filter({ hasText: "aviary-release" });
 	async function layout(): Promise<Layout> {
 		const cards = page.getByTestId("scheduled-card");
-		const boxes = [];
-		for (let i = 0; i < cards.elements().length; i++)
-			boxes.push(await boundingBoxOf(cards.nth(i)));
-		const footer = cards.nth(1).getByTestId("scheduled-footer");
+		const boxes: Layout["cards"] = {};
+		for (let i = 0; i < cards.elements().length; i++) {
+			const name = cards.nth(i).getByRole("heading").element().textContent;
+			const { width, height } = await boundingBoxOf(cards.nth(i));
+			boxes[name?.trim() ?? ""] = { width, height };
+		}
+		const footer = releaseCard().getByTestId("scheduled-footer");
 		await expect.element(footer).toBeInTheDocument();
 		const footerTops = footerButtonTops(footer);
 		const grid = await boundingBoxOf(
@@ -161,11 +169,12 @@ describe("a running scheduled card keeps its size (#1157)", () => {
 		return { cards: boxes, footerTops, gridHeight: grid.height };
 	}
 	function expectSameLayout(actual: Layout, expected: Layout) {
-		expect(actual.cards).toHaveLength(expected.cards.length);
-		actual.cards.forEach((box, i) => {
-			for (const key of ["x", "y", "width", "height"] as const)
-				expect(Math.abs(box[key] - expected.cards[i][key])).toBeLessThan(1);
-		});
+		expect(Object.keys(actual.cards).sort()).toEqual(
+			Object.keys(expected.cards).sort(),
+		);
+		for (const [name, box] of Object.entries(actual.cards))
+			for (const key of ["width", "height"] as const)
+				expect(Math.abs(box[key] - expected.cards[name][key])).toBeLessThan(1);
 		expect(Math.abs(actual.gridHeight - expected.gridHeight)).toBeLessThan(1);
 		// One footer row: every button shares the same offsetTop.
 		expect(actual.footerTops.length).toBeGreaterThan(2);
@@ -194,10 +203,10 @@ describe("a running scheduled card keeps its size (#1157)", () => {
 			await renderApp(BOARD);
 			const cards = page.getByTestId("scheduled-card");
 			await expectCount(cards, 3);
-			const release = cards.nth(1);
 			await expect
-				.element(release.getByRole("heading"))
+				.element(cards.nth(1).getByRole("heading"))
 				.toHaveText("aviary-release");
+			const release = releaseCard();
 			await expect
 				.element(release.getByTestId("scheduled-state"))
 				.toHaveText("Scheduled");
@@ -205,8 +214,12 @@ describe("a running scheduled card keeps its size (#1157)", () => {
 			expectSameLayout(idle, idle);
 
 			// The run starts: the chip says so, the output shows with its
-			// toggle, and nothing moves.
+			// toggle, and the card leads the board (#2139), and no box changes
+			// size.
 			entries.splice(0, 1, runningEntry);
+			await expect
+				.element(cards.nth(0).getByRole("heading"))
+				.toHaveText("aviary-release");
 			await expect
 				.element(release.getByTestId("scheduled-running"))
 				.toHaveText(/^\s*Running · [12]m\s*$/);
@@ -216,8 +229,12 @@ describe("a running scheduled card keeps its size (#1157)", () => {
 			await expect.element(release.getByTestId("output-mode")).toBeVisible();
 			expectSameLayout(await layout(), idle);
 
-			// It finishes: the card is back to Scheduled, the same size.
+			// It finishes: the card is back to Scheduled, in its idle place,
+			// the same size.
 			entries.splice(0, 1, doneEntry);
+			await expect
+				.element(cards.nth(1).getByRole("heading"))
+				.toHaveText("aviary-release");
 			await expect
 				.element(release.getByTestId("scheduled-state"))
 				.toHaveText("Scheduled");
@@ -236,7 +253,7 @@ describe("a running scheduled card keeps its size (#1157)", () => {
 				entries: [runningEntry],
 			});
 			await renderApp(BOARD);
-			const release = page.getByTestId("scheduled-card").nth(1);
+			const release = releaseCard();
 			await expect
 				.element(release.getByTestId("scheduled-running"))
 				.toBeVisible();

@@ -30,19 +30,20 @@ describe("the agent board's scheduled items (#1107)", () => {
 
 		const cards = page.getByTestId("scheduled-card");
 		await expectCount(cards, 3);
-		// By next run: zvid-bench in 30m, nightly-triage in 42m, then paused.
+		// nightly-triage's run in flight leads (#2139); the idle ones follow
+		// by next run: zvid-bench in 30m, then paused.
 		await expectTexts(cards.getByRole("heading"), [
-			"zvid-bench",
 			"nightly-triage",
+			"zvid-bench",
 			"weekly-deps",
 		]);
 		await expectTexts(cards.getByTestId("scheduled-project"), [
+			"lsegal/aviary",
 			"lsegal/zvidlib",
 			"lsegal/aviary",
-			"lsegal/aviary",
 		]);
-		const zvid = cards.nth(0);
-		const nightly = cards.nth(1);
+		const nightly = cards.nth(0);
+		const zvid = cards.nth(1);
 		const weekly = cards.nth(2);
 		await expect
 			.element(zvid.getByTestId("scheduled-project"))
@@ -98,13 +99,14 @@ describe("the agent board's scheduled items (#1107)", () => {
 		await expectCount(page.getByTestId("schedule-new"), 0);
 
 		// The kanban's Scheduled column names each card's project too, by its
-		// short name in the narrow column (#1647).
+		// short name in the narrow column (#1647), in the list's order, the
+		// running card first (#2139).
 		await page.getByTestId("kanban-toggle").click();
 		const boxes = page.getByTestId("kanban-scheduled-card");
 		await expectCount(boxes, 3);
 		await expectTexts(boxes.getByTestId("kanban-scheduled-project"), [
-			"zvidlib",
 			"aviary",
+			"zvidlib",
 			"aviary",
 		]);
 		await page.getByTestId("kanban-toggle").click();

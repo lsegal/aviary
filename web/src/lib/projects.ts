@@ -1608,48 +1608,74 @@ export function scheduleJob(
 	return latest;
 }
 
-/** How soon a scheduled card's next run must be for it to lead the board. */
-export const SCHEDULE_SOON_MS = 5 * 60_000;
-
 /** A box of the board's list, in the order it shows. */
 export type BoardItem =
 	| { kind: "schedule"; schedule: ProjectSchedule }
 	| { kind: "job"; job: ProjectJob };
 
+/** When a run started, in milliseconds, or 0 when it does not say. */
+function startedMS(iso: string | undefined): number {
+	const t = Date.parse(iso || "");
+	return Number.isNaN(t) ? 0 : t;
+}
+
 /**
- * Orders the board's list (#1207): scheduled cards whose next run is due
- * within five minutes lead, soonest first, then the running jobs. Every other
- * scheduled card sits behind them by its next run, never by when a run
- * started, soonest first, with paused cards and cards with no next run last,
- * then the other jobs.
+ * Orders the board's list (#2139): running work first, scheduled cards with a
+ * run in flight among the running jobs, most recently started first; then the
+ * waiting, paused and queued jobs; then the idle scheduled cards by their next
+ * run, soonest first, with paused cards and cards with no next run last (#1207);
+ * then the failed and finished jobs. A card moves into the running group when
+ * its run starts and back among the idle cards when it ends, as its entry
+ * changes, without a reload.
  */
 export function boardItems(
 	schedules: ProjectSchedule[],
 	entries: ProjectJob[],
 	jobs: ProjectJob[],
-	now: number,
 ): BoardItem[] {
-	const timed = schedules
-		.map((schedule) => {
-			const entry = scheduleJob(entries, schedule.id)?.schedule;
-			const paused = !schedule.enabled || entry?.nextRun?.paused;
-			const at = Date.parse(schedule.nextRun || entry?.nextRun?.at || "");
-			return { schedule, at: paused || Number.isNaN(at) ? Infinity : at };
-		})
-		// Ties, as between untimed cards, keep their name order.
-		.sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1));
-	const soon = (t: { at: number }) => t.at - now <= SCHEDULE_SOON_MS;
-	const running = (j: ProjectJob) => STATUS_ORDER[j.status] === 0;
-	const schedule = (t: { schedule: ProjectSchedule }): BoardItem => ({
+	type Card = { schedule: ProjectSchedule; at: number; started?: number };
+	const running: Card[] = [];
+	const idle: Card[] = [];
+	for (const schedule of schedules) {
+		const job = scheduleJob(entries, schedule.id);
+		const entry = job?.schedule;
+		// The card's own rule for a run in flight: its entry's state, or its
+		// latest history run while the board has no entry for it.
+		if (scheduleRunning(entry)) {
+			running.push({ schedule, at: 0, started: startedMS(job?.startedAt) });
+			continue;
+		}
+		const active = !entry && activeScheduleRun(schedule);
+		if (active) {
+			running.push({ schedule, at: 0, started: startedMS(active.fireTime) });
+			continue;
+		}
+		const paused = !schedule.enabled || entry?.nextRun?.paused;
+		const at = Date.parse(schedule.nextRun || entry?.nextRun?.at || "");
+		idle.push({ schedule, at: paused || Number.isNaN(at) ? Infinity : at });
+	}
+	// Ties, as between untimed cards, keep their name order.
+	idle.sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1));
+	const schedule = (c: Card): BoardItem => ({
 		kind: "schedule",
-		schedule: t.schedule,
+		schedule: c.schedule,
 	});
 	const job = (j: ProjectJob): BoardItem => ({ kind: "job", job: j });
+	const live: { item: BoardItem; started: number }[] = [
+		...running.map((c) => ({ item: schedule(c), started: c.started ?? 0 })),
+		...jobs
+			.filter((j) => isRunning(j.status))
+			.map((j) => ({ item: job(j), started: startedMS(j.startedAt) })),
+	];
+	// Stable, so equal start times keep the jobs' and cards' own order.
+	live.sort((a, b) => b.started - a.started);
 	return [
-		...timed.filter(soon).map(schedule),
-		...jobs.filter(running).map(job),
-		...timed.filter((t) => !soon(t)).map(schedule),
-		...jobs.filter((j) => !running(j)).map(job),
+		...live.map((l) => l.item),
+		...jobs.filter((j) => isWaiting(j.status)).map(job),
+		...idle.map(schedule),
+		...jobs
+			.filter((j) => !isRunning(j.status) && !isWaiting(j.status))
+			.map(job),
 	];
 }
 

@@ -87,6 +87,33 @@ func TestWatchBuildItemsScheduleEntriesWithoutTasks(t *testing.T) {
 	}
 }
 
+func TestWatchBuildItemsRunningScheduleLeads(t *testing.T) {
+	soon, later, latest := "2026-11-23T13:00:00Z", "2026-11-23T15:00:00Z", "2026-11-24T02:00:00Z"
+	tasks := []watchTask{
+		{ID: "bot/a-soon", Name: "a-soon", Type: "project", Project: "o/r", Enabled: true, NextRun: &soon},
+		{ID: "bot/b-later", Name: "b-later", Type: "project", Project: "o/r", Enabled: true, NextRun: &later},
+		{ID: "bot/c-run", Name: "c-run", Type: "project", Project: "o/r", Enabled: true, NextRun: &latest},
+	}
+	jobs := []watchJob{
+		{Key: "o/r#11", Target: "o/r", Number: 11, Kind: "issue", Status: "active", State: "running", Started: "2026-11-23T12:00:00Z"},
+		{Key: "o/r#12", Target: "o/r", Number: 12, Kind: "issue", Status: "waiting", State: "paused", Started: "2026-11-23T11:00:00Z"},
+		{Key: "o/r#13", Target: "o/r", Number: 13, Kind: "issue", Status: "failed", State: "failed", Started: "2026-11-23T10:00:00Z"},
+	}
+	idle := "task:bot/a-soon task:bot/b-later task:bot/c-run o/r#11 o/r#13 o/r#12"
+	entry := watchJob{Key: "o/r#90", Target: "o/r", Number: 90, Kind: "schedule", ScheduleID: "bot/c-run", Status: "complete", State: watchScheduled, Started: "2026-11-22T02:00:00Z"}
+	got := strings.Join(watchItemKeys(watchBuildItems(append([]watchJob{entry}, jobs...), tasks, nil, []string{"o/r"})), " ")
+	if got != idle {
+		t.Fatalf("between runs, items = %q, want %q", got, idle)
+	}
+	// Its run starts: it leads the scheduled items, which the board shows in
+	// their own column ahead of the jobs.
+	entry.Status, entry.State, entry.Started = "active", watchRunning, "2026-11-23T12:30:00Z"
+	got = strings.Join(watchItemKeys(watchBuildItems(append([]watchJob{entry}, jobs...), tasks, nil, []string{"o/r"})), " ")
+	if want := "task:bot/c-run task:bot/a-soon task:bot/b-later o/r#11 o/r#13 o/r#12"; got != want {
+		t.Fatalf("while running, items = %q, want %q", got, want)
+	}
+}
+
 func TestWatchItemActionAvailable(t *testing.T) {
 	ran := watchJob{Target: "o/r", Number: 3, Status: "active", State: "running"}
 	stale := ran
