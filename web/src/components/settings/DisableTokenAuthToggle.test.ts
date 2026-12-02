@@ -11,9 +11,11 @@ afterEach(() => {
 	document.body.innerHTML = "";
 });
 
-function mountToggle(
-	props: { modelValue: boolean; externalAccess?: boolean; noTls?: boolean },
-) {
+function mountToggle(props: {
+	modelValue: boolean;
+	externalAccess?: boolean;
+	noTls?: boolean;
+}) {
 	wrapper = mount(DisableTokenAuthToggle, {
 		props,
 		attachTo: document.body,
