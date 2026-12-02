@@ -102,8 +102,8 @@ func TestPrintTail(t *testing.T) {
 		lines int
 		want  string
 	}{
-		{name: "more lines than file", lines: 50, want: "one\ntwo\nthree\nfour\n"},
-		{name: "fewer lines than file", lines: 3, want: "two\nthree\nfour\n"},
+		{name: "more lines than file", lines: 50, want: "one\n  two\nthree\nfour\n"},
+		{name: "fewer lines than file", lines: 3, want: "  two\nthree\nfour\n"},
 		{name: "one line", lines: 1, want: "four\n"},
 		{name: "interior blank line not counted", lines: 2, want: "three\nfour\n"},
 		{name: "zero lines", lines: 0, want: ""},
@@ -137,6 +137,8 @@ func TestPrintTailCountsNonBlankLines(t *testing.T) {
 		{name: "interior blank lines", content: "a\n\nb\n\n\nc\n", lines: 2, want: "b\nc\n"},
 		{name: "CRLF and trailing blank lines", content: "a\r\nb\r\nc\r\n\r\n\n", lines: 2, want: "b\nc\n"},
 		{name: "empty file", content: "", lines: 3, want: ""},
+		{name: "indentation kept", content: "start\n  indented\n\tdeeper  \r\n", lines: 3, want: "start\n  indented\n\tdeeper\n"},
+		{name: "whitespace-only lines skipped", content: "a\n   \n\t\r\nb\n", lines: 2, want: "a\nb\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -187,16 +189,16 @@ func TestFollowFile(t *testing.T) {
 
 	// Existing content is skipped; complete lines appear as they are appended.
 	appendFile(t, path, "first\n\n  second  \n")
-	waitForOutput(t, out, "first\nsecond\n")
+	waitForOutput(t, out, "first\n  second\n")
 
 	// A partial line is held until its newline arrives.
 	appendFile(t, path, "par")
 	time.Sleep(50 * time.Millisecond)
-	if got := out.String(); got != "first\nsecond\n" {
+	if got := out.String(); got != "first\n  second\n" {
 		t.Fatalf("partial line printed early: %q", got)
 	}
 	appendFile(t, path, "tial\n")
-	waitForOutput(t, out, "first\nsecond\npartial\n")
+	waitForOutput(t, out, "first\n  second\npartial\n")
 
 	// Truncation restarts from the beginning of the file and drops any
 	// buffered partial line.
@@ -205,7 +207,7 @@ func TestFollowFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("new\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	waitForOutput(t, out, "first\nsecond\npartial\nnew\n")
+	waitForOutput(t, out, "first\n  second\npartial\nnew\n")
 
 	// A temporarily missing file (rotation) is retried until it reappears;
 	// a replacement shorter than the old offset is read from the start.
@@ -216,7 +218,7 @@ func TestFollowFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("r2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	waitForOutput(t, out, "first\nsecond\npartial\nnew\nr2\n")
+	waitForOutput(t, out, "first\n  second\npartial\nnew\nr2\n")
 
 	cancel()
 	select {
@@ -226,6 +228,63 @@ func TestFollowFile(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("followFile did not return after cancellation")
+	}
+}
+
+func TestLogTailReadsReplacementLongerThanOffset(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "aviary.log")
+	if err := os.WriteFile(path, []byte("old line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := &syncBuffer{}
+	tail := &logTail{path: path, out: out}
+	tail.poll()
+	if got := out.String(); got != "old line\n" {
+		t.Fatalf("first poll output = %q", got)
+	}
+
+	// Rotate between polls: poll holds no handle open, so the rename also
+	// succeeds on Windows. The replacement is already longer than the old
+	// offset, so only the file identity reveals the rotation.
+	if err := os.Rename(path, filepath.Join(dir, "aviary.log.1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("replacement-first-line\n  indented second\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tail.poll()
+	want := "old line\nreplacement-first-line\n  indented second\n"
+	if got := out.String(); got != want {
+		t.Fatalf("output after rotation = %q, want %q", got, want)
+	}
+
+	// Appends to the replacement continue from its new offset.
+	appendFile(t, path, "appended\n")
+	tail.poll()
+	if got := out.String(); got != want+"appended\n" {
+		t.Fatalf("output after append = %q", got)
+	}
+}
+
+func TestNewLogTailDetectsReplacementBeforeFirstPoll(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "aviary.log")
+	if err := os.WriteFile(path, []byte("existing\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := &syncBuffer{}
+	tail := newLogTail(path, out)
+
+	if err := os.Rename(path, filepath.Join(dir, "aviary.log.1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("a much longer first line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tail.poll()
+	if got := out.String(); got != "a much longer first line\n" {
+		t.Fatalf("output = %q, want the replacement from its first line", got)
 	}
 }
 
