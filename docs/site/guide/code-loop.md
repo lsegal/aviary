@@ -26,7 +26,11 @@ On every poll, Aviary looks for issues that are ready for work:
 - An issue blocked by open dependencies waits. Blocked by exactly one issue that already has an open pull request, on a repository that allows stacked pull requests, it runs stacked on that pull request instead.
 - `concurrency` caps how many jobs run at once in total, across every project of every agent. It and the other settings named on this page live in the one shared [`projects:` section](/reference/config#projects), edited on Code Loop Settings (`/projects/settings`).
 
-The job is dispatched to the first provider in the project's job models (its own, else the shared override, else the agent's model and fallbacks) whose quota is not used up. Its prompt is the skill call itself, for example:
+The job is dispatched to the first provider in the project's job models (its own, else the shared override, else the agent's model and fallbacks) whose quota is not used up. Set `quota_low_water` to a percent to move new jobs off a provider before it runs out.
+
+Quota is checked again before every start and resume of every job, including merge, discuss and scheduled jobs and retries. A job whose provider has 0% left in any window moves to the first of its models that still has quota. So does a job that dies on a quota or rate-limit error: its checkout is checkpointed and it continues in a fresh session on that model. The job card and log show the switch, such as `switched codex/gpt-6.1 → claude/opus (codex 5h quota 0%)`, and the Models & quota popover lists the jobs running on fallbacks. When none of a job's models has quota, the job shows `waiting for quota (resets at HH:MM)` instead of failing, and resumes once a model's quota is back, starting with the first in its list.
+
+Its prompt is the skill call itself, for example:
 
 ```text
 /gh-fix owner/repo#123 identity:/aviary:<ID>
