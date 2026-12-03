@@ -14,7 +14,7 @@ import (
 type textMapper struct{}
 
 func (textMapper) Map(line []byte) []Event {
-	return []Event{{Kind: KindText, Text: string(line)}}
+	return []Event{{Kind: KindMessage, Text: string(line)}}
 }
 
 func TestNilLogAndRecorderAreSafe(t *testing.T) {
@@ -55,7 +55,7 @@ func TestRecorderUsageWithoutUsageEvents(t *testing.T) {
 	log, _ := Open("")
 	recorder := log.Recorder(textMapper{})
 	_, _ = recorder.Write([]byte("hello\nworld\nunterminated"))
-	if got := kinds(log.Events(0)); got != "text,text" {
+	if got := kinds(log.Events(0)); got != "message,message" {
 		t.Fatalf("events before flush = %s", got)
 	}
 	recorder.Flush()
