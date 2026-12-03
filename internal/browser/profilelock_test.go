@@ -329,3 +329,209 @@ func TestHelperHoldProfile(t *testing.T) {
 	fmt.Println("held")
 	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 }
+
+// TestProfileLockedErrorMessages checks each refusal names its holder the way
+// the user needs: this instance, an unknown holder, a live one, or one whose
+// process has exited.
+func TestProfileLockedErrorMessages(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := deadPID(t)
+	tests := []struct {
+		name     string
+		err      *ProfileLockedError
+		want     string
+		contains []string
+		excludes []string
+	}{
+		{name: "self", err: &ProfileLockedError{Owner: &ProfileOwner{PID: os.Getpid()}, Self: true}, want: "browser profile is in use by another browser of this aviary instance"},
+		{name: "no record", err: &ProfileLockedError{}, want: ErrProfileLocked.Error()},
+		{name: "exited on this host", err: &ProfileLockedError{Owner: &ProfileOwner{PID: dead, Hostname: host}},
+			contains: []string{ErrProfileLocked.Error(), fmt.Sprintf("pid %d", dead), "host " + host, "no longer running"}},
+		{name: "another host", err: &ProfileLockedError{Owner: &ProfileOwner{PID: dead, Hostname: host + "-elsewhere"}},
+			contains: []string{fmt.Sprintf("pid %d", dead), "host " + host + "-elsewhere"}, excludes: []string{"no longer running"}},
+		{name: "no host recorded", err: &ProfileLockedError{Owner: &ProfileOwner{PID: dead}},
+			contains: []string{fmt.Sprintf("[pid %d]", dead)}, excludes: []string{"no longer running"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.err.Error()
+			if tt.want != "" && got != tt.want {
+				t.Fatalf("Error() = %q, want %q", got, tt.want)
+			}
+			for _, want := range tt.contains {
+				if !strings.Contains(got, want) {
+					t.Errorf("Error() = %q, want it to contain %q", got, want)
+				}
+			}
+			for _, unwanted := range tt.excludes {
+				if strings.Contains(got, unwanted) {
+					t.Errorf("Error() = %q, want it not to contain %q", got, unwanted)
+				}
+			}
+			if !errors.Is(tt.err, ErrProfileLocked) {
+				t.Errorf("errors.Is(%v, ErrProfileLocked) = false", tt.err)
+			}
+		})
+	}
+}
+
+// TestProfileOwnerAlive checks only an owner on this host can be found dead;
+// one with no host or another host's cannot be checked and counts as alive.
+func TestProfileOwnerAlive(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := deadPID(t)
+	if (ProfileOwner{PID: os.Getpid(), Hostname: host}).alive() != true {
+		t.Error("alive() for this process = false, want true")
+	}
+	if (ProfileOwner{PID: dead, Hostname: host}).alive() != false {
+		t.Error("alive() for an exited process on this host = true, want false")
+	}
+	if (ProfileOwner{PID: dead}).alive() != true {
+		t.Error("alive() with no host recorded = false, want true")
+	}
+	if (ProfileOwner{PID: dead, Hostname: host + "-elsewhere"}).alive() != true {
+		t.Error("alive() on another host = false, want true")
+	}
+}
+
+// TestReadProfileOwnerIgnoresUnusableRecords checks a missing, corrupt, or
+// PID-less owner record reads as no owner, and a valid one is returned.
+func TestReadProfileOwnerIgnoresUnusableRecords(t *testing.T) {
+	profile := t.TempDir()
+	if owner := readProfileOwner(profile); owner != nil {
+		t.Fatalf("readProfileOwner() with no record = %+v, want nil", owner)
+	}
+	for _, data := range []string{"{not json", `{"pid":0}`, `{"pid":-4}`} {
+		if err := os.WriteFile(filepath.Join(profile, profileOwnerName), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if owner := readProfileOwner(profile); owner != nil {
+			t.Errorf("readProfileOwner() with record %q = %+v, want nil", data, owner)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(profile, profileOwnerName), []byte(`{"pid":42,"hostname":"h","devtools":"http://x"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner := readProfileOwner(profile)
+	if owner == nil || owner.PID != 42 || owner.Hostname != "h" || owner.DevTools != "http://x" {
+		t.Fatalf("readProfileOwner() = %+v, want pid 42 on host h with DevTools http://x", owner)
+	}
+}
+
+// TestInspectProfileReportsAFreeProfile checks a missing profile and one with
+// no or a corrupt owner record report a free, unreclaimed profile, and that
+// inspection leaves the profile claimable.
+func TestInspectProfileReportsAFreeProfile(t *testing.T) {
+	profile := t.TempDir()
+	status, err := InspectProfile(filepath.Join(profile, "missing"))
+	if err != nil || status != (ProfileStatus{}) {
+		t.Fatalf("InspectProfile() on a missing profile = (%+v, %v), want a zero status", status, err)
+	}
+	status, err = InspectProfile(profile)
+	if err != nil || status.Held || status.Reclaimed || status.Owner != nil {
+		t.Fatalf("InspectProfile() on an unclaimed profile = (%+v, %v), want it free", status, err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, profileOwnerName), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, err = InspectProfile(profile)
+	if err != nil || status.Held || status.Reclaimed || status.Owner != nil {
+		t.Fatalf("InspectProfile() with a corrupt record = (%+v, %v), want it free and unreclaimed", status, err)
+	}
+	lock, err := LockProfile(profile)
+	if err != nil {
+		t.Fatalf("LockProfile() after inspection error = %v", err)
+	}
+	lock.Release()
+}
+
+// TestInspectProfileReportsThisInstancesHold checks a profile this process
+// holds reads as held by this process.
+func TestInspectProfileReportsThisInstancesHold(t *testing.T) {
+	profile := t.TempDir()
+	lock, err := LockProfile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Release()
+	status, err := InspectProfile(profile)
+	if err != nil || !status.Held || status.Owner == nil || status.Owner.PID != os.Getpid() {
+		t.Fatalf("InspectProfile() = (%+v, %v), want it held by this process", status, err)
+	}
+}
+
+// TestProfileFunctionsFailOnAFileProfile checks a profile path that is a file,
+// not a directory, fails to lock with an error that is not a held profile,
+// and that inspection and claims pass that error on instead of reporting the
+// profile held or handing out a private directory.
+func TestProfileFunctionsFailOnAFileProfile(t *testing.T) {
+	profile := filepath.Join(t.TempDir(), "profile")
+	if err := os.WriteFile(profile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LockProfile(profile); err == nil || errors.Is(err, ErrProfileLocked) || !strings.Contains(err.Error(), "open browser profile lock") {
+		t.Errorf("LockProfile() error = %v, want an open failure", err)
+	}
+	if status, err := InspectProfile(profile); err == nil || errors.Is(err, ErrProfileLocked) || status != (ProfileStatus{}) {
+		t.Errorf("InspectProfile() = (%+v, %v), want the open failure", status, err)
+	}
+	lock, dataDir, err := ClaimProfile(profile)
+	if err == nil || errors.Is(err, ErrProfileLocked) || lock != nil || dataDir != "" {
+		t.Errorf("ClaimProfile() = (%v, %q, %v), want the open failure", lock, dataDir, err)
+	}
+}
+
+// TestInspectProfilePassesOnStatErrors checks a profile that cannot be
+// examined, other than one that does not exist, is reported as an error.
+func TestInspectProfilePassesOnStatErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a path under a file as not existing")
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := InspectProfile(filepath.Join(file, "profile")); err == nil || status != (ProfileStatus{}) {
+		t.Fatalf("InspectProfile() under a file = (%+v, %v), want an error", status, err)
+	}
+}
+
+// TestSetDevToolsAfterReleaseLeavesNoRecord checks a released or nil lock
+// records nothing, so a late DevTools endpoint cannot recreate the record of
+// a profile this process no longer holds.
+func TestSetDevToolsAfterReleaseLeavesNoRecord(t *testing.T) {
+	var nilLock *ProfileLock
+	nilLock.SetDevTools("http://127.0.0.1:1")
+	nilLock.Release()
+
+	profile := t.TempDir()
+	lock, err := LockProfile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock.Release()
+	lock.SetDevTools("http://127.0.0.1:2")
+	if _, err := os.Stat(filepath.Join(profile, profileOwnerName)); !os.IsNotExist(err) {
+		t.Fatalf("owner record after SetDevTools on a released lock: %v", err)
+	}
+	if got := sameProcessBrowser(profile); got != "" {
+		t.Fatalf("sameProcessBrowser() = %q, want none", got)
+	}
+}
+
+// TestWriteOwnerToleratesAnUnwritableProfile checks a record that cannot be
+// written is only logged: nothing is created and nothing panics.
+func TestWriteOwnerToleratesAnUnwritableProfile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	lock := &ProfileLock{profile: missing, owner: ProfileOwner{PID: os.Getpid()}}
+	lock.writeOwner()
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("writeOwner() created %q: %v", missing, err)
+	}
+}
