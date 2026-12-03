@@ -3,10 +3,13 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 // misspelledConfig is the reproduction from #1937, with typos the misspell
@@ -105,4 +108,88 @@ func TestValidateIncludesUnknownFieldsFromLoad(t *testing.T) {
 	issues := Validate(cfg, nil)
 	assert.Contains(t, issues, Issue{LevelWarning, "agents[0].permisssions", `unknown field (did you mean "permissions"?)`})
 	assert.Contains(t, issues, Issue{LevelWarning, "modelz", `unknown field (did you mean "models"?)`})
+}
+
+type unknownFieldsInner struct {
+	Depth int `yaml:"depth"`
+}
+
+type unknownFieldsPtrInline struct {
+	Color string `yaml:"color"`
+}
+
+type unknownFieldsSample struct {
+	Name     string `yaml:"name"`
+	Skipped  string `yaml:"-"`
+	Untagged int
+	hidden   string `yaml:"hidden"` //nolint:unused // exercises the unexported-field skip.
+	Opts     string `yaml:",omitempty"`
+
+	unknownFieldsInner      `yaml:",inline"`
+	*unknownFieldsPtrInline `yaml:",inline"`
+	Scalar                  string `yaml:",inline"`
+
+	Tags  map[string]unknownFieldsInner `yaml:"tags"`
+	Items []unknownFieldsInner          `yaml:"items"`
+}
+
+func TestCollectYAMLFieldsMatchesYAMLNaming(t *testing.T) {
+	fields := map[string]reflect.Type{}
+	collectYAMLFields(reflect.TypeFor[unknownFieldsSample](), fields)
+
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	assert.Equal(t, []string{"color", "depth", "items", "name", "opts", "tags", "untagged"}, keys)
+	assert.Equal(t, reflect.TypeFor[int](), fields["untagged"])
+	assert.Equal(t, reflect.TypeFor[int](), fields["depth"])
+	assert.Equal(t, reflect.TypeFor[string](), fields["color"])
+}
+
+func TestWalkUnknownFieldsOnCustomStruct(t *testing.T) {
+	data := `name: a
+Skipped: x
+skipped: y
+untagged: 1
+Untagged: 2
+hidden: z
+scalar: s
+opts: o
+depth: 3
+color: red
+tags:
+  one:
+    depth: 1
+    dept: 2
+  two: notamapping
+items: notasequence
+`
+	var doc yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(data), &doc))
+	var issues []Issue
+	walkUnknownFields(&doc, reflect.TypeFor[*unknownFieldsSample](), "", &issues)
+
+	fieldsOf := func(issues []Issue) []string {
+		out := make([]string, 0, len(issues))
+		for _, issue := range issues {
+			out = append(out, issue.Field)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"Skipped", "skipped", "Untagged", "hidden", "scalar", "tags.one.dept"}, fieldsOf(issues))
+	assert.Equal(t, `unknown field (did you mean "depth"?)`, issues[len(issues)-1].Message)
+
+	issues = nil
+	var seq yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte("tags: [1, 2]\nitems:\n  - depth: 1\n  - deep: 2\n"), &seq))
+	walkUnknownFields(&seq, reflect.TypeFor[unknownFieldsSample](), "", &issues)
+	assert.Equal(t, []string{"items[1].deep"}, fieldsOf(issues))
+}
+
+func TestWalkUnknownFieldsNilNode(t *testing.T) {
+	var issues []Issue
+	walkUnknownFields(nil, reflect.TypeFor[Config](), "", &issues)
+	assert.Empty(t, issues)
 }
