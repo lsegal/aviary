@@ -62,9 +62,7 @@ describe("ProjectSettingsTabs", () => {
 		const picker = w.findComponent(AppSelect);
 		const props = picker.props() as Record<string, unknown>;
 		expect(props.modelValue).toBe("owner/beta");
-		expect(props.options).toEqual(
-			targets.map((t) => ({ value: t, label: t })),
-		);
+		expect(props.options).toEqual(targets.map((t) => ({ value: t, label: t })));
 		picker.vm.$emit("update:modelValue", "owner/alpha");
 		expect(emitted(w)).toEqual(["owner/alpha"]);
 	});
