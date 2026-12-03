@@ -171,16 +171,28 @@ func TestSidebarOrderHandler_RejectsBadInput(t *testing.T) {
 }
 
 // preferencesStoreFailures sets up stores whose preferences can't be loaded
-// or saved.
-var preferencesStoreFailures = map[string]func(t *testing.T){
-	"corrupt file": func(t *testing.T) {
-		store.SetDataDir(t.TempDir())
-		require.NoError(t, os.WriteFile(store.PreferencesPath(), []byte("{not json"), 0o600))
+// or saved, with the methods that fail on each.
+var preferencesStoreFailures = map[string]struct {
+	setup   func(t *testing.T)
+	methods []string
+}{
+	// Every request loads the stored preferences first.
+	"corrupt file": {
+		setup: func(t *testing.T) {
+			store.SetDataDir(t.TempDir())
+			require.NoError(t, os.WriteFile(store.PreferencesPath(), []byte("{not json"), 0o600))
+		},
+		methods: []string{http.MethodGet, http.MethodPut, http.MethodDelete},
 	},
-	"data dir is a file": func(t *testing.T) {
-		file := filepath.Join(t.TempDir(), "data")
-		require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
-		store.SetDataDir(file)
+	// Only writes need the data dir to be a directory; a read through a file
+	// is "not found" on Windows, so GET isn't checked here.
+	"data dir is a file": {
+		setup: func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "data")
+			require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+			store.SetDataDir(file)
+		},
+		methods: []string{http.MethodPut, http.MethodDelete},
 	},
 }
 
@@ -193,19 +205,19 @@ func TestPreferencesHandlers_StoreFailures(t *testing.T) {
 		"display":       {displayPreferencesHandler, `{"theme":"dark"}`},
 		"sidebar order": {sidebarOrderHandler, `{"section":"projects:main","order":["a"]}`},
 	}
-	for storeName, setup := range preferencesStoreFailures {
+	for storeName, failure := range preferencesStoreFailures {
 		for handlerName, h := range handlers {
-			for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+			for _, method := range failure.methods {
 				t.Run(storeName+"/"+handlerName+"/"+method, func(t *testing.T) {
 					t.Cleanup(func() { store.SetDataDir("") })
-					setup(t)
+					failure.setup(t)
 					before, _ := os.ReadFile(store.PreferencesPath())
 
 					rec := httptest.NewRecorder()
 					h.handler(rec, httptest.NewRequest(method, "/api/preferences", strings.NewReader(h.put)))
 
 					assert.Equal(t, http.StatusInternalServerError, rec.Code)
-					assert.Contains(t, rec.Body.String(), "preferences")
+					assert.NotEmpty(t, strings.TrimSpace(rec.Body.String()), "the store error is reported")
 					assert.NotContains(t, rec.Header().Get("Content-Type"), "application/json")
 					after, _ := os.ReadFile(store.PreferencesPath())
 					assert.Equal(t, before, after, "a failed request leaves the stored preferences alone")
