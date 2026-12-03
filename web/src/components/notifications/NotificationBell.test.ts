@@ -122,9 +122,7 @@ describe("NotificationBell", () => {
 		store.unread.value = 3;
 		await mountBell();
 		expect(all("notification-unread")[0]?.textContent?.trim()).toBe("3");
-		expect(bell().getAttribute("aria-label")).toBe(
-			"Notifications, 3 unread",
-		);
+		expect(bell().getAttribute("aria-label")).toBe("Notifications, 3 unread");
 
 		store.unread.value = 150;
 		await nextTick();
@@ -202,9 +200,9 @@ describe("NotificationBell", () => {
 		expect(dot(0).className).toContain("bg-red-500");
 		expect(dot(1).className).toContain("bg-transparent");
 		expect(dot(2).className).toContain("bg-blue-500");
-		expect(
-			items[0]?.querySelector(".font-semibold")?.textContent?.trim(),
-		).toBe("Build broke");
+		expect(items[0]?.querySelector(".font-semibold")?.textContent?.trim()).toBe(
+			"Build broke",
+		);
 		expect(items[1]?.querySelector(".font-semibold")).toBeNull();
 	});
 
