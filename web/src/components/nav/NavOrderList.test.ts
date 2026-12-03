@@ -83,7 +83,7 @@ afterEach(() => {
 describe("NavOrderList", () => {
 	it("renders the title and one row per item in default order", () => {
 		const w = mountList();
-		expect(w.get('[data-testid="nav-edit-agentPages"]').exists()).toBe(true);
+		expect(w.find('[data-testid="nav-edit-agentPages"]').exists()).toBe(true);
 		expect(w.get("h4").text()).toBe("Agent pages");
 		expect(labels(w)).toEqual(["Chat", "Tasks", "Logs"]);
 		expect(
