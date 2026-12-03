@@ -293,3 +293,111 @@ func TestRefreshCatalogInBackground_DownloadsCatalog(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 	assert.FileExists(t, catalogCachePath())
 }
+
+// The update subcommand downloads the catalog using the command's context and
+// writes its report to the command's output.
+func TestModelsUpdateCmd_WritesReportToCommandOutput(t *testing.T) {
+	useModelsConfig(t, "")
+	useCatalogServer(t, http.StatusOK, cmdTestCatalog)
+
+	var out bytes.Buffer
+	modelsUpdateCmd.SetOut(&out)
+	modelsUpdateCmd.SetContext(context.Background())
+	t.Cleanup(func() {
+		modelsUpdateCmd.SetOut(nil)
+		modelsUpdateCmd.SetContext(nil) //nolint:staticcheck // restore the unset context
+	})
+	require.NoError(t, modelsUpdateCmd.RunE(modelsUpdateCmd, nil))
+	assert.Contains(t, out.String(), "Model catalog updated (1 models) at "+catalogCachePath())
+	assert.FileExists(t, catalogCachePath())
+}
+
+// A command run without a context still downloads the catalog.
+func TestRunModelsUpdate_NilContextUsesBackground(t *testing.T) {
+	useModelsConfig(t, "")
+	useCatalogServer(t, http.StatusOK, cmdTestCatalog)
+
+	var ctx context.Context
+	var out bytes.Buffer
+	require.NoError(t, runModelsUpdate(ctx, &out))
+	assert.Contains(t, out.String(), "Model catalog updated (1 models)")
+	_, ok := models.Lookup("acme/rocket-1")
+	assert.True(t, ok, "the downloaded catalog is active")
+}
+
+// A write failure while reporting the update is returned, after the catalog
+// was already saved.
+func TestRunModelsUpdate_ReportWriteError(t *testing.T) {
+	useModelsConfig(t, "")
+	useCatalogServer(t, http.StatusOK, cmdTestCatalog)
+
+	err := runModelsUpdate(context.Background(), &failingWriter{})
+	require.ErrorIs(t, err, errToolWrite)
+	assert.FileExists(t, catalogCachePath())
+}
+
+// writeCatalogModels stops at, and returns, the first failing row write.
+func TestWriteCatalogModels_WriteError(t *testing.T) {
+	w := &failingWriter{ok: 1}
+	err := writeCatalogModels(w, "openai")
+	require.ErrorIs(t, err, errToolWrite)
+	assert.Equal(t, 2, w.writes, "no rows are written after the failure")
+}
+
+// writeDynamicModels stops at, and returns, the first failing row write.
+func TestWriteDynamicModels_WriteError(t *testing.T) {
+	srv, _ := newModelListServer(t, "alpha", "beta", "gamma")
+	useModelsConfig(t, "models:\n  providers:\n    vllm:\n      base_uri: "+srv.URL+"\n")
+
+	w := &failingWriter{ok: 1}
+	err := writeDynamicModels(w, "vllm", true)
+	require.ErrorIs(t, err, errToolWrite)
+	assert.Equal(t, 2, w.writes, "no rows are written after the failure")
+}
+
+// writeDynamicModels writes nothing for a provider that lists no models.
+func TestWriteDynamicModels_EmptyList(t *testing.T) {
+	srv, hits := newModelListServer(t)
+	useModelsConfig(t, "models:\n  providers:\n    ollama:\n      base_uri: "+srv.URL+"\n")
+
+	var out bytes.Buffer
+	require.NoError(t, writeDynamicModels(&out, "ollama", true))
+	assert.Empty(t, out.String())
+	assert.Equal(t, int32(1), hits.Load())
+}
+
+// A provider's auth reference is resolved from the credential store and sent
+// as a bearer token when listing models.
+func TestListDynamicModels_ResolvesAuthReference(t *testing.T) {
+	const key = "vllm:models-test-token"
+	st := authStore()
+	require.NoError(t, st.Set(key, "secret-token"))
+	t.Cleanup(func() { _ = st.Delete(key) })
+
+	var gotAuth atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth.Store(r.Header.Get("Authorization"))
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": "private"}}})
+	}))
+	t.Cleanup(srv.Close)
+	useModelsConfig(t, "models:\n  providers:\n    vllm:\n      base_uri: "+srv.URL+"\n      auth: auth:"+key+"\n")
+
+	names, err := listDynamicModels("vllm", false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"vllm/private"}, names)
+	assert.Equal(t, "Bearer secret-token", gotAuth.Load())
+}
+
+// A provider whose auth reference cannot be resolved fails before any request
+// is made.
+func TestListDynamicModels_UnresolvableAuthReference(t *testing.T) {
+	srv, hits := newModelListServer(t, "alpha")
+	useModelsConfig(t, "models:\n  providers:\n    ollama:\n      base_uri: "+srv.URL+"\n      auth: auth:ollama:models-test-missing\n")
+
+	names, err := listDynamicModels("ollama", false)
+	require.Error(t, err)
+	assert.Nil(t, names)
+	assert.Contains(t, err.Error(), "ollama auth")
+	assert.Contains(t, err.Error(), "ollama:models-test-missing")
+	assert.Equal(t, int32(0), hits.Load())
+}
