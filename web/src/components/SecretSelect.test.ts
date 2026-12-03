@@ -29,7 +29,11 @@ const SelectStub = defineComponent({
 		return () => {
 			const selected = props.options.find((o) => o.value === props.modelValue);
 			return h("div", { "data-testid": "select" }, [
-				h("div", { "data-testid": "value" }, slots.value?.({ option: selected })),
+				h(
+					"div",
+					{ "data-testid": "value" },
+					slots.value?.({ option: selected }),
+				),
 				...props.options.map((option) =>
 					h(
 						"button",
