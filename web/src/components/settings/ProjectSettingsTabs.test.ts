@@ -60,8 +60,9 @@ describe("ProjectSettingsTabs", () => {
 	it("passes projects to the narrow-screen picker and emits its choice", () => {
 		const w = mountTabs();
 		const picker = w.findComponent(AppSelect);
-		expect(picker.props("modelValue")).toBe("owner/beta");
-		expect(picker.props("options")).toEqual(
+		const props = picker.props() as Record<string, unknown>;
+		expect(props.modelValue).toBe("owner/beta");
+		expect(props.options).toEqual(
 			targets.map((t) => ({ value: t, label: t })),
 		);
 		picker.vm.$emit("update:modelValue", "owner/alpha");
