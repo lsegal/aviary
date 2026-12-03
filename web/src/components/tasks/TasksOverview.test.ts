@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { createPinia, setActivePinia } from "pinia";
+import { createPinia, type Pinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
@@ -36,6 +36,7 @@ type Handler = (args: Record<string, unknown>) => unknown;
 let tools: Record<string, Handler>;
 let jobRows: Job[];
 let router: Router;
+let pinia: Pinia;
 let wrapper: VueWrapper | null = null;
 
 function job(over: Partial<Job>): Job {
@@ -79,7 +80,7 @@ async function setup(
 	await router.push("/agents/Aviary/tasks");
 	wrapper = mount(TasksOverview, {
 		props: { agent: opts.agent ?? "Aviary" },
-		global: { plugins: [router] },
+		global: { plugins: [pinia, router] },
 		attachTo: document.body,
 	});
 	await flushPromises();
@@ -109,7 +110,8 @@ function calls(name: string) {
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
 	vi.setSystemTime(NOW);
-	setActivePinia(createPinia());
+	pinia = createPinia();
+	setActivePinia(pinia);
 	localStorage.clear();
 	callTool.mockReset();
 	openItemDialog.mockReset();
@@ -185,7 +187,9 @@ describe("TasksOverview rows", () => {
 
 		// Workflows are not scheduled tasks.
 		expect(
-			wrapper.findAll('[data-testid="task-card"]').map((c) => c.attributes("data-task")),
+			wrapper
+				.findAll('[data-testid="task-card"]')
+				.map((c) => c.attributes("data-task")),
 		).toEqual(["nightly", "watcher", "manual", "review"]);
 
 		const nightly = card(wrapper, "nightly");
@@ -208,9 +212,9 @@ describe("TasksOverview rows", () => {
 			"project lsegal/aviary",
 		);
 		expect(review.find('[data-testid="task-running"]').exists()).toBe(true);
-		expect(review.find('[data-testid="task-running-link"]').attributes("href")).toBe(
-			"/agents/Aviary/tasks/review",
-		);
+		expect(
+			review.find('[data-testid="task-running-link"]').attributes("href"),
+		).toBe("/agents/Aviary/tasks/review");
 
 		const manual = card(wrapper, "manual");
 		expect(manual.find('[data-testid="task-schedule"]').text()).toBe(
@@ -360,7 +364,8 @@ describe("TasksOverview summary", () => {
 		expect(runs.find("p.text-2xl").text()).toBe("5");
 		const bars = byTestId(wrapper, "runs-sparkline").findAll("[style]");
 		expect(bars.length).toBeGreaterThan(0);
-		expect(bars.map((b) => b.attributes("style"))).toContain("height: 32px;");
+		// The busiest day (1 ok, 1 failed) fills the bar; each part is half.
+		expect(bars.map((b) => b.attributes("style"))).toContain("height: 16px;");
 
 		expect(byTestId(wrapper, "stat-success-rate").text()).toContain("67%");
 		expect(byTestId(wrapper, "stat-success-rate").text()).toContain(
@@ -426,7 +431,7 @@ describe("TasksOverview summary", () => {
 	});
 
 	it("shows the jobs store's error and toggles more analytics", async () => {
-		tools.job_query = () => {
+		tools.task_compile_query = () => {
 			throw new Error("job store offline");
 		};
 		const { wrapper } = await setup();
@@ -455,7 +460,9 @@ describe("TasksOverview layout", () => {
 		expect(byTestId(wrapper, "layout-list").attributes("aria-pressed")).toBe(
 			"true",
 		);
-		const row = wrapper.find('[data-testid="task-row-item"][data-task="nightly"]');
+		const row = wrapper.find(
+			'[data-testid="task-row-item"][data-task="nightly"]',
+		);
 		expect(row.text()).toContain("Succeeded 2h ago");
 		expect(row.text()).toContain("every day at midnight · next in 3h");
 
@@ -593,7 +600,6 @@ describe("TasksOverview refreshing", () => {
 		expect(calls("job_query")).toHaveLength(1);
 
 		wrapper.unmount();
-		vi.mocked(document, true);
 		callTool.mockClear();
 		vi.advanceTimersByTime(30_000);
 		expect(callTool).not.toHaveBeenCalled();
@@ -621,7 +627,9 @@ describe("TasksOverview refreshing", () => {
 		expect(calls("job_query")[0][1]).toMatchObject({ agent: "Other" });
 		expect(calls("task_preview").map(([, a]) => a.name)).toContain("Other/o1");
 		expect(
-			wrapper.findAll('[data-testid="task-card"]').map((c) => c.attributes("data-task")),
+			wrapper
+				.findAll('[data-testid="task-card"]')
+				.map((c) => c.attributes("data-task")),
 		).toEqual(["o1"]);
 	});
 });
