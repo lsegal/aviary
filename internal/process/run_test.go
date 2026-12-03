@@ -4,8 +4,10 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -24,6 +26,11 @@ func TestRunHelperProcess(_ *testing.T) {
 		_, _ = os.Stderr.WriteString("failing\n")
 		os.Exit(3)
 	case "sleep":
+		time.Sleep(60 * time.Second)
+		os.Exit(0)
+	case "ignore-term":
+		signal.Ignore(syscall.SIGTERM)
+		_, _ = os.Stdout.WriteString("ready\n")
 		time.Sleep(60 * time.Second)
 		os.Exit(0)
 	}
