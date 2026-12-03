@@ -97,9 +97,13 @@ describe("TriggerEditor", () => {
 			"Weekly",
 			"Cron",
 		]);
-		expect(
-			radios.map((r) => r.attributes("aria-checked")),
-		).toEqual(["false", "true", "false", "false", "false"]);
+		expect(radios.map((r) => r.attributes("aria-checked"))).toEqual([
+			"false",
+			"true",
+			"false",
+			"false",
+			"false",
+		]);
 	});
 
 	it("offers a None tab when optional and explains an empty trigger", async () => {
@@ -186,9 +190,10 @@ describe("TriggerEditor", () => {
 		expect(listed).not.toContain("Mars/Olympus_Mons");
 
 		const [overlap, missed] = w.findAllComponents({ name: "AppSelect" });
-		expect((overlap.props("options") as Option[]).map((o) => o.value)).toEqual(
-			["queue", "skip"],
-		);
+		expect((overlap.props("options") as Option[]).map((o) => o.value)).toEqual([
+			"queue",
+			"skip",
+		]);
 		overlap.vm.$emit("update:modelValue", "skip");
 		expect(lastEmitted(w).overlap).toBe("skip");
 		missed.vm.$emit("update:modelValue", "run_once");
