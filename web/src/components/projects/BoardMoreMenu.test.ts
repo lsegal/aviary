@@ -123,7 +123,7 @@ function itemTexts() {
 		document.body.querySelectorAll<HTMLElement>(
 			'[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]',
 		),
-	).map((el) => el.textContent?.replace(/\s+/g, " ").trim());
+	).map((el) => el.querySelector("span")?.textContent?.trim());
 }
 
 describe("BoardMoreMenu", () => {
@@ -146,9 +146,9 @@ describe("BoardMoreMenu", () => {
 		await openMenu();
 		expect(itemTexts()).toEqual([
 			"Refresh",
-			"Clear done 2",
-			"Clear failed 1",
-			"Clear all finished 3",
+			"Clear done",
+			"Clear failed",
+			"Clear all finished",
 			"Settings",
 		]);
 		expect(get("board-more-items").textContent).toContain(
@@ -186,9 +186,7 @@ describe("BoardMoreMenu", () => {
 		const w = await mountMenu({ done: 0, failed: 0 });
 		await openMenu();
 		expect(get("clear-jobs-done").hasAttribute("data-disabled")).toBe(true);
-		expect(get("clear-jobs-finished").hasAttribute("data-disabled")).toBe(
-			true,
-		);
+		expect(get("clear-jobs-finished").hasAttribute("data-disabled")).toBe(true);
 		w.unmount();
 		wrapper = undefined;
 		document.body.innerHTML = "";
@@ -263,12 +261,8 @@ describe("BoardMoreMenu", () => {
 		it("checks the effective mode and stores a Manual override", async () => {
 			const w = await mountMenu({ modeTarget: "o/r", manual: false });
 			await openMenu();
-			expect(get("board-more-items").textContent).toContain(
-				"Issue discovery",
-			);
-			expect(get("board-mode-watch").getAttribute("aria-checked")).toBe(
-				"true",
-			);
+			expect(get("board-more-items").textContent).toContain("Issue discovery");
+			expect(get("board-mode-watch").getAttribute("aria-checked")).toBe("true");
 			expect(get("board-mode-manual").getAttribute("aria-checked")).toBe(
 				"false",
 			);
@@ -304,9 +298,7 @@ describe("BoardMoreMenu", () => {
 			await openMenu();
 			await choose("board-mode-manual");
 			await openMenu();
-			expect(get("board-mode-error").textContent).toContain(
-				"no such project",
-			);
+			expect(get("board-mode-error").textContent).toContain("no such project");
 			expect(w.emitted("modeChanged")).toBeUndefined();
 		});
 	});
@@ -330,14 +322,12 @@ describe("BoardMoreMenu", () => {
 				"Safe merge PR",
 				"Discuss",
 				"Refresh",
-				"Clear done 2",
-				"Clear failed 1",
-				"Clear all finished 3",
+				"Clear done",
+				"Clear failed",
+				"Clear all finished",
 				"Settings",
 			]);
-			expect(get("board-more-queue").getAttribute("aria-label")).toBe(
-				"Queue",
-			);
+			expect(get("board-more-queue").getAttribute("aria-label")).toBe("Queue");
 			// Queue sits behind its own separator after the other actions,
 			// and one more separates the actions from Refresh.
 			const items = get("board-more-items");
@@ -346,7 +336,12 @@ describe("BoardMoreMenu", () => {
 			).toBeGreaterThanOrEqual(4);
 		});
 
-		it("emits each moved action", async () => {
+		it.each([
+			["board-more-add-project", "addProject", []],
+			["board-more-schedule", "schedule", []],
+			["board-more-chat", "update:chatOpen", [false]],
+			["board-more-queue-gh-discuss", "queue", ["gh-discuss"]],
+		])("emits from %s", async (testid, event, args) => {
 			const w = await mountMenu({
 				hidden: ALL,
 				canSchedule: true,
@@ -354,21 +349,14 @@ describe("BoardMoreMenu", () => {
 				status: status(),
 			});
 			await openMenu();
-			await choose("board-more-add-project");
-			expect(w.emitted("addProject")).toHaveLength(1);
+			await choose(testid);
+			expect(w.emitted(event)).toEqual([args]);
+		});
 
-			await openMenu();
-			await choose("board-more-schedule");
-			expect(w.emitted("schedule")).toHaveLength(1);
-
+		it("checks Prompt chat while the chat is open", async () => {
+			await mountMenu({ hidden: ALL, chatOpen: true });
 			await openMenu();
 			expect(get("board-more-chat").getAttribute("aria-checked")).toBe("true");
-			await choose("board-more-chat");
-			expect(w.emitted("update:chatOpen")).toEqual([[false]]);
-
-			await openMenu();
-			await choose("board-more-queue-gh-discuss");
-			expect(w.emitted("queue")).toEqual([["gh-discuss"]]);
 		});
 
 		it("disables Schedule without permission and Safe merge under no_merge", async () => {
@@ -453,7 +441,7 @@ describe("BoardMoreMenu", () => {
 		it("keeps Escape from the details unless no filter is being edited", async () => {
 			await mountMenu({ hidden: ["board-info"], status: status() });
 			await openMenu();
-			const details = get("board-more-info").querySelector("div");
+			const details = get("board-more-info").lastElementChild;
 			if (!details) throw new Error("no details");
 			const outer = vi.fn();
 			get("board-more-items").addEventListener("keydown", outer);
@@ -478,9 +466,7 @@ describe("BoardMoreMenu", () => {
 			);
 			await choose("board-more-instance-copy");
 			expect(writeText).toHaveBeenCalledWith("7F3CA91B");
-			expect(get("board-more-instance-copy-status").textContent).toBe(
-				"Copied",
-			);
+			expect(get("board-more-instance-copy-status").textContent).toBe("Copied");
 		});
 
 		it("reports a failed copy", async () => {
