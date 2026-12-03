@@ -3,7 +3,6 @@ package transcribe
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -28,8 +27,8 @@ func TestHelperProcess(t *testing.T) {
 	if i := slices.Index(args, "--"); i >= 0 {
 		args = args[i+1:]
 	}
-	fmt.Fprint(os.Stdout, os.Getenv("AVIARY_TEST_HELPER_OUT"))
-	fmt.Fprint(os.Stderr, "args: "+strings.Join(args, ","))
+	_, _ = os.Stdout.WriteString(os.Getenv("AVIARY_TEST_HELPER_OUT"))
+	_, _ = os.Stderr.WriteString("args: " + strings.Join(args, ","))
 	code := 0
 	if os.Getenv("AVIARY_TEST_HELPER_CODE") == "3" {
 		code = 3
