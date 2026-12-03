@@ -28,7 +28,9 @@ function task(overrides: Partial<AgentTask> = {}): AgentTask {
 const compiledTask = (overrides: Partial<AgentTask> = {}) =>
 	task({ compiled: SCRIPT, compiled_key: "abcdef1234567", ...overrides });
 
-function attempt(overrides: Partial<TaskCompileAttempt> = {}): TaskCompileAttempt {
+function attempt(
+	overrides: Partial<TaskCompileAttempt> = {},
+): TaskCompileAttempt {
 	return {
 		id: "a1",
 		status: "succeeded",
@@ -80,15 +82,19 @@ describe("CompiledScriptPanel", () => {
 	it("renders the compiled script highlighted and numbered", async () => {
 		const w = await mountPanel({ attempts: [attempt()] });
 		const lines = w.findAll('[data-testid="compiled-panel-line"]');
-		expect(lines.map((l) => l.attributes("data-line"))).toEqual(["1", "2", "3"]);
+		expect(lines.map((l) => l.attributes("data-line"))).toEqual([
+			"1",
+			"2",
+			"3",
+		]);
 		expect(lines[0].text()).toContain("-- greet");
 		expect(lines[1].find(".text-purple-700").text()).toBe("local");
 		expect(lines[2].find(".text-green-700").text()).toBe("'hi'");
 		expect(byId(w, "compiled-panel-empty").exists()).toBe(false);
 		expect(byId(w, "compiled-panel-stale").exists()).toBe(false);
-		expect(w.get('[data-testid="compiled-panel"]').attributes("data-stale")).toBe(
-			"false",
-		);
+		expect(
+			w.get('[data-testid="compiled-panel"]').attributes("data-stale"),
+		).toBe("false");
 	});
 
 	it("highlights the line the last failed run's error points at", async () => {
@@ -111,9 +117,9 @@ describe("CompiledScriptPanel", () => {
 		const src = attempt({ prompt: "Old prompt" });
 		const w = await mountPanel({ attempts: [src], editedPrompt: "New prompt" });
 		const stale = w.get('[data-testid="compiled-panel-stale"]');
-		expect(w.get('[data-testid="compiled-panel"]').attributes("data-stale")).toBe(
-			"true",
-		);
+		expect(
+			w.get('[data-testid="compiled-panel"]').attributes("data-stale"),
+		).toBe("true");
 		expect(byId(w, "compiled-panel-source-version").text()).toBe("vabcdef1");
 		expect(stale.text()).toContain(new Date(src.created_at).toLocaleString());
 		expect(byId(w, "compiled-panel-source-prompt").text()).toBe("Old prompt");
@@ -132,7 +138,11 @@ describe("CompiledScriptPanel", () => {
 	it.each([
 		{
 			name: "would not compile, with a reason",
-			analysis: { verdict: "model", will_precompile: false, reason: "uses judgement" },
+			analysis: {
+				verdict: "model",
+				will_precompile: false,
+				reason: "uses judgement",
+			},
 			text: "Live analysis predicts the edited prompt would not compile (model: uses judgement), so runs would use the model.",
 		},
 		{
@@ -145,14 +155,17 @@ describe("CompiledScriptPanel", () => {
 			analysis: { verdict: "deterministic", will_precompile: true },
 			text: "Live analysis predicts the edited prompt compiles to a different script when saved.",
 		},
-	])("predicts a recompile when the analysis $name", async ({ analysis, text }) => {
-		const w = await mountPanel({
-			attempts: [attempt()],
-			editedPrompt: "Edited",
-			analysis: analysis as unknown as TaskAnalysis,
-		});
-		expect(byId(w, "compiled-panel-prediction").text()).toBe(text);
-	});
+	])(
+		"predicts a recompile when the analysis $name",
+		async ({ analysis, text }) => {
+			const w = await mountPanel({
+				attempts: [attempt()],
+				editedPrompt: "Edited",
+				analysis: analysis as unknown as TaskAnalysis,
+			});
+			expect(byId(w, "compiled-panel-prediction").text()).toBe(text);
+		},
+	);
 
 	it.each([
 		{
@@ -179,12 +192,15 @@ describe("CompiledScriptPanel", () => {
 			attempts: [],
 			text: "Not compiled yet. Save with precompile on to compile the prompt.",
 		},
-	])("explains a missing script when $name", async ({ task: t, attempts, text }) => {
-		const w = await mountPanel({ task: t, attempts });
-		expect(byId(w, "compiled-panel-empty").text()).toBe(text);
-		expect(byId(w, "compiled-panel-script").exists()).toBe(false);
-		expect(byId(w, "compiled-panel-copy").exists()).toBe(false);
-	});
+	])(
+		"explains a missing script when $name",
+		async ({ task: t, attempts, text }) => {
+			const w = await mountPanel({ task: t, attempts });
+			expect(byId(w, "compiled-panel-empty").text()).toBe(text);
+			expect(byId(w, "compiled-panel-script").exists()).toBe(false);
+			expect(byId(w, "compiled-panel-copy").exists()).toBe(false);
+		},
+	);
 
 	it("shows the source attempt's reason as a compiler note", async () => {
 		const w = await mountPanel({
@@ -261,7 +277,9 @@ describe("CompiledScriptPanel", () => {
 		const w = await mountPanel({ busy: true, recompiling: true });
 		const btn = byId(w, "compiled-panel-recompile");
 		expect(btn.attributes("disabled")).toBeDefined();
-		expect(byId(w, "compiled-panel-disable").attributes("disabled")).toBeDefined();
+		expect(
+			byId(w, "compiled-panel-disable").attributes("disabled"),
+		).toBeDefined();
 		expect(btn.find("svg").classes()).toContain("animate-spin");
 	});
 
@@ -269,9 +287,9 @@ describe("CompiledScriptPanel", () => {
 		const w = await mountPanel({ task: compiledTask({ precompile: false }) });
 		expect(byId(w, "compiled-panel-disable").exists()).toBe(false);
 		expect(byId(w, "compiled-panel-last-failed").exists()).toBe(false);
-		expect(byId(w, "compiled-panel-recompile").find("svg").classes()).not.toContain(
-			"animate-spin",
-		);
+		expect(
+			byId(w, "compiled-panel-recompile").find("svg").classes(),
+		).not.toContain("animate-spin");
 	});
 
 	it("copies the script and resets the label after a moment", async () => {
