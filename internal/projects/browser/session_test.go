@@ -328,3 +328,117 @@ func TestImportSessionRefusesAProfileWithoutASignIn(t *testing.T) {
 		t.Fatalf("ImportSession from a signed-out profile = %v, want ErrNoSavedSession", err)
 	}
 }
+
+// blockCookieFile puts a non-empty directory where a profile's cookie file
+// belongs, so reading, writing and removing that file all fail on every
+// platform without relying on permissions, which Windows and root ignore.
+func blockCookieFile(t *testing.T, profile string) {
+	t.Helper()
+	path := sessionCookiePath(profile)
+	if err := os.MkdirAll(filepath.Join(path, "occupied"), 0o700); err != nil {
+		t.Fatalf("block cookie file: %v", err)
+	}
+}
+
+func TestSaveSessionCookiesReportsWriteFailure(t *testing.T) {
+	profile := t.TempDir()
+	blockCookieFile(t, profile)
+	err := saveSessionCookies(profile, &fakeCookieJar{jar: githubSessionCookies()})
+	if err == nil || !strings.Contains(err.Error(), "write browser session cookies") {
+		t.Fatalf("saveSessionCookies error = %v, want a write failure", err)
+	}
+	if info, statErr := os.Stat(sessionCookiePath(profile)); statErr != nil || !info.IsDir() {
+		t.Fatalf("blocking directory was replaced: %v", statErr)
+	}
+}
+
+func TestSaveSessionCookiesReportsClearFailure(t *testing.T) {
+	profile := t.TempDir()
+	blockCookieFile(t, profile)
+	// Signed out, so the save tries to clear the stale file and cannot.
+	jar := &fakeCookieJar{jar: []sessionCookie{{Name: "logged_in", Value: "no", Expires: aYearFromNow()}}}
+	err := saveSessionCookies(profile, jar)
+	if err == nil || !strings.Contains(err.Error(), "clear browser session cookies") {
+		t.Fatalf("saveSessionCookies error = %v, want a clear failure", err)
+	}
+}
+
+func TestRestoreSessionCookiesReportsReadFailure(t *testing.T) {
+	profile := t.TempDir()
+	blockCookieFile(t, profile)
+	jar := &fakeCookieJar{}
+	err := restoreSessionCookies(profile, jar)
+	if err == nil || !strings.Contains(err.Error(), "read browser session cookies") {
+		t.Fatalf("restoreSessionCookies error = %v, want a read failure", err)
+	}
+	if jar.writes != 0 {
+		t.Fatalf("wrote cookies %d times after a failed read, want 0", jar.writes)
+	}
+}
+
+func TestRestoreSessionCookiesWithoutProfileDoesNothing(t *testing.T) {
+	jar := &fakeCookieJar{}
+	if err := restoreSessionCookies("", jar); err != nil {
+		t.Fatalf("restoreSessionCookies without a profile: %v", err)
+	}
+	if jar.writes != 0 {
+		t.Fatalf("wrote cookies %d times without a profile, want 0", jar.writes)
+	}
+}
+
+func TestImportSessionReportsUnreadableSource(t *testing.T) {
+	from := t.TempDir()
+	blockCookieFile(t, from)
+	err := ImportSession(from, t.TempDir())
+	if err == nil || errors.Is(err, ErrNoSavedSession) || !strings.Contains(err.Error(), "read saved sign-in") {
+		t.Fatalf("ImportSession error = %v, want a read failure", err)
+	}
+}
+
+func TestImportSessionReportsCorruptSource(t *testing.T) {
+	from, to := t.TempDir(), filepath.Join(t.TempDir(), "profile")
+	if err := os.WriteFile(sessionCookiePath(from), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := ImportSession(from, to)
+	if err == nil || !strings.Contains(err.Error(), "decode saved sign-in") {
+		t.Fatalf("ImportSession error = %v, want a decode failure", err)
+	}
+	if _, statErr := os.Stat(to); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("corrupt import created the target profile: %v", statErr)
+	}
+	// The source is left alone: it belongs to another machine's profile.
+	if _, statErr := os.Stat(sessionCookiePath(from)); statErr != nil {
+		t.Fatalf("corrupt source was removed: %v", statErr)
+	}
+}
+
+const importableSignIn = `[{"name":"user_session","value":"abc","domain":"github.com","path":"/"}]`
+
+func TestImportSessionReportsProfileCreateFailure(t *testing.T) {
+	from := t.TempDir()
+	if err := os.WriteFile(sessionCookiePath(from), []byte(importableSignIn), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A regular file where the profile's parent directory should be.
+	parent := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(parent, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := ImportSession(from, filepath.Join(parent, "profile"))
+	if err == nil || !strings.Contains(err.Error(), "create browser profile directory") {
+		t.Fatalf("ImportSession error = %v, want a profile create failure", err)
+	}
+}
+
+func TestImportSessionReportsWriteFailure(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(sessionCookiePath(from), []byte(importableSignIn), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blockCookieFile(t, to)
+	err := ImportSession(from, to)
+	if err == nil || !strings.Contains(err.Error(), "write imported sign-in") {
+		t.Fatalf("ImportSession error = %v, want a write failure", err)
+	}
+}
