@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -166,4 +168,68 @@ func TestSidebarOrderHandler_RejectsBadInput(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code)
 	code, _ = sidebarOrderRequest(t, http.MethodPost, `{}`)
 	assert.Equal(t, http.StatusMethodNotAllowed, code)
+}
+
+// preferencesStoreFailures sets up stores whose preferences can't be loaded
+// or saved.
+var preferencesStoreFailures = map[string]func(t *testing.T){
+	"corrupt file": func(t *testing.T) {
+		store.SetDataDir(t.TempDir())
+		require.NoError(t, os.WriteFile(store.PreferencesPath(), []byte("{not json"), 0o600))
+	},
+	"data dir is a file": func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "data")
+		require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+		store.SetDataDir(file)
+	},
+}
+
+func TestPreferencesHandlers_StoreFailures(t *testing.T) {
+	handlers := map[string]struct {
+		handler http.HandlerFunc
+		put     string
+	}{
+		"navigation":    {navPreferencesHandler, `{"order":{"agentPages":["tasks"]}}`},
+		"display":       {displayPreferencesHandler, `{"theme":"dark"}`},
+		"sidebar order": {sidebarOrderHandler, `{"section":"projects:main","order":["a"]}`},
+	}
+	for storeName, setup := range preferencesStoreFailures {
+		for handlerName, h := range handlers {
+			for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+				t.Run(storeName+"/"+handlerName+"/"+method, func(t *testing.T) {
+					t.Cleanup(func() { store.SetDataDir("") })
+					setup(t)
+					before, _ := os.ReadFile(store.PreferencesPath())
+
+					rec := httptest.NewRecorder()
+					h.handler(rec, httptest.NewRequest(method, "/api/preferences", strings.NewReader(h.put)))
+
+					assert.Equal(t, http.StatusInternalServerError, rec.Code)
+					assert.Contains(t, rec.Body.String(), "preferences")
+					assert.NotContains(t, rec.Header().Get("Content-Type"), "application/json")
+					after, _ := os.ReadFile(store.PreferencesPath())
+					assert.Equal(t, before, after, "a failed request leaves the stored preferences alone")
+				})
+			}
+		}
+	}
+}
+
+func TestPreferencesHandlers_RejectUnsupportedMethods(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+
+	for name, handler := range map[string]http.HandlerFunc{
+		"navigation":    navPreferencesHandler,
+		"display":       displayPreferencesHandler,
+		"sidebar order": sidebarOrderHandler,
+	} {
+		for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodHead} {
+			rec := httptest.NewRecorder()
+			handler(rec, httptest.NewRequest(method, "/api/preferences", strings.NewReader(`{}`)))
+			assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, "%s %s", name, method)
+		}
+	}
+	_, statErr := os.Stat(store.PreferencesPath())
+	assert.True(t, os.IsNotExist(statErr), "rejected methods write nothing")
 }
