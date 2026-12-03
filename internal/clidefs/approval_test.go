@@ -1,6 +1,7 @@
 package clidefs
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -144,6 +145,29 @@ func TestUserDefinitionApproval(t *testing.T) {
 		}
 		if err := d.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: Validate() = %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+// TestValidateApprovalMode accepts an unset mode and every known mode, and
+// rejects anything else with an error that names the mode and lists the
+// valid ones (issue #2236).
+func TestValidateApprovalMode(t *testing.T) {
+	accepted := append([]ApprovalMode{""}, ApprovalModes...)
+	for _, mode := range accepted {
+		if err := ValidateApprovalMode(mode); err != nil {
+			t.Errorf("ValidateApprovalMode(%q) = %v, want nil", mode, err)
+		}
+	}
+	for _, mode := range []ApprovalMode{"yolo", "Full", " auto"} {
+		err := ValidateApprovalMode(mode)
+		if err == nil {
+			t.Errorf("ValidateApprovalMode(%q) = nil, want an error", mode)
+			continue
+		}
+		want := fmt.Sprintf("%q must be one of read-only, auto, full", mode)
+		if err.Error() != want {
+			t.Errorf("ValidateApprovalMode(%q) error = %q, want %q", mode, err.Error(), want)
 		}
 	}
 }
