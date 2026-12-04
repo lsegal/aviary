@@ -160,11 +160,18 @@ The master switch, delivery methods (in-app, system with the browser's permissio
 
 ### Usage (`/system/usage`)
 
-Token analytics for the last 30 days (or a custom range):
+Token analytics for a date range. The page opens on the last **7d**.
 
-- Input and output tokens per day, per agent, per model, and per provider.
-- Total cost estimates when provider pricing is available.
-- A **Code Loop** summary for the same range: how many project issues jobs worked on, how many of those merged, how many ended failed (an issue that failed and was then retried to a merge counts as merged), the total wall time project job runs took, and the code those jobs changed: the lines added (+) and removed (−) by the pull requests that merged in the range. A table below breaks the same figures down per project repository. A job that opened no pull request adds no lines.
+- **Range.** The **Today**, **7d** and **30d** buttons set both date pickers, ending today; picking a start or end date by hand switches to a custom range. The end date includes that whole day. Days are currently UTC calendar days, not the browser's time zone. The header shows the range's total tokens, its cost when one is known, and **Refresh**.
+- **Cost.** Only cost that CLI backends report on their usage records is shown; the page does not estimate cost from provider pricing. When no record in the range reports a cost, the **Cost** card and every cost figure are hidden rather than showing $0.00.
+- **Stat cards.** **Cost** (when known), **Messages**, **Tool Calls**, **Throttles**, **Errors**, **Avg Tokens/Msg**, **Sessions**, **Input Tokens**, **Output Tokens**, **Throttle Rate** and **Error Rate**. Throttles and errors turn amber and red when there are any, and the two rates turn green at 0% and amber or red above 5%.
+- **Code Loop.** A summary for the same range: how many project issues jobs worked on, how many of those merged, how many ended failed (an issue that failed and was then retried to a merge counts as merged), the total wall time project job runs took, and the code those jobs changed: the lines added (+) and removed (−) by the pull requests that merged in the range. A table below breaks the same figures down per project repository. A job that opened no pull request adds no lines.
+- **Top Models**, **Top Providers** and **Top Agents.** The five that spent the most input and output tokens, each with its reported cost when known.
+- **Activity by Time.** Tokens by day of the week as bars, and by hour of the day as a heatmap from low to high token density. Hover a bar or hour to see its tokens.
+- **Daily Token Usage.** One stacked bar per day of the range, split into input, output and cache-read tokens; hover a bar for its figures.
+- **Tokens by Type.** One bar splitting the range's tokens into output, input, cache read and cache write, with each total.
+- **Sessions.** Every session that spent tokens in the range, 50 to a page with **Prev** and **Next**. Paging and sorting happen on the server, so they cover every matching session, not just the loaded page. Click a column heading (**Session**, **Agent**, **Model**, **Tokens**, **Tools**, **Last Activity**) to sort by it, and click it again to flip the order; the list starts with the latest activity first. Each row shows a status dot (red for an error, amber for a throttle, green otherwise) and the session's kind (**Chat**, **Code Loop job**, **Task** or **Workflow**); a live chat's name opens it in Chat. A deleted session keeps the name it had, shown struck through with a trash icon whose tooltip gives when it was deleted. On phones each session is a card instead of a table row.
+- **Filters.** The **Agent**, **Model**, **Status** (**Any status**, **OK**, **Error**) and **Deleted sessions** (**With deleted**, **Without deleted**, **Only deleted**) filters above the Sessions list also narrow the header total, the stat cards, the top lists and the charts. They don't narrow the Code Loop summary.
 
 ### Tools (`/system/tools`)
 
