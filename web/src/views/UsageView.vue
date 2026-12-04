@@ -16,16 +16,16 @@
           </button>
         </div>
         <div class="flex flex-wrap items-center gap-1 text-sm">
-          <input v-model="store.startDate" type="date"
+          <input v-model="store.startDate" type="date" aria-label="Start date"
             class="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
             @change="activePreset = null; store.applyFilters()" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
           <span class="text-gray-400">to</span>
-          <input v-model="store.endDate" type="date"
+          <input v-model="store.endDate" type="date" aria-label="End date"
             class="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
             @change="activePreset = null; store.applyFilters()" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
         </div>
         <span class="ml-auto text-sm font-semibold text-gray-700 dark:text-gray-300">
-          {{ fmtTokens(store.totalTokens) }} tokens<template v-if="store.totalCost !== null">
+          <span data-testid="usage-total-tokens">{{ fmtTokens(store.totalTokens) }} tokens</span><template v-if="store.totalCost !== null">
             · <span data-testid="usage-total-cost">{{ fmtCost(store.totalCost) }}</span></template>
         </span>
         <button
@@ -118,12 +118,13 @@
         <div class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
           <div class="mb-4 flex items-center justify-between">
             <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-300">Activity by Time</h3>
-            <span class="text-xs text-gray-400">{{ fmtTokens(store.totalTokens) }} tokens</span>
+            <span class="text-xs text-gray-400" data-testid="usage-activity-total">{{ fmtTokens(store.totalTokens) }} tokens</span>
           </div>
 
           <p class="mb-1 text-xs font-medium text-gray-400 dark:text-gray-500">Day of Week</p>
           <div class="mb-1 flex items-end gap-1" style="height:64px">
             <div v-for="(val, idx) in store.byDayOfWeek" :key="idx"
+              data-testid="usage-weekday" :data-day="idx" :data-tokens="val"
               class="group relative flex flex-1 flex-col items-center">
               <div class="w-full cursor-default rounded-t-sm transition-colors"
                 :class="hoveredDay === idx ? 'bg-blue-500' : 'bg-blue-200 dark:bg-blue-900 hover:bg-blue-400 dark:hover:bg-blue-700'"
@@ -143,6 +144,7 @@
           <p class="mb-1 text-xs font-medium text-gray-400 dark:text-gray-500">Hours</p>
           <div class="flex flex-wrap gap-0.5">
             <div v-for="(val, h) in store.byHour" :key="h"
+              data-testid="usage-hour" :data-hour="h" :data-tokens="val"
               class="group relative h-5 w-5 cursor-default rounded-sm transition-colors"
               :class="heatClass(val, store.byHour)"
               @mouseenter="hoveredHour = h"
@@ -176,6 +178,7 @@
           <div v-else>
             <div class="flex items-end gap-px overflow-hidden" style="height:80px">
               <div v-for="(row, i) in store.byDay" :key="row.date"
+                data-testid="usage-day" :data-date="row.date" :data-tokens="row.input + row.output"
                 class="group relative flex flex-1 cursor-default flex-col justify-end"
                 style="height:80px"
                 @mouseenter="hoveredDayChart = i"
