@@ -1,6 +1,13 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { useMCP } from "../composables/useMCP";
+import {
+	localDate,
+	localDaysAgo,
+	localDaysBetween,
+	localDayBounds,
+	presetStart,
+} from "../lib/localDates";
 
 export interface Job {
 	id: string;
@@ -134,12 +141,6 @@ export function formatDuration(ms: number): string {
 	return `${Math.floor(ms / 60_000)}m ${Math.floor((ms % 60_000) / 1000)}s`;
 }
 
-function fmtDate(daysAgo: number): string {
-	const d = new Date();
-	d.setDate(d.getDate() - daysAgo);
-	return d.toISOString().slice(0, 10);
-}
-
 export const useJobsStore = defineStore("jobs", () => {
 	const { callTool } = useMCP();
 
@@ -150,8 +151,13 @@ export const useJobsStore = defineStore("jobs", () => {
 	const loading = ref(false);
 	const compilesLoading = ref(false);
 	const error = ref<string | null>(null);
-	const startDate = ref<string>(fmtDate(7));
-	const endDate = ref<string>(fmtDate(0));
+	const startDate = ref<string>(presetStart(7));
+	const endDate = ref<string>(localDaysAgo(0));
+
+	/** The picked range as the viewer's local days (#2331). */
+	function rangeArgs() {
+		return localDayBounds(startDate.value, endDate.value);
+	}
 
 	/** Points the store at an agent's runs, clearing another agent's. */
 	function setAgent(name: string) {
@@ -168,8 +174,7 @@ export const useJobsStore = defineStore("jobs", () => {
 		error.value = null;
 		try {
 			const raw = await callTool("job_query", {
-				start: startDate.value,
-				end: endDate.value,
+				...rangeArgs(),
 				agent: name,
 			});
 			if (agent.value !== name) return;
@@ -193,8 +198,7 @@ export const useJobsStore = defineStore("jobs", () => {
 		try {
 			const raw = await callTool("task_compile_query", {
 				agent: name,
-				start: startDate.value,
-				end: endDate.value,
+				...rangeArgs(),
 			});
 			if (agent.value !== name) return;
 			taskCompiles.value = (
@@ -270,8 +274,8 @@ export const useJobsStore = defineStore("jobs", () => {
 	}
 
 	function setPreset(days: number) {
-		endDate.value = fmtDate(0);
-		startDate.value = fmtDate(days);
+		endDate.value = localDaysAgo(0);
+		startDate.value = presetStart(days);
 		fetch();
 		fetchTaskCompiles();
 	}
@@ -299,7 +303,9 @@ export const useJobsStore = defineStore("jobs", () => {
 			{ completed: number; failed: number; running: number }
 		>();
 		for (const j of jobs.value) {
-			const d = j.created_at.slice(0, 10);
+			// Local days on both sides, so every job counted in the totals
+			// lands on a bar (#2331).
+			const d = localDate(new Date(j.created_at));
 			const v = m.get(d) ?? { completed: 0, failed: 0, running: 0 };
 			if (j.status === "completed") v.completed++;
 			else if (j.status === "failed") v.failed++;
@@ -312,15 +318,11 @@ export const useJobsStore = defineStore("jobs", () => {
 			failed: number;
 			running: number;
 		}> = [];
-		const cur = new Date(startDate.value);
-		const endD = new Date(endDate.value);
-		while (cur <= endD) {
-			const key = cur.toISOString().slice(0, 10);
+		for (const key of localDaysBetween(startDate.value, endDate.value)) {
 			result.push({
 				date: key,
 				...(m.get(key) ?? { completed: 0, failed: 0, running: 0 }),
 			});
-			cur.setDate(cur.getDate() + 1);
 		}
 		return result;
 	});

@@ -1588,17 +1588,20 @@ type taskCompileQueryArgs struct {
 	Task   string `json:"task,omitempty"`
 }
 
-// parseCompileQueryTime reads a task_compile_query bound: a date
-// (YYYY-MM-DD), which end extends to the end of that day, or an RFC 3339
-// time.
-func parseCompileQueryTime(field, value string, end bool) (time.Time, error) {
+// parseQueryBound reads a job_query or task_compile_query range bound: an
+// RFC 3339 time, or a date (YYYY-MM-DD) meaning local midnight of that day,
+// the zone records are stamped in. An end date means local midnight after
+// that day, so a range is [start, end) either way. The web UI sends RFC 3339
+// local-midnight bounds, so its range is the viewer's days whatever zone the
+// server is in (#2331).
+func parseQueryBound(field, value string, end bool) (time.Time, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return time.Time{}, nil
 	}
-	if day, err := time.Parse("2006-01-02", value); err == nil {
+	if day, err := time.ParseInLocation("2006-01-02", value, time.Local); err == nil {
 		if end {
-			day = day.Add(24*time.Hour - time.Nanosecond)
+			day = day.AddDate(0, 0, 1)
 		}
 		return day, nil
 	}
@@ -1607,6 +1610,25 @@ func parseCompileQueryTime(field, value string, end bool) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("%s %q is neither a date (YYYY-MM-DD) nor an RFC 3339 time", field, value)
 	}
 	return t, nil
+}
+
+// parseQueryRange reads a query's start and end bounds; a zero bound is open.
+func parseQueryRange(startArg, endArg string) (time.Time, time.Time, error) {
+	start, err := parseQueryBound("start", startArg, false)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	end, err := parseQueryBound("end", endArg, true)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	return start, end, nil
+}
+
+// inQueryRange reports whether t falls in [start, end), where a zero bound
+// is open.
+func inQueryRange(t, start, end time.Time) bool {
+	return (start.IsZero() || !t.Before(start)) && (end.IsZero() || t.Before(end))
 }
 
 func listTaskCompiles() ([]domain.TaskCompile, error) {
@@ -1627,14 +1649,10 @@ func listTaskCompiles() ([]domain.TaskCompile, error) {
 func registerJobTools(s *sdkmcp.Server) {
 	addTool(s, &sdkmcp.Tool{
 		Name:        "task_compile_query",
-		Description: "Return task compile attempt records filtered by id, date range (start/end as YYYY-MM-DD or RFC 3339), status, agent, and/or task. Records leave out their compile stages, which are large; task_compile_get returns one record in full.",
+		Description: "Return task compile attempt records filtered by id, date range (start/end as YYYY-MM-DD in the server's zone or RFC 3339; end is exclusive for RFC 3339 and covers the whole day for a date), status, agent, and/or task. Records leave out their compile stages, which are large; task_compile_get returns one record in full.",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args taskCompileQueryArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "task_compile", "tool", "task_compile_query", "agent", args.Agent, "task", args.Task, "start", args.Start, "end", args.End)
-		start, err := parseCompileQueryTime("start", args.Start, false)
-		if err != nil {
-			return nil, struct{}{}, err
-		}
-		end, err := parseCompileQueryTime("end", args.End, true)
+		start, end, err := parseQueryRange(args.Start, args.End)
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -1648,10 +1666,7 @@ func registerJobTools(s *sdkmcp.Server) {
 			if args.ID != "" && record.ID != args.ID {
 				continue
 			}
-			if !start.IsZero() && record.CreatedAt.Before(start) {
-				continue
-			}
-			if !end.IsZero() && record.CreatedAt.After(end) {
+			if !inQueryRange(record.CreatedAt, start, end) {
 				continue
 			}
 			if args.Status != "" && string(record.Status) != args.Status {
@@ -1703,34 +1718,27 @@ func registerJobTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "job_query",
-		Description: "Return job records filtered by id, date range, status, and/or agent",
+		Description: "Return job records filtered by id, date range (start/end as YYYY-MM-DD in the server's zone or RFC 3339; end is exclusive for RFC 3339 and covers the whole day for a date), status, and/or agent",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args jobQueryArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "scheduler", "tool", "job_query")
 		d := GetDeps()
 		if d.Scheduler == nil {
 			return nil, struct{}{}, fmt.Errorf("scheduler not initialized")
 		}
-		all, err := d.Scheduler.Queue().List("")
+		start, end, err := parseQueryRange(args.Start, args.End)
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		var start, end time.Time
-		if args.Start != "" {
-			start, _ = time.Parse("2006-01-02", args.Start)
-		}
-		if args.End != "" {
-			end, _ = time.Parse("2006-01-02", args.End)
-			end = end.Add(24*time.Hour - time.Nanosecond)
+		all, err := d.Scheduler.Queue().List("")
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		out := all[:0]
 		for _, j := range all {
 			if args.ID != "" && j.ID != args.ID {
 				continue
 			}
-			if !start.IsZero() && j.CreatedAt.Before(start) {
-				continue
-			}
-			if !end.IsZero() && j.CreatedAt.After(end) {
+			if !inQueryRange(j.CreatedAt, start, end) {
 				continue
 			}
 			if args.Status != "" && string(j.Status) != args.Status {

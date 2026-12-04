@@ -6,13 +6,13 @@ vi.mock("../composables/useMCP", () => ({ useMCP: () => ({ callTool }) }));
 
 import {
 	CODE_LOOP_BOOKKEEPING_LABEL,
-	localDayBounds,
 	UNKNOWN_LABEL,
 	type UsageRecord,
 	usageModel,
 	usageProvider,
 	useUsageStore,
 } from "./usage";
+import { localDayBounds } from "../lib/localDates";
 
 function rec(over: Partial<UsageRecord>): UsageRecord {
 	return {
