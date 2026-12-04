@@ -942,7 +942,7 @@ func TestCLIMissedTurns_KeepsTheNewest(t *testing.T) {
 func TestCLIPriorConversation_SkipsToolOnlyHistory(t *testing.T) {
 	setTestDataDir(t)
 	runner := newCLITestRunner(t, "agent_prior", nil)
-	assert.Empty(t, runner.cliPriorConversation("prior-sess", ""), "an empty session has no prior conversation")
+	assert.Empty(t, first(runner.cliPriorConversation("prior-sess", "")), "an empty session has no prior conversation")
 	require.NoError(t, AppendMessageToSession("agent_prior", "prior-sess", domain.MessageRoleUser, "only message"))
-	assert.Empty(t, runner.cliPriorConversation("prior-sess", ""), "the current message alone is not prior conversation")
+	assert.Empty(t, first(runner.cliPriorConversation("prior-sess", "")), "the current message alone is not prior conversation")
 }
