@@ -942,7 +942,25 @@ func TestCLIMissedTurns_KeepsTheNewest(t *testing.T) {
 func TestCLIPriorConversation_SkipsToolOnlyHistory(t *testing.T) {
 	setTestDataDir(t)
 	runner := newCLITestRunner(t, "agent_prior", nil)
-	assert.Empty(t, first(runner.cliPriorConversation("prior-sess", "")), "an empty session has no prior conversation")
+	prior, _ := runner.cliPriorConversation("prior-sess", "")
+	assert.Empty(t, prior, "an empty session has no prior conversation")
 	require.NoError(t, AppendMessageToSession("agent_prior", "prior-sess", domain.MessageRoleUser, "only message"))
-	assert.Empty(t, first(runner.cliPriorConversation("prior-sess", "")), "the current message alone is not prior conversation")
+	prior, _ = runner.cliPriorConversation("prior-sess", "")
+	assert.Empty(t, prior, "the current message alone is not prior conversation")
+}
+
+func TestCLIPriorConversation_ReattachesEarlierImages(t *testing.T) {
+	setTestDataDir(t)
+	runner := newCLITestRunner(t, "agent_prior_img", nil)
+	sess, err := NewSessionManager().Create("agent_prior_img")
+	require.NoError(t, err)
+	img := "data:image/png;base64,c2hvdA=="
+	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "here is a screenshot", []string{img}, "")
+	runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "I see the bug", nil, "")
+	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "look at it again", nil, "")
+
+	prior, images := runner.cliPriorConversation(sess.ID, "")
+	assert.Contains(t, prior, "[prior image attached]")
+	assert.Contains(t, prior, "first attached image was sent earlier in this chat")
+	assert.Equal(t, []string{img}, images)
 }
