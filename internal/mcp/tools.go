@@ -2903,7 +2903,10 @@ type usageSessionsArgs struct {
 // usageQuery reads the records in the arguments' range and the sessions
 // that match their filters.
 func usageQuery(args usageQueryArgs) ([]domain.UsageRecord, usageFilter, []UsageSessionRow, error) {
-	start, end := parseUsageRange(args.Start, args.End)
+	start, end, err := parseUsageRange(args.Start, args.End)
+	if err != nil {
+		return nil, usageFilter{}, nil, err
+	}
 	f := usageFilter{Start: start, End: end, Agent: args.Agent, Model: args.Model, Status: args.Status, Deleted: args.Deleted}
 	switch f.Status {
 	case "", "ok", "error":

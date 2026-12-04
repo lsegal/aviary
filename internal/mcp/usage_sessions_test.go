@@ -161,6 +161,30 @@ func TestUsageSessionsFilters(t *testing.T) {
 
 	assertToolRejects(t, d, "usage_sessions", map[string]any{"status": "bogus"}, "unknown status")
 	assertToolRejects(t, d, "usage_query", map[string]any{"deleted": "bogus"}, "unknown deleted")
+
+	// #2324: unparseable dates and inverted ranges are errors, not a silent
+	// fall back to the default 30 days.
+	for _, tool := range []string{"usage_query", "usage_sessions"} {
+		assertToolRejects(t, d, tool, map[string]any{"start": "12/01/2026"}, "invalid start date")
+		assertToolRejects(t, d, tool, map[string]any{"end": "soon"}, "invalid end date")
+		assertToolRejects(t, d, tool, map[string]any{"start": "2026-12-10", "end": "2026-12-01"}, "before start date")
+	}
+}
+
+func TestParseUsageRangeDefaults(t *testing.T) {
+	start, end, err := parseUsageRange("2026-12-01", "2026-12-01")
+	require.NoError(t, err)
+	assert.Equal(t, 24*time.Hour, end.Sub(start), "a bare end date includes the whole day")
+
+	start, end, err = parseUsageRange("", "2026-11-01")
+	require.NoError(t, err)
+	assert.Equal(t, "2026-10-03", start.Format("2006-01-02"), "a blank start is 30 days before the end")
+	assert.Equal(t, "2026-11-02", end.Format("2006-01-02"))
+
+	start, end, err = parseUsageRange("", "")
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now(), end, time.Minute)
+	assert.Equal(t, end.AddDate(0, 0, -30), start)
 }
 
 func TestUsageSessionsKeepNamesOfDeletedSessions(t *testing.T) {

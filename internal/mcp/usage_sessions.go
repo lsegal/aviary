@@ -120,27 +120,37 @@ func usageSessionKey(agentID, sessionID string) string { return agentID + "\x00"
 func isTokenRecord(r domain.UsageRecord) bool { return r.Project == nil && r.Delivery == nil }
 
 // parseUsageRange is the [start, end) range the start and end arguments
-// name, RFC 3339 or YYYY-MM-DD, defaulting to the last 30 days. A bare end
-// date includes that whole day.
-func parseUsageRange(startArg, endArg string) (time.Time, time.Time) {
+// name, RFC 3339 or YYYY-MM-DD. The end defaults to now and the start to 30
+// days before the end. A bare end date includes that whole day. An unparseable date or an end that is not
+// after the start is an error rather than a silent default.
+func parseUsageRange(startArg, endArg string) (time.Time, time.Time, error) {
 	now := time.Now()
-	parse := func(s string, fallback time.Time) time.Time {
+	parse := func(name, s string, fallback time.Time) (time.Time, error) {
 		if s == "" {
-			return fallback
+			return fallback, nil
 		}
 		for _, layout := range []string{time.RFC3339, "2006-01-02"} {
 			if t, err := time.Parse(layout, s); err == nil {
-				return t
+				return t, nil
 			}
 		}
-		return fallback
+		return time.Time{}, fmt.Errorf("invalid %s date %q: use YYYY-MM-DD or RFC 3339", name, s)
 	}
-	start := parse(startArg, now.AddDate(0, 0, -30))
-	end := parse(endArg, now)
+	end, err := parse("end", endArg, now)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
 	if len(endArg) == 10 {
 		end = end.AddDate(0, 0, 1)
 	}
-	return start, end
+	start, err := parse("start", startArg, end.AddDate(0, 0, -30))
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if !end.After(start) {
+		return time.Time{}, time.Time{}, fmt.Errorf("end date %q is before start date %q", endArg, startArg)
+	}
+	return start, end, nil
 }
 
 // readUsageRange reads the usage records in [start, end).
