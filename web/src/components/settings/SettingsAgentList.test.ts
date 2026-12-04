@@ -23,80 +23,13 @@ vi.mock("../../composables/useMCP", () => ({
 // items emit select on click, and dialog roots render only while open and
 // let their close parts dismiss them through update:open, as radix-vue does.
 vi.mock("radix-vue", async () => {
-	const { defineComponent, h, inject, provide } = await import("vue");
-	const dismissKey = Symbol("dismiss");
-	const pass = (name: string, tag = "div") =>
-		defineComponent({
-			name,
-			inheritAttrs: false,
-			setup(_, { slots, attrs }) {
-				return () => h(tag, attrs, slots.default?.());
-			},
-		});
-	const root = (name: string) =>
-		defineComponent({
-			name,
-			props: { open: Boolean },
-			emits: ["update:open"],
-			setup(props, { slots, emit }) {
-				provide(dismissKey, () => emit("update:open", false));
-				return () =>
-					props.open
-						? h("div", { "data-dialog-root": name }, slots.default?.())
-						: null;
-			},
-		});
-	const close = (name: string) =>
-		defineComponent({
-			name,
-			setup(_, { slots }) {
-				const dismiss = inject<() => void>(dismissKey);
-				return () =>
-					h(
-						"span",
-						{ "data-testid": `${name}-wrap`, onClick: () => dismiss?.() },
-						slots.default?.(),
-					);
-			},
-		});
+	const { radixDialogParts, radixMenuParts } = await import(
+		"../../test/radixStubs"
+	);
 	return {
-		DropdownMenuRoot: pass("DropdownMenuRoot"),
-		DropdownMenuTrigger: pass("DropdownMenuTrigger"),
-		DropdownMenuContent: pass("DropdownMenuContent"),
-		DropdownMenuItem: defineComponent({
-			name: "DropdownMenuItem",
-			inheritAttrs: false,
-			props: { disabled: Boolean },
-			emits: ["select"],
-			setup(props, { slots, emit, attrs }) {
-				return () =>
-					h(
-						"div",
-						{
-							...attrs,
-							"data-disabled": props.disabled ? "" : undefined,
-							onClick: () => {
-								if (!props.disabled) emit("select");
-							},
-						},
-						slots.default?.(),
-					);
-			},
-		}),
-		DialogRoot: root("DialogRoot"),
-		DialogPortal: pass("DialogPortal"),
-		DialogOverlay: pass("DialogOverlay"),
-		DialogContent: pass("DialogContent"),
-		DialogTitle: pass("DialogTitle", "h2"),
-		DialogDescription: pass("DialogDescription", "p"),
-		DialogClose: close("DialogClose"),
-		AlertDialogRoot: root("AlertDialogRoot"),
-		AlertDialogPortal: pass("AlertDialogPortal"),
-		AlertDialogOverlay: pass("AlertDialogOverlay"),
-		AlertDialogContent: pass("AlertDialogContent"),
-		AlertDialogTitle: pass("AlertDialogTitle", "h2"),
-		AlertDialogDescription: pass("AlertDialogDescription"),
-		AlertDialogCancel: close("AlertDialogCancel"),
+		...radixMenuParts(),
+		...radixDialogParts("Dialog"),
+		...radixDialogParts("AlertDialog"),
 	};
 });
 

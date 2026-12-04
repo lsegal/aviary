@@ -36,41 +36,8 @@ vi.mock("../../composables/useMCP", () => ({
 }));
 
 vi.mock("radix-vue", async () => {
-	const { defineComponent, h } = await import("vue");
-	const pass = (name: string, tag = "div") =>
-		defineComponent({
-			name,
-			inheritAttrs: false,
-			setup(_, { slots, attrs }) {
-				return () => h(tag, attrs, slots.default?.());
-			},
-		});
-	return {
-		DialogRoot: defineComponent({
-			name: "DialogRoot",
-			props: { open: Boolean },
-			emits: ["update:open"],
-			setup(props, { slots, emit }) {
-				return () =>
-					props.open
-						? h("div", { "data-testid": "dialog-root" }, [
-								h("button", {
-									type: "button",
-									"data-testid": "dialog-dismiss",
-									onClick: () => emit("update:open", false),
-								}),
-								slots.default?.(),
-							])
-						: null;
-			},
-		}),
-		DialogPortal: pass("DialogPortal"),
-		DialogOverlay: pass("DialogOverlay"),
-		DialogContent: pass("DialogContent"),
-		DialogTitle: pass("DialogTitle", "h2"),
-		DialogDescription: pass("DialogDescription", "p"),
-		DialogClose: pass("DialogClose", "button"),
-	};
+	const { radixDialogParts } = await import("../../test/radixStubs");
+	return radixDialogParts("Dialog", { dismissButton: true });
 });
 
 vi.mock("../ui/ConfirmDialog.vue", async () => {

@@ -36,29 +36,11 @@ vi.mock("../components/AppLayout.vue", async () => {
 // The chat picker is a Radix dropdown; plain elements keep its items
 // rendered and clickable.
 vi.mock("radix-vue", async (importOriginal) => {
-	const { defineComponent, h } = await import("vue");
-	const passthrough = (tag: string) =>
-		defineComponent({
-			setup:
-				(_, { slots }) =>
-				() =>
-					h(tag, slots.default?.()),
-		});
+	const { radixMenuParts } = await import("../test/radixStubs");
 	return {
 		...(await importOriginal<object>()),
-		DropdownMenuRoot: passthrough("div"),
-		DropdownMenuTrigger: passthrough("div"),
-		DropdownMenuContent: passthrough("div"),
-		DropdownMenuItem: defineComponent({
-			emits: ["select"],
-			setup:
-				(_, { slots, emit }) =>
-				() =>
-					h(
-						"div",
-						{ "data-testid": "chat-menu-item", onClick: () => emit("select") },
-						slots.default?.(),
-					),
+		...radixMenuParts("DropdownMenu", {
+			itemAttrs: { "data-testid": "chat-menu-item" },
 		}),
 	};
 });

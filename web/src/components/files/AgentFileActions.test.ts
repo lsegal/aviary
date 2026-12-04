@@ -12,35 +12,11 @@ vi.mock("../../composables/useAgentItemDialogs", () => ({
 }));
 
 vi.mock("radix-vue", async (importOriginal) => {
-	const { defineComponent, h } = await import("vue");
-	const passthrough = (tag: string) =>
-		defineComponent({
-			setup:
-				(_, { slots }) =>
-				() =>
-					h(tag, slots.default?.()),
-		});
+	const { radixMenuParts } = await import("../../test/radixStubs");
 	return {
 		...(await importOriginal<object>()),
-		DropdownMenuRoot: passthrough("div"),
-		DropdownMenuTrigger: passthrough("div"),
-		DropdownMenuContent: passthrough("div"),
-		DropdownMenuItem: defineComponent({
-			props: { disabled: Boolean, title: String },
-			emits: ["select"],
-			setup:
-				(props, { slots, emit }) =>
-				() =>
-					h(
-						"div",
-						{
-							"data-testid": "file-menu-item",
-							"data-disabled": props.disabled ? "" : undefined,
-							title: props.title,
-							onClick: () => emit("select"),
-						},
-						slots.default?.(),
-					),
+		...radixMenuParts("DropdownMenu", {
+			itemAttrs: { "data-testid": "file-menu-item" },
 		}),
 	};
 });
