@@ -354,6 +354,7 @@
 	],
 	"project_issue_comment": [
 		"attachments",
+		"earlier_images",
 		"number",
 		"repository",
 		"skip_turn_media",
@@ -362,6 +363,7 @@
 	"project_issue_create": [
 		"attachments",
 		"distinct",
+		"earlier_images",
 		"model",
 		"repository",
 		"skip_turn_media",

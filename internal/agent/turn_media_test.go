@@ -35,6 +35,38 @@ func TestPromptMedia_ToolsSeeTheTurnMedia(t *testing.T) {
 	assert.Equal(t, media, seen)
 }
 
+// Tools also reach the images the user sent in earlier messages of the chat,
+// kept apart from the turn's own media, so a tool can attach "the screenshot
+// I sent" without the user re-sending it (#2313).
+func TestPromptMedia_ToolsSeeEarlierChatImages(t *testing.T) {
+	setTestDataDir(t)
+	var turn, chat []string
+	SetToolClientFactory(func(ctx context.Context) (ToolClient, error) {
+		turn, chat = TurnMediaFromContext(ctx), ChatMediaFromContext(ctx)
+		return &recordingToolClient{}, nil
+	})
+	t.Cleanup(func() { SetToolClientFactory(nil) })
+	runner := NewAgentRunner(
+		&domain.Agent{ID: "agent_chat_media", Name: "chat-media"},
+		&config.AgentConfig{Name: "chat-media", Model: "test/model"},
+		&captureProvider{}, nil,
+	)
+	ctx := WithSessionID(context.Background(), "chat")
+	first := "data:image/png;base64,Zmlyc3Q="
+	promptAndWait(ctx, t, runner, "look at this", []string{first}, RunOverrides{})
+	assert.Equal(t, []string{first}, turn)
+	assert.Empty(t, chat, "the turn's own image is not an earlier one")
+
+	second := "data:image/png;base64,c2Vjb25k"
+	promptAndWait(ctx, t, runner, "and this one", []string{second}, RunOverrides{})
+	assert.Equal(t, []string{second}, turn, "the turn's media stays only this message's")
+	assert.Equal(t, []string{first}, chat)
+
+	promptAndWait(ctx, t, runner, "file an issue with the screenshots I sent", nil, RunOverrides{})
+	assert.Empty(t, turn)
+	assert.Equal(t, []string{first, second}, chat)
+}
+
 func TestMediaFile(t *testing.T) {
 	setTestDataDir(t)
 

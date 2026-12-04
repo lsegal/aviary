@@ -83,6 +83,7 @@ func (p *promptRun) run(parent context.Context) {
 	p.initUsage()
 	defer p.recordUsage()
 	p.persistPromptMessage()
+	p.ctx = WithChatMedia(p.ctx, p.loadChatMedia)
 
 	slog.Info("agent: prompt started", "agent", p.r.agent.Name, "model", p.model)
 
@@ -225,6 +226,29 @@ func (p *promptRun) persistPromptMessage() {
 		p.promptMsgID = p.r.appendSessionMessageWithSender(p.sessionID, sessionMessage{role: domain.MessageRoleUser, content: p.message, mediaURLs: p.mediaURLs, model: p.model, sender: userSender})
 	}
 }
+
+// loadChatMedia returns the images the user sent in this session before the
+// prompt message, at most maxChatMedia of the latest, oldest first.
+func (p *promptRun) loadChatMedia() []string {
+	if p.sessionID == "" || p.r.isTaskSession(p.sessionID) {
+		return nil
+	}
+	lines, err := store.ReadJSONL[domain.Message](store.SessionPath(p.r.agent.ID, p.sessionID))
+	if err != nil {
+		return nil
+	}
+	if p.promptMsgID == "" {
+		// The prompt was not persisted, so every image in the file is earlier.
+		return priorUserImages(lines, "", maxChatMedia)
+	}
+	if !slices.ContainsFunc(lines, func(m domain.Message) bool { return m.ID == p.promptMsgID }) {
+		return nil
+	}
+	return priorUserImages(lines, p.promptMsgID, maxChatMedia)
+}
+
+// maxChatMedia bounds how many earlier images of a chat tools can reach.
+const maxChatMedia = 20
 
 // setupCheckpoint writes and claims the run checkpoint. Checkpoints are
 // written only for interactive prompts: scheduled jobs already have
