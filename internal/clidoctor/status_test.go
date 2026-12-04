@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lsegal/aviary/internal/clidefs"
 )
@@ -213,4 +215,120 @@ func TestStatusKeyFollowsTheStateTheRowShows(t *testing.T) {
 func with(r Report, edit func(*Report)) Report {
 	edit(&r)
 	return r
+}
+
+// isolateStatusesPath leaves only dir on PATH and points the aviary
+// definition at a binary that does not exist, so Statuses probes no CLI
+// installed on the machine running the tests, nor the test binary itself.
+func isolateStatusesPath(t *testing.T, dir string) map[string]any {
+	t.Helper()
+	t.Setenv("PATH", dir)
+	return map[string]any{clidefs.Aviary: map[string]any{"binary": "aviary-test-missing-aviary"}}
+}
+
+// fakeStatusesDefinition is a config-file definition for an agent named fake
+// whose binary is aviary-test-fake-cli and whose models probe runs
+// `{binary} models`.
+func fakeStatusesDefinition() map[string]any {
+	return map[string]any{
+		"binary":  "aviary-test-fake-cli",
+		"session": map[string]any{"assign": "none"},
+		"output":  map[string]any{"format": "text"},
+		"args":    map[string]any{"run": []any{map[string]any{"args": []any{"{prompt}"}}}},
+		"doctor":  map[string]any{"models": []any{"{binary}", "models"}},
+	}
+}
+
+// statusFor finds one agent's entry in a status list.
+func statusFor(t *testing.T, statuses []Status, name string) Status {
+	t.Helper()
+	for _, status := range statuses {
+		if status.Name == name {
+			return status
+		}
+	}
+	t.Fatalf("statuses have no entry for %q", name)
+	return Status{}
+}
+
+// TestStatusesRejectsInvalidDefinitions checks a cli_definitions section the
+// registry cannot load is returned as an error rather than as a partial list
+// that silently drops the broken agent.
+func TestStatusesRejectsInvalidDefinitions(t *testing.T) {
+	statuses, err := Statuses(context.Background(), map[string]any{"claude": map[string]any{"binaries": "claude"}}, nil)
+	if err == nil {
+		t.Fatalf("Statuses() = %#v, want an error for an unknown field", statuses)
+	}
+	if !strings.Contains(err.Error(), "claude") {
+		t.Fatalf("error = %v, want it to name the agent", err)
+	}
+	if statuses != nil {
+		t.Fatalf("statuses = %#v, want none alongside the error", statuses)
+	}
+}
+
+// TestStatusesReportsConfiguredAgents checks the package-level Statuses lists
+// an agent the config file adds beside the built-ins, reporting it missing
+// when its binary is not on PATH.
+func TestStatusesReportsConfiguredAgents(t *testing.T) {
+	definitions := isolateStatusesPath(t, t.TempDir())
+	definitions["fake"] = fakeStatusesDefinition()
+	statuses, err := Statuses(context.Background(), definitions, NewModelCache(time.Hour))
+	if err != nil {
+		t.Fatalf("Statuses() error = %v", err)
+	}
+	fake := statusFor(t, statuses, "fake")
+	if fake.Installed || fake.Status != "missing" || fake.Binary != "aviary-test-fake-cli" || fake.Path != "" {
+		t.Fatalf("fake status = %#v, want a missing aviary-test-fake-cli", fake)
+	}
+	statusFor(t, statuses, "claude")
+	for _, status := range statuses {
+		if status.Installed {
+			t.Fatalf("status for %q = %#v, want nothing installed on an empty PATH", status.Name, status)
+		}
+	}
+}
+
+// TestStatusesUsesTheGivenModelCache checks the cache passed to Statuses is
+// the one the doctor serves model lists from: a second call answers with the
+// list the first call discovered even after the CLI starts listing others.
+func TestStatusesUsesTheGivenModelCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake CLI needs a POSIX shell")
+	}
+	dir := t.TempDir()
+	modelsFile := filepath.Join(dir, "models.txt")
+	if err := os.WriteFile(modelsFile, []byte("alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = models ]; then while read -r line; do echo \"$line\"; done < '" + modelsFile + "'; else echo 1.0.0; fi\n"
+	if err := os.WriteFile(filepath.Join(dir, "aviary-test-fake-cli"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	definitions := isolateStatusesPath(t, dir)
+	definitions["fake"] = fakeStatusesDefinition()
+	cache := NewModelCache(time.Hour)
+
+	first, err := Statuses(context.Background(), definitions, cache)
+	if err != nil {
+		t.Fatalf("Statuses() error = %v", err)
+	}
+	fake := statusFor(t, first, "fake")
+	if !fake.Installed || strings.Join(fake.Models, ",") != "fake/alpha" {
+		t.Fatalf("first fake status = %#v, want installed with fake/alpha", fake)
+	}
+	if _, state := cache.lookup("fake", modelCacheKey(Report{Version: fake.Version, Auth: fake.Auth})); state != cacheFresh {
+		t.Fatalf("cache state for fake = %v, want the discovered list stored in the given cache", state)
+	}
+
+	if err := os.WriteFile(modelsFile, []byte("beta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Statuses(context.Background(), definitions, cache)
+	if err != nil {
+		t.Fatalf("Statuses() error = %v", err)
+	}
+	if got := strings.Join(statusFor(t, second, "fake").Models, ","); got != "fake/alpha" {
+		t.Fatalf("second fake models = %q, want the cached fake/alpha", got)
+	}
 }
