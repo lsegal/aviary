@@ -410,8 +410,11 @@ describe("TasksOverview summary", () => {
 		expect(buttonByText(wrapper, "30d").attributes("aria-pressed")).toBe(
 			"true",
 		);
-		expect(jobs.startDate).toBe("2026-10-21");
-		expect(calls("job_query")[0][1]).toMatchObject({ start: "2026-10-21" });
+		// 30 days including today, sent as local-day bounds (#2331).
+		expect(jobs.startDate).toBe("2026-10-22");
+		expect(calls("job_query")[0][1]).toMatchObject({
+			start: expect.stringMatching(/^2026-10-22T00:00:00[+-]\d\d:\d\d$/),
+		});
 		expect(calls("task_compile_query")).toHaveLength(1);
 
 		callTool.mockClear();
@@ -424,10 +427,11 @@ describe("TasksOverview summary", () => {
 				.findAll('[aria-label="Date range"] button')
 				.every((b) => b.attributes("aria-pressed") === "false"),
 		).toBe(true);
-		expect(calls("job_query")[0][1]).toMatchObject({ start: "2026-11-01" });
-		expect(calls("task_compile_query")[0][1]).toMatchObject({
-			start: "2026-11-01",
-		});
+		const custom = {
+			start: expect.stringMatching(/^2026-11-01T00:00:00[+-]\d\d:\d\d$/),
+		};
+		expect(calls("job_query")[0][1]).toMatchObject(custom);
+		expect(calls("task_compile_query")[0][1]).toMatchObject(custom);
 	});
 
 	it("shows the jobs store's error and toggles more analytics", async () => {

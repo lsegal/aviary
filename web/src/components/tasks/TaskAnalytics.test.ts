@@ -121,12 +121,13 @@ describe("TaskAnalytics jobs by day", () => {
 	});
 
 	it("stacks each day's bars in proportion and shows a hover tooltip", async () => {
+		// Local times, so each job charts under its date in any zone (#2331).
 		const { wrapper } = setup({
 			jobs: [
-				job({ id: "a", created_at: "2026-11-19T01:00:00Z" }),
-				job({ id: "b", status: "failed", created_at: "2026-11-19T02:00:00Z" }),
-				job({ id: "c", status: "pending", created_at: "2026-11-19T03:00:00Z" }),
-				job({ id: "d", created_at: "2026-11-20T03:00:00Z" }),
+				job({ id: "a", created_at: "2026-11-19T11:00:00" }),
+				job({ id: "b", status: "failed", created_at: "2026-11-19T12:00:00" }),
+				job({ id: "c", status: "pending", created_at: "2026-11-19T13:00:00" }),
+				job({ id: "d", created_at: "2026-11-20T13:00:00" }),
 			],
 		});
 		const chart = wrapper.find('[data-testid="jobs-by-day"]');

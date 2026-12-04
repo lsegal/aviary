@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const callTool = vi.fn();
 vi.mock("../composables/useMCP", () => ({ useMCP: () => ({ callTool }) }));
 
+import { localDayBounds } from "../lib/localDates";
 import {
 	CODE_LOOP_BOOKKEEPING_LABEL,
-	localDayBounds,
 	UNKNOWN_LABEL,
 	type UsageRecord,
 	usageModel,
