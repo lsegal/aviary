@@ -29,13 +29,19 @@ function mountPanel(context: TriggerContext) {
 describe("TriggerContextPanel", () => {
 	it("shows the channel, entry and received time in the header", () => {
 		const w = mountPanel(ctx());
-		expect(w.get('[data-testid="trigger-context-where"]').text()).toBe("#general · Thread");
-		expect(w.get("header").text()).toContain(`received ${new Date(TS).toLocaleString()}`);
+		expect(w.get('[data-testid="trigger-context-where"]').text()).toBe(
+			"#general · Thread",
+		);
+		expect(w.get("header").text()).toContain(
+			`received ${new Date(TS).toLocaleString()}`,
+		);
 	});
 
 	it("omits the entry separator when the entry is empty", () => {
 		const w = mountPanel(ctx({ entry: "" }));
-		expect(w.get('[data-testid="trigger-context-where"]').text()).toBe("#general");
+		expect(w.get('[data-testid="trigger-context-where"]').text()).toBe(
+			"#general",
+		);
 	});
 
 	it("shows an unparseable received timestamp verbatim", () => {
@@ -49,7 +55,9 @@ describe("TriggerContextPanel", () => {
 		expect(line).toContain(new Date(TS).toLocaleTimeString());
 		expect(line).toContain("Ada: ");
 		expect(line).toContain("deploy please");
-		expect(w.findAll('[data-testid="trigger-context-attachment"]')).toHaveLength(0);
+		expect(
+			w.findAll('[data-testid="trigger-context-attachment"]'),
+		).toHaveLength(0);
 		expect(w.findAll('[data-testid="trigger-context-before"]')).toHaveLength(0);
 		expect(w.findAll('[data-testid="trigger-context-after"]')).toHaveLength(0);
 	});
@@ -62,16 +70,27 @@ describe("TriggerContextPanel", () => {
 				after: [msg({ sender: undefined, text: "thanks" })],
 			}),
 		);
-		expect(w.get('[data-testid="trigger-context-message"]').text()).toContain("Agent: on it");
-		expect(w.get('[data-testid="trigger-context-message"]').text()).not.toContain("Bot Name");
-		expect(w.get('[data-testid="trigger-context-before"]').text()).toContain("Unknown sender: anyone?");
-		expect(w.get('[data-testid="trigger-context-after"]').text()).toContain("Unknown sender: thanks");
+		expect(w.get('[data-testid="trigger-context-message"]').text()).toContain(
+			"Agent: on it",
+		);
+		expect(
+			w.get('[data-testid="trigger-context-message"]').text(),
+		).not.toContain("Bot Name");
+		expect(w.get('[data-testid="trigger-context-before"]').text()).toContain(
+			"Unknown sender: anyone?",
+		);
+		expect(w.get('[data-testid="trigger-context-after"]').text()).toContain(
+			"Unknown sender: thanks",
+		);
 	});
 
 	it("lists messages before and after the trigger in order", () => {
 		const w = mountPanel(
 			ctx({
-				before: [msg({ sender: "Bo", text: "first" }), msg({ sender: "Cy", text: "second" })],
+				before: [
+					msg({ sender: "Bo", text: "first" }),
+					msg({ sender: "Cy", text: "second" }),
+				],
 				after: [msg({ sender: "Di", text: "later" })],
 			}),
 		);
@@ -84,7 +103,9 @@ describe("TriggerContextPanel", () => {
 		expect(after).toHaveLength(1);
 		expect(after[0].text()).toContain("Di: later");
 
-		const items = w.findAll("ol > li").map((li) => li.attributes("data-testid"));
+		const items = w
+			.findAll("ol > li")
+			.map((li) => li.attributes("data-testid"));
 		expect(items).toEqual([
 			"trigger-context-before",
 			"trigger-context-before",
@@ -94,7 +115,9 @@ describe("TriggerContextPanel", () => {
 	});
 
 	it("lists the trigger message's attachments", () => {
-		const w = mountPanel(ctx({ message: msg({ attachments: ["report.pdf", "log.txt"] }) }));
+		const w = mountPanel(
+			ctx({ message: msg({ attachments: ["report.pdf", "log.txt"] }) }),
+		);
 		const atts = w.findAll('[data-testid="trigger-context-attachment"]');
 		expect(atts.map((a) => a.text())).toEqual(["📎 report.pdf", "📎 log.txt"]);
 	});
