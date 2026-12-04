@@ -34,10 +34,7 @@ vi.mock("../views/LoginView.vue", page("LoginView"));
 vi.mock("../views/OnboardingView.vue", page("OnboardingView"));
 vi.mock("../views/ChannelView.vue", page("ChannelView"));
 vi.mock("../views/TaskView.vue", page("TaskView"));
-vi.mock(
-	"../components/tasks/dashboard/TaskRunPage.vue",
-	page("TaskRunPage"),
-);
+vi.mock("../components/tasks/dashboard/TaskRunPage.vue", page("TaskRunPage"));
 vi.mock("../views/ChatView.vue", page("ChatView"));
 vi.mock("../views/ProjectsView.vue", page("ProjectsView"));
 vi.mock(
