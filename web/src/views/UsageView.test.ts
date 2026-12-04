@@ -195,6 +195,57 @@ describe("UsageView", () => {
 		expect(store.applyFilters).toHaveBeenCalledTimes(2);
 	});
 
+	// #2324: a cleared date or an inverted range never reaches the store.
+	it("restores a cleared date without querying", async () => {
+		const w = await mountView();
+		const [start, end] = w.findAll('input[type="date"]');
+		await start.setValue("");
+		expect((start.element as HTMLInputElement).value).toBe("2026-11-22");
+		await end.setValue("");
+		expect((end.element as HTMLInputElement).value).toBe("2026-11-29");
+		expect(store.startDate).toBe("2026-11-22");
+		expect(store.endDate).toBe("2026-11-29");
+		expect(store.applyFilters).not.toHaveBeenCalled();
+		expect(byTestId(w, "usage-range-error").exists()).toBe(false);
+	});
+
+	it("shows an inline message for an end date before the start", async () => {
+		const w = await mountView();
+		const presetButton = (label: string) =>
+			w.findAll("button").find((b) => b.text() === label);
+		const [start, end] = w.findAll('input[type="date"]');
+		await start.setValue("2026-12-10");
+		await end.setValue("2026-12-01");
+		expect(byTestId(w, "usage-range-error").text()).toBe(
+			"End date is before start date.",
+		);
+		expect(start.attributes("aria-invalid")).toBe("true");
+		expect(store.applyFilters).not.toHaveBeenCalled();
+		expect(store.startDate).toBe("2026-11-22");
+		expect(presetButton("7d")?.classes()).toContain("bg-blue-600");
+
+		await end.setValue("2026-12-12");
+		expect(byTestId(w, "usage-range-error").exists()).toBe(false);
+		expect(store.startDate).toBe("2026-12-10");
+		expect(store.endDate).toBe("2026-12-12");
+		expect(store.applyFilters).toHaveBeenCalledTimes(1);
+	});
+
+	it("clears the range message when a preset is applied", async () => {
+		const w = await mountView();
+		const [start, end] = w.findAll('input[type="date"]');
+		await start.setValue("2026-12-10");
+		await end.setValue("2026-12-01");
+		expect(byTestId(w, "usage-range-error").exists()).toBe(true);
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "30d")
+			?.trigger("click");
+		expect(byTestId(w, "usage-range-error").exists()).toBe(false);
+		expect((start.element as HTMLInputElement).value).toBe("2026-11-22");
+		expect((end.element as HTMLInputElement).value).toBe("2026-11-29");
+	});
+
 	it("renders totals, stat cards, and project summary", async () => {
 		Object.assign(store, {
 			totalInput: 1_500_000,

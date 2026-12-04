@@ -2884,7 +2884,7 @@ func projectTaskCompileNote(ctx context.Context, agentName, taskName string) str
 // ── Usage tools ──────────────────────────────────────────────────────────────
 
 type usageQueryArgs struct {
-	Start   string `json:"start,omitempty" jsonschema:"start of the date range, RFC 3339 or YYYY-MM-DD; defaults to 30 days ago"`
+	Start   string `json:"start,omitempty" jsonschema:"start of the date range, RFC 3339 or YYYY-MM-DD; defaults to 30 days before the end"`
 	End     string `json:"end,omitempty" jsonschema:"end of the date range; a bare date includes that day; defaults to now"`
 	Agent   string `json:"agent,omitempty" jsonschema:"only records of this agent ID"`
 	Model   string `json:"model,omitempty" jsonschema:"only records of this model"`
