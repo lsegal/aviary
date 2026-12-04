@@ -82,9 +82,7 @@ describe("TaskRunHistory", () => {
 		expect(rows(w)).toHaveLength(0);
 		expect(filterButton(w, "all").text()).toBe("All0");
 		expect(filterButton(w, "all").attributes("aria-pressed")).toBe("true");
-		expect(filterButton(w, "fallback").text()).toBe(
-			"Succeeded via fallback0",
-		);
+		expect(filterButton(w, "fallback").text()).toBe("Succeeded via fallback0");
 		expect(w.find('[data-testid="task-run-history-more"]').exists()).toBe(
 			false,
 		);
@@ -155,9 +153,7 @@ describe("TaskRunHistory", () => {
 		);
 
 		// A running run's duration counts up from its start to now.
-		expect(r[3].get('[data-testid="task-run-duration"]').text()).toBe(
-			"1m 0s",
-		);
+		expect(r[3].get('[data-testid="task-run-duration"]').text()).toBe("1m 0s");
 		expect(r[3].get('[data-testid="task-run-trigger"]').text()).toBe(
 			"file watch",
 		);
