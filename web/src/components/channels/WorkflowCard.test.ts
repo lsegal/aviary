@@ -77,16 +77,19 @@ describe("WorkflowCard", () => {
 	it.each([
 		["running", "Running"],
 		["triggering", "Triggered"],
-	] as const)("shows %s activity with the moving border", async (activity, label) => {
-		const { wrapper } = await mountCard({ name: "wf" }, { activity });
-		const el = card(wrapper);
-		expect(el.classes()).toContain("snake-border");
-		expect(el.attributes("title")).toBe(`wf: ${activity}`);
-		expect(el.attributes("style")).toContain("--snake");
-		expect(wrapper.get('[data-testid="workflow-card-state"]').text()).toBe(
-			label,
-		);
-	});
+	] as const)(
+		"shows %s activity with the moving border",
+		async (activity, label) => {
+			const { wrapper } = await mountCard({ name: "wf" }, { activity });
+			const el = card(wrapper);
+			expect(el.classes()).toContain("snake-border");
+			expect(el.attributes("title")).toBe(`wf: ${activity}`);
+			expect(el.attributes("style")).toContain("--snake");
+			expect(wrapper.get('[data-testid="workflow-card-state"]').text()).toBe(
+				label,
+			);
+		},
+	);
 
 	it("uses different border colors while triggering and running", async () => {
 		const running = (await mountCard({ name: "wf" }, { activity: "running" }))
