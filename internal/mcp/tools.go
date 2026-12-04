@@ -2884,7 +2884,7 @@ func projectTaskCompileNote(ctx context.Context, agentName, taskName string) str
 // ── Usage tools ──────────────────────────────────────────────────────────────
 
 type usageQueryArgs struct {
-	Start   string `json:"start,omitempty" jsonschema:"start of the date range, RFC 3339 or YYYY-MM-DD; defaults to 30 days ago"`
+	Start   string `json:"start,omitempty" jsonschema:"start of the date range, RFC 3339 or YYYY-MM-DD; defaults to 30 days before the end"`
 	End     string `json:"end,omitempty" jsonschema:"end of the date range; a bare date includes that day; defaults to now"`
 	Agent   string `json:"agent,omitempty" jsonschema:"only records of this agent ID"`
 	Model   string `json:"model,omitempty" jsonschema:"only records of this model"`
@@ -2903,7 +2903,10 @@ type usageSessionsArgs struct {
 // usageQuery reads the records in the arguments' range and the sessions
 // that match their filters.
 func usageQuery(args usageQueryArgs) ([]domain.UsageRecord, usageFilter, []UsageSessionRow, error) {
-	start, end := parseUsageRange(args.Start, args.End)
+	start, end, err := parseUsageRange(args.Start, args.End)
+	if err != nil {
+		return nil, usageFilter{}, nil, err
+	}
 	f := usageFilter{Start: start, End: end, Agent: args.Agent, Model: args.Model, Status: args.Status, Deleted: args.Deleted}
 	switch f.Status {
 	case "", "ok", "error":

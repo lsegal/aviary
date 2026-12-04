@@ -10,8 +10,8 @@ Return raw token-usage records within a date range, used for the Usage dashboard
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `start` | string | | Start of date range (RFC3339 or `YYYY-MM-DD`). Defaults to 30 days ago. |
-| `end` | string | | End of date range. A bare date includes that whole day. Defaults to now. |
+| `start` | string | | Start of date range (RFC3339 or `YYYY-MM-DD`). Defaults to 30 days before `end`. |
+| `end` | string | | End of date range. A bare date includes that whole day. Defaults to now. An unparseable date, or an end that is not after the start, is an error. |
 | `agent` | string | | Only records of this agent ID. |
 | `model` | string | | Only records of this model. |
 | `status` | string | | `ok` keeps only sessions with no error, `error` only sessions that had one. |

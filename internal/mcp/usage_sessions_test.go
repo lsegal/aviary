@@ -161,6 +161,30 @@ func TestUsageSessionsFilters(t *testing.T) {
 
 	assertToolRejects(t, d, "usage_sessions", map[string]any{"status": "bogus"}, "unknown status")
 	assertToolRejects(t, d, "usage_query", map[string]any{"deleted": "bogus"}, "unknown deleted")
+
+	// #2324: unparseable dates and inverted ranges are errors, not a silent
+	// fall back to the default 30 days.
+	for _, tool := range []string{"usage_query", "usage_sessions"} {
+		assertToolRejects(t, d, tool, map[string]any{"start": "12/01/2026"}, "invalid start date")
+		assertToolRejects(t, d, tool, map[string]any{"end": "soon"}, "invalid end date")
+		assertToolRejects(t, d, tool, map[string]any{"start": "2026-12-10", "end": "2026-12-01"}, "before start date")
+	}
+}
+
+func TestParseUsageRangeDefaults(t *testing.T) {
+	start, end, err := parseUsageRange("2026-12-01", "2026-12-01")
+	require.NoError(t, err)
+	assert.Equal(t, 24*time.Hour, end.Sub(start), "a bare end date includes the whole day")
+
+	start, end, err = parseUsageRange("", "2026-11-01")
+	require.NoError(t, err)
+	assert.Equal(t, "2026-10-03", start.Format("2006-01-02"), "a blank start is 30 days before the end")
+	assert.Equal(t, "2026-11-02", end.Format("2006-01-02"))
+
+	start, end, err = parseUsageRange("", "")
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now(), end, time.Minute)
+	assert.Equal(t, end.AddDate(0, 0, -30), start)
 }
 
 func TestUsageSessionsKeepNamesOfDeletedSessions(t *testing.T) {
@@ -241,4 +265,44 @@ func TestUsageSessionsMergeBareAndProviderModelNames(t *testing.T) {
 	for _, r := range page.Sessions {
 		assert.Equal(t, "claude/opus", r.Model)
 	}
+}
+
+// #2323: bare dates are the server's local calendar days, as records are
+// stamped, and RFC 3339 bounds such as the dashboard's are used as given.
+func TestParseUsageRangeLocalDays(t *testing.T) {
+	la, err := time.LoadLocation("America/Los_Angeles")
+	require.NoError(t, err)
+	orig := time.Local
+	time.Local = la
+	t.Cleanup(func() { time.Local = orig })
+
+	start, end, err := parseUsageRange("2026-12-04", "2026-12-04")
+	require.NoError(t, err)
+	assert.True(t, start.Equal(time.Date(2026, 12, 4, 0, 0, 0, 0, la)), start)
+	assert.True(t, end.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, la)), end)
+
+	start, end, err = parseUsageRange("2026-12-04T00:00:00+09:00", "2026-12-05T00:00:00+09:00")
+	require.NoError(t, err)
+	tokyo := time.FixedZone("JST", 9*3600)
+	assert.True(t, start.Equal(time.Date(2026, 12, 4, 0, 0, 0, 0, tokyo)), start)
+	assert.True(t, end.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, tokyo)), end)
+
+	// The records from the issue: only the local Dec 4 ones are in range.
+	stamps := []string{
+		"2026-12-03T10:00:00-08:00",
+		"2026-12-03T20:00:00-08:00",
+		"2026-12-04T03:00:00-08:00",
+		"2026-12-04T17:00:00-08:00",
+	}
+	start, end, err = parseUsageRange("2026-12-04", "2026-12-04")
+	require.NoError(t, err)
+	var in []string
+	for _, s := range stamps {
+		ts, err := time.Parse(time.RFC3339, s)
+		require.NoError(t, err)
+		if !ts.Before(start) && ts.Before(end) {
+			in = append(in, s)
+		}
+	}
+	assert.Equal(t, stamps[2:], in)
 }
