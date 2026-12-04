@@ -67,7 +67,7 @@ The primary conversational interface. Which agent you talk to is the agent you o
 
 - **Session switching** — select a previous session to resume it, or create a new one with the **+** button.
 - **Streaming responses** — the agent's reply streams token-by-token. Tool events appear inline as collapsible cards.
-- **Media attachments** — images sent or received are rendered inline.
+- **Media attachments** — images sent or received are rendered inline. Images from your earlier messages stay visible to the model, up to the latest 4; see [Attachments](./channels.md#attachments).
 - **Stop** — click the stop button or send `/stop` to cancel an in-progress agent run immediately.
 - **Session controls** — rename, delete, or create sessions from the session panel.
 
