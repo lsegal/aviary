@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -470,7 +471,7 @@ func (p *promptRun) initConversation(metaPath, modelMessage string, modelMedia [
 		// attachments.
 		last := &history[len(history)-1]
 		last.Content += strings.TrimPrefix(modelMessage, p.message)
-		last.MediaURLs = modelMedia
+		last.MediaURLs = append(slices.Clip(last.MediaURLs), modelMedia...)
 		p.conversation = history
 	}
 	return ""

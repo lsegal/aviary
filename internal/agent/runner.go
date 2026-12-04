@@ -370,10 +370,53 @@ func (r *AgentRunner) loadSessionConversationWithinBudget(sessionID string, maxM
 		// No channel metadata and no prior history — no context block to inject.
 		return nil
 	}
+	images := priorUserImages(lines, last.ID, maxReplayedImages)
+	if len(images) > 0 {
+		lastContent += "\n" + replayedImagesNote(len(images))
+	}
 	return []llm.Message{
 		{Role: llm.RoleAssistant, Content: contextBlock},
-		{Role: llm.RoleUser, Content: lastContent},
+		{Role: llm.RoleUser, Content: lastContent, MediaURLs: images},
 	}
+}
+
+// maxReplayedImages bounds how many images from earlier user messages are
+// attached again when a chat's history is rebuilt for a new turn.
+const maxReplayedImages = 4
+
+// priorUserImages returns the images attached to the user messages before
+// the message lastID, at most limit of the latest, oldest first. A request
+// rebuilt from session history otherwise only marks them, so the agent could
+// not see an image the user sent in an earlier turn (#2311).
+func priorUserImages(lines []domain.Message, lastID string, limit int) []string {
+	var images []string
+	for _, line := range lines {
+		if lastID != "" && line.ID == lastID {
+			break
+		}
+		if line.Role != domain.MessageRoleUser {
+			continue
+		}
+		for _, mediaURL := range line.MediaURLs {
+			if _, isFile := historicalAttachmentName(mediaURL); !isFile && strings.TrimSpace(mediaURL) != "" {
+				images = append(images, mediaURL)
+			}
+		}
+	}
+	images = slices.Compact(images)
+	if len(images) > limit {
+		images = images[len(images)-limit:]
+	}
+	return images
+}
+
+// replayedImagesNote tells the model that the first n attachments of the
+// message are images from earlier in the chat.
+func replayedImagesNote(n int) string {
+	if n == 1 {
+		return "[The first attached image was sent earlier in this chat (a [prior image attached] above), attached again so you can still see it.]"
+	}
+	return fmt.Sprintf("[The first %d attached images were sent earlier in this chat (the latest [prior image attached] markers above), attached again in order so you can still see them.]", n)
 }
 
 // conversationMessages keeps the user, assistant, and system messages with

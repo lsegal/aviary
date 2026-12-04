@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1844,6 +1846,35 @@ func TestLoadSessionConversation_ReplacesHistoricalMediaWithMarker(t *testing.T)
 	assert.Contains(t, history[0].Content, "[prior media attached]")
 	assert.Equal(t, llm.RoleUser, history[1].Role)
 	assert.Contains(t, history[1].Content, "follow-up")
+	assert.Equal(t, []string{"data:image/png;base64,cG5n"}, history[1].MediaURLs, "the user's earlier image is attached again")
+	assert.Contains(t, history[1].Content, "first attached image was sent earlier in this chat")
+}
+
+func TestLoadSessionConversation_ReattachesLatestPriorUserImages(t *testing.T) {
+	setTestDataDir(t)
+	runner := NewAgentRunner(
+		&domain.Agent{ID: "agent_hist_images", Name: "hist-images"},
+		&config.AgentConfig{Name: "hist-images"},
+		&mockProvider{}, nil,
+	)
+	sess, err := NewSessionManager().Create(runner.agent.ID)
+	assert.NoError(t, err)
+
+	var images []string
+	for i := range maxReplayedImages + 2 {
+		img := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("img%d", i)))
+		images = append(images, img)
+		runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, fmt.Sprintf("screenshot %d", i), []string{img, "data:text/plain;name=log.txt;base64,bG9n"}, "")
+		runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "noted", nil, "")
+	}
+	current := "data:image/png;base64,Y3VycmVudA=="
+	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "what did the screenshot show?", []string{current}, "")
+
+	history := runner.loadSessionConversation(sess.ID, 24)
+	require.Len(t, history, 2)
+	assert.Equal(t, images[len(images)-maxReplayedImages:], history[1].MediaURLs,
+		"only the latest earlier images, oldest first, without text files or the current message's own media")
+	assert.Contains(t, history[1].Content, fmt.Sprintf("first %d attached images were sent earlier", maxReplayedImages))
 }
 
 func TestLoadSessionConversation_UsesSenderMetadata(t *testing.T) {
