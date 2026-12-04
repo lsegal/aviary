@@ -16,13 +16,17 @@
           </button>
         </div>
         <div class="flex flex-wrap items-center gap-1 text-sm">
-          <input v-model="store.startDate" type="date"
-            class="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-            @change="activePreset = null; store.applyFilters()" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+          <input v-model="startInput" type="date" aria-label="Start date"
+            class="rounded-lg border bg-white px-2 py-1.5 text-gray-700 dark:bg-gray-900 dark:text-gray-300"
+            :class="rangeError ? 'border-red-400 dark:border-red-700' : 'border-gray-200 dark:border-gray-700'"
+            :aria-invalid="rangeError ? 'true' : undefined"
+            @change="applyCustomRange" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
           <span class="text-gray-400">to</span>
-          <input v-model="store.endDate" type="date"
-            class="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-            @change="activePreset = null; store.applyFilters()" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+          <input v-model="endInput" type="date" aria-label="End date"
+            class="rounded-lg border bg-white px-2 py-1.5 text-gray-700 dark:bg-gray-900 dark:text-gray-300"
+            :class="rangeError ? 'border-red-400 dark:border-red-700' : 'border-gray-200 dark:border-gray-700'"
+            :aria-invalid="rangeError ? 'true' : undefined"
+            @change="applyCustomRange" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
         </div>
         <span class="ml-auto text-sm font-semibold text-gray-700 dark:text-gray-300">
           {{ fmtTokens(store.totalTokens) }} tokens<template v-if="store.totalCost !== null">
@@ -34,6 +38,10 @@
           {{ store.loading ? "Loading..." : "Refresh" }}
         </button>
         <SystemSettingsLink />
+        <p v-if="rangeError" role="alert" data-testid="usage-range-error"
+          class="basis-full text-sm text-red-600 dark:text-red-400">
+          {{ rangeError }}
+        </p>
       </div>
 
       <div v-if="store.error"
@@ -328,7 +336,7 @@
 import ChevronDownIcon from "@heroicons/vue/16/solid/ChevronDownIcon";
 import ChevronUpIcon from "@heroicons/vue/16/solid/ChevronUpIcon";
 import TrashIcon from "@heroicons/vue/16/solid/TrashIcon";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import AppLayout from "../components/AppLayout.vue";
 import SystemSettingsLink from "../components/SystemSettingsLink.vue";
 import { AppSelect, type SelectOption } from "../components/ui/select";
@@ -535,7 +543,44 @@ const breakdowns = computed(() => [
 
 function applyPreset(days: number) {
 	activePreset.value = days;
+	rangeError.value = null;
 	store.setPreset(days);
+	startInput.value = store.startDate;
+	endInput.value = store.endDate;
+}
+
+// The custom date inputs edit local copies so a blank or inverted range
+// never reaches the store: a cleared date restores the applied one, and an
+// end before the start shows an inline message instead of querying.
+const startInput = ref(store.startDate);
+const endInput = ref(store.endDate);
+const rangeError = ref<string | null>(null);
+
+watch(
+	() => [store.startDate, store.endDate],
+	([start, end]) => {
+		startInput.value = start;
+		endInput.value = end;
+		rangeError.value = null;
+	},
+);
+
+function applyCustomRange() {
+	if (!startInput.value || !endInput.value) {
+		startInput.value = store.startDate;
+		endInput.value = store.endDate;
+		return;
+	}
+	// YYYY-MM-DD strings compare in date order.
+	if (endInput.value < startInput.value) {
+		rangeError.value = "End date is before start date.";
+		return;
+	}
+	rangeError.value = null;
+	activePreset.value = null;
+	store.startDate = startInput.value;
+	store.endDate = endInput.value;
+	store.applyFilters();
 }
 
 onMounted(() => store.fetch());

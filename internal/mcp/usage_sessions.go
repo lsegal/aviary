@@ -120,30 +120,41 @@ func usageSessionKey(agentID, sessionID string) string { return agentID + "\x00"
 func isTokenRecord(r domain.UsageRecord) bool { return r.Project == nil && r.Delivery == nil }
 
 // parseUsageRange is the [start, end) range the start and end arguments
-// name, RFC 3339 or YYYY-MM-DD, defaulting to the last 30 days. A bare date
-// is a calendar day in the server's local time zone, the zone usage records
-// are stamped in, and a bare end date includes that whole day. The web
-// dashboard sends RFC 3339 bounds of the viewer's own days (#2323).
-func parseUsageRange(startArg, endArg string) (time.Time, time.Time) {
+// name, RFC 3339 or YYYY-MM-DD. A bare date is a calendar day in the
+// server's local time zone, the zone usage records are stamped in, and a bare
+// end date includes that whole day. The web dashboard sends RFC 3339 bounds
+// of the viewer's own days (#2323). The end defaults to now and the start to
+// 30 days before the end. An unparseable date or an end that is not after
+// the start is an error rather than a silent default (#2324).
+func parseUsageRange(startArg, endArg string) (time.Time, time.Time, error) {
 	now := time.Now()
-	parse := func(s string, fallback time.Time) time.Time {
+	parse := func(name, s string, fallback time.Time) (time.Time, error) {
 		if s == "" {
-			return fallback
+			return fallback, nil
 		}
 		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			return t
+			return t, nil
 		}
 		if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
-			return t
+			return t, nil
 		}
-		return fallback
+		return time.Time{}, fmt.Errorf("invalid %s date %q: use YYYY-MM-DD or RFC 3339", name, s)
 	}
-	start := parse(startArg, now.AddDate(0, 0, -30))
-	end := parse(endArg, now)
+	end, err := parse("end", endArg, now)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
 	if len(endArg) == 10 {
 		end = end.AddDate(0, 0, 1)
 	}
-	return start, end
+	start, err := parse("start", startArg, end.AddDate(0, 0, -30))
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if !end.After(start) {
+		return time.Time{}, time.Time{}, fmt.Errorf("end date %q is before start date %q", endArg, startArg)
+	}
+	return start, end, nil
 }
 
 // readUsageRange reads the usage records in [start, end).
