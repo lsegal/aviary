@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const callTool = vi.fn();
 vi.mock("../composables/useMCP", () => ({ useMCP: () => ({ callTool }) }));
 
+import { localDayBounds } from "../lib/localDates";
 import {
 	CODE_LOOP_BOOKKEEPING_LABEL,
 	UNKNOWN_LABEL,
@@ -12,7 +13,6 @@ import {
 	usageProvider,
 	useUsageStore,
 } from "./usage";
-import { localDayBounds } from "../lib/localDates";
 
 function rec(over: Partial<UsageRecord>): UsageRecord {
 	return {
