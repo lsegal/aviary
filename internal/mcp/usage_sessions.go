@@ -120,18 +120,21 @@ func usageSessionKey(agentID, sessionID string) string { return agentID + "\x00"
 func isTokenRecord(r domain.UsageRecord) bool { return r.Project == nil && r.Delivery == nil }
 
 // parseUsageRange is the [start, end) range the start and end arguments
-// name, RFC 3339 or YYYY-MM-DD, defaulting to the last 30 days. A bare end
-// date includes that whole day.
+// name, RFC 3339 or YYYY-MM-DD, defaulting to the last 30 days. A bare date
+// is a calendar day in the server's local time zone, the zone usage records
+// are stamped in, and a bare end date includes that whole day. The web
+// dashboard sends RFC 3339 bounds of the viewer's own days (#2323).
 func parseUsageRange(startArg, endArg string) (time.Time, time.Time) {
 	now := time.Now()
 	parse := func(s string, fallback time.Time) time.Time {
 		if s == "" {
 			return fallback
 		}
-		for _, layout := range []string{time.RFC3339, "2006-01-02"} {
-			if t, err := time.Parse(layout, s); err == nil {
-				return t
-			}
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			return t
+		}
+		if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
+			return t
 		}
 		return fallback
 	}
