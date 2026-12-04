@@ -15,15 +15,21 @@ import (
 // Script Editor. Banner or alert style is set per app in System Settings →
 // Notifications.
 func SystemNotifier(baseURL func() string) func(Notification) error {
-	if runtime.GOOS != "darwin" {
+	if goos != "darwin" {
 		return nil
 	}
 	return func(n Notification) error {
-		return run(darwinCommand(n, baseURL(), lookPath))
+		return runCommand(darwinCommand(n, baseURL(), lookPath))
 	}
 }
 
-var lookPath = exec.LookPath
+// goos, lookPath, and runCommand are seams so tests can cover the macOS
+// path on any OS without showing a real notification.
+var (
+	goos       = runtime.GOOS
+	lookPath   = exec.LookPath
+	runCommand = run
+)
 
 // darwinCommand is the command that shows n on macOS.
 func darwinCommand(n Notification, baseURL string, look func(string) (string, error)) []string {
