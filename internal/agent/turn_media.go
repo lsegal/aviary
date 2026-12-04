@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/store"
@@ -31,6 +32,29 @@ func WithTurnMedia(ctx context.Context, mediaURLs []string) context.Context {
 func TurnMediaFromContext(ctx context.Context) []string {
 	v, _ := ctx.Value(turnMediaKey{}).([]string)
 	return v
+}
+
+type chatMediaKey struct{}
+
+// WithChatMedia stores a loader for the images the user sent earlier in the
+// chat, before the message that started the current turn, so tools can act on
+// an image the user refers back to without re-sending it (#2313). load runs at
+// most once, on first use.
+func WithChatMedia(ctx context.Context, load func() []string) context.Context {
+	if load == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, chatMediaKey{}, sync.OnceValue(load))
+}
+
+// ChatMediaFromContext returns the images the user sent earlier in the chat,
+// oldest first, leaving out the current turn's media.
+func ChatMediaFromContext(ctx context.Context) []string {
+	load, _ := ctx.Value(chatMediaKey{}).(func() []string)
+	if load == nil {
+		return nil
+	}
+	return append([]string(nil), load()...)
 }
 
 // TurnMediaDir is where data URLs from a turn are saved as files for tools

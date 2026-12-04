@@ -163,6 +163,8 @@ type projectIssueCommentArgs struct {
 	Attachments []string `json:"attachments,omitempty" jsonschema:"Local image or video files (paths or file:// URLs) to upload and embed in the comment, in addition to the current turn's media"`
 	// SkipTurnMedia leaves the current turn's media out.
 	SkipTurnMedia bool `json:"skip_turn_media,omitempty" jsonschema:"Do not attach the images and videos from the user message that started this turn, which are attached by default"`
+	// EarlierImages picks images the user sent earlier in the chat.
+	EarlierImages []int `json:"earlier_images,omitempty" jsonschema:"Images the user sent in earlier messages of this chat to attach too, only when the user refers to them (such as 'the screenshot I sent'): 1 is the latest image sent before the message that started this turn, 2 the one before it, and so on"`
 }
 
 type projectIssueCreateArgs struct {
@@ -173,6 +175,8 @@ type projectIssueCreateArgs struct {
 	Attachments []string `json:"attachments,omitempty" jsonschema:"Local image or video files (paths or file:// URLs) for gh-create to upload and embed in the issue, in addition to the current turn's media"`
 	// SkipTurnMedia leaves the current turn's media out.
 	SkipTurnMedia bool `json:"skip_turn_media,omitempty" jsonschema:"Do not attach the images and videos from the user message that started this turn, which are attached by default"`
+	// EarlierImages picks images the user sent earlier in the chat.
+	EarlierImages []int `json:"earlier_images,omitempty" jsonschema:"Images the user sent in earlier messages of this chat to attach too, only when the user refers to them (such as 'the screenshot I sent'): 1 is the latest image sent before the message that started this turn, 2 the one before it, and so on"`
 	// Distinct files the issue even though this session just filed another.
 	Distinct bool `json:"distinct,omitempty" jsonschema:"Set only when the user asked for a separate issue: files it even though this session is filing, or just filed, a different issue on the repository"`
 }
@@ -185,13 +189,14 @@ type projectIssueBackfillMediaArgs struct {
 
 // issueAttachmentsDescription tells agents how project_issue_create and
 // project_issue_comment attach media.
-const issueAttachmentsDescription = "Screenshots and videos are uploaded and embedded, never just described: by default the images and videos attached to the user message that started this turn are attached (its other files are left out and listed in skipped_turn_media), and attachments adds local image or video files; set skip_turn_media to leave the turn's media out. GitHub takes PNG, JPEG, GIF, WebP and SVG images up to 10 MB and MP4, MOV and WebM videos up to 100 MB. A file that is missing, of another type, or too large fails the call with an error naming it and the reason, and nothing is posted; the result lists the files attached"
+const issueAttachmentsDescription = "Screenshots and videos are uploaded and embedded, never just described: by default the images and videos attached to the user message that started this turn are attached (its other files are left out and listed in skipped_turn_media), and attachments adds local image or video files; set skip_turn_media to leave the turn's media out. Images from earlier messages are never attached by default: when the user refers to one they sent before, such as \"the screenshot I sent earlier\", pick it with earlier_images (1 is the latest earlier image) instead of asking them to send it again. GitHub takes PNG, JPEG, GIF, WebP and SVG images up to 10 MB and MP4, MOV and WebM videos up to 100 MB. A file that is missing, of another type, or too large fails the call with an error naming it and the reason, and nothing is posted; the result lists the files attached"
 
 // issueAttachments is the files a filing attaches: the images and videos of
-// the current turn's media, unless skipTurnMedia, then extra. skipped names
-// the turn's other media, such as voice notes and documents, which GitHub
-// does not take as attachments.
-func issueAttachments(ctx context.Context, extra []string, skipTurnMedia bool) (files, skipped []string, err error) {
+// the current turn's media, unless skipTurnMedia, then the earlier chat images
+// picked by earlier (1 is the latest), then extra. skipped names the turn's
+// other media, such as voice notes and documents, which GitHub does not take
+// as attachments.
+func issueAttachments(ctx context.Context, extra []string, skipTurnMedia bool, earlier []int) (files, skipped []string, err error) {
 	var problems []string
 	add := func(mediaURL string, turn bool) {
 		file, err := agent.MediaFile(mediaURL)
@@ -208,6 +213,16 @@ func issueAttachments(ctx context.Context, extra []string, skipTurnMedia bool) (
 	if !skipTurnMedia {
 		for _, mediaURL := range agent.TurnMediaFromContext(ctx) {
 			add(mediaURL, true)
+		}
+	}
+	if len(earlier) > 0 {
+		chat := agent.ChatMediaFromContext(ctx)
+		for _, n := range earlier {
+			if n < 1 || n > len(chat) {
+				problems = append(problems, fmt.Sprintf("earlier image %d: the user sent %d earlier images in this chat", n, len(chat)))
+				continue
+			}
+			add(chat[len(chat)-n], false)
 		}
 	}
 	for _, file := range extra {
@@ -693,7 +708,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 		Annotations: mutatingTool,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args projectIssueCommentArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
-			attachments, skipped, err := issueAttachments(ctx, args.Attachments, args.SkipTurnMedia)
+			attachments, skipped, err := issueAttachments(ctx, args.Attachments, args.SkipTurnMedia, args.EarlierImages)
 			if err != nil {
 				return nil, err
 			}
@@ -708,7 +723,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 		Annotations: mutatingTool,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args projectIssueCreateArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
-			attachments, skipped, err := issueAttachments(ctx, args.Attachments, args.SkipTurnMedia)
+			attachments, skipped, err := issueAttachments(ctx, args.Attachments, args.SkipTurnMedia, args.EarlierImages)
 			if err != nil {
 				return nil, err
 			}
