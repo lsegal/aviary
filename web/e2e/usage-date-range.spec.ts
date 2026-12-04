@@ -173,22 +173,18 @@ test.beforeAll(async () => {
 		].join("\n"),
 	);
 	baseURL = `http://127.0.0.1:${port}`;
-	server = spawn(
-		BINARY,
-		["serve", "--config", config, "--data-dir", dataDir],
-		{
-			cwd: home,
-			// A clean environment: the server runs in UTC, unlike the browser,
-			// and nothing points it at the real config, data or checkout.
-			env: {
-				PATH: process.env.PATH ?? "",
-				HOME: home,
-				XDG_CONFIG_HOME: home,
-				TZ: "UTC",
-			},
-			stdio: "ignore",
+	server = spawn(BINARY, ["serve", "--config", config, "--data-dir", dataDir], {
+		cwd: home,
+		// A clean environment: the server runs in UTC, unlike the browser,
+		// and nothing points it at the real config, data or checkout.
+		env: {
+			PATH: process.env.PATH ?? "",
+			HOME: home,
+			XDG_CONFIG_HOME: home,
+			TZ: "UTC",
 		},
-	);
+		stdio: "ignore",
+	});
 	const deadline = Date.now() + 30_000;
 	for (;;) {
 		try {
@@ -228,16 +224,18 @@ interface Shown {
 
 async function shown(page: Page): Promise<Shown> {
 	const read = (id: string, key: string) =>
-		page
-			.getByTestId(id)
-			.evaluateAll(
-				(els, k) =>
-					els.map((el) => ({
-						key: el.getAttribute(`data-${k}`) ?? "",
-						tokens: Number(el.getAttribute("data-tokens")),
-					})),
-				key,
-			);
+		page.getByTestId(id).evaluateAll(
+			(els, k) =>
+				els.map((el) => ({
+					key: el.getAttribute(`data-${k}`) ?? "",
+					tokens: Number(el.getAttribute("data-tokens")),
+				})),
+			key,
+		);
+	const text = async (id: string) =>
+		((await page.getByTestId(id).textContent()) ?? "")
+			.replace(/\s+/g, " ")
+			.trim();
 	const [days, hours, weekdays] = await Promise.all([
 		read("usage-day", "date"),
 		read("usage-hour", "hour"),
@@ -246,10 +244,8 @@ async function shown(page: Page): Promise<Shown> {
 	return {
 		start: await page.getByLabel("Start date").inputValue(),
 		end: await page.getByLabel("End date").inputValue(),
-		header: (await page.getByTestId("usage-total-tokens").innerText()).trim(),
-		activity: (
-			await page.getByTestId("usage-activity-total").innerText()
-		).trim(),
+		header: await text("usage-total-tokens"),
+		activity: await text("usage-activity-total"),
 		days: days.map((d) => ({ date: d.key, tokens: d.tokens })),
 		hours: hours.map((h) => h.tokens),
 		weekdays: weekdays.map((w) => w.tokens),
