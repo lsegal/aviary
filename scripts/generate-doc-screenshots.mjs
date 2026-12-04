@@ -1283,8 +1283,9 @@ function projectInTargets(args, target) {
 }
 
 // A scheduled prompt on lsegal/aviary: task_list carries the task and
-// project_job_list (kinds: schedule) its board entry, so the board shows a
-// scheduled card between the running jobs and the finished ones.
+// project_job_list (kinds: schedule) its board entry. Idle, it sorts by next
+// run among the scheduled cards, after the running and paused jobs and before
+// the failed and finished ones (#2139).
 const projectSchedule = {
 	id: "coder/nightly-triage",
 	name: "nightly-triage",
@@ -1302,7 +1303,9 @@ const projectSchedule = {
 };
 
 // A frequent scheduled prompt on lsegal/forgo whose next run falls inside the
-// board's 5-minute "Up next" window at capture time, so the strip shows.
+// board's 5-minute "Up next" window at capture time, so the strip shows. Being
+// due soon doesn't move its card ahead of running work; it leads the idle
+// scheduled cards.
 const projectSweep = {
 	id: "coder/pr-review-sweep",
 	name: "pr-review-sweep",
