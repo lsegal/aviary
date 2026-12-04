@@ -9,35 +9,8 @@ import AddWorkflowMenu from "./AddWorkflowMenu.vue";
 // Radix's dropdown needs pointer events and a real layout; render its parts
 // inline so the menu items are always present, and fire `select` on click.
 vi.mock("radix-vue", async () => {
-	const { defineComponent, h } = await import("vue");
-	const pass = (name: string, tag = "div") =>
-		defineComponent({
-			name,
-			inheritAttrs: false,
-			setup(_, { slots, attrs }) {
-				return () => h(tag, attrs, slots.default?.());
-			},
-		});
-	return {
-		DropdownMenuRoot: pass("DropdownMenuRoot"),
-		DropdownMenuTrigger: pass("DropdownMenuTrigger"),
-		DropdownMenuPortal: pass("DropdownMenuPortal"),
-		DropdownMenuContent: pass("DropdownMenuContent"),
-		DropdownMenuLabel: pass("DropdownMenuLabel"),
-		DropdownMenuItem: defineComponent({
-			name: "DropdownMenuItem",
-			inheritAttrs: false,
-			emits: ["select"],
-			setup(_, { slots, attrs, emit }) {
-				return () =>
-					h(
-						"div",
-						{ ...attrs, role: "menuitem", onClick: () => emit("select") },
-						slots.default?.(),
-					);
-			},
-		}),
-	};
+	const { radixMenuParts } = await import("../../test/radixStubs");
+	return radixMenuParts();
 });
 
 const MessagingLogo = defineComponent({

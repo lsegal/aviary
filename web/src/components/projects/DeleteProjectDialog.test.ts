@@ -18,41 +18,8 @@ vi.mock("../../composables/projectListStore", () => ({
 // radix-vue's AlertDialog parts become plain elements. The root renders only
 // while open, and Cancel dismisses it the way radix-vue does.
 vi.mock("radix-vue", async () => {
-	const { defineComponent, h, inject, provide } = await import("vue");
-	const dismissKey = Symbol("dismiss");
-	const pass = (name: string, tag = "div") =>
-		defineComponent({
-			name,
-			inheritAttrs: false,
-			setup(_, { slots, attrs }) {
-				return () => h(tag, attrs, slots.default?.());
-			},
-		});
-	return {
-		AlertDialogRoot: defineComponent({
-			name: "AlertDialogRoot",
-			props: { open: Boolean },
-			emits: ["update:open"],
-			setup(props, { slots, emit }) {
-				provide(dismissKey, () => emit("update:open", false));
-				return () => (props.open ? h("div", slots.default?.()) : null);
-			},
-		}),
-		AlertDialogPortal: pass("AlertDialogPortal"),
-		AlertDialogOverlay: pass("AlertDialogOverlay"),
-		AlertDialogContent: pass("AlertDialogContent"),
-		AlertDialogTitle: pass("AlertDialogTitle", "h2"),
-		AlertDialogDescription: pass("AlertDialogDescription"),
-		AlertDialogCancel: defineComponent({
-			name: "AlertDialogCancel",
-			props: { asChild: Boolean },
-			setup(_, { slots }) {
-				const dismiss = inject<() => void>(dismissKey);
-				return () =>
-					h("span", { onClick: () => dismiss?.() }, slots.default?.());
-			},
-		}),
-	};
+	const { radixDialogParts } = await import("../../test/radixStubs");
+	return radixDialogParts("AlertDialog");
 });
 
 import DeleteProjectDialog from "./DeleteProjectDialog.vue";

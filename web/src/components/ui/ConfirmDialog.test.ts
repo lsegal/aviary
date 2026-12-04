@@ -9,44 +9,26 @@ import ConfirmDialog from "./ConfirmDialog.vue";
 // The content stub exposes an Escape trigger that lets its
 // escape-key-down listener veto the dismissal with preventDefault.
 vi.mock("radix-vue", async () => {
-	const { defineComponent, h, inject, provide } = await import("vue");
-	const dismissKey = Symbol("dismiss");
-	const pass = (name: string, tag = "div") =>
-		defineComponent({
-			name,
-			inheritAttrs: false,
-			setup(_, { slots, attrs }) {
-				return () => h(tag, attrs, slots.default?.());
-			},
-		});
+	const { defineComponent, h } = await import("vue");
+	const { radixDialogParts, useStubDismiss } = await import(
+		"../../test/radixStubs"
+	);
 	return {
-		AlertDialogRoot: defineComponent({
-			name: "AlertDialogRoot",
-			props: { open: Boolean },
-			emits: ["update:open"],
-			setup(props, { slots, emit }) {
-				provide(dismissKey, () => emit("update:open", false));
-				return () =>
-					props.open
-						? h("div", { "data-testid": "dialog-root" }, slots.default?.())
-						: null;
-			},
-		}),
-		AlertDialogPortal: pass("AlertDialogPortal"),
-		AlertDialogOverlay: pass("AlertDialogOverlay"),
+		...radixDialogParts("AlertDialog"),
+		// Offers a press-escape button so tests can veto Escape.
 		AlertDialogContent: defineComponent({
 			name: "AlertDialogContent",
 			inheritAttrs: false,
 			emits: ["escapeKeyDown"],
 			setup(_, { slots, attrs, emit }) {
-				const dismiss = inject<() => void>(dismissKey);
+				const dismiss = useStubDismiss();
 				const pressEscape = () => {
 					const event = new KeyboardEvent("keydown", {
 						key: "Escape",
 						cancelable: true,
 					});
 					emit("escapeKeyDown", event);
-					if (!event.defaultPrevented) dismiss?.();
+					if (!event.defaultPrevented) dismiss();
 				};
 				return () =>
 					h("div", attrs, [
@@ -57,17 +39,6 @@ vi.mock("radix-vue", async () => {
 						}),
 						slots.default?.(),
 					]);
-			},
-		}),
-		AlertDialogTitle: pass("AlertDialogTitle", "h2"),
-		AlertDialogDescription: pass("AlertDialogDescription"),
-		AlertDialogCancel: defineComponent({
-			name: "AlertDialogCancel",
-			props: { asChild: Boolean },
-			setup(_, { slots }) {
-				const dismiss = inject<() => void>(dismissKey);
-				return () =>
-					h("span", { onClick: () => dismiss?.() }, slots.default?.());
 			},
 		}),
 	};
