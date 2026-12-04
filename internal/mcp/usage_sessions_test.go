@@ -266,3 +266,43 @@ func TestUsageSessionsMergeBareAndProviderModelNames(t *testing.T) {
 		assert.Equal(t, "claude/opus", r.Model)
 	}
 }
+
+// #2323: bare dates are the server's local calendar days, as records are
+// stamped, and RFC 3339 bounds such as the dashboard's are used as given.
+func TestParseUsageRangeLocalDays(t *testing.T) {
+	la, err := time.LoadLocation("America/Los_Angeles")
+	require.NoError(t, err)
+	orig := time.Local
+	time.Local = la
+	t.Cleanup(func() { time.Local = orig })
+
+	start, end, err := parseUsageRange("2026-12-04", "2026-12-04")
+	require.NoError(t, err)
+	assert.True(t, start.Equal(time.Date(2026, 12, 4, 0, 0, 0, 0, la)), start)
+	assert.True(t, end.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, la)), end)
+
+	start, end, err = parseUsageRange("2026-12-04T00:00:00+09:00", "2026-12-05T00:00:00+09:00")
+	require.NoError(t, err)
+	tokyo := time.FixedZone("JST", 9*3600)
+	assert.True(t, start.Equal(time.Date(2026, 12, 4, 0, 0, 0, 0, tokyo)), start)
+	assert.True(t, end.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, tokyo)), end)
+
+	// The records from the issue: only the local Dec 4 ones are in range.
+	stamps := []string{
+		"2026-12-03T10:00:00-08:00",
+		"2026-12-03T20:00:00-08:00",
+		"2026-12-04T03:00:00-08:00",
+		"2026-12-04T17:00:00-08:00",
+	}
+	start, end, err = parseUsageRange("2026-12-04", "2026-12-04")
+	require.NoError(t, err)
+	var in []string
+	for _, s := range stamps {
+		ts, err := time.Parse(time.RFC3339, s)
+		require.NoError(t, err)
+		if !ts.Before(start) && ts.Before(end) {
+			in = append(in, s)
+		}
+	}
+	assert.Equal(t, stamps[2:], in)
+}
