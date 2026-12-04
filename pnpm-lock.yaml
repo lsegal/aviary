@@ -19,20 +19,20 @@ dependencies:
     specifier: ^2.2.0
     version: 2.2.0(vue@3.5.45)
   marked:
-    specifier: ^18.2.0
-    version: 18.2.0
+    specifier: ^18.2.1
+    version: 18.2.1
   pinia:
     specifier: ^4.1.0
-    version: 4.1.0(@vue/devtools-api@8.2.1)(typescript@7.1.0-dev.20261114.1)(vue@3.5.45)
+    version: 4.1.0(@vue/devtools-api@8.2.1)(typescript@7.1.0-dev.20261119.1)(vue@3.5.45)
   radix-vue:
     specifier: ^1.9.17
     version: 1.9.17(vue@3.5.45)
   simple-icons:
-    specifier: ^16.37.0
-    version: 16.37.0
+    specifier: ^16.38.0
+    version: 16.38.0
   vue:
     specifier: ^3.5.45
-    version: 3.5.45(typescript@7.1.0-dev.20261114.1)
+    version: 3.5.45(typescript@7.1.0-dev.20261119.1)
   vue-router:
     specifier: ^5.5.1
     version: 5.5.1(pinia@4.1.0)(vite@8.3.8)(vue@3.5.45)
@@ -58,19 +58,19 @@ devDependencies:
     version: 6.0.11(vite@8.3.8)(vue@3.5.45)
   '@vitest/browser-playwright':
     specifier: 5.1.2
-    version: 5.1.2(playwright@1.65.1)(vite@8.3.8)(vitest@5.1.2)
+    version: 5.1.2(playwright@1.65.2)(vite@8.3.8)(vitest@5.1.2)
   '@vitest/coverage-v8':
     specifier: ^5.1.2
     version: 5.1.2(vitest@5.1.2)
   '@vue/content-mapper':
     specifier: 4.0.0-alpha.4
-    version: 4.0.0-alpha.4(typescript@7.1.0-dev.20261114.1)
+    version: 4.0.0-alpha.4(typescript@7.1.0-dev.20261119.1)
   '@vue/test-utils':
     specifier: ^2.6.0
-    version: 2.6.0(@vue/compiler-dom@3.5.46)(vue@3.5.45)
+    version: 2.6.0(@vue/compiler-dom@3.5.47)(vue@3.5.45)
   autoprefixer:
-    specifier: ^10.6.2
-    version: 10.6.2(postcss@8.5.33)
+    specifier: ^10.7.0
+    version: 10.7.0(postcss@8.5.33)
   concurrently:
     specifier: ^10.0.7
     version: 10.0.7
@@ -90,8 +90,8 @@ devDependencies:
     specifier: ^4.3.5
     version: 4.3.5
   typescript:
-    specifier: ^7.1.0-dev.20261114.1
-    version: 7.1.0-dev.20261114.1
+    specifier: ^7.1.0-dev.20261119.1
+    version: 7.1.0-dev.20261119.1
   vite:
     specifier: ^8.3.8
     version: 8.3.8(@types/node@26.6.6)
@@ -100,7 +100,7 @@ devDependencies:
     version: 5.1.2(@types/node@26.6.6)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.3.8)
   vitest-browser-vue:
     specifier: ^3.1.0
-    version: 3.1.0(@vue/compiler-dom@3.5.46)(vitest@5.1.2)(vue@3.5.45)
+    version: 3.1.0(@vue/compiler-dom@3.5.47)(vitest@5.1.2)(vue@3.5.45)
   vpr:
     specifier: ^1.4.6
     version: 1.4.6(@types/node@26.6.6)
@@ -111,10 +111,20 @@ packages:
     resolution: {integrity: sha512-C2FuapQ2Kh1OnVHAoLi5rD3GBJ8COb9Q609T6HEpLqaBAo560PDP5OxBE5dCI/h951MBO/+bCUYU5SZ+8ZlV+w==}
     engines: {node: '>=6.9.0'}
 
+  /@babel/helper-string-parser@7.29.17:
+    resolution: {integrity: sha512-iY5lvqFhfgMXp4o4zWads4NvQZXizBxzCoADPOgFMcMwk1XefAdBJbc9i1y94aflY57lokjOjRTa3AOOW9R7BQ==}
+    engines: {node: '>=6.9.0'}
+    dev: true
+
   /@babel/helper-string-parser@8.1.3:
     resolution: {integrity: sha512-5HTuREtgj0xIc345zU4gtD2+3vIPkZpJw7wUYytt/mzBTQN2mWpGr1nxYiocYa2E8sWggRkrSg/k7BK51pAxIg==}
     engines: {node: ^22.18.0 || >=24.11.0}
     dev: false
+
+  /@babel/helper-validator-identifier@7.29.17:
+    resolution: {integrity: sha512-AG+olLB+teKhkQ2WYJeaZqJwNLjtWTz1waQIP/tEYITzVzpdHLP7IXx2c/bH2JTsNCgvWlkqdCv91xcb8lul8Q==}
+    engines: {node: '>=6.9.0'}
+    dev: true
 
   /@babel/helper-validator-identifier@7.29.7:
     resolution: {integrity: sha512-qehxGkRj55h/ff8EMaJ+cYhyaKlHIxqYDn682wQD7RNp9UujOQsHog2uS0r2vzr4pW+sXf90NeeayjcNaX3fFg==}
@@ -139,6 +149,14 @@ packages:
     dependencies:
       '@babel/types': 7.29.15
 
+  /@babel/parser@7.29.17:
+    resolution: {integrity: sha512-I+0olVqWMm9bimQJc/5B3jn1nivNDXtnMtDVs07XdHzZLcWa2N/mlCTPmAsQg95QcKoXSuFD2Yz4fwdtoyk7DQ==}
+    engines: {node: '>=6.0.0'}
+    hasBin: true
+    dependencies:
+      '@babel/types': 7.29.17
+    dev: true
+
   /@babel/parser@8.1.3:
     resolution: {integrity: sha512-v3ck2WN7jn8gEJlEfIDEwTM8dCBjOac1CZjolvB6/r0O1ome6E7xS2cDQEOQqESRQZWWrLrhnjxD0qjmZ8QBgg==}
     engines: {node: ^22.18.0 || >=24.11.0}
@@ -160,6 +178,14 @@ packages:
     dependencies:
       '@babel/helper-string-parser': 7.29.15
       '@babel/helper-validator-identifier': 7.29.7
+
+  /@babel/types@7.29.17:
+    resolution: {integrity: sha512-kzo3lZUbI0gARA4QvhmOTH/aws2SrZ880ECQRIjPPSrdfBM0bZCkj1U7UN2fB0GNeXayqCiLVXa2+1jAhn377Q==}
+    engines: {node: '>=6.9.0'}
+    dependencies:
+      '@babel/helper-string-parser': 7.29.17
+      '@babel/helper-validator-identifier': 7.29.17
+    dev: true
 
   /@babel/types@8.1.3:
     resolution: {integrity: sha512-eBREGwDHRPHtdsg44t071GE2KRDEuJrf0J2uT5/qvJPB2+pfPZOKlx93dMZOFkE7QW5G0JWoczySD7a01Jf0iw==}
@@ -344,7 +370,7 @@ packages:
     peerDependencies:
       vue: '>= 3'
     dependencies:
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     dev: false
 
   /@inquirer/ansi@2.1.1:
@@ -986,7 +1012,7 @@ packages:
       vue: ^2.7.0 || ^3.0.0
     dependencies:
       '@tanstack/virtual-core': 3.13.23
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     dev: false
 
   /@tybys/wasm-util@0.10.5:
@@ -1029,56 +1055,56 @@ packages:
       '@types/node': 26.6.6
     dev: true
 
-  /@typescript/typescript-darwin-arm64@7.1.0-dev.20261114.1:
-    resolution: {integrity: sha512-toj/9PfxNSHtH0v6RCYVNea8zRrBpI5opyPo68gHaJJ7K+korbJ1TEbzRfeFCeBZcT/xcsMutO7HRbiv52OTig==}
+  /@typescript/typescript-darwin-arm64@7.1.0-dev.20261119.1:
+    resolution: {integrity: sha512-VfAW3NZj9hGA3uiwUyrsPS9aVEZ/RDAqWucs1JdpuXP7LQKHp7zhmmAxmWZQwY+7EOD2p9pxpLkOR93mZrSd4w==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [darwin]
     requiresBuild: true
     optional: true
 
-  /@typescript/typescript-darwin-x64@7.1.0-dev.20261114.1:
-    resolution: {integrity: sha512-cvOytfAJEiHxUgAjLd1A++zdsliEOC5l/WyJq3dpx95u8XIuS8/ku+R72/6LyTwWprHt8hvmbcuMP1pKy31taw==}
+  /@typescript/typescript-darwin-x64@7.1.0-dev.20261119.1:
+    resolution: {integrity: sha512-tg720+Cs4tt4gZPPhWIKJGOw28gS0iKABDYFCj/O2LIAg8PD+7v+p8AGrY5UExABsW9oWcOh0QihoOxfoy9A/A==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [darwin]
     requiresBuild: true
     optional: true
 
-  /@typescript/typescript-linux-arm64@7.1.0-dev.20261114.1:
-    resolution: {integrity: sha512-Bs6XVmJ9UwBnfzjFRN0DSrJQRPaHRjHYxxTtFzy7GMZoQuEOGJ0lPLDax4EUvrzd+N4yUyXU9jsGtQvrxACwSA==}
+  /@typescript/typescript-linux-arm64@7.1.0-dev.20261119.1:
+    resolution: {integrity: sha512-5eB1EMvL9OAtdHbYq27xAEfWWJYDbVrBT3soiESQ/kJsXsr3sy4Dt6T4KPKw+eIuhohzzG6milSrDMz9454K/A==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
     requiresBuild: true
     optional: true
 
-  /@typescript/typescript-linux-arm@7.1.0-dev.20261114.1:
-    resolution: {integrity: sha512-hhDwgprafNFBWMYnc25tdieuNlCIYlPiSaHk07ZZ/GvFVcRNKNyYXvHym29VLsUPrrSoTg/y0j563uhNgCdq9w==}
+  /@typescript/typescript-linux-arm@7.1.0-dev.20261119.1:
+    resolution: {integrity: sha512-I//QGQojyWAK8bVJN/c3Aw+BOujSx8rfLfBL2A03KcdB3HqYsYYo0SOPJ+USQ1n8Cam4WsW4DzGYOQ/BpW+2vg==}
     engines: {node: '>=16.20.0'}
     cpu: [arm]
     os: [linux]
     requiresBuild: true
     optional: true
 
-  /@typescript/typescript-linux-x64@7.1.0-dev.20261114.1:
-    resolution: {integrity: sha512-wc7hgAYqq+SHmXl0JZmDD4nvWb1ZEzryDiHp645K+huEllrfE4xlReUdkSqRKuEUheUgTAFsVPYCWy7XshxHMg==}
+  /@typescript/typescript-linux-x64@7.1.0-dev.20261119.1:
+    resolution: {integrity: sha512-nGjZo7RMoFB8vr4eAk5akISOPvvOCvS5WXSlTa/a2aDiSazA2H8Hu8Fpw5mK3109DOCcxKliO0TZizj38ql8DQ==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
     requiresBuild: true
     optional: true
 
-  /@typescript/typescript-win32-arm64@7.1.0-dev.20261114.1:
-    resolution: {integrity: sha512-YOeyEN/70OrE6hZDshnwZN45SS8Q9mPAE1oGqFgMonirhDllp2ls1ChjgUJ5Qz8o0wc7NWNb1JnBISRDfmH5oA==}
+  /@typescript/typescript-win32-arm64@7.1.0-dev.20261119.1:
+    resolution: {integrity: sha512-lNwY0/K8NQ8/aUqVkW7GvjXwRr7aVqGdQ9qRvBEZ3q4LcTVLci1gEHm4m68uhxYj1+gg59stco7fd9Lp4glIqA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [win32]
     requiresBuild: true
     optional: true
 
-  /@typescript/typescript-win32-x64@7.1.0-dev.20261114.1:
-    resolution: {integrity: sha512-rkun9gVxcXqPA+nbqSUulzUarH8VeKvpLUR8UZkRkB2B2RjmjKQOi8ubPgSp4BH0PnTkrKzGza1hjogLddH2DA==}
+  /@typescript/typescript-win32-x64@7.1.0-dev.20261119.1:
+    resolution: {integrity: sha512-XoqFWv7TfOOI7MQebplz/sp0VztyVCBsyZlksaTnNKsOqoeR8lcsaW+Vh1g5ixzqJV/ySnilbZ/3elwWEmKODA==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
@@ -1094,10 +1120,10 @@ packages:
     dependencies:
       '@rolldown/pluginutils': 1.1.1
       vite: 8.3.8(@types/node@26.6.6)
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     dev: true
 
-  /@vitest/browser-playwright@5.1.2(playwright@1.65.1)(vite@8.3.8)(vitest@5.1.2):
+  /@vitest/browser-playwright@5.1.2(playwright@1.65.2)(vite@8.3.8)(vitest@5.1.2):
     resolution: {integrity: sha512-fwkxsv+FGONg0liOTRJ0zEvxf0phquLCshOM3Ufg3o/zAvb/5bN3GPT0Y/pcx6V3+skbDF7FZu++yaOChFQIjA==}
     peerDependencies:
       playwright: '*'
@@ -1105,7 +1131,7 @@ packages:
     dependencies:
       '@vitest/browser': 5.1.2(vite@8.3.8)(vitest@5.1.2)
       '@vitest/mocker': 5.1.2(vite@8.3.8)
-      playwright: 1.65.1
+      playwright: 1.65.2
       tinyrainbow: 3.2.0
       vitest: 5.1.2(@types/node@26.6.6)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.3.8)
     transitivePeerDependencies:
@@ -1243,7 +1269,7 @@ packages:
       local-pkg: 1.2.1
       magic-string-ast: 1.0.3
       unplugin-utils: 0.3.2
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     dev: false
 
   /@vue/compiler-core@3.5.45:
@@ -1264,6 +1290,16 @@ packages:
       estree-walker: 2.0.2
       source-map-js: 1.2.4
 
+  /@vue/compiler-core@3.5.47:
+    resolution: {integrity: sha512-xbUKXtPx9xM48gdpGatozxMydqwwCxwa3N3HRH2bsDwlwgwVPPAY5Of7Zjn9tRuf1bQi9IrNEUvfriA7xYALhA==}
+    dependencies:
+      '@babel/parser': 7.29.17
+      '@vue/shared': 3.5.47
+      entities: 7.0.1
+      estree-walker: 2.0.2
+      source-map-js: 1.3.0
+    dev: true
+
   /@vue/compiler-dom@3.5.45:
     resolution: {integrity: sha512-LbP2d19GSOYGPmvMBBCVJVlv7TKtjM1Cfeyu3cYia720pknZP+1cLX7H5MVatvruT6MuJhiPuNbQBW/MDn/EwA==}
     dependencies:
@@ -1275,6 +1311,13 @@ packages:
     dependencies:
       '@vue/compiler-core': 3.5.46
       '@vue/shared': 3.5.46
+
+  /@vue/compiler-dom@3.5.47:
+    resolution: {integrity: sha512-FSRyMXkIo+qfYNAUFpPipSvXzsbH7uQ2cIcNIk4/kpcSwoy2osIIrVyuPNG1vW6Anvf6kU8Oib+iYs2hBRoikA==}
+    dependencies:
+      '@vue/compiler-core': 3.5.47
+      '@vue/shared': 3.5.47
+    dev: true
 
   /@vue/compiler-sfc@3.5.45:
     resolution: {integrity: sha512-MKFjb2UX0M/l/jhfzqMLrI8VM4pfvFKG3pqFZkSZFHRLtNld/O4RtUPZFWSwhro/14qP88UQEkWzHxAZAQ0tsw==}
@@ -1316,19 +1359,19 @@ packages:
       '@vue/shared': 3.5.46
     dev: false
 
-  /@vue/content-mapper@4.0.0-alpha.4(typescript@7.1.0-dev.20261114.1):
+  /@vue/content-mapper@4.0.0-alpha.4(typescript@7.1.0-dev.20261119.1):
     resolution: {integrity: sha512-TiQyYejeGV/PfWWPIkGr0DMy053LOnZH90RLkeqtQhHOMUtlbyvyWGzNn59C7G1klvy/eo08CzhRIsM2WC+bVA==}
     peerDependencies:
       typescript: '>=7.1.0-beta'
     dependencies:
       '@volar/language-core': 3.0.0-alpha.0
       '@vue/compiler-dom': 3.5.46
-      '@vue/language-core': 4.0.0-alpha.4(typescript@7.1.0-dev.20261114.1)
+      '@vue/language-core': 4.0.0-alpha.4(typescript@7.1.0-dev.20261119.1)
       '@vue/shared': 3.5.46
       alien-signals: 3.2.1
       muggle-string: 1.0.6
       path-browserify: 1.0.1
-      typescript: 7.1.0-dev.20261114.1
+      typescript: 7.1.0-dev.20261119.1
     dev: true
 
   /@vue/devtools-api@8.2.1:
@@ -1350,7 +1393,7 @@ packages:
     resolution: {integrity: sha512-Fkac7lUdGReh6pVOi3AYPRGe82LQqRmAfThW7RRligOAP0ZA/Z1z9XLHDM9dv34pV2HRc79DK8uKPeG2fLnA/g==}
     dev: false
 
-  /@vue/language-core@4.0.0-alpha.4(typescript@7.1.0-dev.20261114.1):
+  /@vue/language-core@4.0.0-alpha.4(typescript@7.1.0-dev.20261119.1):
     resolution: {integrity: sha512-1jMEvMKrp6TokjBDfslNVNRAYzHDobBkoEV/G6/rAZpmEfCYAEhGlDVPBOUb0gJRfr92uipGrcPKIxnfx8CMzQ==}
     peerDependencies:
       typescript: '>=7.1.0-beta'
@@ -1365,7 +1408,7 @@ packages:
       muggle-string: 1.0.6
       path-browserify: 1.0.1
       picomatch: 4.0.7
-      typescript: 7.1.0-dev.20261114.1
+      typescript: 7.1.0-dev.20261119.1
     dev: true
 
   /@vue/reactivity@3.5.45:
@@ -1400,7 +1443,11 @@ packages:
   /@vue/shared@3.5.46:
     resolution: {integrity: sha512-P1WePbdzHrcIciWtmY2Im9EFhdakd3rZxYqvalOa3SfoxtF35Q8Uhmj1tKn6bWP4utcOpN8ao6BoJUItq0Uf+g==}
 
-  /@vue/test-utils@2.6.0(@vue/compiler-dom@3.5.46)(vue@3.5.45):
+  /@vue/shared@3.5.47:
+    resolution: {integrity: sha512-MrIBiAoWPEs9NBg2ZElTghaUMDfpVL+Zbogw31saY9vmHXShBncOAUzuYkAVASRWB3AsDhgCcn8L9LDG7Lez2Q==}
+    dev: true
+
+  /@vue/test-utils@2.6.0(@vue/compiler-dom@3.5.47)(vue@3.5.45):
     resolution: {integrity: sha512-kTB6s2p34cA/xXSpt17G0enU9A3F3pdm+o5GZgE3WGXXXpXJ5SVBsRhgCJNCc+ekGAzY0T7Hjyo5yEfwencBlg==}
     peerDependencies:
       '@vue/compiler-dom': 3.x
@@ -1410,9 +1457,9 @@ packages:
       '@vue/server-renderer':
         optional: true
     dependencies:
-      '@vue/compiler-dom': 3.5.46
+      '@vue/compiler-dom': 3.5.47
       js-beautify: 2.0.3
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
       vue-component-type-helpers: 3.3.14
     dev: true
 
@@ -1543,15 +1590,15 @@ packages:
       ast-kit: 3.0.1
     dev: false
 
-  /autoprefixer@10.6.2(postcss@8.5.33):
-    resolution: {integrity: sha512-VOw9/yGTGwPPgzFcODtcv6zhEPIeIWkRSe10L2ri2f5vZ7ID7lCt6jZzRF5/ubgOZ+szYydmEF5AYsA5jxX1tA==}
+  /autoprefixer@10.7.0(postcss@8.5.33):
+    resolution: {integrity: sha512-M4rWhYFPp8YSAfqLDT/wRN9trfe/Z/aZLPxrLQJUQRTPrChss2T+hmgaV5770J52bLuGOMzt6Hjl8tEb6YWv5Q==}
     engines: {node: ^10 || ^12 || >=14}
     hasBin: true
     peerDependencies:
       postcss: ^8.1.0
     dependencies:
       browserslist: 4.29.6
-      caniuse-lite: 1.0.30001828
+      caniuse-lite: 1.0.30001829
       fraction.js: 5.3.4
       picocolors: 1.1.1
       postcss: 8.5.33
@@ -1567,8 +1614,8 @@ packages:
     engines: {node: 18 || 20 || >=22}
     dev: true
 
-  /baseline-browser-mapping@2.11.40:
-    resolution: {integrity: sha512-WJhaQ3kW5+5BpOduI64ewvykhCyK/IHHG5jCIzivmW2nkYPRowUjs0DbBXY4CAr1LLrN7QEzZGL9727aXH9sJA==}
+  /baseline-browser-mapping@2.11.42:
+    resolution: {integrity: sha512-zZavzWoNo65+3gcv5AQetEgQ86Rbsge3QPe3wjQFjl1D4/mYzqreOR6DkE0SMMBqYr95w0mLi+69+V0SSeOStQ==}
     engines: {node: '>=6.0.0'}
     hasBin: true
     dev: true
@@ -1596,10 +1643,10 @@ packages:
     engines: {node: ^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7}
     hasBin: true
     dependencies:
-      baseline-browser-mapping: 2.11.40
-      caniuse-lite: 1.0.30001828
-      electron-to-chromium: 1.5.495
-      node-releases: 2.0.66
+      baseline-browser-mapping: 2.11.42
+      caniuse-lite: 1.0.30001829
+      electron-to-chromium: 1.5.501
+      node-releases: 2.0.67
       update-browserslist-db: 1.4.0(browserslist@4.29.6)
     dev: true
 
@@ -1610,8 +1657,8 @@ packages:
       '@types/node': 26.6.6
     dev: true
 
-  /caniuse-lite@1.0.30001828:
-    resolution: {integrity: sha512-7MWeT+3DlrpuDybTWHl4Zb1Z80Z1fLLnOXuBjDXebzDVcqnEWUlV8JcbASg8B8BhcW8QT2UiR1KAtzYFIZHZYA==}
+  /caniuse-lite@1.0.30001829:
+    resolution: {integrity: sha512-FeVvlaVr3r+cdHIYXyZhtVkqroSYjYaoNxItxQNjusurUE+IqODawDsbzk02HJgi2RdKiaGGFm+EKbXku+yITg==}
     dev: true
 
   /chai@6.3.0:
@@ -1773,8 +1820,8 @@ packages:
       semver: 7.8.6
     dev: true
 
-  /electron-to-chromium@1.5.495:
-    resolution: {integrity: sha512-dZcmtNbDI5oeT9uP9Z+D7h/H5C1mvBewDTLgZgo9WgyPmqOXSt2cmoCK99evPygUOn9lyXZ4w0Eb8APrkBjqBA==}
+  /electron-to-chromium@1.5.501:
+    resolution: {integrity: sha512-UVcdnFm1UW3UZBBL/Nsi7mLqdxGqUbzW0rO0WsdEqwJr4vnFWrs93MBig2neS0TnQ5MUCwg3y91FhM/+oZE4hg==}
     dev: true
 
   /emoji-regex@10.6.0:
@@ -2322,8 +2369,8 @@ packages:
       source-map-js: 1.2.4
     dev: true
 
-  /marked@18.2.0:
-    resolution: {integrity: sha512-KaeL+tAbtvI930q7HE2PN5lYXYdT8EiSmxHlN6F3rsfb57wd5mp5W5TLazpdj4inTQBJdgjYwbs40W/0VUGU+Q==}
+  /marked@18.2.1:
+    resolution: {integrity: sha512-ii4bxCTCqqwpT86XZWgJNs+ZnAIZksmLGYMViWA7PDIXYIeNo1x6cDdX3JOip9NM/cI6p8z57FxliACboTruMA==}
     engines: {node: '>= 20'}
     hasBin: true
     dev: false
@@ -2434,8 +2481,8 @@ packages:
     resolution: {integrity: sha512-CXdUiJembsNjuToQvxayPZF9Vqht7hewsvy2sOWafLvi2awflj9mOC6bHIg50orX8IJvWKY9wYQ/zB2kogPslQ==}
     dev: true
 
-  /node-releases@2.0.66:
-    resolution: {integrity: sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==}
+  /node-releases@2.0.67:
+    resolution: {integrity: sha512-qgSZT38oj+YV4qyFmdPQEGRFQRP1l8a0wccOECrcrdGl9KldZlCXrEz7uOviThiOWR1KyqiQYeLrf7M9xRi1bg==}
     engines: {node: '>=18'}
     dev: true
 
@@ -2542,7 +2589,7 @@ packages:
     engines: {node: '>=0.10.0'}
     dev: true
 
-  /pinia@4.1.0(@vue/devtools-api@8.2.1)(typescript@7.1.0-dev.20261114.1)(vue@3.5.45):
+  /pinia@4.1.0(@vue/devtools-api@8.2.1)(typescript@7.1.0-dev.20261119.1)(vue@3.5.45):
     resolution: {integrity: sha512-+5/HMuVjYQfKlCD5xQ7zfXn1xUzYFEa7pd0DQK5SaMfZCaFRTHlaH/c02N1FoGOdlzSiwf5EOPgJx//1QDw6gw==}
     peerDependencies:
       '@vue/devtools-api': ^8.2.1
@@ -2554,8 +2601,8 @@ packages:
     dependencies:
       '@vue/devtools-api': 8.2.1
       nostics: 1.4.0
-      typescript: 7.1.0-dev.20261114.1
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      typescript: 7.1.0-dev.20261119.1
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     dev: false
 
   /pkg-types@1.3.1:
@@ -2580,12 +2627,26 @@ packages:
     hasBin: true
     dev: true
 
+  /playwright-core@1.65.2:
+    resolution: {integrity: sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==}
+    engines: {node: '>=20'}
+    hasBin: true
+    dev: true
+
   /playwright@1.65.1:
     resolution: {integrity: sha512-vJ1FuoOrNwOKHUIVEvSt3jT1L+wjjDpwhwIstKtfvTh8XIG4FG4bIFuvNdMxi81LGfAhUgUZleVFaOLY4RIUUw==}
     engines: {node: '>=20'}
     hasBin: true
     dependencies:
       playwright-core: 1.65.1
+    dev: true
+
+  /playwright@1.65.2:
+    resolution: {integrity: sha512-Bfg9lfUnqknFzjWrvz2GMckl656TWYwDHiR+T8MQK1V+Sp1D+ODuxpcsnMQ31BYH+LBiKs6kXRMInesqO8F41w==}
+    engines: {node: '>=20'}
+    hasBin: true
+    dependencies:
+      playwright-core: 1.65.2
     dev: true
 
   /pngjs@7.0.0:
@@ -2657,7 +2718,7 @@ packages:
       defu: 6.1.6
       fast-deep-equal: 3.1.3
       nanoid: 5.1.16
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     transitivePeerDependencies:
       - '@vue/composition-api'
     dev: false
@@ -2769,8 +2830,8 @@ packages:
     engines: {node: '>=14'}
     dev: true
 
-  /simple-icons@16.37.0:
-    resolution: {integrity: sha512-8mCJIhpMYOL9g13GW59EiL3sVXJnTEKGCTZFaekl9UQ3Qo0SwVjnLaJ82QiaH8BKBdouEDzrHMXIWh8cBIy48A==}
+  /simple-icons@16.38.0:
+    resolution: {integrity: sha512-B0Wws90eL0Fm65aH35CA8kM+7/Zzgsaytt0DndBx7VFm3+o9HurVIVRQZ1hvqqYYIyNJq7ycn3kQm2v2FhiWSQ==}
     engines: {node: '>=0.12.18'}
     dev: false
 
@@ -2791,6 +2852,11 @@ packages:
   /source-map-js@1.2.4:
     resolution: {integrity: sha512-J7ZjMvHd9O1fcT/5V09QWaaSl2BbWx3F6O08spde82Namf9UB0GxRVIPiNbVsdKkoizHiSpTodo3vp2bAy91MA==}
     engines: {node: '>=6.0.0'}
+
+  /source-map-js@1.3.0:
+    resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
+    engines: {node: '>=6.0.0'}
+    dev: true
 
   /std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
@@ -2891,18 +2957,18 @@ packages:
     resolution: {integrity: sha512-8j+1QmAbPvLZow5Qpi6NCaN8FB60p/6x8/vfNqOk/hC+HuvFZhL4+WfekuhQLiqFZXOgQdrs3B+XxEmCc6b3FQ==}
     dev: true
 
-  /typescript@7.1.0-dev.20261114.1:
-    resolution: {integrity: sha512-XMiO2wrYdIGBTc89tkWi2CMGU/NFiX/ADGc4m9HbYSoxkVJ86G7R5ISC1mifnKoT/FA9rJQkIx3KaTD6Nz9yQg==}
+  /typescript@7.1.0-dev.20261119.1:
+    resolution: {integrity: sha512-iw3tH6lz4k89Fr80avtrgaT2jF+SKmKam459dsqNCwSyPdHiBrKj8j58Pv84FQu6GABeaY/oSyRivYovERj7zA==}
     engines: {node: '>=16.20.0'}
     hasBin: true
     optionalDependencies:
-      '@typescript/typescript-darwin-arm64': 7.1.0-dev.20261114.1
-      '@typescript/typescript-darwin-x64': 7.1.0-dev.20261114.1
-      '@typescript/typescript-linux-arm': 7.1.0-dev.20261114.1
-      '@typescript/typescript-linux-arm64': 7.1.0-dev.20261114.1
-      '@typescript/typescript-linux-x64': 7.1.0-dev.20261114.1
-      '@typescript/typescript-win32-arm64': 7.1.0-dev.20261114.1
-      '@typescript/typescript-win32-x64': 7.1.0-dev.20261114.1
+      '@typescript/typescript-darwin-arm64': 7.1.0-dev.20261119.1
+      '@typescript/typescript-darwin-x64': 7.1.0-dev.20261119.1
+      '@typescript/typescript-linux-arm': 7.1.0-dev.20261119.1
+      '@typescript/typescript-linux-arm64': 7.1.0-dev.20261119.1
+      '@typescript/typescript-linux-x64': 7.1.0-dev.20261119.1
+      '@typescript/typescript-win32-arm64': 7.1.0-dev.20261119.1
+      '@typescript/typescript-win32-x64': 7.1.0-dev.20261119.1
 
   /ufo@1.6.4:
     resolution: {integrity: sha512-JFNbkD1Svwe0KvGi8GOeLcP4kAWQ609twvCdcHxq1oSL8svv39ZuSvajcD8B+5D0eL4+s1Is2D/O6KN3qcTeRA==}
@@ -3034,15 +3100,15 @@ packages:
     optionalDependencies:
       fsevents: 2.3.3
 
-  /vitest-browser-vue@3.1.0(@vue/compiler-dom@3.5.46)(vitest@5.1.2)(vue@3.5.45):
+  /vitest-browser-vue@3.1.0(@vue/compiler-dom@3.5.47)(vitest@5.1.2)(vue@3.5.45):
     resolution: {integrity: sha512-HTWGzixoI9sSPb9LVuPOKtGy7URS6ipAIOiLD9ofdW/zgT3XGngXbMAJ3U9H/w1A6LWj4waGpYZsd3RPm8zPkw==}
     peerDependencies:
       vitest: ^4.0.0 || ^5.0.0
       vue: ^3.0.0
     dependencies:
-      '@vue/test-utils': 2.6.0(@vue/compiler-dom@3.5.46)(vue@3.5.45)
+      '@vue/test-utils': 2.6.0(@vue/compiler-dom@3.5.47)(vue@3.5.45)
       vitest: 5.1.2(@types/node@26.6.6)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.3.8)
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     transitivePeerDependencies:
       - '@vue/compiler-dom'
       - '@vue/server-renderer'
@@ -3091,7 +3157,7 @@ packages:
     dependencies:
       '@types/chai': 5.2.3
       '@types/node': 26.6.6
-      '@vitest/browser-playwright': 5.1.2(playwright@1.65.1)(vite@8.3.8)(vitest@5.1.2)
+      '@vitest/browser-playwright': 5.1.2(playwright@1.65.2)(vite@8.3.8)(vitest@5.1.2)
       '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
       '@vitest/mocker': 5.1.2(vite@8.3.8)
       chai: 6.3.0
@@ -3145,7 +3211,7 @@ packages:
       '@vue/composition-api':
         optional: true
     dependencies:
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     dev: false
 
   /vue-router@5.5.1(pinia@4.1.0)(vite@8.3.8)(vue@3.5.45):
@@ -3178,13 +3244,13 @@ packages:
       nostics: 1.4.0
       pathe: 2.0.3
       picomatch: 4.0.7
-      pinia: 4.1.0(@vue/devtools-api@8.2.1)(typescript@7.1.0-dev.20261114.1)(vue@3.5.45)
+      pinia: 4.1.0(@vue/devtools-api@8.2.1)(typescript@7.1.0-dev.20261119.1)(vue@3.5.45)
       scule: 1.3.0
       tinyglobby: 0.2.17
       unplugin: 3.7.0(vite@8.3.8)
       unplugin-utils: 0.3.2
       vite: 8.3.8(@types/node@26.6.6)
-      vue: 3.5.45(typescript@7.1.0-dev.20261114.1)
+      vue: 3.5.45(typescript@7.1.0-dev.20261119.1)
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rsbuild/core'
@@ -3197,7 +3263,7 @@ packages:
       - webpack
     dev: false
 
-  /vue@3.5.45(typescript@7.1.0-dev.20261114.1):
+  /vue@3.5.45(typescript@7.1.0-dev.20261119.1):
     resolution: {integrity: sha512-3cvsib8m9c0vB24+MDKsgcW4+Da4xaBl9Z/5Tbm2pmSIsRPxcil4cdXjXlVsmJ2g64XJo5h+IRd7rsdGT9pZaw==}
     peerDependencies:
       typescript: '*'
@@ -3210,7 +3276,7 @@ packages:
       '@vue/runtime-dom': 3.5.45
       '@vue/server-renderer': 3.5.45
       '@vue/shared': 3.5.45
-      typescript: 7.1.0-dev.20261114.1
+      typescript: 7.1.0-dev.20261119.1
 
   /webpack-virtual-modules@0.6.2:
     resolution: {integrity: sha512-66/V2i5hQanC51vBQKPH4aI8NMAcBW59FVBs+rC7eGHupMyfn34q7rZIE+ETlJ+XTevqfUhVVBgSUNSW2flEUQ==}
