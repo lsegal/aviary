@@ -18,6 +18,10 @@ var cliStatuses = clidoctor.Statuses
 // provider_cli_list calls, for the life of the server (issue #1914).
 var cliModelCache = clidoctor.NewModelCache(clidoctor.DefaultModelCacheTTL)
 
+// invalidateCLIModels drops every cached CLI model list. It is a variable so
+// tests can see provider_cli_list's refresh_models ask for it.
+var invalidateCLIModels = func() { cliModelCache.Invalidate() }
+
 // providerCLIListArgs are provider_cli_list's arguments.
 type providerCLIListArgs struct {
 	RefreshModels bool `json:"refresh_models,omitempty" jsonschema:"ask every CLI for its models again instead of serving the cached lists, as Settings' Refresh models does"`
@@ -38,7 +42,7 @@ func registerProviderTools(s *sdkmcp.Server) {
 			return nil, struct{}{}, err
 		}
 		if args.RefreshModels {
-			cliModelCache.Invalidate()
+			invalidateCLIModels()
 		}
 		statuses, err := cliStatuses(ctx, cfg.Models.CLIDefinitions, cliModelCache)
 		if err != nil {
