@@ -236,6 +236,17 @@ Project tasks are scheduled tasks like any other: there is one list of them, one
 
 The project's board is a second place to create and edit the same tasks. Its **Schedule** button opens the same **Add task** dialog the **+** on **Scheduled Tasks** opens, with the task already set to type `project` and to target the project, so it creates a project scheduled task that also shows in **Scheduled Tasks**. A Scheduled card's gear opens the same **Edit task** dialog as the gear on **Scheduled Tasks**; the task's editor under Settings → Agents links to the project's scheduled items on its board. The board's **Up next** strip shows one chip per scheduled task whose next run is due within 5 minutes. A chip appears as its run enters that window and leaves once the run fires, and each chip opens its task's page. The strip is hidden when nothing is due that soon.
 
+#### Board order
+
+The board orders its cards by what needs attention now:
+
+1. Running work: running jobs, and Scheduled cards with a run starting or running, most recently started first.
+2. Waiting, paused and queued jobs.
+3. Idle Scheduled cards, by next run, soonest first. Paused cards and cards with no next run come last.
+4. Failed jobs, then finished jobs.
+
+A Scheduled card moves to the top when its run starts and back among the idle cards when the run ends, live, with no reload. A card that is due soon stays among the idle cards until its run starts. The same order applies to the kanban **Scheduled** column, an agent's board of all its projects, and the **Scheduled** filter. In `aviary watch`'s TUI, Scheduled items with a run in flight lead the Scheduled column.
+
 ### Task pages and sessions
 
 Every run of a task shares one session, named and titled after the task. In the control panel it lives under the task in the sidebar's **Scheduled Tasks** section, not in **Chats**. Renaming the task moves its session, and its run history, to the new name. A deleted task's session stays in **Chats**.

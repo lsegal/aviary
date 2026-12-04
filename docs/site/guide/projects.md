@@ -288,7 +288,7 @@ Each job keeps a structured transcript built from the CLI's machine-readable eve
 
 ## Scheduled prompts
 
-A project can also run prompts on a timer, such as a nightly triage or a weekly dependency update. They are Aviary scheduled tasks of type `project`, listed under the agent's **Scheduled Tasks** and on the project's board, where **Schedule** creates one. Each shows on the board as one Scheduled card that its runs update in place, and the card's gear opens the task's settings. See [Scheduled prompts](./scheduled-tasks#scheduled-prompts).
+A project can also run prompts on a timer, such as a nightly triage or a weekly dependency update. They are Aviary scheduled tasks of type `project`, listed under the agent's **Scheduled Tasks** and on the project's board, where **Schedule** creates one. Each shows on the board as one Scheduled card that its runs update in place, and the card's gear opens the task's settings. Running work leads the board, a Scheduled card with a run in flight among it; idle Scheduled cards follow the waiting and paused jobs by next run, ahead of the failed and finished jobs (see [board order](./scheduled-tasks#board-order)). See [Scheduled prompts](./scheduled-tasks#scheduled-prompts).
 
 ## Managing projects
 
