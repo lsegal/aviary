@@ -140,8 +140,19 @@ describe("AddProjectDialog", () => {
 		expect(w.text()).toContain("Runs on bot: claude/opus, aviary/bot");
 	});
 
-	it("checks the initial target and starts watching it", async () => {
-		const w = await mountDialog({ initial: "https://github.com/acme/app" });
+	it("prefills the initial target", async () => {
+		const w = await mountDialog({ initial: "acme/start" });
+		expect(
+			(w.get("#add-project-target").element as HTMLInputElement).value,
+		).toBe("acme/start");
+		expect(w.get("footer code").text()).toBe(
+			"aviary project add acme/start --agent bot",
+		);
+	});
+
+	it("checks a typed target and starts watching it", async () => {
+		const w = await mountDialog();
+		await w.get("#add-project-target").setValue("https://github.com/acme/app");
 		expect(checksTitle(w)).toBe("Checking…");
 		await settleCheck();
 
@@ -238,8 +249,8 @@ describe("AddProjectDialog", () => {
 
 	it("shows the add error, keeps the dialog open and undoes the insert", async () => {
 		addAnswer = new Error("config is read-only");
-		const w = await mountDialog({ initial: "acme/app" });
-		await settleCheck();
+		const w = await mountDialog();
+		await typeTarget(w, "acme/app");
 		await w.get("form").trigger("submit");
 		await flushPromises();
 
@@ -251,16 +262,16 @@ describe("AddProjectDialog", () => {
 
 	it("shows a non-Error add failure as text", async () => {
 		addAnswer = "boom";
-		const w = await mountDialog({ initial: "acme/app" });
-		await settleCheck();
+		const w = await mountDialog();
+		await typeTarget(w, "acme/app");
 		await w.get("form").trigger("submit");
 		await flushPromises();
 		expect(w.text()).toContain("boom");
 	});
 
 	it("passes a picked mode override to the check, the add and the CLI hint", async () => {
-		const w = await mountDialog({ initial: "acme/app" });
-		await settleCheck();
+		const w = await mountDialog();
+		await typeTarget(w, "acme/app");
 		expect(w.text()).toContain("Open issues matching the issue filter");
 
 		await w
@@ -305,8 +316,8 @@ describe("AddProjectDialog", () => {
 	});
 
 	it("opens the projects settings with the target when changing settings first", async () => {
-		const w = await mountDialog({ initial: "acme/app" });
-		await settleCheck();
+		const w = await mountDialog();
+		await typeTarget(w, "acme/app");
 		await w
 			.findAll("button")
 			.find((b) => b.text() === "Change settings first")
