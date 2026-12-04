@@ -54,13 +54,13 @@ func TestNewUsesParserAndAppliesOptions(t *testing.T) {
 	if got := c.Location(); got != loc {
 		t.Fatalf("Location() = %v, want %v", got, loc)
 	}
-	if _, err := c.AddFunc("*/10 * * * * *", func() {}); err != nil {
+	if _, err := c.AddFunc("*/10 * * * * *", noopJob); err != nil {
 		t.Fatalf("AddFunc with seconds field error = %v", err)
 	}
-	if _, err := c.AddFunc("0 9 * * *", func() {}); err != nil {
+	if _, err := c.AddFunc("0 9 * * *", noopJob); err != nil {
 		t.Fatalf("AddFunc with five fields error = %v", err)
 	}
-	if _, err := c.AddFunc("0 0 0 1 1 * 2026", func() {}); err == nil {
+	if _, err := c.AddFunc("0 0 0 1 1 * 2026", noopJob); err == nil {
 		t.Fatal("AddFunc with seven fields error = nil, want error")
 	}
 	if got := len(c.Entries()); got != 2 {
@@ -70,7 +70,12 @@ func TestNewUsesParserAndAppliesOptions(t *testing.T) {
 
 func TestNewOptionsOverrideDefaultParser(t *testing.T) {
 	c := New(cron.WithParser(cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)))
-	if _, err := c.AddFunc("*/10 * * * * *", func() {}); err == nil {
+	if _, err := c.AddFunc("*/10 * * * * *", noopJob); err == nil {
 		t.Fatal("AddFunc with seconds field error = nil, want caller parser to win")
 	}
+}
+
+// noopJob is the job these tests register with AddFunc.
+func noopJob() {
+	// Intentionally empty: these tests only check schedule parsing; the job never runs.
 }
