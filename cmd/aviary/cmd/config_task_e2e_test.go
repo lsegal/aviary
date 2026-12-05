@@ -206,7 +206,9 @@ func TestConfigTaskE2E_SequentialMoves(t *testing.T) {
 	e.requireMoved(t, "bot", "other", "other", "0 13 * * *", "say bye")
 }
 
-// editTaskSchedule rewrites the schedule in agent's tasks/<stem>.md.
+// editTaskSchedule rewrites the schedule in agent's tasks/<stem>.md, then
+// rewrites aviary.yaml unchanged. The server reloads task files on a config
+// reload, which only a change to aviary.yaml starts.
 func (e *cliEnv) editTaskSchedule(t *testing.T, agent, stem, from, to string) {
 	t.Helper()
 	path := e.taskFilePath(agent, stem)
@@ -215,6 +217,7 @@ func (e *cliEnv) editTaskSchedule(t *testing.T, agent, stem, from, to string) {
 	edited := strings.Replace(string(data), from, to, 1)
 	require.NotEqual(t, string(data), edited, "schedule %q not found in %s:\n%s", from, path, data)
 	require.NoError(t, os.WriteFile(path, []byte(edited), 0o600))
+	require.NoError(t, os.WriteFile(e.configPath(), []byte(e.readConfigText(t)), 0o600))
 }
 
 // TestConfigTaskE2E_FileEditAfterMove covers editing a moved task's file:
