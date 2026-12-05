@@ -396,6 +396,8 @@ func TestConfigTaskE2E_Errors(t *testing.T) {
 		{"ambiguous agent on move", []string{"config", "move-task-to-file", "scr"}, []string{"bot", "helper"}},
 		{"ambiguous agent on convert", []string{"config", "convert-task-to-script", "scr"}, []string{"bot", "helper"}},
 		{"script task", []string{"config", "convert-task-to-script", "bot", "scr"}, []string{"no prompt to compile"}},
+		{"unknown agent on convert", []string{"config", "convert-task-to-script", "ghost", "mytask"}, []string{`agent "ghost" not found`}},
+		{"unknown task on convert", []string{"config", "convert-task-to-script", "bot", "nope"}, []string{`task "nope" not found`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := e.run(t, tc.args...)
