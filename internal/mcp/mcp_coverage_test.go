@@ -574,6 +574,50 @@ func TestConfigTaskMoveToFileTool(t *testing.T) {
 	toolCallContains(t, d, "config_task_move_to_file", map[string]any{"agent": "bot", "task": "daily-report"}, "already defined")
 }
 
+// Moving a second task to a file must not write the first, already
+// file-backed task back into aviary.yaml (#2337).
+func TestConfigTaskMoveToFileKeepsEarlierFileTasksOutOfYAML(t *testing.T) {
+	useTempStore(t)
+
+	cfg := &config.Config{Agents: []config.AgentConfig{{
+		Name:  "bot",
+		Model: "anthropic/claude-3-haiku",
+		Tasks: []config.TaskConfig{
+			{Name: "mytask", Schedule: "0 11 * * *", Prompt: "say hi"},
+			{Name: "scr", Type: "script", Schedule: "0 13 * * *", Prompt: "print('hi')"},
+		},
+	}}}
+	require.NoError(t, config.Save("", cfg))
+
+	mgr := agent.NewManager(nil)
+	mgr.Reconcile(cfg)
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
+
+	for _, name := range []string{"mytask", "scr"} {
+		_, err := d.CallTool(context.Background(), "config_task_move_to_file", map[string]any{"agent": "bot", "task": name})
+		require.NoError(t, err)
+	}
+
+	data, err := os.ReadFile(config.DefaultPath())
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "mytask")
+	assert.NotContains(t, string(data), "scr")
+
+	// Each task now has one definition, its file, so file edits take effect.
+	tasksDir := config.AgentTasksDir(cfg.Agents[0])
+	_, err = config.SaveMarkdownTask(tasksDir, config.TaskConfig{Name: "mytask", Schedule: "30 7 * * *", Prompt: "say hi"})
+	require.NoError(t, err)
+	loaded, err := config.Load("")
+	require.NoError(t, err)
+	require.Len(t, loaded.Agents[0].Tasks, 2)
+	for _, task := range loaded.Agents[0].Tasks {
+		assert.True(t, task.FromFile, task.Name)
+		if task.Name == "mytask" {
+			assert.Equal(t, "30 7 * * *", task.Schedule)
+		}
+	}
+}
+
 // Ensure config_save writes tasks marked as FromFile to markdown files and
 // removes them from the inline aviary.yaml.
 func TestConfigSaveWritesFromFileTasks(t *testing.T) {

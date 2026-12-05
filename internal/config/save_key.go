@@ -39,7 +39,7 @@ func SaveKey(path string, cfg *Config, parts []string) error {
 
 	normalize(cfg)
 	var want yaml.Node
-	if err := want.Encode(cfg); err != nil {
+	if err := want.Encode(withoutFileTasks(cfg)); err != nil {
 		return fmt.Errorf("building config yaml node: %w", err)
 	}
 	applyFoldedStyleToLongStrings(&want)

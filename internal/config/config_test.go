@@ -183,6 +183,43 @@ func TestSaveAndLoadMarkdownTask(t *testing.T) {
 	assert.Equal(t, "Write a daily summary of what happened.", loaded.Prompt)
 }
 
+func TestSaveOmitsTasksLoadedFromFiles(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", base)
+	t.Setenv("AVIARY_CONFIG_BASE_DIR", filepath.Join(base, "aviary"))
+
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:  "bot",
+		Model: "test/x",
+		Tasks: []TaskConfig{{Name: "inline", Schedule: "0 9 * * *", Prompt: "Inline."}},
+	}}}
+	assert.NoError(t, Save("", cfg))
+	_, err := SaveMarkdownTask(AgentTasksDir(cfg.Agents[0]), TaskConfig{
+		Name: "filed", Schedule: "0 11 * * *", Prompt: "From a file.",
+	})
+	assert.NoError(t, err)
+
+	// Load merges the file task in; saving it back must not write it inline.
+	loaded, err := Load("")
+	assert.NoError(t, err)
+	assert.Len(t, loaded.Agents[0].Tasks, 2)
+	assert.NoError(t, Save("", loaded))
+	// Save leaves the caller's config untouched.
+	assert.Len(t, loaded.Agents[0].Tasks, 2)
+
+	data, err := os.ReadFile(DefaultPath())
+	assert.NoError(t, err)
+	assert.Contains(t, string(data), "inline")
+	assert.NotContains(t, string(data), "filed")
+
+	// SaveKey writes the same view of agents.
+	assert.NoError(t, SaveKey("", loaded, []string{"agents"}))
+	data, err = os.ReadFile(DefaultPath())
+	assert.NoError(t, err)
+	assert.Contains(t, string(data), "inline")
+	assert.NotContains(t, string(data), "filed")
+}
+
 func TestLoadMergesTaskFiles(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", base)
