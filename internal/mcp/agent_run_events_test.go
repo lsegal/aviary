@@ -48,6 +48,37 @@ func TestAgentRunEventsPairToolCallsWithoutIDs(t *testing.T) {
 	}
 }
 
+// A media event becomes a "media" event with its URL, while a media event
+// without a URL, or a tool event without its tool, is skipped and leaves no
+// tool call ID behind.
+func TestAgentRunEventsMediaAndIncompleteEvents(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		event  agent.StreamEvent
+		want   AgentRunEvent
+		wantOK bool
+	}{
+		{name: "media with URL", event: agent.StreamEvent{Type: agent.StreamEventMedia, MediaURL: "https://example.test/a.png"}, want: AgentRunEvent{Type: "media", URL: "https://example.test/a.png"}, wantOK: true},
+		{name: "media without URL", event: agent.StreamEvent{Type: agent.StreamEventMedia}},
+		{name: "tool without tool", event: agent.StreamEvent{Type: agent.StreamEventTool}},
+		{name: "text without text", event: agent.StreamEvent{Type: agent.StreamEventText}},
+		{name: "file without file", event: agent.StreamEvent{Type: agent.StreamEventFile}},
+		{name: "error without error", event: agent.StreamEvent{Type: agent.StreamEventError}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events := &agentRunEvents{}
+			got, ok := events.fromStream(tc.event)
+			if ok != tc.wantOK || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("fromStream = %+v, %v; want %+v, %v", got, ok, tc.want, tc.wantOK)
+			}
+			next, _ := events.fromStream(agent.StreamEvent{Type: agent.StreamEventTool, Tool: &agent.ToolEvent{Name: "exec"}})
+			if next.ID != "call_1" {
+				t.Fatalf("next tool call ID = %q, want call_1", next.ID)
+			}
+		})
+	}
+}
+
 // Every progress message a tool sends reaches the caller's handler, in order,
 // before the call returns, even though the SDK delivers them out of step with
 // the result.
