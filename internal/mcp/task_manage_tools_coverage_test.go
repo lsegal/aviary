@@ -169,10 +169,18 @@ func TestFindConfiguredTask_Errors(t *testing.T) {
 	assert.Contains(t, msg, `task name "dup" is ambiguous (bot/dup, other/dup)`)
 	msg = toolErrorText(d.CallTool(context.Background(), "task_delete", map[string]any{"name": "dup"}))
 	assert.Contains(t, msg, "is ambiguous")
-	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "task_update", map[string]any{"name": "dup", "agent": "nobody", "every": "2h"})), `task "dup" not found`)
+	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "task_update", map[string]any{"name": "dup", "agent": "nobody", "every": "2h"})), `agent "nobody" not found`)
+	_, _, _, err := findConfiguredTask("", "nobody/dup")
+	require.EqualError(t, err, `agent "nobody" not found`)
+	_, _, _, err = findConfiguredTask("bot", "missing")
+	require.EqualError(t, err, `task "missing" not found; use task_list to see tasks`)
+	_, _, _, err = findConfiguredTask("", "missing")
+	require.EqualError(t, err, `task "missing" not found; use task_list to see tasks`)
 
 	// The agent or an <agent>/<task> name picks one of them.
-	_, agentCfg, task, err := findConfiguredTask("other", "dup")
+	var agentCfg config.AgentConfig
+	var task config.TaskConfig
+	_, agentCfg, task, err = findConfiguredTask("other", "dup")
 	require.NoError(t, err)
 	assert.Equal(t, "other", agentCfg.Name)
 	assert.Equal(t, "y", task.Prompt)

@@ -207,16 +207,21 @@ func findConfiguredTask(agentName, name string) (*config.Config, config.AgentCon
 	var matches []string
 	var foundAgent config.AgentConfig
 	var foundTask config.TaskConfig
+	agentFound := agentName == ""
 	for _, ac := range cfg.Agents {
 		if agentName != "" && ac.Name != agentName {
 			continue
 		}
+		agentFound = true
 		for _, tc := range ac.Tasks {
 			if tc.Name == name {
 				matches = append(matches, ac.Name+"/"+tc.Name)
 				foundAgent, foundTask = ac, tc
 			}
 		}
+	}
+	if !agentFound {
+		return nil, config.AgentConfig{}, config.TaskConfig{}, fmt.Errorf("agent %q not found", agentName)
 	}
 	switch len(matches) {
 	case 0:
