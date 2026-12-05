@@ -324,7 +324,9 @@ describe("SettingsProvidersTab", () => {
 		status.refreshing.value = false;
 		status.error.value = "doctor failed";
 		await flushPromises();
-		expect(w.text()).toContain("Couldn't read the CLI providers: doctor failed");
+		expect(w.text()).toContain(
+			"Couldn't read the CLI providers: doctor failed",
+		);
 		expect(w.text()).not.toContain("Checking CLI providers…");
 
 		status.refresh.mockClear();
@@ -386,9 +388,7 @@ describe("SettingsProvidersTab", () => {
 	it("completes the Anthropic code flow", async () => {
 		const ctx = makeContext({ anthropicUrl: "https://claude.ai/oauth?x=1" });
 		const w = await mountTab(ctx);
-		expect(w.find('a[href="https://claude.ai/oauth?x=1"]').exists()).toBe(
-			true,
-		);
+		expect(w.find('a[href="https://claude.ai/oauth?x=1"]').exists()).toBe(true);
 		const complete = button(w, "Complete");
 		expect(complete.attributes("disabled")).toBeDefined();
 		await w.find('input[placeholder="Paste code here…"]').setValue("abc#def");
@@ -425,9 +425,9 @@ describe("SettingsProvidersTab", () => {
 		ctx.oauthBusy = true;
 		await flushPromises();
 		expect(
-			w.findAll("button").filter((b) =>
-				b.text().includes("Waiting for authorization…"),
-			),
+			w
+				.findAll("button")
+				.filter((b) => b.text().includes("Waiting for authorization…")),
 		).toHaveLength(2);
 
 		ctx.openAITimedOut = true;
@@ -456,9 +456,9 @@ describe("SettingsProvidersTab", () => {
 		});
 		const w = await mountTab(ctx);
 		const flow = w.find("#copilot-device-flow");
-		expect(flow.find('a[href="https://github.com/login/device"]').exists()).toBe(
-			true,
-		);
+		expect(
+			flow.find('a[href="https://github.com/login/device"]').exists(),
+		).toBe(true);
 		const input = flow.find("input[readonly]");
 		expect((input.element as HTMLInputElement).value).toBe("ABCD-1234");
 		const select = vi.spyOn(input.element as HTMLInputElement, "select");
@@ -526,7 +526,10 @@ describe("SettingsProvidersTab", () => {
 		expect(w.text()).not.toContain("No extra secrets stored yet.");
 		await w.find('[title="Delete twilio_token"]').trigger("click");
 		expect(ctx.deleteSecret).toHaveBeenCalledWith("twilio_token");
-		await w.findAll("button").find((b) => b.text() === "? Refresh")?.trigger("click");
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "? Refresh")
+			?.trigger("click");
 		expect(ctx.refreshCredentials).toHaveBeenCalled();
 	});
 });
