@@ -22,6 +22,9 @@ var binaryNames = []string{
 var (
 	lookPath   = exec.LookPath
 	statBinary = func(path string) error { _, err := os.Stat(path); return err }
+	// candidatePaths lists the well-known install locations searched after
+	// PATH.
+	candidatePaths = binaryPaths
 )
 
 // FindBinary returns the browser executable to launch. An override is
@@ -41,7 +44,7 @@ func FindBinary(override string) (string, error) {
 			return path, nil
 		}
 	}
-	for _, path := range binaryPaths() {
+	for _, path := range candidatePaths() {
 		if path == "" {
 			continue
 		}
