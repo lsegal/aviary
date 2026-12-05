@@ -234,7 +234,6 @@ func TestConfigTaskE2E_FileEditAfterMove(t *testing.T) {
 // TestConfigTaskE2E_FileEditAfterSequentialMoves covers #2337: after a second
 // move, the first task's file is still the definition that counts.
 func TestConfigTaskE2E_FileEditAfterSequentialMoves(t *testing.T) {
-	skipUntilFixed(t, 2337)
 	e := newTaskConfigEnv(t, twoInlineTasks)
 	e.mustRun(t, "config", "move-task-to-file", "bot", "mytask")
 	e.mustRun(t, "config", "move-task-to-file", "bot", "other")
