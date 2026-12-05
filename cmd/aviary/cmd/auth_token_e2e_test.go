@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,8 +124,9 @@ func (e *cliEnv) mustRun(t *testing.T, args ...string) cliResult {
 }
 
 // startServer runs `aviary serve` in the env and waits until its MCP
-// endpoint answers. The server stops when the test ends.
-func (e *cliEnv) startServer(t *testing.T) {
+// endpoint answers. The server stops when the test ends, or earlier when the
+// returned stop is called, so a test can start it again.
+func (e *cliEnv) startServer(t *testing.T) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	c := e.command(ctx, "serve")
@@ -138,9 +140,12 @@ func (e *cliEnv) startServer(t *testing.T) {
 	}()
 	// Registered after TempDir, so the process is gone before its data dir is
 	// removed (Windows cannot remove files an open process holds).
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cancel()
 		<-exited
+	})
+	t.Cleanup(func() {
+		stop()
 		releaseDataDir(t, e.dataDir())
 		if t.Failed() {
 			t.Logf("aviary serve output:\n%s", out.String())
@@ -156,7 +161,7 @@ func (e *cliEnv) startServer(t *testing.T) {
 		}
 		if code, err := e.mcpStatus(""); err == nil && code == http.StatusUnauthorized {
 			if _, err := os.Stat(filepath.Join(e.dataDir(), "aviary.pid")); err == nil {
-				return
+				return stop
 			}
 		}
 		if time.Now().After(deadline) {
