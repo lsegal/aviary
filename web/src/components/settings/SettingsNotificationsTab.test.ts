@@ -69,10 +69,16 @@ async function mountTab(prefs?: (p: NotificationPrefs) => void) {
 const byId = (w: VueWrapper, id: string) => w.find(`[data-testid="${id}"]`);
 
 // The first AppSelect with this test ID: for event sounds, chat.reply's.
-function select(w: VueWrapper, id: string) {
-	const found = w
-		.findAllComponents(AppSelect)
-		.find((s) => s.props("dataTestid") === id);
+// AppSelect is generic, so its wrapper's props type is too narrow to read.
+interface SelectWrapper {
+	props(key: string): unknown;
+	vm: { $emit(event: string, value: unknown): void };
+}
+
+function select(w: VueWrapper, id: string): SelectWrapper {
+	const found = (
+		w.findAllComponents(AppSelect) as unknown as SelectWrapper[]
+	).find((s) => s.props("dataTestid") === id);
 	if (!found) throw new Error(`no select ${id}`);
 	return found;
 }
