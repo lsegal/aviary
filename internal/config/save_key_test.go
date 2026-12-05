@@ -272,3 +272,83 @@ func TestSetMappingPathReplacesNonScalarValue(t *testing.T) {
 	require.Same(t, value, got)
 	assert.Empty(t, got.LineComment)
 }
+
+func TestRemoveTaskKeepsCommentsAndOtherTasks(t *testing.T) {
+	path := writeSaveKeyFile(t, `# top comment: keep me
+agents:
+  - name: other
+    model: test/x
+    tasks:
+      - name: drop
+        prompt: other agent's task
+  - name: bot # the bot
+    model: test/x
+    tasks:
+      # first task
+      - name: drop
+        schedule: "0 9 * * *"
+        prompt: say hi
+      # second task
+      - name: keep
+        schedule: '0 10 * * *'
+        prompt: say bye
+`)
+
+	require.NoError(t, RemoveTask(path, "bot", "drop"))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, `# top comment: keep me
+agents:
+  - name: other
+    model: test/x
+    tasks:
+      - name: drop
+        prompt: other agent's task
+  - name: bot # the bot
+    model: test/x
+    tasks:
+      # second task
+      - name: keep
+        schedule: '0 10 * * *'
+        prompt: say bye
+`, string(data))
+	backup, err := os.ReadFile(filepath.Join(filepath.Dir(path), "backups", "aviary.yml.bak.1"))
+	require.NoError(t, err)
+	assert.Contains(t, string(backup), "say hi")
+}
+
+func TestRemoveTaskDropsEmptyTasksList(t *testing.T) {
+	path := writeSaveKeyFile(t, "agents:\n  - name: bot\n    tasks:\n      - name: only\n        prompt: hi\n    model: test/x # model\n")
+
+	require.NoError(t, RemoveTask(path, "bot", "only"))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "agents:\n  - name: bot\n    model: test/x # model\n", string(data))
+}
+
+func TestRemoveTaskErrorsLeaveFileUntouched(t *testing.T) {
+	const contents = "agents:\n  - name: bot\n    tasks:\n      - name: t\n        prompt: hi\n"
+	for name, args := range map[string][2]string{
+		"missing agent": {"ghost", "t"},
+		"missing task":  {"bot", "ghost"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := writeSaveKeyFile(t, contents)
+			assert.Error(t, RemoveTask(path, args[0], args[1]))
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, contents, string(data))
+		})
+	}
+	t.Run("not a mapping", func(t *testing.T) {
+		assert.Error(t, RemoveTask(writeSaveKeyFile(t, "- a\n"), "bot", "t"))
+	})
+	t.Run("unparseable", func(t *testing.T) {
+		assert.Error(t, RemoveTask(writeSaveKeyFile(t, "agents: [\n"), "bot", "t"))
+	})
+	t.Run("missing file", func(t *testing.T) {
+		assert.Error(t, RemoveTask(filepath.Join(t.TempDir(), "aviary.yaml"), "bot", "t"))
+	})
+}

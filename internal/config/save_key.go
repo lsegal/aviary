@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -138,4 +139,76 @@ func setMappingPath(m *yaml.Node, parts []string, value *yaml.Node) bool {
 	}
 	m.Content[i+1] = value
 	return true
+}
+
+// RemoveTask deletes the task named taskName from agent agentName's tasks
+// list in the config file at path, editing the file's YAML node tree so that
+// comments, key order and formatting elsewhere in the file are preserved.
+// Unlike Save, it never re-serializes the rest of the config, so tasks merged
+// in from task files are not written back into the file. It returns an error,
+// leaving the file untouched, when the file does not define that task.
+func RemoveTask(path, agentName, taskName string) error {
+	if path == "" {
+		path = DefaultPath()
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("reading config %s: %w", path, err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return fmt.Errorf("parsing config %s: %w", path, err)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return fmt.Errorf("config %s does not define task %q in agent %q", path, taskName, agentName)
+	}
+
+	agent := sequenceItemNamed(lookupMappingPath(doc.Content[0], []string{"agents"}), agentName)
+	if agent == nil {
+		return fmt.Errorf("config %s does not define agent %q", path, agentName)
+	}
+	tasksKey, tasks := mappingEntry(agent, "tasks")
+	task := sequenceItemNamed(tasks, taskName)
+	if task == nil {
+		return fmt.Errorf("config %s does not define task %q in agent %q", path, taskName, agentName)
+	}
+	tasks.Content = slices.DeleteFunc(tasks.Content, func(n *yaml.Node) bool { return n == task })
+	if len(tasks.Content) == 0 {
+		// A full Save omits an empty tasks list; drop the key the same way.
+		agent.Content = append(agent.Content[:tasksKey], agent.Content[tasksKey+2:]...)
+	}
+
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return fmt.Errorf("marshaling config: %w", err)
+	}
+	if err := enc.Close(); err != nil {
+		return fmt.Errorf("finalizing config yaml: %w", err)
+	}
+	if err := backupConfigFile(path); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o640); err != nil {
+		return fmt.Errorf("writing config %s: %w", path, err)
+	}
+	return nil
+}
+
+// sequenceItemNamed returns the mapping in sequence seq whose "name" key is
+// name, or nil when seq is not a sequence or holds no such mapping.
+func sequenceItemNamed(seq *yaml.Node, name string) *yaml.Node {
+	if seq == nil || seq.Kind != yaml.SequenceNode {
+		return nil
+	}
+	for _, item := range seq.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		if _, n := mappingEntry(item, "name"); n != nil && n.Kind == yaml.ScalarNode && n.Value == name {
+			return item
+		}
+	}
+	return nil
 }
