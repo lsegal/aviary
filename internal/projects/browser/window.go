@@ -45,10 +45,7 @@ func OpenWindow(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	profile, err := ProfileDir(config.Profile)
-	if err != nil {
-		return err
-	}
+	profile := ProfileDir(config.Profile)
 	if err := os.MkdirAll(profile, 0o700); err != nil {
 		return fmt.Errorf("create browser profile directory %s: %w", profile, err)
 	}

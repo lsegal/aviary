@@ -8,11 +8,7 @@ import (
 )
 
 func TestProfileDirUsesOverride(t *testing.T) {
-	dir, err := ProfileDir("/tmp/custom-profile")
-	if err != nil {
-		t.Fatalf("ProfileDir: %v", err)
-	}
-	if dir != "/tmp/custom-profile" {
+	if dir := ProfileDir("/tmp/custom-profile"); dir != "/tmp/custom-profile" {
 		t.Fatalf("profile %q, want the override", dir)
 	}
 }
@@ -20,10 +16,7 @@ func TestProfileDirUsesOverride(t *testing.T) {
 // TestProfileDirDefaultsToAviarysBrowserProfile checks Code Loop reads GitHub
 // with the same profile Aviary's own browser signs in with.
 func TestProfileDirDefaultsToAviarysBrowserProfile(t *testing.T) {
-	dir, err := ProfileDir("")
-	if err != nil {
-		t.Fatalf("ProfileDir: %v", err)
-	}
+	dir := ProfileDir("")
 	if want := aviarybrowser.DefaultProfileDir(); dir != want {
 		t.Fatalf("profile %q, want Aviary's browser profile %q", dir, want)
 	}

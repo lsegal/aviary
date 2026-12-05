@@ -202,11 +202,7 @@ func visitGitHubLogin(page browser.Page, url string) (string, error) {
 
 // describeProfile names the profile directory being signed in.
 func describeProfile(override string) string {
-	dir, err := browser.ProfileDir(override)
-	if err != nil {
-		return "Aviary's browser profile"
-	}
-	return dir
+	return browser.ProfileDir(override)
 }
 
 // GitHubSignedIn reports the GitHub login Aviary's browser profile is signed
@@ -295,10 +291,7 @@ func OpenBrowserWindow(ctx context.Context, config browser.Config, out io.Writer
 // elsewhere into the configured profile, for machines where no sign-in window
 // can appear.
 func ImportBrowserProfile(from string, config browser.Config) error {
-	profile, err := browser.ProfileDir(config.Profile)
-	if err != nil {
-		return err
-	}
+	profile := browser.ProfileDir(config.Profile)
 	if err := browser.ImportSession(from, profile); err != nil {
 		if errors.Is(err, browser.ErrNoSavedSession) {
 			return fmt.Errorf("%w. Sign in to GitHub in Aviary's browser on a machine with a display first, then import that profile", err)

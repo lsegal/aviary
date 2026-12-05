@@ -326,10 +326,7 @@ func TestDescribeProfile(t *testing.T) {
 	if got := describeProfile(named); got != named {
 		t.Fatalf("describeProfile(%q) = %q", named, got)
 	}
-	want, err := browser.ProfileDir("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	want := browser.ProfileDir("")
 	if got := describeProfile(""); got != want || got == "" {
 		t.Fatalf("describeProfile(\"\") = %q, want the default profile %q", got, want)
 	}
