@@ -1,8 +1,6 @@
 package config
 
 import (
-	"errors"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -143,10 +141,7 @@ func (w *Watcher) handleEvent(event fsnotify.Event) bool {
 	}
 
 	if name == w.path {
-		// kqueue (macOS) can report a replaced config file only as Remove
-		// followed by nothing else, so a removal triggers a reload too;
-		// reload skips it when the file is really gone.
-		return true
+		return !event.Has(fsnotify.Remove)
 	}
 
 	if w.taskDirs[filepath.Dir(name)] && strings.HasSuffix(name, ".md") {
@@ -223,17 +218,6 @@ func (w *Watcher) syncWatches() {
 	}
 }
 
-// configExists reports whether the config file, or the aviary.yml that Load
-// falls back to, exists.
-func configExists(path string) bool {
-	for _, p := range []string{path, filepath.Join(filepath.Dir(path), "aviary.yml")} {
-		if _, err := os.Stat(p); !errors.Is(err, fs.ErrNotExist) {
-			return true
-		}
-	}
-	return false
-}
-
 func isDir(path string) bool {
 	fi, err := os.Stat(path)
 	return err == nil && fi.IsDir()
@@ -246,10 +230,6 @@ func (w *Watcher) Stop() {
 
 // reload reads the config (including agent task files) and notifies all handlers.
 func (w *Watcher) reload() {
-	if !configExists(w.path) {
-		slog.Warn("config file removed; keeping the current config", "path", w.path)
-		return
-	}
 	cfg, err := Load(w.path)
 	if err != nil {
 		slog.Error("config reload failed", "path", w.path, "err", err)

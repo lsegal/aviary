@@ -262,3 +262,151 @@ func TestWatcherLoopMatchesDotPrefixedEventForBareFilename(t *testing.T) {
 	w.Stop()
 	waitForReturn(t, done)
 }
+
+// taskWatchEnv is a config with agents whose task files live under a temp
+// base directory.
+type taskWatchEnv struct {
+	base, path string
+}
+
+func newTaskWatchEnv(t *testing.T, agents ...string) *taskWatchEnv {
+	t.Helper()
+	base := t.TempDir()
+	t.Setenv("AVIARY_CONFIG_BASE_DIR", base)
+	e := &taskWatchEnv{base: base, path: filepath.Join(base, "aviary.yaml")}
+	e.writeAgents(t, agents...)
+	return e
+}
+
+func (e *taskWatchEnv) writeAgents(t *testing.T, agents ...string) {
+	t.Helper()
+	cfg := "agents:\n"
+	for _, a := range agents {
+		cfg += "  - name: " + a + "\n"
+	}
+	require.NoError(t, os.WriteFile(e.path, []byte(cfg), 0o600))
+}
+
+func (e *taskWatchEnv) tasksDir(agent string) string {
+	return filepath.Join(e.base, "agents", agent, "tasks")
+}
+
+func (e *taskWatchEnv) writeTask(t *testing.T, agent, stem, schedule string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(e.tasksDir(agent), 0o750))
+	body := "---\nschedule: \"" + schedule + "\"\n---\nsay hi\n"
+	require.NoError(t, os.WriteFile(filepath.Join(e.tasksDir(agent), stem+".md"), []byte(body), 0o600))
+}
+
+// taskRecorder records, on each reload, every agent/task's schedule.
+func taskRecorder(w *Watcher) <-chan map[string]string {
+	got := make(chan map[string]string, 16)
+	w.OnChange(func(cfg *Config) {
+		tasks := map[string]string{}
+		for _, a := range cfg.Agents {
+			for _, task := range a.Tasks {
+				tasks[a.Name+"/"+task.Name] = task.Schedule
+			}
+		}
+		got <- tasks
+	})
+	return got
+}
+
+func waitForTasks(t *testing.T, got <-chan map[string]string) map[string]string {
+	t.Helper()
+	select {
+	case tasks := <-got:
+		return tasks
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for config reload")
+		return nil
+	}
+}
+
+func assertNoTaskReload(t *testing.T, got <-chan map[string]string) {
+	t.Helper()
+	select {
+	case tasks := <-got:
+		assert.Failf(t, "unexpected config reload", "reloaded with tasks %v", tasks)
+	case <-time.After(quietPeriod):
+	}
+}
+
+func TestWatcherStartReloadsOnTaskFileChanges(t *testing.T) {
+	e := newTaskWatchEnv(t, "bot")
+	e.writeTask(t, "bot", "mytask", "0 11 * * *")
+
+	w := NewWatcher(e.path)
+	got := taskRecorder(w)
+	startWatcher(t, w)
+
+	e.writeTask(t, "bot", "mytask", "30 7 * * *")
+	assert.Equal(t, map[string]string{"bot/mytask": "30 7 * * *"}, waitForTasks(t, got))
+
+	e.writeTask(t, "bot", "second", "0 9 * * *")
+	assert.Equal(t, map[string]string{"bot/mytask": "30 7 * * *", "bot/second": "0 9 * * *"}, waitForTasks(t, got))
+
+	require.NoError(t, os.Rename(filepath.Join(e.tasksDir("bot"), "second.md"), filepath.Join(e.tasksDir("bot"), "renamed.md")))
+	assert.Equal(t, map[string]string{"bot/mytask": "30 7 * * *", "bot/renamed": "0 9 * * *"}, waitForTasks(t, got))
+
+	require.NoError(t, os.Remove(filepath.Join(e.tasksDir("bot"), "mytask.md")))
+	assert.Equal(t, map[string]string{"bot/renamed": "0 9 * * *"}, waitForTasks(t, got))
+}
+
+func TestWatcherStartIgnoresNonMarkdownTaskFiles(t *testing.T) {
+	e := newTaskWatchEnv(t, "bot")
+	e.writeTask(t, "bot", "mytask", "0 11 * * *")
+
+	w := NewWatcher(e.path)
+	got := taskRecorder(w)
+	startWatcher(t, w)
+
+	require.NoError(t, os.WriteFile(filepath.Join(e.tasksDir("bot"), "notes.txt"), []byte("x"), 0o600))
+	assertNoTaskReload(t, got)
+}
+
+func TestWatcherStartWatchesTaskDirectoryCreatedLater(t *testing.T) {
+	e := newTaskWatchEnv(t, "bot")
+
+	w := NewWatcher(e.path)
+	got := taskRecorder(w)
+	startWatcher(t, w)
+
+	// Neither agents/bot nor its tasks/ directory exists yet.
+	e.writeTask(t, "bot", "mytask", "0 11 * * *")
+	assert.Equal(t, map[string]string{"bot/mytask": "0 11 * * *"}, waitForTasks(t, got))
+
+	e.writeTask(t, "bot", "mytask", "30 7 * * *")
+	assert.Equal(t, map[string]string{"bot/mytask": "30 7 * * *"}, waitForTasks(t, got))
+}
+
+func TestWatcherStartReloadsWhenTaskDirectoryRemoved(t *testing.T) {
+	e := newTaskWatchEnv(t, "bot")
+	e.writeTask(t, "bot", "mytask", "0 11 * * *")
+
+	w := NewWatcher(e.path)
+	got := taskRecorder(w)
+	startWatcher(t, w)
+
+	require.NoError(t, os.RemoveAll(e.tasksDir("bot")))
+	assert.Empty(t, waitForTasks(t, got))
+
+	e.writeTask(t, "bot", "mytask", "30 7 * * *")
+	assert.Equal(t, map[string]string{"bot/mytask": "30 7 * * *"}, waitForTasks(t, got))
+}
+
+func TestWatcherStartWatchesTasksOfAgentAddedByReload(t *testing.T) {
+	e := newTaskWatchEnv(t, "bot")
+	e.writeTask(t, "other", "mytask", "0 11 * * *")
+
+	w := NewWatcher(e.path)
+	got := taskRecorder(w)
+	startWatcher(t, w)
+
+	e.writeAgents(t, "bot", "other")
+	assert.Equal(t, map[string]string{"other/mytask": "0 11 * * *"}, waitForTasks(t, got))
+
+	e.writeTask(t, "other", "mytask", "30 7 * * *")
+	assert.Equal(t, map[string]string{"other/mytask": "30 7 * * *"}, waitForTasks(t, got))
+}
