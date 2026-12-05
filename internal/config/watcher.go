@@ -2,7 +2,9 @@ package config
 
 import (
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,12 +13,25 @@ import (
 
 const debounceDuration = 300 * time.Millisecond
 
-// Watcher watches aviary.yaml for changes and calls registered handlers.
+// Watcher watches aviary.yaml and every agent's tasks/ directory for changes
+// and calls registered handlers with the reloaded config.
 type Watcher struct {
 	path     string
 	handlers []func(*Config)
 	mu       sync.Mutex
 	done     chan struct{}
+
+	// add and remove register and drop directory watches. Start sets them to
+	// the fsnotify watcher's methods; when nil (loop driven directly by
+	// tests) directory watches are only tracked, not registered.
+	add    func(string) error
+	remove func(string) error
+
+	// taskDirs is the cleaned tasks/ directory of every configured agent.
+	taskDirs map[string]bool
+	// watched holds the directories watched for task files, besides the
+	// config file's own directory.
+	watched map[string]bool
 }
 
 // NewWatcher creates a Watcher for path.
@@ -26,8 +41,10 @@ func NewWatcher(path string) *Watcher {
 		path = DefaultPath()
 	}
 	return &Watcher{
-		path: filepath.Clean(path),
-		done: make(chan struct{}),
+		path:     filepath.Clean(path),
+		done:     make(chan struct{}),
+		taskDirs: map[string]bool{},
+		watched:  map[string]bool{},
 	}
 }
 
@@ -38,7 +55,8 @@ func (w *Watcher) OnChange(fn func(*Config)) {
 	w.handlers = append(w.handlers, fn)
 }
 
-// Start begins watching the config file. It blocks until Stop is called.
+// Start begins watching the config file and the agents' task directories.
+// It blocks until Stop is called.
 func (w *Watcher) Start() error {
 	fw, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -47,46 +65,58 @@ func (w *Watcher) Start() error {
 	defer fw.Close() //nolint:errcheck
 
 	// Watch the directory so we catch renames/atomic writes.
-	dir := w.path[:max(0, lastSep(w.path))]
-	if dir == "" {
-		dir = "."
-	}
-	if err := fw.Add(dir); err != nil {
+	if err := fw.Add(w.configDir()); err != nil {
 		return err
+	}
+	w.add, w.remove = fw.Add, fw.Remove
+
+	if cfg, err := Load(w.path); err == nil {
+		w.setTaskDirs(cfg)
 	}
 
 	return w.loop(fw.Events, fw.Errors)
 }
 
+func (w *Watcher) configDir() string {
+	dir := w.path[:max(0, lastSep(w.path))]
+	if dir == "" {
+		dir = "."
+	}
+	return filepath.Clean(dir)
+}
+
 // loop dispatches file events until Stop is called or either channel closes.
-// Writes, creates, and renames of the config file are debounced into a single reload.
+// Changes to the config file or to a task file are debounced into a single
+// reload, which runs on this goroutine.
 func (w *Watcher) loop(events <-chan fsnotify.Event, errs <-chan error) error {
-	var debounceTimer *time.Timer
+	var debounce *time.Timer
+	var fire <-chan time.Time
+	schedule := func() {
+		if debounce != nil {
+			debounce.Stop()
+		}
+		debounce = time.NewTimer(debounceDuration)
+		fire = debounce.C
+	}
 
 	for {
 		select {
 		case <-w.done:
-			if debounceTimer != nil {
-				debounceTimer.Stop()
+			if debounce != nil {
+				debounce.Stop()
 			}
 			return nil
+
+		case <-fire:
+			fire = nil
+			w.reload()
 
 		case event, ok := <-events:
 			if !ok {
 				return nil
 			}
-			// fsnotify joins the watched directory onto names, so a bare filename
-			// arrives as "./name" on some platforms.
-			if filepath.Clean(event.Name) != w.path {
-				continue
-			}
-			if event.Has(fsnotify.Write) || event.Has(fsnotify.Create) || event.Has(fsnotify.Rename) {
-				if debounceTimer != nil {
-					debounceTimer.Stop()
-				}
-				debounceTimer = time.AfterFunc(debounceDuration, func() {
-					w.reload()
-				})
+			if w.handleEvent(event) {
+				schedule()
 			}
 
 		case err, ok := <-errs:
@@ -96,6 +126,101 @@ func (w *Watcher) loop(events <-chan fsnotify.Event, errs <-chan error) error {
 			slog.Error("config watcher error", "err", err)
 		}
 	}
+}
+
+// handleEvent reports whether event should trigger a reload. It also starts
+// watching a tasks/ directory (or one of its parents) created while running.
+func (w *Watcher) handleEvent(event fsnotify.Event) bool {
+	// fsnotify joins the watched directory onto names, so a bare filename
+	// arrives as "./name" on some platforms.
+	name := filepath.Clean(event.Name)
+	changed := event.Has(fsnotify.Write) || event.Has(fsnotify.Create) ||
+		event.Has(fsnotify.Rename) || event.Has(fsnotify.Remove)
+	if !changed {
+		return false
+	}
+
+	if name == w.path {
+		return !event.Has(fsnotify.Remove)
+	}
+
+	if w.taskDirs[filepath.Dir(name)] && strings.HasSuffix(name, ".md") {
+		return true
+	}
+
+	if w.isTaskDirOrParent(name) && !event.Has(fsnotify.Write) {
+		// A tasks/ directory, or the agent directory holding it, appeared
+		// or went away: move the watches and reload its task files.
+		w.syncWatches()
+		return true
+	}
+	return false
+}
+
+// isTaskDirOrParent reports whether name is a task directory, an agent
+// directory, or the agents directory.
+func (w *Watcher) isTaskDirOrParent(name string) bool {
+	for dir := range w.taskDirs {
+		if name == dir || name == filepath.Dir(dir) || name == filepath.Dir(filepath.Dir(dir)) {
+			return true
+		}
+	}
+	return false
+}
+
+// setTaskDirs records cfg's agents' task directories and updates the watches.
+func (w *Watcher) setTaskDirs(cfg *Config) {
+	dirs := make(map[string]bool, len(cfg.Agents))
+	for _, agent := range cfg.Agents {
+		if agent.Name == "" {
+			continue
+		}
+		dirs[filepath.Clean(AgentTasksDir(agent))] = true
+	}
+	w.taskDirs = dirs
+	w.syncWatches()
+}
+
+// syncWatches watches each task directory, or its nearest existing parent up
+// to the agents directory, so a tasks/ directory created later is noticed.
+func (w *Watcher) syncWatches() {
+	want := map[string]bool{}
+	for dir := range w.taskDirs {
+		agentDir := filepath.Dir(dir)
+		for _, candidate := range []string{dir, agentDir, filepath.Dir(agentDir)} {
+			if isDir(candidate) {
+				want[candidate] = true
+				break
+			}
+		}
+	}
+	configDir := w.configDir()
+	for dir := range w.watched {
+		if !want[dir] {
+			delete(w.watched, dir)
+			if dir != configDir && w.remove != nil {
+				// The watch is already gone when the directory was removed.
+				_ = w.remove(dir)
+			}
+		}
+	}
+	for dir := range want {
+		if w.watched[dir] {
+			continue
+		}
+		if dir != configDir && w.add != nil {
+			if err := w.add(dir); err != nil {
+				slog.Warn("config watcher: cannot watch task directory", "dir", dir, "err", err)
+				continue
+			}
+		}
+		w.watched[dir] = true
+	}
+}
+
+func isDir(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
 }
 
 // Stop signals the watcher to shut down.
@@ -111,6 +236,7 @@ func (w *Watcher) reload() {
 		return
 	}
 	slog.Info("config reloaded", "path", w.path)
+	w.setTaskDirs(cfg)
 
 	w.mu.Lock()
 	handlers := make([]func(*Config), len(w.handlers))

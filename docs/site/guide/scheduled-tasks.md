@@ -29,7 +29,7 @@ target: channel:Alerts
 Check the weather forecast and alert me if rain is likely today.
 ```
 
-Aviary loads all `*.md` files from the agent's `tasks/` directory at startup and on every config reload. The filename stem (`weather-check` for `weather-check.md`) becomes the task name unless the frontmatter overrides it with a `name:` field.
+Aviary loads all `*.md` files from the agent's `tasks/` directory at startup and on every config reload. A running server also watches each agent's `tasks/` directory, so creating, editing, renaming or deleting a task file applies right away without a restart or a change to `aviary.yaml`. The filename stem (`weather-check` for `weather-check.md`) becomes the task name unless the frontmatter overrides it with a `name:` field.
 
 Supported frontmatter fields mirror the `aviary.yaml` task fields:
 
