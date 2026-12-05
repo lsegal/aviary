@@ -24,3 +24,43 @@ func TestProjectsAgentRulesFocusRatherThanRefuse(t *testing.T) {
 		assert.NotContains(t, ProjectsAgentTools, tool)
 	}
 }
+
+// A user-defined agent named "projects" replaces the built-in Code Loop
+// agent: the configured agents come back unchanged, as a clone.
+func TestEffectiveAgentsKeepsUserDefinedProjectsAgent(t *testing.T) {
+	cfg := &Config{
+		Agents: []AgentConfig{
+			{Name: "assistant", Model: "anthropic/claude-sonnet-5"},
+			{Name: ProjectsAgentName, Model: "custom", Rules: "my rules"},
+		},
+		Projects: ProjectsConfig{ChatModel: "builtin-model"},
+	}
+
+	got := EffectiveAgents(cfg)
+
+	assert.Len(t, got, 2)
+	assert.Equal(t, cfg.Agents, got)
+	assert.Equal(t, "custom", got[1].Model)
+	assert.Equal(t, "my rules", got[1].Rules)
+	assert.Nil(t, got[1].Permissions)
+
+	got[1].Model = "changed"
+	assert.Equal(t, "custom", cfg.Agents[1].Model)
+}
+
+// Without a user-defined projects agent, the built-in one is appended after
+// the configured agents.
+func TestEffectiveAgentsAppendsBuiltInProjectsAgent(t *testing.T) {
+	cfg := &Config{
+		Agents:   []AgentConfig{{Name: "assistant"}},
+		Projects: ProjectsConfig{ChatModel: "builtin-model"},
+	}
+
+	got := EffectiveAgents(cfg)
+
+	assert.Len(t, got, 2)
+	assert.Equal(t, "assistant", got[0].Name)
+	assert.Equal(t, ProjectsAgentName, got[1].Name)
+	assert.Equal(t, "builtin-model", got[1].Model)
+	assert.Len(t, cfg.Agents, 1)
+}
