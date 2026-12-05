@@ -110,3 +110,76 @@ func TestWorkerPool_ResumedJobGetsRestartNoteInItsSession(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, saved.ResumeNote, "the note is delivered once")
 }
+
+func TestScheduler_CheckpointReturnsContextErrorWhileJobsStillRun(t *testing.T) {
+	setupSchedulerDataDir(t)
+	s, err := New(agent.NewManager(nil), 1)
+	require.NoError(t, err)
+	t.Cleanup(s.Stop)
+
+	prevPoll := checkpointPoll
+	checkpointPoll = time.Millisecond
+	t.Cleanup(func() { checkpointPoll = prevPoll })
+
+	// A job that ignores cancellation keeps the checkpoint waiting.
+	interrupted := make(chan struct{}, 1)
+	s.pool.registerActiveJob("job-stuck", "alpha/daily", "alpha", func() {
+		select {
+		case interrupted <- struct{}{}:
+		default:
+		}
+	})
+	t.Cleanup(func() { s.pool.unregisterActiveJob("job-stuck") })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	marker := saferestart.Marker{Reason: "upgrade", ToVersion: "v0.7.0"}
+	err = s.Checkpoint(ctx, marker)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	select {
+	case <-interrupted:
+	default:
+		t.Fatal("Checkpoint did not interrupt the running job")
+	}
+	note := s.pool.checkpointNote.Load()
+	require.NotNil(t, note)
+	assert.Equal(t, marker.Message(), *note)
+	assert.Equal(t, []saferestart.Job{{Source: "task", ID: "job-stuck", Title: "alpha/daily"}}, s.RunningJobs())
+}
+
+func TestScheduler_CheckpointReturnsCanceledForCanceledContext(t *testing.T) {
+	setupSchedulerDataDir(t)
+	s, err := New(agent.NewManager(nil), 1)
+	require.NoError(t, err)
+	t.Cleanup(s.Stop)
+
+	s.pool.registerActiveJob("job-stuck", "alpha/daily", "alpha", func() {})
+	t.Cleanup(func() { s.pool.unregisterActiveJob("job-stuck") })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.ErrorIs(t, s.Checkpoint(ctx, saferestart.Marker{Reason: "restart"}), context.Canceled)
+}
+
+func TestScheduler_RunningJobsSortedByID(t *testing.T) {
+	setupSchedulerDataDir(t)
+	s, err := New(agent.NewManager(nil), 1)
+	require.NoError(t, err)
+	t.Cleanup(s.Stop)
+
+	for _, j := range []struct{ id, task string }{
+		{"job-c", "gamma/weekly"},
+		{"job-b", "beta/hourly"},
+		{"job-a", "alpha/daily"},
+	} {
+		s.pool.registerActiveJob(j.id, j.task, "agent", func() {})
+		t.Cleanup(func() { s.pool.unregisterActiveJob(j.id) })
+	}
+
+	assert.Equal(t, []saferestart.Job{
+		{Source: "task", ID: "job-a", Title: "alpha/daily"},
+		{Source: "task", ID: "job-b", Title: "beta/hourly"},
+		{Source: "task", ID: "job-c", Title: "gamma/weekly"},
+	}, s.RunningJobs())
+}
