@@ -82,7 +82,9 @@ beforeEach(() => {
 	mcp.callTool.mockImplementation(async (name: string) => {
 		const response =
 			name === "coding_skills_list"
-				? (listResponses.length > 1 ? listResponses.shift() : listResponses[0])
+				? listResponses.length > 1
+					? listResponses.shift()
+					: listResponses[0]
 				: installResponse;
 		if (response instanceof Error) throw response;
 		return response;
@@ -262,9 +264,9 @@ describe("CodingSkillsPanel", () => {
 		);
 
 		await w.get('[data-testid="coding-skills-update-all"]').trigger("click");
-		expect(
-			w.get('[data-testid="coding-skills-update-all"]').text(),
-		).toBe("Updating...");
+		expect(w.get('[data-testid="coding-skills-update-all"]').text()).toBe(
+			"Updating...",
+		);
 		resolve(JSON.stringify({ installed: [] }));
 		await flushPromises();
 
