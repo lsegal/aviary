@@ -202,8 +202,8 @@ Return task compile attempt records, optionally filtered.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | string | | Filter to a specific compile attempt ID |
-| `start` | string | | Start of date range (RFC3339 or `YYYY-MM-DD`) |
-| `end` | string | | End of date range (RFC3339 or `YYYY-MM-DD`, which includes that whole day) |
+| `start` | string | | Start of the range, inclusive: RFC 3339, or a bare `YYYY-MM-DD` meaning local midnight in the server's time zone |
+| `end` | string | | End of the range, exclusive: RFC 3339, or a bare `YYYY-MM-DD` meaning local midnight after that day, so the whole day is included |
 | `status` | string | | Filter by status: `"succeeded"`, `"skipped"`, `"failed"` |
 | `agent` | string | | Filter by agent name (case-insensitive) |
 | `task` | string | | Filter by task name (case-insensitive) |
@@ -266,10 +266,12 @@ Return job records with flexible filtering.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | string | | Filter to a specific job ID |
-| `start` | string | | Start of date range (RFC3339 or `YYYY-MM-DD`) |
-| `end` | string | | End of date range (RFC3339 or `YYYY-MM-DD`, which includes that whole day) |
+| `start` | string | | Start of the range, inclusive: RFC 3339, or a bare `YYYY-MM-DD` meaning local midnight in the server's time zone |
+| `end` | string | | End of the range, exclusive: RFC 3339, or a bare `YYYY-MM-DD` meaning local midnight after that day, so the whole day is included |
 | `status` | string | | Filter by status: `"pending"`, `"running"`, `"completed"`, `"failed"`, `"stopped"` |
 | `agent` | string | | Filter by agent name |
+
+A `start` or `end` that is neither RFC 3339 nor `YYYY-MM-DD` is an error; earlier versions ignored it.
 
 **Returns:** JSON array of job objects.
 
