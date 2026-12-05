@@ -208,7 +208,6 @@ func TestConfigTaskE2E_MoveOne(t *testing.T) {
 // TestConfigTaskE2E_SequentialMoves covers #2337: the second move must not
 // write the first moved task back into aviary.yaml.
 func TestConfigTaskE2E_SequentialMoves(t *testing.T) {
-	skipUntilFixed(t, 2337)
 	e := newTaskConfigEnv(t, twoInlineTasks)
 
 	e.mustRun(t, "config", "move-task-to-file", "bot", "mytask")
@@ -287,7 +286,6 @@ func TestConfigTaskE2E_RemoveAfterMove(t *testing.T) {
 // TestConfigTaskE2E_RemoveAfterSequentialMoves covers #2337: after a second
 // move, `task rm` on the first task leaves no inline copy to keep it listed.
 func TestConfigTaskE2E_RemoveAfterSequentialMoves(t *testing.T) {
-	skipUntilFixed(t, 2337)
 	e := newTaskConfigEnv(t, twoInlineTasks)
 	e.mustRun(t, "config", "move-task-to-file", "bot", "mytask")
 	e.mustRun(t, "config", "move-task-to-file", "bot", "other")
@@ -298,7 +296,6 @@ func TestConfigTaskE2E_RemoveAfterSequentialMoves(t *testing.T) {
 // TestConfigTaskE2E_MoveSlugCollision covers #2338: a second task whose name
 // slugs to the same file must not overwrite the first task's file.
 func TestConfigTaskE2E_MoveSlugCollision(t *testing.T) {
-	skipUntilFixed(t, 2338)
 	e := newTaskConfigEnv(t, `agents:
   - name: bot
     model: vllm/test
@@ -344,25 +341,24 @@ func TestConfigTaskE2E_MoveSlugCollision(t *testing.T) {
 // TestConfigTaskE2E_MoveKeepsComments covers #2338: comments in aviary.yaml
 // survive a move.
 func TestConfigTaskE2E_MoveKeepsComments(t *testing.T) {
-	skipUntilFixed(t, 2338)
 	e := newTaskConfigEnv(t, `# top comment: keep me
 agents:
   - name: bot
     model: vllm/test
     # tasks comment: keep me
     tasks:
-      # inner comment: keep me
       - name: mytask
         schedule: "0 11 * * *"
         prompt: say hi
+      # inner comment: keep me
       - name: other
-        schedule: "0 13 * * *"
+        schedule: "0 13 * * *" # schedule comment: keep me
         prompt: say bye
 `)
 	e.mustRun(t, "config", "move-task-to-file", "bot", "mytask")
 
 	cfg := e.readConfigText(t)
-	for _, comment := range []string{"# top comment: keep me", "# tasks comment: keep me", "# inner comment: keep me"} {
+	for _, comment := range []string{"# top comment: keep me", "# tasks comment: keep me", "# inner comment: keep me", "# schedule comment: keep me"} {
 		assert.Contains(t, cfg, comment)
 	}
 	e.requireMoved(t, "bot", "mytask", "mytask", "0 11 * * *", "say hi")
