@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, reactive } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { AgentChannel, AgentTask, AppConfig } from "../stores/settings";
-import ChannelView from "./ChannelView.vue";
 import { AppSelectStub } from "../test/uiStubs";
+import ChannelView from "./ChannelView.vue";
 import { AppLayoutStub } from "./viewTestStubs";
 
 // #1831: ChannelView shows an agent's channels overview, or one channel's
