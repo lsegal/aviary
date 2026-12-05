@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, reactive } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { AgentChannel, AgentTask, AppConfig } from "../../stores/settings";
+import { AppSelectStub } from "../../test/uiStubs";
 import ChannelWorkflows from "./ChannelWorkflows.vue";
 
 type Tool = (args: Record<string, unknown>) => unknown;
@@ -56,26 +57,6 @@ const TaskEnabledSwitch = defineComponent({
 				"data-busy": String(p.busy),
 				onClick: () => emit("update", !p.enabled),
 			}),
-});
-const AppSelect = defineComponent({
-	props: ["modelValue", "options", "disabled"],
-	emits: ["update:modelValue"],
-	setup:
-		(p, { emit, attrs }) =>
-		() =>
-			h(
-				"select",
-				{
-					"aria-label": attrs["aria-label"],
-					disabled: p.disabled,
-					value: p.modelValue,
-					onChange: (e: Event) =>
-						emit("update:modelValue", (e.target as HTMLSelectElement).value),
-				},
-				(p.options as { value: string; label: string }[]).map((o) =>
-					h("option", { value: o.value }, o.label),
-				),
-			),
 });
 const AppCombobox = defineComponent({
 	props: ["modelValue", "options"],
@@ -251,7 +232,7 @@ async function mountWorkflows(query: Record<string, string> = {}) {
 			plugins: [router],
 			stubs: {
 				TaskEnabledSwitch,
-				AppSelect,
+				AppSelect: AppSelectStub,
 				AppCombobox,
 				SessionSelect,
 				CodeLoopJobSelect,

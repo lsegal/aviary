@@ -5,7 +5,8 @@ import { defineComponent, h, reactive } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { AgentChannel, AgentTask, AppConfig } from "../stores/settings";
 import ChannelView from "./ChannelView.vue";
-import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";
+import { AppSelectStub } from "../test/uiStubs";
+import { AppLayoutStub } from "./viewTestStubs";
 
 // #1831: ChannelView shows an agent's channels overview, or one channel's
 // conversation. Its composables and store are replaced by fakes and its

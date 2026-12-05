@@ -41,64 +41,13 @@ vi.mock("radix-vue", async () => {
 });
 
 vi.mock("../ui/ConfirmDialog.vue", async () => {
-	const { defineComponent, h, ref } = await import("vue");
-	return {
-		default: defineComponent({
-			props: {
-				open: Boolean,
-				title: String,
-				action: Function,
-				testId: String,
-			},
-			emits: ["update:open"],
-			setup(props, { slots, emit }) {
-				const error = ref("");
-				return () =>
-					props.open
-						? h("div", { "data-testid": props.testId }, [
-								h("h2", props.title),
-								slots.default?.(),
-								error.value ? h("p", { role: "alert" }, error.value) : null,
-								h("button", {
-									"data-testid": "confirm",
-									onClick: async () => {
-										try {
-											await (props.action as () => Promise<void>)();
-										} catch (e) {
-											error.value = (e as Error).message;
-										}
-									},
-								}),
-								h("button", {
-									"data-testid": "confirm-cancel",
-									onClick: () => emit("update:open", false),
-								}),
-							])
-						: null;
-			},
-		}),
-	};
+	const { confirmDialogStub } = await import("../../test/uiStubs");
+	return confirmDialogStub();
 });
 
 vi.mock("../ui/DeleteDataOption.vue", async () => {
-	const { defineComponent, h } = await import("vue");
-	return {
-		default: defineComponent({
-			props: { modelValue: Boolean, name: String, testId: String },
-			emits: ["update:modelValue"],
-			setup(props, { emit }) {
-				return () =>
-					h("input", {
-						type: "checkbox",
-						"data-testid": props.testId,
-						"data-name": props.name,
-						checked: props.modelValue,
-						onChange: (e: Event) =>
-							emit("update:modelValue", (e.target as HTMLInputElement).checked),
-					});
-			},
-		}),
-	};
+	const { deleteDataOptionStub } = await import("../../test/uiStubs");
+	return deleteDataOptionStub();
 });
 
 vi.mock("../ui/SegmentedControl.vue", async () => {
@@ -135,27 +84,8 @@ vi.mock("../ui/SegmentedControl.vue", async () => {
 });
 
 vi.mock("../ui/select", async () => {
-	const { defineComponent, h } = await import("vue");
-	const select = (name: string) =>
-		defineComponent({
-			name,
-			inheritAttrs: false,
-			props: { modelValue: String, options: Array, disabled: Boolean },
-			emits: ["update:modelValue"],
-			setup(props, { emit, attrs }) {
-				return () =>
-					h("input", {
-						id: attrs.id,
-						"data-testid": attrs["data-testid"] ?? attrs.id,
-						"data-options": JSON.stringify(props.options),
-						disabled: props.disabled,
-						value: props.modelValue,
-						onInput: (e: Event) =>
-							emit("update:modelValue", (e.target as HTMLInputElement).value),
-					});
-			},
-		});
-	return { AppCombobox: select("AppCombobox"), AppSelect: select("AppSelect") };
+	const { selectStubs } = await import("../../test/uiStubs");
+	return selectStubs();
 });
 
 vi.mock("../TriggerEditor.vue", async () => {

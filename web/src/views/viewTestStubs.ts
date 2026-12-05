@@ -36,29 +36,3 @@ export const AppLayoutStub = defineComponent({
 				h("main", { "data-testid": "main" }, slots.default?.()),
 			]),
 });
-
-/** A native select element standing in for the radix AppSelect. */
-export const AppSelectStub = defineComponent({
-	name: "AppSelect",
-	props: {
-		modelValue: { type: String, default: "" },
-		options: { type: Array as () => { value: string; label: string }[] },
-		ariaLabel: String,
-	},
-	emits: ["update:modelValue"],
-	setup(props, { emit }) {
-		return () =>
-			h(
-				"select",
-				{
-					"aria-label": props.ariaLabel,
-					value: props.modelValue,
-					onChange: (e: Event) =>
-						emit("update:modelValue", (e.target as HTMLSelectElement).value),
-				},
-				(props.options ?? []).map((o) =>
-					h("option", { value: o.value }, o.label),
-				),
-			);
-	},
-});
