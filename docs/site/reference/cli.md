@@ -367,7 +367,7 @@ aviary config convert-task-to-script [agent] <task>
 
 ### aviary config move-task-to-file
 
-Move a task defined inline in `aviary.yaml` to `<task>.md` in the agent's `tasks/` directory. See [Migrating Inline Tasks](/guide/scheduled-tasks#migrating-inline-tasks).
+Move a task defined inline in `aviary.yaml` to `<task>.md` in the agent's `tasks/` directory. Only that task's entry is removed from `aviary.yaml`; the file's comments and formatting are kept. If `<task>.md` already exists, the task is written to `<task>-2.md` (and so on) instead of overwriting it. See [Migrating Inline Tasks](/guide/scheduled-tasks#migrating-inline-tasks).
 
 ```
 aviary config move-task-to-file [agent] <task>

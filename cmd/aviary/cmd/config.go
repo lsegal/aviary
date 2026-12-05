@@ -65,8 +65,11 @@ var configMoveTaskToFileCmd = newAgentToolCmd(agentToolSpec{
 	short: "Move a task from aviary.yaml to a markdown file in the agent's tasks/ directory",
 	long: `Move a scheduled task that is currently defined inline in aviary.yaml to a
 markdown file inside the agent's tasks/ directory. The task is removed from
-aviary.yaml and written as <task-name>.md. The agent may be omitted when only
-one agent exists.
+aviary.yaml, keeping the file's other entries and comments, and written as
+<task-name>.md. When that file already exists, for example because another
+task's name produces the same filename, it is written as <task-name>-2.md (and
+so on) instead; an existing file is never overwritten. The agent may be
+omitted when only one agent exists.
 
 Example:
   aviary config move-task-to-file myagent daily-report`,

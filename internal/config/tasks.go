@@ -2,7 +2,9 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -132,15 +134,66 @@ func LoadMarkdownTask(filename string) (TaskConfig, error) {
 }
 
 // SaveMarkdownTask writes task as a markdown file inside dir.  The filename is
-// derived from task.Name.  Returns the full path of the written file.
+// derived from task.Name, and an existing file of that name is replaced.
+// Returns the full path of the written file.
 func SaveMarkdownTask(dir string, task TaskConfig) (string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", fmt.Errorf("creating tasks dir: %w", err)
 	}
+	stem := taskNameToFilename(task.Name)
+	data, err := renderMarkdownTask(task, stem)
+	if err != nil {
+		return "", err
+	}
+	fullPath := filepath.Join(dir, stem+".md")
+	if err := os.WriteFile(fullPath, data, 0o640); err != nil {
+		return "", fmt.Errorf("writing task file %s: %w", fullPath, err)
+	}
+	return fullPath, nil
+}
 
-	filename := taskNameToFilename(task.Name) + ".md"
-	fullPath := filepath.Join(dir, filename)
+// CreateMarkdownTask writes task as a new markdown file inside dir without
+// ever replacing an existing file. The filename is derived from task.Name;
+// when that file already exists (another task's name produces the same
+// filename), it picks the first free "<stem>-N.md", N >= 2, and records the
+// task's name in the frontmatter. Returns the full path of the written file.
+func CreateMarkdownTask(dir string, task TaskConfig) (string, error) {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", fmt.Errorf("creating tasks dir: %w", err)
+	}
+	base := taskNameToFilename(task.Name)
+	for n := 1; ; n++ {
+		stem := base
+		if n > 1 {
+			stem = fmt.Sprintf("%s-%d", base, n)
+		}
+		data, err := renderMarkdownTask(task, stem)
+		if err != nil {
+			return "", err
+		}
+		fullPath := filepath.Join(dir, stem+".md")
+		f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("creating task file %s: %w", fullPath, err)
+		}
+		_, werr := f.Write(data)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			_ = os.Remove(fullPath)
+			return "", fmt.Errorf("writing task file %s: %w", fullPath, werr)
+		}
+		return fullPath, nil
+	}
+}
 
+// renderMarkdownTask returns the markdown file content for task stored as
+// <stem>.md.
+func renderMarkdownTask(task TaskConfig, stem string) ([]byte, error) {
 	// Build frontmatter — only include fields that are set.
 	// Task content (prompt text or Lua script) always lives in the file body.
 	fm := taskFileFrontmatter{
@@ -176,14 +229,13 @@ func SaveMarkdownTask(dir string, task TaskConfig) (string, error) {
 		SummaryKey:      task.SummaryKey,
 	}
 	// Only include name in frontmatter when it differs from the filename stem.
-	stem := strings.TrimSuffix(filename, ".md")
 	if task.Name != stem {
 		fm.Name = task.Name
 	}
 
 	fmData, err := yaml.Marshal(fm)
 	if err != nil {
-		return "", fmt.Errorf("marshaling task frontmatter: %w", err)
+		return nil, fmt.Errorf("marshaling task frontmatter: %w", err)
 	}
 
 	var buf bytes.Buffer
@@ -195,11 +247,7 @@ func SaveMarkdownTask(dir string, task TaskConfig) (string, error) {
 		buf.WriteString(body)
 		buf.WriteString("\n")
 	}
-
-	if err := os.WriteFile(fullPath, buf.Bytes(), 0o640); err != nil {
-		return "", fmt.Errorf("writing task file %s: %w", fullPath, err)
-	}
-	return fullPath, nil
+	return buf.Bytes(), nil
 }
 
 // AgentTasksDir returns the tasks/ directory under the agent's Aviary data
