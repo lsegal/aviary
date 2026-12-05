@@ -2809,7 +2809,7 @@ func registerServerTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "config_task_move_to_file",
-		Description: "Move a task defined in aviary.yaml to a markdown file in the agent's tasks/ directory. The task is removed from aviary.yaml and written as <task-name>.md. Only tasks defined directly in aviary.yaml can be moved; file-based tasks are already in files.",
+		Description: "Move a task defined in aviary.yaml to a markdown file in the agent's tasks/ directory. The task's entry is removed from aviary.yaml, keeping the rest of the file and its comments unchanged, and the task is written as <task-name>.md, or <task-name>-2.md and so on when that file already exists; an existing file is never overwritten. Only tasks defined directly in aviary.yaml can be moved; file-based tasks are already in files.",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskMoveToFileArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "settings", "tool", "config_task_move_to_file", "agent", args.Agent, "task", args.Task)
 		cfg, err := config.Load("")
@@ -2844,12 +2844,17 @@ func registerServerTools(s *sdkmcp.Server) {
 		}
 		task := cfg.Agents[agentIdx].Tasks[taskIdx]
 		dir := config.AgentTasksDir(cfg.Agents[agentIdx])
-		path, err := config.SaveMarkdownTask(dir, task)
+		// CreateMarkdownTask never replaces an existing file: another task
+		// whose name produces the same filename keeps its file.
+		path, err := config.CreateMarkdownTask(dir, task)
 		if err != nil {
 			return nil, struct{}{}, fmt.Errorf("writing task file: %w", err)
 		}
-		cfg.Agents[agentIdx].Tasks = append(cfg.Agents[agentIdx].Tasks[:taskIdx], cfg.Agents[agentIdx].Tasks[taskIdx+1:]...)
-		if err := config.Save("", cfg); err != nil {
+		// Remove only this task's entry from aviary.yaml so the file keeps its
+		// comments and formatting, and tasks merged in from files are not
+		// written back into it.
+		if err := config.RemoveTask("", args.Agent, args.Task); err != nil {
+			_ = os.Remove(path)
 			return nil, struct{}{}, fmt.Errorf("saving config: %w", err)
 		}
 		return text(fmt.Sprintf("task %q moved to %s", args.Task, path))

@@ -221,6 +221,40 @@ func TestSaveMarkdownTaskErrors(t *testing.T) {
 	})
 }
 
+func TestCreateMarkdownTaskNeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	first, err := CreateMarkdownTask(dir, TaskConfig{Name: "Daily Report", Schedule: "0 9 * * *", Prompt: "say hi"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "daily-report.md"), first)
+
+	second, err := CreateMarkdownTask(dir, TaskConfig{Name: "daily report", Schedule: "0 10 * * *", Prompt: "say bye"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "daily-report-2.md"), second)
+
+	// A name that already matches the base stem still gets a unique file and
+	// keeps its name in the frontmatter.
+	third, err := CreateMarkdownTask(dir, TaskConfig{Name: "daily-report", Prompt: "third"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "daily-report-3.md"), third)
+
+	for path, want := range map[string]TaskConfig{
+		first:  {Name: "Daily Report", Prompt: "say hi"},
+		second: {Name: "daily report", Prompt: "say bye"},
+		third:  {Name: "daily-report", Prompt: "third"},
+	} {
+		got, err := LoadMarkdownTask(path)
+		require.NoError(t, err)
+		assert.Equal(t, want.Name, got.Name, path)
+		assert.Equal(t, want.Prompt, got.Prompt, path)
+	}
+}
+
+func TestCreateMarkdownTaskErrors(t *testing.T) {
+	blocker := writeTaskFile(t, t.TempDir(), "blocker", "")
+	_, err := CreateMarkdownTask(filepath.Join(blocker, "tasks"), TaskConfig{Name: "x"})
+	assert.ErrorContains(t, err, "creating tasks dir")
+}
+
 func TestParseMarkdownTaskUnclosedFrontmatterIsPrompt(t *testing.T) {
 	content := "---\nname: never-closed\nschedule: daily\n"
 	task, err := ParseMarkdownTask("fallback", []byte(content))

@@ -106,7 +106,9 @@ For example:
 aviary config move-task-to-file assistant daily-report
 ```
 
-This removes the `daily-report` task from `aviary.yaml` and writes it as `~/.config/aviary/agents/assistant/tasks/daily-report.md`. All task fields (schedule, prompt, target, etc.) are preserved in the file's frontmatter and body.
+This removes the `daily-report` task from `aviary.yaml` and writes it as `~/.config/aviary/agents/assistant/tasks/daily-report.md`. All task fields (schedule, prompt, target, etc.) are preserved in the file's frontmatter and body. Only that task's entry is removed from `aviary.yaml`, so the rest of the file, including its comments, is left as it was.
+
+Task filenames are derived from task names, so two names can map to the same file (for example `Daily Report` and `daily report` both become `daily-report.md`). The move never overwrites an existing file: it writes the second task to `daily-report-2.md` (and so on) and records its name in the frontmatter.
 
 **MCP tool:** `config_task_move_to_file` — accepts `agent` and `task` arguments.
 

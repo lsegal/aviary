@@ -574,6 +574,72 @@ func TestConfigTaskMoveToFileTool(t *testing.T) {
 	toolCallContains(t, d, "config_task_move_to_file", map[string]any{"agent": "bot", "task": "daily-report"}, "already defined")
 }
 
+// Moving two tasks whose names produce the same filename keeps both files,
+// and the move edits only the task's entry in aviary.yaml, keeping comments
+// and leaving the other agent's tasks and file tasks out of it (#2338).
+func TestConfigTaskMoveToFileToolCollisionAndComments(t *testing.T) {
+	useTempStore(t)
+	require.NoError(t, os.MkdirAll(filepath.Dir(config.DefaultPath()), 0o700))
+	require.NoError(t, os.WriteFile(config.DefaultPath(), []byte(`# top comment: keep me
+agents:
+  - name: bot
+    model: anthropic/claude-3-haiku
+    tasks:
+      # comment inside tasks
+      - name: Daily Report
+        schedule: "0 9 * * *"
+        prompt: say hi
+      - name: daily report
+        schedule: "0 10 * * *"
+        prompt: say bye
+      - name: stays
+        schedule: "0 11 * * *"
+        prompt: stay inline
+`), 0o600))
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	mgr := agent.NewManager(nil)
+	mgr.Reconcile(cfg)
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
+
+	tasksDir := config.AgentTasksDir(cfg.Agents[0])
+	out, err := d.CallTool(context.Background(), "config_task_move_to_file", map[string]any{"agent": "bot", "task": "Daily Report"})
+	require.NoError(t, err)
+	assert.Contains(t, out, filepath.Join(tasksDir, "daily-report.md"))
+	out, err = d.CallTool(context.Background(), "config_task_move_to_file", map[string]any{"agent": "bot", "task": "daily report"})
+	require.NoError(t, err)
+	assert.Contains(t, out, filepath.Join(tasksDir, "daily-report-2.md"))
+
+	first, err := config.LoadMarkdownTask(filepath.Join(tasksDir, "daily-report.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "Daily Report", first.Name)
+	assert.Equal(t, "say hi", first.Prompt)
+	second, err := config.LoadMarkdownTask(filepath.Join(tasksDir, "daily-report-2.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "daily report", second.Name)
+	assert.Equal(t, "say bye", second.Prompt)
+
+	data, err := os.ReadFile(config.DefaultPath())
+	require.NoError(t, err)
+	assert.Equal(t, `# top comment: keep me
+agents:
+  - name: bot
+    model: anthropic/claude-3-haiku
+    tasks:
+      - name: stays
+        schedule: "0 11 * * *"
+        prompt: stay inline
+`, string(data))
+
+	after, err := config.Load("")
+	require.NoError(t, err)
+	byName := map[string]bool{}
+	for _, tt := range after.Agents[0].Tasks {
+		byName[tt.Name] = tt.FromFile
+	}
+	assert.Equal(t, map[string]bool{"Daily Report": true, "daily report": true, "stays": false}, byName)
+}
+
 // Moving a second task to a file must not write the first, already
 // file-backed task back into aviary.yaml (#2337).
 func TestConfigTaskMoveToFileKeepsEarlierFileTasksOutOfYAML(t *testing.T) {
