@@ -3,8 +3,9 @@ import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, ref } from "vue";
 import type { LogEntry, LogLevel } from "../composables/useLogs";
+import { AppSelectStub } from "../test/uiStubs";
 import LogsView from "./LogsView.vue";
-import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";
+import { AppLayoutStub } from "./viewTestStubs";
 
 // #1837: System > Logs renders the live log stream with level and component
 // filters, collapses very long lines, and shows the "More below" pill.

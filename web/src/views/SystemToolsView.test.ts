@@ -3,8 +3,9 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MCPToolInfo } from "../composables/useMCP";
 import { toolRunStorageKey } from "../lib/systemToolFields";
+import { AppSelectStub } from "../test/uiStubs";
 import SystemToolsView from "./SystemToolsView.vue";
-import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";
+import { AppLayoutStub } from "./viewTestStubs";
 
 // #1615: System > Tools lists MCP tools and activated skills, and runs a
 // tool from a form built from its input schema.

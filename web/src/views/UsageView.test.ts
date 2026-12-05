@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reactive } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { UsageSession } from "../stores/usage";
+import { AppSelectStub } from "../test/uiStubs";
 import UsageView from "./UsageView.vue";
-import { AppLayoutStub, AppSelectStub } from "./viewTestStubs";
+import { AppLayoutStub } from "./viewTestStubs";
 
 // #1796: the Usage page renders the usage store's totals, breakdowns, charts,
 // and paged sessions, and drives its filters, presets, sorting, and paging.
