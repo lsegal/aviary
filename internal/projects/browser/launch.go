@@ -50,11 +50,11 @@ var tabOpenTimeout = 30 * time.Second
 // ProfileDir reports the profile directory the browser is launched against:
 // the override when one was given, otherwise Aviary's own browser profile, so
 // a GitHub sign-in made in Aviary's browser is the one Code Loop reads with.
-func ProfileDir(override string) (string, error) {
+func ProfileDir(override string) string {
 	if override != "" {
-		return override, nil
+		return override
 	}
-	return aviarybrowser.DefaultProfileDir(), nil
+	return aviarybrowser.DefaultProfileDir()
 }
 
 // ConfigFrom builds the launch config from Aviary's browser settings.
@@ -76,13 +76,9 @@ type process = aviarybrowser.OwnedBrowser
 // the run that owns it closes it, cleanly, on its way out, and a kill would
 // skip the shutdown that writes the profile to disk (issue #773).
 func launch(ctx context.Context, config Config) (*process, error) {
-	profile, err := ProfileDir(config.Profile)
-	if err != nil {
-		return nil, err
-	}
 	return aviarybrowser.LaunchOwned(ctx, aviarybrowser.OwnedOptions{
 		Binary:     config.Binary,
-		Profile:    profile,
+		Profile:    ProfileDir(config.Profile),
 		Headed:     config.Headed,
 		Supervisor: config.supervisor(),
 		Shutdown:   shutdownPolicy(),
