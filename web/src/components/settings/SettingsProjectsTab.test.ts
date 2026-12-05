@@ -88,7 +88,11 @@ async function mountTab({
 	draft = makeDraft(),
 	activeTab = "projects",
 	path = "/settings/projects",
-}: { draft?: AppConfig; activeTab?: string; path?: string } = {}) {
+}: {
+	draft?: AppConfig;
+	activeTab?: string;
+	path?: string;
+} = {}) {
 	router = createRouter({
 		history: createMemoryHistory(),
 		routes: [{ path: "/:any(.*)*", component: Blank }],
@@ -171,16 +175,16 @@ describe("SettingsProjectsTab", () => {
 		const { w } = await mountTab({ path: "/settings/projects?agent=beta" });
 		const tabs = w.findAll('[data-testid="agent-projects-agent"]');
 		expect(tabs[1].attributes("aria-selected")).toBe("true");
-		expect(
-			w.findComponent(SettingsAgentProjects).props("agent"),
-		).toMatchObject({ name: "beta" });
+		expect(w.findComponent(SettingsAgentProjects).props("agent")).toMatchObject(
+			{ name: "beta" },
+		);
 
 		await tabs[0].trigger("click");
 		await flushPromises();
 		expect(router.currentRoute.value.query.agent).toBe("alpha");
-		expect(
-			w.findComponent(SettingsAgentProjects).props("agent"),
-		).toMatchObject({ name: "alpha" });
+		expect(w.findComponent(SettingsAgentProjects).props("agent")).toMatchObject(
+			{ name: "alpha" },
+		);
 	});
 
 	it("points to adding an agent when there are none", async () => {
@@ -212,10 +216,9 @@ describe("SettingsProjectsTab", () => {
 			{ installed: true, models: [{ value: "gemini/pro" }] },
 		];
 		const { w } = await mountTab();
-		expect(modelSelector(w, "model").props("options")).toEqual([
-			{ value: "claude/opus" },
-			{ value: "gemini/pro" },
-		]);
+		expect(
+			(modelSelector(w, "model").props() as { options: unknown }).options,
+		).toEqual([{ value: "claude/opus" }, { value: "gemini/pro" }]);
 	});
 
 	it("starts from defaults and writes nothing to the YAML", async () => {
@@ -227,8 +230,9 @@ describe("SettingsProjectsTab", () => {
 		expect(defaultTags(w)).toBeGreaterThan(0);
 		expect(w.find("details").attributes("open")).toBeUndefined();
 		// Browser delivery is the default, so its switches show.
-		expect(w.findAll('[role="switch"]').map((s) => s.attributes("data-field")))
-			.toEqual(["merge", "changelog", "browserVision", "browserVisible"]);
+		expect(
+			w.findAll('[role="switch"]').map((s) => s.attributes("data-field")),
+		).toEqual(["merge", "changelog", "browserVision", "browserVisible"]);
 	});
 
 	it("stores edited fields in the draft and shows them as YAML", async () => {
@@ -273,9 +277,7 @@ describe("SettingsProjectsTab", () => {
 		);
 		modelSelector(w, "model").vm.$emit("update:modelValue", "claude/opus");
 		await flushPromises();
-		modelSelector(w, "fallbacks").vm.$emit("update:modelValue", [
-			"gemini/pro",
-		]);
+		modelSelector(w, "fallbacks").vm.$emit("update:modelValue", ["gemini/pro"]);
 		await flushPromises();
 
 		expect(draft.projects).toMatchObject({
@@ -289,8 +291,9 @@ describe("SettingsProjectsTab", () => {
 			"Add fallbacks…",
 		);
 		// Browser-only switches disappear for other deliveries.
-		expect(w.findAll('[role="switch"]').map((s) => s.attributes("data-field")))
-			.toEqual(["merge", "changelog"]);
+		expect(
+			w.findAll('[role="switch"]').map((s) => s.attributes("data-field")),
+		).toEqual(["merge", "changelog"]);
 		expect(field(w, "interval").attributes("placeholder")).toBe("30s");
 	});
 
@@ -304,12 +307,16 @@ describe("SettingsProjectsTab", () => {
 		expect(draft.projects).toMatchObject({ no_merge: true });
 		expect(merge.attributes("aria-checked")).toBe("false");
 
-		await w.find('[role="switch"][data-field="browserVision"]').trigger("click");
+		await w
+			.find('[role="switch"][data-field="browserVision"]')
+			.trigger("click");
 		await flushPromises();
 		expect(draft.projects).toMatchObject({ browser_vision: true });
 
 		await merge.trigger("click");
-		await w.find('[role="switch"][data-field="browserVision"]').trigger("click");
+		await w
+			.find('[role="switch"][data-field="browserVision"]')
+			.trigger("click");
 		await flushPromises();
 		expect(draft.projects).toBeUndefined();
 	});
