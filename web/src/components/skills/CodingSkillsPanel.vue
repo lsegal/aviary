@@ -264,6 +264,9 @@ async function install(args: InstallArgs, key: string) {
 	busy.value = key;
 	errorMessage.value = "";
 	okMessage.value = "";
+	// load() clears errorMessage, so keep the install failure aside and show
+	// it after the reload, together with any error the reload itself hit.
+	let failure = "";
 	try {
 		const raw = await callTool(
 			"coding_skills_install",
@@ -274,10 +277,15 @@ async function install(args: InstallArgs, key: string) {
 			? `Installed ${result.installed.join(", ")}.`
 			: "Everything is already up to date.";
 	} catch (error) {
-		errorMessage.value = error instanceof Error ? error.message : String(error);
+		failure = error instanceof Error ? error.message : String(error);
 	} finally {
 		busy.value = "";
 		await load();
+		if (failure) {
+			errorMessage.value = [failure, errorMessage.value]
+				.filter(Boolean)
+				.join(" ");
+		}
 	}
 }
 

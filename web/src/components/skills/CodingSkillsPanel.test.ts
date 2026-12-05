@@ -276,12 +276,13 @@ describe("CodingSkillsPanel", () => {
 		expect(w.text()).toContain("Everything is already up to date.");
 	});
 
-	it("reloads the list after a failed install without reporting success", async () => {
+	it("reloads the list after a failed install and shows the error", async () => {
 		const w = await mountPanel();
 		installResponse = new Error("npx failed");
 		await button(w, "Install").trigger("click");
 		await flushPromises();
 		expect(w.text()).not.toContain("Installed");
+		expect(w.text()).toContain("npx failed");
 		expect(mcp.callTool).toHaveBeenLastCalledWith("coding_skills_list");
 		expect(button(w, "Install").attributes("disabled")).toBeUndefined();
 
@@ -289,7 +290,31 @@ describe("CodingSkillsPanel", () => {
 		await button(w, "Install").trigger("click");
 		await flushPromises();
 		expect(w.text()).not.toContain("Installed");
+		expect(w.text()).toContain("plain failure");
+		expect(w.text()).not.toContain("npx failed");
 		expect(mcp.callTool).toHaveBeenLastCalledWith("coding_skills_list");
+
+		await button(w, "Check for updates").trigger("click");
+		await flushPromises();
+		expect(w.text()).not.toContain("plain failure");
+	});
+
+	it("shows both errors when the reload after a failed install fails", async () => {
+		const w = await mountPanel();
+		installResponse = new Error("npx failed");
+		listResponses = [new Error("list failed")];
+		await button(w, "Install").trigger("click");
+		await flushPromises();
+		expect(w.text()).toContain("npx failed");
+		expect(w.text()).toContain("list failed");
+	});
+
+	it("shows a reload failure after a successful install", async () => {
+		const w = await mountPanel();
+		listResponses = [new Error("list failed")];
+		await button(w, "Install").trigger("click");
+		await flushPromises();
+		expect(w.text()).toContain("list failed");
 	});
 
 	it("reflects and saves the auto-update settings", async () => {
