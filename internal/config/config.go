@@ -971,7 +971,7 @@ func Save(path string, cfg *Config) error {
 		return err
 	}
 	var node yaml.Node
-	if err := node.Encode(cfg); err != nil {
+	if err := node.Encode(withoutFileTasks(cfg)); err != nil {
 		return fmt.Errorf("building config yaml node: %w", err)
 	}
 	applyFoldedStyleToLongStrings(&node)
@@ -989,6 +989,37 @@ func Save(path string, cfg *Config) error {
 		return fmt.Errorf("writing config %s: %w", path, err)
 	}
 	return nil
+}
+
+// withoutFileTasks returns cfg as it should be written to aviary.yaml: a
+// shallow copy whose agents omit the tasks Load merged in from markdown
+// files (FromFile). Those tasks live in their files, and writing them inline
+// would leave a second, stale definition that outlives edits to or removal
+// of the file. cfg itself is not modified.
+func withoutFileTasks(cfg *Config) *Config {
+	hasFileTasks := false
+	for _, a := range cfg.Agents {
+		if slices.ContainsFunc(a.Tasks, func(t TaskConfig) bool { return t.FromFile }) {
+			hasFileTasks = true
+			break
+		}
+	}
+	if !hasFileTasks {
+		return cfg
+	}
+	out := *cfg
+	out.Agents = make([]AgentConfig, len(cfg.Agents))
+	for i, a := range cfg.Agents {
+		var tasks []TaskConfig
+		for _, t := range a.Tasks {
+			if !t.FromFile {
+				tasks = append(tasks, t)
+			}
+		}
+		a.Tasks = tasks
+		out.Agents[i] = a
+	}
+	return &out
 }
 
 func applyFoldedStyleToLongStrings(node *yaml.Node) {
