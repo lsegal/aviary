@@ -22,10 +22,9 @@ import (
 // real `aviary serve` (see auth_token_e2e_test.go). Each test reads the
 // resulting aviary.yaml and tasks/*.md from disk.
 
-// taskConfigEnv is a cliEnv with a running server that a test can restart.
+// taskConfigEnv is a cliEnv with a running server.
 type taskConfigEnv struct {
 	*cliEnv
-	stop func()
 }
 
 // newTaskConfigEnv starts a server whose aviary.yaml has extra after a fake
@@ -35,15 +34,8 @@ func newTaskConfigEnv(t *testing.T, extra string) *taskConfigEnv {
 	modelURL := fakemodel.New(fakemodel.Echo("pong: ")).Serve(t)
 	e := newCLIEnv(t)
 	e.writeConfig(t, fmt.Sprintf("models:\n  providers:\n    vllm:\n      base_uri: %s/v1\n%s", modelURL, extra))
-	return &taskConfigEnv{cliEnv: e, stop: e.startServer(t)}
-}
-
-// restartServer stops the server and starts it again, so it loads aviary.yaml
-// and the task files from disk.
-func (e *taskConfigEnv) restartServer(t *testing.T) {
-	t.Helper()
-	e.stop()
-	e.stop = e.startServer(t)
+	e.startServer(t)
+	return &taskConfigEnv{cliEnv: e}
 }
 
 func (e *cliEnv) configPath() string { return filepath.Join(e.dataDir(), "aviary.yaml") }
@@ -218,18 +210,22 @@ func TestConfigTaskE2E_SequentialMoves(t *testing.T) {
 	e.requireMoved(t, "bot", "other", "other", "0 13 * * *", "say bye")
 }
 
-// editTaskSchedule rewrites the schedule in agent's tasks/<stem>.md and
-// restarts the server, which loads task files at startup. Editing a task file
-// alone does not start a config reload.
+// reloadSettle outlasts the config watcher's debounce, so the reload that a
+// command's own aviary.yaml write starts is over before a test edits a task
+// file, and only the task-file watch can pick the edit up.
+const reloadSettle = 2 * time.Second
+
+// editTaskSchedule rewrites the schedule in agent's tasks/<stem>.md while the
+// server runs; the config watcher reloads the task file without a restart.
 func (e *taskConfigEnv) editTaskSchedule(t *testing.T, agent, stem, from, to string) {
 	t.Helper()
+	time.Sleep(reloadSettle)
 	path := e.taskFilePath(agent, stem)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	edited := strings.Replace(string(data), from, to, 1)
 	require.NotEqual(t, string(data), edited, "schedule %q not found in %s:\n%s", from, path, data)
 	require.NoError(t, os.WriteFile(path, []byte(edited), 0o600))
-	e.restartServer(t)
 }
 
 // TestConfigTaskE2E_FileEditAfterMove covers editing a moved task's file:
@@ -291,6 +287,19 @@ func TestConfigTaskE2E_RemoveAfterSequentialMoves(t *testing.T) {
 	e.mustRun(t, "config", "move-task-to-file", "bot", "other")
 
 	e.requireRemoved(t, "bot", "mytask", "mytask")
+}
+
+// TestConfigTaskE2E_FileRemovedWhileRunning covers #2378: deleting a moved
+// task's file while the server runs drops the task from the task list.
+func TestConfigTaskE2E_FileRemovedWhileRunning(t *testing.T) {
+	e := newTaskConfigEnv(t, twoInlineTasks)
+	e.mustRun(t, "config", "move-task-to-file", "bot", "mytask")
+	time.Sleep(reloadSettle)
+
+	require.NoError(t, os.Remove(e.taskFilePath("bot", "mytask")))
+
+	e.eventuallyListed(t, "bot/mytask", "removed", func(task *domain.ScheduledTask) bool { return task == nil })
+	assert.NotNil(t, e.listedTask(t, "bot/other"), "removing one task file dropped the other task")
 }
 
 // TestConfigTaskE2E_MoveSlugCollision covers #2338: a second task whose name
