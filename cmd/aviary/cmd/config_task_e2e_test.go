@@ -22,15 +22,28 @@ import (
 // real `aviary serve` (see auth_token_e2e_test.go). Each test reads the
 // resulting aviary.yaml and tasks/*.md from disk.
 
+// taskConfigEnv is a cliEnv with a running server that a test can restart.
+type taskConfigEnv struct {
+	*cliEnv
+	stop func()
+}
+
 // newTaskConfigEnv starts a server whose aviary.yaml has extra after a fake
 // model provider. Agents in extra use the model vllm/test.
-func newTaskConfigEnv(t *testing.T, extra string) *cliEnv {
+func newTaskConfigEnv(t *testing.T, extra string) *taskConfigEnv {
 	t.Helper()
 	modelURL := fakemodel.New(fakemodel.Echo("pong: ")).Serve(t)
 	e := newCLIEnv(t)
 	e.writeConfig(t, fmt.Sprintf("models:\n  providers:\n    vllm:\n      base_uri: %s/v1\n%s", modelURL, extra))
-	e.startServer(t)
-	return e
+	return &taskConfigEnv{cliEnv: e, stop: e.startServer(t)}
+}
+
+// restartServer stops the server and starts it again, so it loads aviary.yaml
+// and the task files from disk.
+func (e *taskConfigEnv) restartServer(t *testing.T) {
+	t.Helper()
+	e.stop()
+	e.stop = e.startServer(t)
 }
 
 func (e *cliEnv) configPath() string { return filepath.Join(e.dataDir(), "aviary.yaml") }
@@ -206,10 +219,10 @@ func TestConfigTaskE2E_SequentialMoves(t *testing.T) {
 	e.requireMoved(t, "bot", "other", "other", "0 13 * * *", "say bye")
 }
 
-// editTaskSchedule rewrites the schedule in agent's tasks/<stem>.md, then
-// rewrites aviary.yaml unchanged. The server reloads task files on a config
-// reload, which only a change to aviary.yaml starts.
-func (e *cliEnv) editTaskSchedule(t *testing.T, agent, stem, from, to string) {
+// editTaskSchedule rewrites the schedule in agent's tasks/<stem>.md and
+// restarts the server, which loads task files at startup. Editing a task file
+// alone does not start a config reload.
+func (e *taskConfigEnv) editTaskSchedule(t *testing.T, agent, stem, from, to string) {
 	t.Helper()
 	path := e.taskFilePath(agent, stem)
 	data, err := os.ReadFile(path)
@@ -217,7 +230,7 @@ func (e *cliEnv) editTaskSchedule(t *testing.T, agent, stem, from, to string) {
 	edited := strings.Replace(string(data), from, to, 1)
 	require.NotEqual(t, string(data), edited, "schedule %q not found in %s:\n%s", from, path, data)
 	require.NoError(t, os.WriteFile(path, []byte(edited), 0o600))
-	require.NoError(t, os.WriteFile(e.configPath(), []byte(e.readConfigText(t)), 0o600))
+	e.restartServer(t)
 }
 
 // TestConfigTaskE2E_FileEditAfterMove covers editing a moved task's file:
