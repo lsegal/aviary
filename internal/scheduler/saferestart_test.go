@@ -154,7 +154,7 @@ func TestScheduler_CheckpointReturnsCanceledForCanceledContext(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(s.Stop)
 
-	s.pool.registerActiveJob("job-stuck", "alpha/daily", "alpha", func() {})
+	s.pool.registerActiveJob("job-stuck", "alpha/daily", "alpha", func() { /* no-op: test job has nothing to cancel */ })
 	t.Cleanup(func() { s.pool.unregisterActiveJob("job-stuck") })
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -173,7 +173,7 @@ func TestScheduler_RunningJobsSortedByID(t *testing.T) {
 		{"job-b", "beta/hourly"},
 		{"job-a", "alpha/daily"},
 	} {
-		s.pool.registerActiveJob(j.id, j.task, "agent", func() {})
+		s.pool.registerActiveJob(j.id, j.task, "agent", func() { /* no-op: test job has nothing to cancel */ })
 		t.Cleanup(func() { s.pool.unregisterActiveJob(j.id) })
 	}
 
