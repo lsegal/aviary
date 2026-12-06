@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/lsegal/aviary/internal/fswatch"
 )
 
 const debounceDuration = 300 * time.Millisecond
@@ -22,7 +24,7 @@ type Watcher struct {
 	done     chan struct{}
 
 	// add and remove register and drop directory watches. Start sets them to
-	// the fsnotify watcher's methods; when nil (loop driven directly by
+	// use the fsnotify watcher; when nil (loop driven directly by
 	// tests) directory watches are only tracked, not registered.
 	add    func(string) error
 	remove func(string) error
@@ -65,10 +67,11 @@ func (w *Watcher) Start() error {
 	defer fw.Close() //nolint:errcheck
 
 	// Watch the directory so we catch renames/atomic writes.
-	if err := fw.Add(w.configDir()); err != nil {
+	if err := fswatch.AddDir(fw, w.configDir()); err != nil {
 		return err
 	}
-	w.add, w.remove = fw.Add, fw.Remove
+	w.add = func(dir string) error { return fswatch.AddDir(fw, dir) }
+	w.remove = fw.Remove
 
 	if cfg, err := Load(w.path); err == nil {
 		w.setTaskDirs(cfg)

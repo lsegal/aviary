@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/lsegal/aviary/internal/fswatch"
 )
 
 const watchDebounce = 500 * time.Millisecond
@@ -48,7 +50,7 @@ func (fw *FileWatcher) Add(name, glob string, fn func(path string)) error {
 	fw.handlers[name] = watchEntry{glob: glob, fn: fn}
 
 	dir := filepath.Dir(glob)
-	if err := fw.watcher.Add(dir); err != nil {
+	if err := fswatch.AddDir(fw.watcher, dir); err != nil {
 		slog.Warn("file watcher: could not watch dir", "dir", dir, "err", err)
 	}
 	slog.Info("file watch added", "name", name, "glob", glob)
