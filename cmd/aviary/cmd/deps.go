@@ -28,6 +28,7 @@ var depsCmd = &cobra.Command{
 var depsStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show whether whisper-cli, its model, and ffmpeg are installed",
+	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		model, err := depsModel()
 		if err != nil {
@@ -41,6 +42,7 @@ var depsStatusCmd = &cobra.Command{
 var depsInstallCmd = &cobra.Command{
 	Use:   "install",
 	Short: "Install whisper-cli and ffmpeg, and download the whisper model",
+	Args:  cobra.NoArgs,
 	Long: `Install what voice transcription needs: whisper.cpp's whisper-cli and
 ffmpeg through Homebrew (or winget on Windows), and the configured whisper
 model (default base.en), downloaded to Aviary's deps directory. ffmpeg
