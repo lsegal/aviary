@@ -68,9 +68,9 @@ const grouped = [
 	{ value: "ber", label: "Berlin", group: "Europe" },
 ];
 
-function mountOpen(props: Record<string, unknown>) {
+function mountOpen(props: { modelValue: string } & Record<string, unknown>) {
 	return mount(AppCombobox, {
-		props: { options: grouped, ...props },
+		props: { ...props, options: grouped },
 		attachTo: document.body,
 	});
 }
