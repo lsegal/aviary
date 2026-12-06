@@ -556,6 +556,60 @@ func TestDetect_ModelPath(t *testing.T) {
 	assert.Equal(t, path, st.Model.Path)
 }
 
+func TestModelPath_ExpandsHomeAndResolvesRelativeToDataDir(t *testing.T) {
+	useTempDataDir(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	tests := map[string]string{
+		"~/models/ggml-base.en.bin": filepath.Join(home, "models", "ggml-base.en.bin"),
+		"models/my.bin":             filepath.Join(store.DataDir(), "models", "my.bin"),
+		"my.bin":                    filepath.Join(store.DataDir(), "my.bin"),
+		"./sub/../my.bin":           filepath.Join(store.DataDir(), "my.bin"),
+		"base.en":                   filepath.Join(ModelsDir(), "ggml-base.en.bin"),
+	}
+	for model, want := range tests {
+		assert.Equal(t, want, ModelPath(model), model)
+	}
+}
+
+func TestDetect_ModelPathIgnoresWorkingDirectory(t *testing.T) {
+	useTempDataDir(t)
+	path := filepath.Join(store.DataDir(), "models", "my.bin")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte("ggml"), 0o600))
+	t.Chdir(t.TempDir())
+	st := Detect("models/my.bin")
+	assert.True(t, st.Model.Downloaded)
+	assert.Equal(t, path, st.Model.Path)
+}
+
+func TestDetect_ModelHomePath(t *testing.T) {
+	useTempDataDir(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	path := filepath.Join(home, "models", "ggml-base.en.bin")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte("ggml"), 0o600))
+	st := Detect("~/models/ggml-base.en.bin")
+	assert.True(t, st.Model.Downloaded)
+	assert.Equal(t, path, st.Model.Path)
+}
+
+func TestDetect_ModelPathDirectory(t *testing.T) {
+	useTempDataDir(t)
+	stubPath(t, "whisper-cli", "ffmpeg")
+	dir := t.TempDir()
+	st := Detect(dir)
+	assert.False(t, st.Model.Downloaded)
+	assert.Equal(t, "is a directory, not a model file", st.Model.Problem)
+
+	_, err := Install(context.Background(), dir, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is a directory")
+}
+
 func TestDetect_ModelEnv(t *testing.T) {
 	useTempDataDir(t)
 	stubPath(t, "whisper-cli", "ffmpeg")

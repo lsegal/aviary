@@ -27,7 +27,14 @@ type Model struct {
 	Name       string `json:"name"`
 	Downloaded bool   `json:"downloaded"`
 	Path       string `json:"path"`
+	// Problem says why a file at Path is unusable, such as being a directory.
+	// It is empty when the model is downloaded or simply absent.
+	Problem string `json:"problem,omitempty"`
 }
+
+// IsPath reports whether the model was configured as a path to a file rather
+// than a model name.
+func (m Model) IsPath() bool { return isModelPath(m.Name) }
 
 // Status reports what local transcription needs and whether it is present.
 type Status struct {
@@ -82,13 +89,29 @@ func ModelsDir() string {
 	return filepath.Join(DepsDir(), "whisper")
 }
 
-// ModelPath is where model is stored. A model given as a path to a file is
-// used as is.
+// isModelPath reports whether model names a file rather than a model.
+func isModelPath(model string) bool {
+	return strings.ContainsAny(model, `/\`) || strings.HasSuffix(model, ".bin") || model == "~"
+}
+
+// ModelPath is where model is stored. A model given as a path to a file has a
+// leading ~ expanded to the home directory, and a relative path is resolved
+// against Aviary's data directory, so the CLI and the server find the same
+// file whatever directory they run from.
 func ModelPath(model string) string {
-	if strings.ContainsAny(model, `/\`) || strings.HasSuffix(model, ".bin") {
-		return model
+	if !isModelPath(model) {
+		return filepath.Join(ModelsDir(), "ggml-"+model+".bin")
 	}
-	return filepath.Join(ModelsDir(), "ggml-"+model+".bin")
+	path := model
+	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, filepath.FromSlash(path[1:]))
+		}
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(store.DataDir(), filepath.FromSlash(path))
+	}
+	return filepath.Clean(path)
 }
 
 // Detect finds whisper-cli, ffmpeg, and model, first in Aviary's own deps
@@ -102,8 +125,15 @@ func Detect(model string) Status {
 		FFmpeg:  findBinary("ffmpeg", "ffmpeg"),
 		Model:   Model{Name: model, Path: ModelPath(model)},
 	}
-	if info, err := os.Stat(st.Model.Path); err == nil && !info.IsDir() && info.Size() > 0 {
-		st.Model.Downloaded = true
+	if info, err := os.Stat(st.Model.Path); err == nil {
+		switch {
+		case info.IsDir():
+			st.Model.Problem = "is a directory, not a model file"
+		case info.Size() == 0:
+			st.Model.Problem = "is empty"
+		default:
+			st.Model.Downloaded = true
+		}
 	}
 	return st
 }
@@ -154,7 +184,11 @@ func Install(ctx context.Context, model string, logf func(string)) (Status, erro
 		}
 	}
 	if !st.Model.Downloaded {
-		if !slices.Contains(knownModels, st.Model.Name) {
+		if st.Model.IsPath() && st.Model.Problem != "" {
+			errs = append(errs, fmt.Sprintf("model %s %s; point transcription.model at a ggml .bin file", st.Model.Path, st.Model.Problem))
+		} else if st.Model.IsPath() {
+			errs = append(errs, fmt.Sprintf("model file %s does not exist; put a ggml model there or choose a model such as %s", st.Model.Path, DefaultModel))
+		} else if !slices.Contains(knownModels, st.Model.Name) {
 			errs = append(errs, fmt.Sprintf("model %s is not at %s; download it there or choose a model such as %s", st.Model.Name, st.Model.Path, DefaultModel))
 		} else {
 			logf("Downloading whisper model " + st.Model.Name)

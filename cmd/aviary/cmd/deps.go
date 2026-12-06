@@ -74,9 +74,25 @@ func printDepsStatus(w io.Writer, st transcribe.Status) {
 	}
 	_, _ = fmt.Fprintln(w, "Transcription")
 	line("whisper-cli", st.Whisper.Installed, "installed", "missing", st.Whisper.Path)
-	line("model", st.Model.Downloaded, st.Model.Name+" downloaded", st.Model.Name+" missing", st.Model.Path)
+	line("model", st.Model.Downloaded, modelState(st.Model, "downloaded"), modelState(st.Model, "missing"), st.Model.Path)
 	line("ffmpeg", st.FFmpeg.Installed, "installed", "missing", st.FFmpeg.Path)
 	if !st.Ready() {
 		_, _ = fmt.Fprintln(w, "Run `aviary deps install` to install what is missing.")
 	}
+}
+
+// modelState describes the model for the status line. A model configured as
+// a path is printed once, as the resolved path after the state, rather than
+// also in place of the model name.
+func modelState(m transcribe.Model, state string) string {
+	switch {
+	case !m.Downloaded && m.Problem != "":
+		state = "unusable (" + m.Problem + ")"
+	case m.IsPath() && state == "downloaded":
+		state = "found"
+	}
+	if m.IsPath() {
+		return state
+	}
+	return m.Name + " " + state
 }

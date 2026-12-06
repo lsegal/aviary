@@ -53,6 +53,29 @@ func TestPrintDepsStatus(t *testing.T) {
 			hint: true,
 		},
 		{
+			name: "model path missing prints the path once",
+			mutate: func(s *transcribe.Status) {
+				s.Model = transcribe.Model{Name: "~/models/my.bin", Path: "/home/u/models/my.bin"}
+			},
+			want: []string{"  model        missing  /home/u/models/my.bin\n"},
+			hint: true,
+		},
+		{
+			name: "model path found",
+			mutate: func(s *transcribe.Status) {
+				s.Model = transcribe.Model{Name: "models/my.bin", Downloaded: true, Path: "/data/models/my.bin"}
+			},
+			want: []string{"  model        found  /data/models/my.bin\n"},
+		},
+		{
+			name: "model path is a directory",
+			mutate: func(s *transcribe.Status) {
+				s.Model = transcribe.Model{Name: "/etc", Path: "/etc", Problem: "is a directory, not a model file"}
+			},
+			want: []string{"  model        unusable (is a directory, not a model file)  /etc\n"},
+			hint: true,
+		},
+		{
 			name:   "ffmpeg missing",
 			mutate: func(s *transcribe.Status) { s.FFmpeg = transcribe.Binary{Name: "ffmpeg"} },
 			want:   []string{"  ffmpeg       missing\n"},
