@@ -1,17 +1,34 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import TaskPromptSummary from "./TaskPromptSummary.vue";
 
 // #1691: a task's page says what it does, with its full prompt behind an
 // expander.
 
+const wrappers: { unmount(): void }[] = [];
+
 function mountSummary(task: Record<string, unknown>) {
-	return mount(TaskPromptSummary, {
+	const w = mount(TaskPromptSummary, {
 		props: { task: { name: "t", ...task }, editTo: "/agents/a/tasks/t" },
 		global: { stubs: { RouterLink: RouterLinkStub } },
 	});
+	wrappers.push(w);
+	return w;
 }
+
+function mockClipboard(writeText: (text: string) => Promise<void>) {
+	Object.defineProperty(navigator, "clipboard", {
+		value: { writeText },
+		configurable: true,
+	});
+}
+
+afterEach(() => {
+	for (const w of wrappers.splice(0)) w.unmount();
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 describe("TaskPromptSummary", () => {
 	it("shows the generated summary and the full prompt collapsed", () => {
@@ -48,10 +65,7 @@ describe("TaskPromptSummary", () => {
 
 	it("copies the full prompt", async () => {
 		const writeText = vi.fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", {
-			value: { writeText },
-			configurable: true,
-		});
+		mockClipboard(writeText);
 		const w = mountSummary({ prompt: "  Say hi.  " });
 		await w.get('[data-testid="task-full-prompt-copy"]').trigger("click");
 		await flushPromises();
@@ -74,5 +88,72 @@ describe("TaskPromptSummary", () => {
 		);
 		const bare = mountSummary({ type: "script", prompt: "print(1)" });
 		expect(bare.find('[data-testid="task-summary"]').exists()).toBe(false);
+	});
+
+	it("relabels the expander as it opens and closes", async () => {
+		const w = mountSummary({ prompt: "Say hi." });
+		const details = w.get('[data-testid="task-full-prompt"]');
+		const el = details.element as HTMLDetailsElement;
+		el.open = true;
+		await details.trigger("toggle");
+		expect(w.get('[data-testid="task-full-prompt-toggle"]').text()).toContain(
+			"Hide full prompt",
+		);
+		el.open = false;
+		await details.trigger("toggle");
+		expect(w.get('[data-testid="task-full-prompt-toggle"]').text()).toContain(
+			"Show full prompt",
+		);
+	});
+
+	it("collapses and clears Copied when another task is shown", async () => {
+		mockClipboard(vi.fn().mockResolvedValue(undefined));
+		const w = mountSummary({ prompt: "Say hi." });
+		const details = w.get('[data-testid="task-full-prompt"]');
+		(details.element as HTMLDetailsElement).open = true;
+		await details.trigger("toggle");
+		await w.get('[data-testid="task-full-prompt-copy"]').trigger("click");
+		await flushPromises();
+		expect(w.get('[data-testid="task-full-prompt-copy"]').text()).toContain(
+			"Copied",
+		);
+		await w.setProps({ task: { name: "other", prompt: "Say bye." } });
+		expect(
+			(w.get('[data-testid="task-full-prompt"]').element as HTMLDetailsElement)
+				.open,
+		).toBe(false);
+		expect(w.get('[data-testid="task-full-prompt-toggle"]').text()).toContain(
+			"Show full prompt",
+		);
+		expect(w.get('[data-testid="task-full-prompt-copy"]').text()).not.toContain(
+			"Copied",
+		);
+	});
+
+	it("reverts Copied to Copy after a moment", async () => {
+		vi.useFakeTimers();
+		mockClipboard(vi.fn().mockResolvedValue(undefined));
+		const w = mountSummary({ prompt: "Say hi." });
+		const button = w.get('[data-testid="task-full-prompt-copy"]');
+		await button.trigger("click");
+		await flushPromises();
+		expect(button.text()).toContain("Copied");
+		await vi.advanceTimersByTimeAsync(1499);
+		expect(button.text()).toContain("Copied");
+		await vi.advanceTimersByTimeAsync(1);
+		expect(button.text()).not.toContain("Copied");
+		expect(button.text()).toContain("Copy");
+	});
+
+	it("logs a failed copy and keeps the Copy label", async () => {
+		const failure = new Error("denied");
+		mockClipboard(vi.fn().mockRejectedValue(failure));
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const w = mountSummary({ prompt: "Say hi." });
+		const button = w.get('[data-testid="task-full-prompt-copy"]');
+		await button.trigger("click");
+		await flushPromises();
+		expect(error).toHaveBeenCalledWith("copy prompt", failure);
+		expect(button.text()).not.toContain("Copied");
 	});
 });
