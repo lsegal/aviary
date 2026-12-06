@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,7 +14,12 @@ import (
 	"github.com/lsegal/aviary/internal/fswatch"
 )
 
-const watchDebounce = 300 * time.Millisecond
+const (
+	watchDebounce = 300 * time.Millisecond
+	// missingParentPoll is how often Start looks for skill dirs whose parent
+	// did not exist yet.
+	missingParentPoll = 2 * time.Second
+)
 
 // Watcher watches installed-skill directories and notifies handlers on change.
 type Watcher struct {
@@ -76,6 +82,13 @@ func (w *Watcher) Start() error {
 		})
 	}
 
+	// A dir whose parent is missing has nothing to watch. Poll for the parent
+	// instead of watching the nearest existing ancestor: for ~/.agents/skills
+	// that is the home directory, and on kqueue a directory watch opens every
+	// entry in it.
+	poll := time.NewTicker(missingParentPoll)
+	defer poll.Stop()
+
 	for {
 		select {
 		case <-w.done:
@@ -83,6 +96,14 @@ func (w *Watcher) Start() error {
 				debounceTimer.Stop()
 			}
 			return nil
+
+		case <-poll.C:
+			watchedMu.Lock()
+			found := w.watchAppeared(fw, watched)
+			watchedMu.Unlock()
+			if found {
+				trigger()
+			}
 
 		case event, ok := <-fw.Events:
 			if !ok {
@@ -107,6 +128,30 @@ func (w *Watcher) Start() error {
 			slog.Warn("skills watcher error", "err", err)
 		}
 	}
+}
+
+// watchAppeared starts watching the dirs whose parent was missing until now. It
+// reports whether any of those dirs already exists, since its creation happened
+// before the watch and produced no event.
+func (w *Watcher) watchAppeared(fw *fsnotify.Watcher, watched map[string]struct{}) bool {
+	found := false
+	for _, dir := range w.dirs {
+		parent := filepath.Dir(dir)
+		if _, ok := watched[parent]; ok {
+			continue
+		}
+		if _, err := os.Stat(parent); err != nil {
+			continue
+		}
+		if err := addWatchRoots(fw, watched, dir); err != nil {
+			slog.Warn("skills watcher: could not watch dir", "dir", dir, "err", err)
+			continue
+		}
+		if _, ok := watched[dir]; ok {
+			found = true
+		}
+	}
+	return found
 }
 
 // watchCreatedDir adds a newly created directory tree at path to fw, if path
@@ -168,9 +213,15 @@ func normalizeWatchDirs(dirs []string) []string {
 	return out
 }
 
+// addWatchRoots watches dir's parent and the tree below dir. It watches nothing
+// when the parent does not exist; watchAppeared picks the dir up later.
 func addWatchRoots(fw *fsnotify.Watcher, watched map[string]struct{}, dir string) error {
 	// filepath.Dir never returns "", so the parent is always a usable path.
-	if err := addWatchDir(fw, watched, filepath.Dir(dir)); err != nil {
+	err := addWatchDir(fw, watched, filepath.Dir(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	return addWatchTree(fw, watched, dir)
