@@ -86,10 +86,7 @@ function makeRouter() {
 }
 
 const TOOL_GROUPS = [
-	[
-		"files",
-		[{ name: "file_read" }, { name: "file_write" }],
-	],
+	["files", [{ name: "file_read" }, { name: "file_write" }]],
 	["exec", [{ name: "exec" }]],
 ];
 
@@ -105,8 +102,8 @@ function makeCtx(agents: Obj[], over: Obj = {}): Ctx {
 		selectedAgentIdx: 0,
 		draft: { agents },
 		get selectedAgentAsSingletonList() {
-			return this.draft.agents.length
-				? [{ agent: this.draft.agents[0], i: 0 }]
+			return ctx.draft.agents.length
+				? [{ agent: ctx.draft.agents[0], i: 0 }]
 				: [];
 		},
 		availableModelOptions: [{ value: "a/m", label: "a/m" }],
@@ -179,8 +176,7 @@ function makeCtx(agents: Obj[], over: Obj = {}): Ctx {
 		hasEntryToolRestriction: (e: Obj) => Array.isArray(e.tools),
 		setEntryToolRestriction: vi.fn(),
 		isEntryCategoryFullyEnabled: () => false,
-		isEntryCategoryPartiallyEnabled: (_e: Obj, cat: string) =>
-			cat === "files",
+		isEntryCategoryPartiallyEnabled: (_e: Obj, cat: string) => cat === "files",
 		toggleEntryCategory: vi.fn(),
 		isEntryToolEnabled: (_e: Obj, tool: string) => tool === "file_write",
 		toggleEntryTool: vi.fn(),
@@ -235,6 +231,11 @@ async function mountTab(ctx: Ctx | undefined, path = "/") {
 	});
 	await flushPromises();
 	return wrapper;
+}
+
+/** The stubbed component matching a CSS selector. */
+function comp(w: VueWrapper, selector: string) {
+	return w.findComponent(selector) as unknown as VueWrapper;
 }
 
 function byStub(w: VueWrapper, name: string) {
@@ -421,9 +422,9 @@ describe("permissions", () => {
 				.attributes("disabled"),
 		).toBeDefined();
 		expect(
-			w.get('[data-testid="agent-tool-checkbox-alpha-exec"]').attributes(
-				"disabled",
-			),
+			w
+				.get('[data-testid="agent-tool-checkbox-alpha-exec"]')
+				.attributes("disabled"),
 		).toBeDefined();
 
 		await w
@@ -569,9 +570,9 @@ describe("channel settings", () => {
 		expect(flows).toHaveLength(1);
 		expect(flows[0].vm.$attrs.agent).toBe("alpha");
 		expect(
-			w.get('[data-testid="channel-tab-workflows"]').attributes(
-				"aria-selected",
-			),
+			w
+				.get('[data-testid="channel-tab-workflows"]')
+				.attributes("aria-selected"),
 		).toBe("true");
 		expect(
 			w.get('[data-testid="channel-open-conversation"]').attributes("href"),
@@ -586,9 +587,7 @@ describe("channel settings", () => {
 			model: "a/m",
 		});
 		expect(
-			w.get('[data-testid="channel-tab-settings"]').attributes(
-				"aria-selected",
-			),
+			w.get('[data-testid="channel-tab-settings"]').attributes("aria-selected"),
 		).toBe("true");
 		expect(w.text()).toContain("type:slack");
 		expect(w.text()).toContain("primary help");
@@ -601,7 +600,7 @@ describe("channel settings", () => {
 		await w.get('[aria-label="Toggle channel enabled"]').trigger("click");
 		expect(ctx.setChannelEnabled).toHaveBeenCalledWith(ch, false);
 
-		byStub(w, "AppSelect")[0].vm.$emit("update:modelValue", "discord");
+		comp(w, '[aria-label="Type"]').vm.$emit("update:modelValue", "discord");
 		await inputByPlaceholder(w, "primary-placeholder").setValue("bot");
 		await w.get('[data-testid="channel-deliver-to"]').setValue("C1");
 		expect(ch).toMatchObject({ type: "discord", primary: "bot" });
@@ -666,12 +665,10 @@ describe("channel settings", () => {
 		).toBe("123456789012345678");
 		await inputByPlaceholder(w, "server-bot").setValue("123");
 		expect(ch.id).toBe("123");
-		const secret = w.findComponent(
-			'[data-testid="channel-secret-alpha-0-token"]',
-		);
-		secret.vm.$emit("update:modelValue", "${DISCORD}");
+		const secret = comp(w, '[data-testid="channel-secret-alpha-0-token"]');
+		secret.vm.$emit("update:modelValue", "discord-token");
 		secret.vm.$emit("add-secret");
-		expect(ch.token).toBe("${DISCORD}");
+		expect(ch.token).toBe("discord-token");
 		expect(ctx.openChannelTokenSecretModal).toHaveBeenCalledWith(ch, "token");
 		expect(w.text()).not.toContain("Workspace Channels");
 	});
@@ -704,21 +701,19 @@ describe("slack workspace", () => {
 	it("edits slack credentials", async () => {
 		const { ctx, w, ch } = await mountChannel({ type: "slack" });
 		await inputByPlaceholder(w, "workspace-bot").setValue("ws");
-		const url = w.findComponent('[data-testid="channel-secret-alpha-0-url"]');
-		url.vm.$emit("update:modelValue", "${APP}");
+		const url = comp(w, '[data-testid="channel-secret-alpha-0-url"]');
+		url.vm.$emit("update:modelValue", "xapp-1");
 		url.vm.$emit("add-secret");
-		const token = w.findComponent(
-			'[data-testid="channel-secret-alpha-0-token"]',
-		);
-		token.vm.$emit("update:modelValue", "${BOT}");
+		const token = comp(w, '[data-testid="channel-secret-alpha-0-token"]');
+		token.vm.$emit("update:modelValue", "xoxb-1");
 		token.vm.$emit("add-secret");
 		await checkboxByLabel(w, "Separate top-level Slack messages").setValue(
 			true,
 		);
 		expect(ch).toMatchObject({
 			id: "ws",
-			url: "${APP}",
-			token: "${BOT}",
+			url: "xapp-1",
+			token: "xoxb-1",
 			separate_top_level_sessions: true,
 		});
 		expect(ctx.openChannelTokenSecretModal).toHaveBeenCalledWith(ch, "url");
@@ -730,7 +725,7 @@ describe("slack workspace", () => {
 		expect(
 			buttonByText(w, "Browse Channels").attributes("disabled"),
 		).toBeDefined();
-		ch.token = "${BOT}";
+		ch.token = "xoxb-1";
 		await flushPromises();
 		await buttonByText(w, "Browse Channels").trigger("click");
 		expect(ctx.browseSlackChannels).toHaveBeenCalledWith(0, 0, ch);
@@ -881,7 +876,8 @@ describe("allow-from entries", () => {
 			allow_from: [{ from: "*", tools: [] }],
 		});
 		const entry = ch.allow_from[0];
-		const restrict = checkboxByLabel(w, "Restrict tools");
+		// The agent-wide "Restrict tools" stays mounted, hidden, first.
+		const restrict = checkboxByLabel(w, "Restrict tools", 1);
 		expect((restrict.element as HTMLInputElement).checked).toBe(true);
 		await restrict.setValue(false);
 		expect(ctx.setEntryToolRestriction).toHaveBeenCalledWith(entry, false);
@@ -1003,7 +999,7 @@ describe("tasks page", () => {
 		await inputByPlaceholder(w, "./docs/**/*.md").setValue("./x");
 		expect(task.watch).toBe("./x");
 
-		const sendVia = w.findComponent('[data-testid="task-send-via"]');
+		const sendVia = comp(w, '[data-testid="task-send-via"]');
 		expect(sendVia.vm.$attrs.options).toEqual([
 			{ value: "", label: "silent" },
 			{ value: "codeloop", label: "Code Loop" },
@@ -1114,7 +1110,7 @@ describe("tasks page", () => {
 		]);
 		expect(
 			w.get('[data-testid="task-project-schedule-link"]').attributes("href"),
-		).toBe("/agents/alpha/projects/o/a?state=scheduled");
+		).toBe("/agents/alpha/projects/o%2Fa?state=scheduled");
 		project.vm.$emit("update:modelValue", "o/b");
 		expect(task.project).toBe("o/b");
 
@@ -1169,9 +1165,7 @@ describe("tasks page", () => {
 		const { ctx, w } = await mountTask({ name: "" }, { selectedTaskIdx: null });
 		const move = buttonByText(w, "Move to File");
 		expect(move.attributes("disabled")).toBeDefined();
-		expect(move.attributes("title")).toBe(
-			"Task must have a name to be moved",
-		);
+		expect(move.attributes("title")).toBe("Task must have a name to be moved");
 		(move.element as HTMLButtonElement).disabled = false;
 		await move.trigger("click");
 		expect(ctx.moveTaskToFile).toHaveBeenCalledWith(0, 0, "alpha", "");
