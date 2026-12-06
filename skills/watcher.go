@@ -136,9 +136,9 @@ func (w *Watcher) Start() error {
 }
 
 // watchAppeared starts watching the dirs whose parent was missing until now,
-// either since startup or because it was deleted. It
-// reports whether any of those dirs already exists, since its creation happened
-// before the watch and produced no event.
+// either since startup or because it was deleted. It reports whether any of
+// those dirs already exists, since its creation happened before the watch and
+// produced no event.
 func (w *Watcher) watchAppeared(fw *fsnotify.Watcher, watched map[string]struct{}) bool {
 	found := false
 	for _, dir := range w.dirs {
@@ -166,6 +166,12 @@ func watchCreatedDir(fw *fsnotify.Watcher, watched map[string]struct{}, path str
 	info, err := os.Stat(path)
 	if err != nil || !info.IsDir() {
 		return
+	}
+	// On kqueue, a directory that was renamed away leaves its files' watches
+	// behind under their old paths, and adding its replacement reuses them.
+	// Removing a directory's watch drops them, so add and remove it once first.
+	if _, ok := watched[filepath.Clean(path)]; !ok && fswatch.AddDir(fw, path) == nil {
+		_ = fw.Remove(path)
 	}
 	if err := addWatchTree(fw, watched, path); err != nil {
 		slog.Warn("skills watcher: could not watch created dir", "dir", path, "err", err)
