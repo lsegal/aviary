@@ -342,6 +342,7 @@ func TestWorkerPool_RunCompiledScheduledPromptTask(t *testing.T) {
 }
 
 func TestDeliverForRecordsDeliveryOnRun(t *testing.T) {
+	setupSchedulerDataDir(t)
 	q := NewJobQueue()
 	p := &WorkerPool{queue: q}
 	job, err := q.Enqueue("alpha/digest", "alpha", "x", "codeloop:o/r#3", 1, "", "")
