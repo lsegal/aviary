@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/signal"
 
 	"github.com/spf13/cobra"
 
@@ -53,7 +54,11 @@ converts channel voice notes; the web UI's mic doesn't need it.`,
 			return err
 		}
 		out := cmd.OutOrStdout()
-		st, err := depsInstall(cmd.Context(), model, func(line string) {
+		// Ctrl-C or SIGTERM cancels the download instead of killing the
+		// process, so the partial model file is removed on the way out.
+		ctx, stop := signal.NotifyContext(cmd.Context(), interruptSignals...)
+		defer stop()
+		st, err := depsInstall(ctx, model, func(line string) {
 			_, _ = fmt.Fprintln(out, line)
 		})
 		printDepsStatus(out, st)

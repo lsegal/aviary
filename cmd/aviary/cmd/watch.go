@@ -320,8 +320,9 @@ func runWatch(cmd *cobra.Command, args []string) error {
 	return runWatchSession(ctx, out, session, targets, tui, !watchOpts.noWebUI)
 }
 
-// watchSignals end a watch session.
-var watchSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+// interruptSignals stop a long-running command such as a watch session or
+// a model download, so its cleanup runs before the process exits.
+var interruptSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
 
 // runWatchSession serves the session until a signal arrives, the TUI quits
 // or the server fails, then stops it: Code Loop checkpoints running jobs and
@@ -353,7 +354,7 @@ func runWatchSession(ctx context.Context, out io.Writer, session *watchSession, 
 	}
 	defer removePortFile()
 
-	ctx, stop := signal.NotifyContext(ctx, watchSignals...)
+	ctx, stop := signal.NotifyContext(ctx, interruptSignals...)
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

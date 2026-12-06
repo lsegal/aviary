@@ -6,8 +6,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -316,5 +319,33 @@ func TestDepsCommandsRegistered(t *testing.T) {
 	got, _, err = rootCmd.Find([]string{"deps", "status"})
 	if err != nil || got != depsStatusCmd {
 		t.Fatalf("Find(deps status) = %v, %v", got, err)
+	}
+}
+
+func TestDepsInstallCommandCancelsOnSignal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("signals can't be sent to the own process on Windows")
+	}
+	setDepsConfig(t, "")
+	stubDeps(t)
+	depsInstall = func(ctx context.Context, _ string, _ func(string)) (transcribe.Status, error) {
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			return transcribe.Status{}, err
+		}
+		if err := self.Signal(syscall.SIGTERM); err != nil {
+			return transcribe.Status{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return transcribe.Status{}, ctx.Err()
+		case <-time.After(5 * time.Second):
+			return transcribe.Status{}, errors.New("SIGTERM did not cancel the install context")
+		}
+	}
+
+	_, err := runDepsCmd(t, depsInstallCmd)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("install err = %v, want context.Canceled", err)
 	}
 }
