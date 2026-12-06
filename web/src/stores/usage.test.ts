@@ -549,7 +549,11 @@ describe("usage projects summary", () => {
 		timestamp: string,
 		over: Partial<NonNullable<UsageRecord["project"]>> = {},
 	) {
-		return rec({ agent_id: "projects", timestamp, project: { issue, ...over } });
+		return rec({
+			agent_id: "projects",
+			timestamp,
+			project: { issue, ...over },
+		});
 	}
 
 	it("counts issues, merges, failures, wall time and diff size", async () => {
