@@ -69,3 +69,118 @@ describe("JobCard quota switch", () => {
 		).toBe(false);
 	});
 });
+
+describe("JobCard action buttons", () => {
+	it("emits retry, summarize, stop and clear with the job", async () => {
+		const j = job({
+			state: "failed",
+			status: "complete",
+			actions: { retry: true, stop: true, retryUnavailable: "" },
+		});
+		const w = mountCard(j, "");
+		await w.find('button[aria-label="Retry"]').trigger("click");
+		await w.find('[data-testid="job-summarize"]').trigger("click");
+		await w.find('button[aria-label="Stop"]').trigger("click");
+		await w.find('[data-testid="job-clear"]').trigger("click");
+		expect(w.emitted("retry")).toEqual([[j]]);
+		expect(w.emitted("summarize")).toEqual([[j]]);
+		expect(w.emitted("stop")).toEqual([[j]]);
+		expect(w.emitted("clear")).toEqual([[j]]);
+	});
+
+	it("offers no clear button on a running or scheduled job", () => {
+		expect(
+			mountCard(job({}), "").find('[data-testid="job-clear"]').exists(),
+		).toBe(false);
+		expect(
+			mountCard(job({ scheduled: true, scheduleID: "a/t", state: "done" }), "")
+				.find('[data-testid="job-clear"]')
+				.exists(),
+		).toBe(false);
+	});
+});
+
+describe("JobCard scheduled job", () => {
+	it("names the schedule's task without its agent", () => {
+		const w = mountCard(
+			job({ scheduled: true, scheduleID: "main/nightly-scan" }),
+			"",
+		);
+		expect(w.find('[data-testid="job-scheduled"]').exists()).toBe(true);
+		const task = w.find('[data-testid="job-schedule-task"]');
+		expect(task.text()).toBe("nightly-scan");
+		expect(task.attributes("title")).toBe("main/nightly-scan");
+	});
+});
+
+// #1095, #1433: queued merges and discussions badge their kind and show
+// their place in the merge queue and why they ended.
+describe("JobCard queued kinds", () => {
+	it("badges a safe merge and says when it is merging now", () => {
+		const w = mountCard(job({ kind: "merge", status: "active" }), "");
+		expect(w.find('[data-testid="job-kind"]').text()).toBe("Safe merge");
+		expect(w.find('[data-testid="job-queue-position"]').text()).toBe(
+			"merging now",
+		);
+		expect(w.text()).toContain("PR #1");
+	});
+
+	it("shows a waiting merge's priority", () => {
+		const w = mountCard(
+			job({
+				kind: "merge",
+				status: "queued",
+				state: "starting",
+				queuePosition: 3,
+			}),
+			"",
+		);
+		expect(w.find('[data-testid="job-queue-position"]').text()).toBe(
+			"queued · priority #3",
+		);
+	});
+
+	it("shows no queue text for a merge with no position or that ended", () => {
+		for (const over of [
+			{ status: "queued", state: "starting" },
+			{ status: "complete", state: "done", summary: "Merged" },
+		] as Partial<ProjectJob>[]) {
+			const w = mountCard(job({ kind: "merge", ...over }), "");
+			expect(w.find('[data-testid="job-queue-position"]').exists()).toBe(false);
+		}
+	});
+
+	it("badges a discussion and shows why it ended", () => {
+		const w = mountCard(
+			job({
+				kind: "discuss",
+				status: "complete",
+				state: "failed",
+				summary: "No answer posted",
+			}),
+			"",
+		);
+		expect(w.find('[data-testid="job-kind"]').text()).toBe("Discuss");
+		expect(w.text()).toContain("Discussion #1");
+		expect(w.find('[data-testid="job-queue-position"]').exists()).toBe(false);
+		expect(w.find('[data-testid="job-reason"]').text()).toBe(
+			"No answer posted",
+		);
+	});
+
+	it("shows no kind badge on a fix job", () => {
+		expect(
+			mountCard(job({}), "").find('[data-testid="job-kind"]').exists(),
+		).toBe(false);
+	});
+});
+
+describe("JobCard progress", () => {
+	it("fills the bar by the share of plan steps done", () => {
+		const w = mountCard(job({ progressDone: 1, progressTotal: 3 }), "");
+		expect(
+			w.find('[data-testid="job-progress"]').attributes("style"),
+		).toContain("width: 33%");
+		expect(w.text()).toContain("1/3");
+	});
+});
