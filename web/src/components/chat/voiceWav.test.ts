@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	decodeSpeech,
 	downmix,
 	encodeWAV,
 	SPEECH_RATE,
@@ -46,6 +47,10 @@ describe("downmix", () => {
 			Float32Array.from([0, 0.5]),
 		]);
 		expect(Array.from(out)).toEqual([0.5, 0.5]);
+	});
+
+	it("returns no samples when there are no channels", () => {
+		expect(downmix([])).toHaveLength(0);
 	});
 
 	it("keeps a mono recording as is", () => {
@@ -103,5 +108,178 @@ describe("speechFromChannels", () => {
 	it("measures digital silence as silent", () => {
 		const speech = speechFromChannels([new Float32Array(16000)]);
 		expect(speech.peak).toBe(0);
+	});
+});
+
+/** An AudioBuffer stand-in holding channels at rate. */
+function audioBuffer(channels: Float32Array[], rate: number) {
+	return {
+		numberOfChannels: channels.length,
+		sampleRate: rate,
+		duration: (channels[0]?.length ?? 0) / rate,
+		getChannelData: (i: number) => channels[i],
+	} as unknown as AudioBuffer;
+}
+
+interface FakeOptions {
+	/** What decodeAudioData resolves to, or an error it rejects with. */
+	decoded: AudioBuffer | Error;
+	/** What startRendering resolves to when the recording is resampled. */
+	rendered?: AudioBuffer;
+}
+
+/** An OfflineAudioContext stand-in that records how decodeSpeech uses it. */
+function fakeContext({ decoded, rendered }: FakeOptions) {
+	const contexts: {
+		args: [number, number, number];
+		decodedBytes?: Uint8Array;
+		source?: {
+			buffer: AudioBuffer | null;
+			connectedTo?: unknown;
+			started: boolean;
+		};
+	}[] = [];
+	class Ctx {
+		destination = { kind: "destination" };
+		private record: (typeof contexts)[number];
+		constructor(channels: number, length: number, rate: number) {
+			this.record = { args: [channels, length, rate] };
+			contexts.push(this.record);
+		}
+		async decodeAudioData(data: ArrayBuffer) {
+			this.record.decodedBytes = new Uint8Array(data);
+			if (decoded instanceof Error) throw decoded;
+			return decoded;
+		}
+		createBufferSource() {
+			const record = this.record;
+			const source = {
+				buffer: null as AudioBuffer | null,
+				connectedTo: undefined as unknown,
+				started: false,
+				connect(node: unknown) {
+					this.connectedTo = node;
+				},
+				start() {
+					this.started = true;
+				},
+			};
+			record.source = source;
+			return source;
+		}
+		async startRendering() {
+			if (!rendered) throw new Error("unexpected resample");
+			return rendered;
+		}
+	}
+	return { Ctx, contexts };
+}
+
+describe("decodeSpeech", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	const recording = new Blob([Uint8Array.from([1, 2, 3])], {
+		type: "audio/webm",
+	});
+
+	it("returns null when the browser has no offline audio context", async () => {
+		vi.stubGlobal("window", {});
+		expect(await decodeSpeech(recording)).toBeNull();
+	});
+
+	it("decodes a 16 kHz recording into a 16 kHz context and encodes it", async () => {
+		const left = tone(1, 0.003);
+		const { Ctx, contexts } = fakeContext({
+			decoded: audioBuffer([left, new Float32Array(left.length)], SPEECH_RATE),
+		});
+		vi.stubGlobal("window", { OfflineAudioContext: Ctx });
+
+		const speech = await decodeSpeech(recording);
+
+		expect(contexts).toHaveLength(1);
+		expect(contexts[0].args).toEqual([1, 1, SPEECH_RATE]);
+		expect(Array.from(contexts[0].decodedBytes ?? [])).toEqual([1, 2, 3]);
+		expect(speech?.peak).toBeCloseTo(0.003, 4);
+		expect(speech?.durationMs).toBe(1000);
+		const wav = await readWAV(speech?.wav as Blob);
+		expect(wav.rate).toBe(SPEECH_RATE);
+		expect(wav.samples).toHaveLength(SPEECH_RATE);
+		expect(wav.peak).toBeGreaterThan(0.6);
+	});
+
+	it("falls back to the prefixed WebKit context", async () => {
+		const { Ctx, contexts } = fakeContext({
+			decoded: audioBuffer([tone(1, 0.5)], SPEECH_RATE),
+		});
+		vi.stubGlobal("window", { webkitOfflineAudioContext: Ctx });
+
+		const speech = await decodeSpeech(recording);
+
+		expect(contexts).toHaveLength(1);
+		expect(speech?.durationMs).toBe(1000);
+		expect(speech?.peak).toBeCloseTo(0.5, 2);
+	});
+
+	it("resamples a recording the browser decoded at its own rate", async () => {
+		// Half a second at 48 kHz, as Safari decodes regardless of the context.
+		const native = audioBuffer(
+			[new Float32Array(24000), new Float32Array(24000)],
+			48000,
+		);
+		const resampled = audioBuffer(
+			[tone(0.5, 0.25), new Float32Array(8000)],
+			SPEECH_RATE,
+		);
+		const { Ctx, contexts } = fakeContext({
+			decoded: native,
+			rendered: resampled,
+		});
+		vi.stubGlobal("window", { OfflineAudioContext: Ctx });
+
+		const speech = await decodeSpeech(recording);
+
+		expect(contexts).toHaveLength(2);
+		// Rendered into a 16 kHz context sized for the recording's duration.
+		expect(contexts[1].args).toEqual([2, 8000, SPEECH_RATE]);
+		expect(contexts[1].source).toMatchObject({
+			buffer: native,
+			connectedTo: { kind: "destination" },
+			started: true,
+		});
+		// The resampled channels are used, not the native-rate ones.
+		expect(speech?.durationMs).toBe(500);
+		expect(speech?.peak).toBeCloseTo(0.25, 2);
+		const wav = await readWAV(speech?.wav as Blob);
+		expect(wav.samples).toHaveLength(8000);
+	});
+
+	it("renders at least one frame for an empty recording", async () => {
+		const empty = audioBuffer([new Float32Array(0)], 44100);
+		const { Ctx, contexts } = fakeContext({
+			decoded: empty,
+			rendered: audioBuffer([new Float32Array(1)], SPEECH_RATE),
+		});
+		vi.stubGlobal("window", { OfflineAudioContext: Ctx });
+
+		const speech = await decodeSpeech(recording);
+
+		expect(contexts[1].args).toEqual([1, 1, SPEECH_RATE]);
+		expect(speech?.peak).toBe(0);
+	});
+
+	it("returns null when the browser can't decode the recording", async () => {
+		const failure = new Error("EncodingError");
+		const { Ctx } = fakeContext({ decoded: failure });
+		vi.stubGlobal("window", { OfflineAudioContext: Ctx });
+		const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+
+		expect(await decodeSpeech(recording)).toBeNull();
+		expect(debug).toHaveBeenCalledWith(
+			"voice: couldn't decode the recording in the browser",
+			failure,
+		);
 	});
 });
