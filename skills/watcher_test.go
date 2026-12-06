@@ -124,18 +124,6 @@ func TestWatcherMatches(t *testing.T) {
 	assert.False(t, w.matches(filepath.Join(t.TempDir(), "SKILL.md")), "unrelated directory")
 }
 
-func TestWatcherStartFailsWhenRootParentIsMissing(t *testing.T) {
-	w := NewWatcher(filepath.Join(t.TempDir(), "missing", "skills"))
-
-	select {
-	case err := <-startWatcher(t, w):
-		require.Error(t, err)
-	case <-time.After(5 * time.Second):
-		w.Stop()
-		t.Fatal("Start did not return an error for a missing root parent")
-	}
-}
-
 func TestWatcherStartReturnsAfterStop(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "skills")
 	w := NewWatcher(root)
@@ -248,14 +236,14 @@ func TestAddWatchRootsMissingRootWatchesParentOnly(t *testing.T) {
 	assert.Equal(t, []string{parent}, fw.WatchList())
 }
 
-func TestAddWatchRootsFailsWhenParentMissing(t *testing.T) {
+func TestAddWatchRootsSkipsMissingParent(t *testing.T) {
 	fw := newTestFSWatcher(t)
 	watched := map[string]struct{}{}
 
-	err := addWatchRoots(fw, watched, filepath.Join(t.TempDir(), "missing", "skills"))
+	require.NoError(t, addWatchRoots(fw, watched, filepath.Join(t.TempDir(), "missing", "skills")))
 
-	require.Error(t, err)
 	assert.Empty(t, watched)
+	assert.Empty(t, fw.WatchList())
 }
 
 // countingWatcher runs a Watcher over dirs and counts its notifications.
@@ -328,6 +316,61 @@ func TestWatcherWatchesRootCreatedAfterStart(t *testing.T) {
 	settled := cw.count()
 	require.NoError(t, os.WriteFile(skill, []byte("edited"), 0o600))
 	assert.Eventually(t, func() bool { return cw.count() > settled }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestWatcherWatchesOtherRootsWhenAParentIsMissing(t *testing.T) {
+	base := t.TempDir()
+	missing := filepath.Join(base, "missing", "skills")
+	present := filepath.Join(base, "present", "skills")
+	skill := newSkillFile(t, present)
+
+	// The missing root comes first, so it must not stop the one after it.
+	cw := startCountingWatcher(t, missing, present)
+
+	cw.waitForChange(t, skill)
+}
+
+func TestWatcherNoticesSkillsWhenAMissingParentIsCreated(t *testing.T) {
+	base := t.TempDir()
+	present := filepath.Join(base, "present", "skills")
+	probe := newSkillFile(t, present)
+	late := filepath.Join(base, "late", "skills")
+	cw := startCountingWatcher(t, present, late)
+	settled := cw.waitForChange(t, probe)
+
+	// The whole tree appears before anything watches it, so the notification
+	// must come from finding it, not from a file event.
+	skill := newSkillFile(t, late)
+	require.Eventually(t, func() bool { return cw.count() > settled }, 10*time.Second, 10*time.Millisecond)
+
+	// The tree is now watched, so a later edit inside it notifies too.
+	settled = cw.count()
+	require.NoError(t, os.WriteFile(skill, []byte("edited"), 0o600))
+	assert.Eventually(t, func() bool { return cw.count() > settled }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestWatcherNoticesRootCreatedAfterItsMissingParent(t *testing.T) {
+	fw := newTestFSWatcher(t)
+	watched := map[string]struct{}{}
+	parent := filepath.Join(t.TempDir(), "late")
+	root := filepath.Join(parent, "skills")
+	w := NewWatcher(root)
+
+	assert.False(t, w.watchAppeared(fw, watched), "parent still missing")
+	assert.Empty(t, watched)
+
+	require.NoError(t, os.Mkdir(parent, 0o700))
+	assert.False(t, w.watchAppeared(fw, watched), "no skills to report yet")
+	assert.Equal(t, []string{parent}, fw.WatchList())
+
+	// The parent's watch reports the root from here on.
+	require.NoError(t, os.Mkdir(root, 0o700))
+	select {
+	case event := <-fw.Events:
+		assert.Equal(t, root, event.Name)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event for the created root")
+	}
 }
 
 func TestWatcherIgnoresUnrelatedFiles(t *testing.T) {
