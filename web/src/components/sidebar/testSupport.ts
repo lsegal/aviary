@@ -51,10 +51,15 @@ afterEach(() => {
 });
 
 /** Mounts a sidebar list for `agent` under a catch-all memory router at
- * `path`, with the menu stubbed. It is unmounted after each test. */
+ * `path`, with any other `props` and the menu stubbed. It is unmounted after
+ * each test. */
 export async function mountSidebarList(
 	component: Component,
-	{ agent = "bot", path = "/" }: { agent?: string; path?: string } = {},
+	{
+		agent = "bot",
+		path = "/",
+		props = {},
+	}: { agent?: string; path?: string; props?: Record<string, unknown> } = {},
 ): Promise<{ wrapper: VueWrapper; router: Router }> {
 	const router = createRouter({
 		history: createMemoryHistory(),
@@ -63,7 +68,7 @@ export async function mountSidebarList(
 	await router.push(path);
 	await router.isReady();
 	const wrapper = mount(component, {
-		props: { agent },
+		props: { ...props, agent },
 		attachTo: document.body,
 		global: {
 			plugins: [router],
