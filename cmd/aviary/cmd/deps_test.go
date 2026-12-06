@@ -56,6 +56,29 @@ func TestPrintDepsStatus(t *testing.T) {
 			hint: true,
 		},
 		{
+			name: "model path missing prints the path once",
+			mutate: func(s *transcribe.Status) {
+				s.Model = transcribe.Model{Name: "~/models/my.bin", Path: "/home/u/models/my.bin"}
+			},
+			want: []string{"  model        missing  /home/u/models/my.bin\n"},
+			hint: true,
+		},
+		{
+			name: "model path found",
+			mutate: func(s *transcribe.Status) {
+				s.Model = transcribe.Model{Name: "models/my.bin", Downloaded: true, Path: "/data/models/my.bin"}
+			},
+			want: []string{"  model        found  /data/models/my.bin\n"},
+		},
+		{
+			name: "model path is a directory",
+			mutate: func(s *transcribe.Status) {
+				s.Model = transcribe.Model{Name: "/etc", Path: "/etc", Problem: "is a directory, not a model file"}
+			},
+			want: []string{"  model        unusable (is a directory, not a model file)  /etc\n"},
+			hint: true,
+		},
+		{
 			name:   "ffmpeg missing",
 			mutate: func(s *transcribe.Status) { s.FFmpeg = transcribe.Binary{Name: "ffmpeg"} },
 			want:   []string{"  ffmpeg       missing\n"},
@@ -106,10 +129,13 @@ func setDepsConfig(t *testing.T, content string) {
 	prev := cfgFile
 	t.Cleanup(func() { cfgFile = prev })
 	dir := t.TempDir()
-	cfgFile = filepath.Join(dir, "aviary.yaml")
 	if content == "" {
+		// No --config and no file at the default path.
+		cfgFile = ""
+		t.Setenv("XDG_CONFIG_HOME", dir)
 		return
 	}
+	cfgFile = filepath.Join(dir, "aviary.yaml")
 	if err := os.WriteFile(cfgFile, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -123,14 +149,65 @@ func TestDepsModel(t *testing.T) {
 	}{
 		{name: "configured model", content: "transcription:\n  model: small.en\n", want: "small.en"},
 		{name: "no transcription section", content: "agents: []\n", want: transcribe.DefaultModel},
-		{name: "missing file", want: transcribe.DefaultModel},
-		{name: "invalid file", content: "transcription: [\n", want: transcribe.DefaultModel},
+		{name: "no config at default path", want: transcribe.DefaultModel},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setDepsConfig(t, tt.content)
-			if got := depsModel(); got != tt.want {
+			got, err := depsModel()
+			if err != nil {
+				t.Fatalf("depsModel() error = %v", err)
+			}
+			if got != tt.want {
 				t.Fatalf("depsModel() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDepsModelConfigErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		missing bool
+		want    string
+	}{
+		{name: "invalid yaml", content: "transcription:\n  model: \"base.en\n", want: "parsing config"},
+		{name: "type error elsewhere", content: "transcription:\n  model: tiny\nserver:\n  port: \"abc\"\n", want: "parsing config"},
+		{name: "missing --config file", missing: true, want: "not found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setDepsConfig(t, "agents: []\n")
+			if tt.missing {
+				cfgFile = filepath.Join(t.TempDir(), "no-such.yaml")
+			} else if err := os.WriteFile(cfgFile, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := depsModel()
+			if err == nil {
+				t.Fatalf("depsModel() = %q, want an error", got)
+			}
+			for _, want := range []string{tt.want, cfgFile} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not mention %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestDepsCommandsRejectInvalidConfig(t *testing.T) {
+	for _, sub := range []*cobra.Command{depsStatusCmd, depsInstallCmd} {
+		t.Run(sub.Name(), func(t *testing.T) {
+			setDepsConfig(t, "transcription:\n  model: tiny\nserver:\n  port: \"abc\"\n")
+			stubDeps(t) // Detect and Install fail the test if called.
+			out, err := runDepsCmd(t, sub)
+			if err == nil || !strings.Contains(err.Error(), cfgFile) {
+				t.Fatalf("err = %v, want a config error naming %s", err, cfgFile)
+			}
+			if out != "" {
+				t.Errorf("unexpected output:\n%s", out)
 			}
 		})
 	}
