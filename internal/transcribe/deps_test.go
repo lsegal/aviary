@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -150,7 +151,7 @@ func TestDownloadModel_Non200(t *testing.T) {
 		http.Error(w, "nope", http.StatusNotFound)
 	})
 	dest := filepath.Join(t.TempDir(), "models", "ggml-tiny.bin")
-	err := downloadModel(context.Background(), "tiny", dest)
+	err := downloadModel(context.Background(), "tiny", dest, discardLog)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "downloading model tiny")
 	assert.Contains(t, err.Error(), "404")
@@ -163,7 +164,7 @@ func TestDownloadModel_TruncatedBodyLeavesNoFile(t *testing.T) {
 		_, _ = w.Write([]byte("partial"))
 	})
 	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
-	err := downloadModel(context.Background(), "tiny", dest)
+	err := downloadModel(context.Background(), "tiny", dest, discardLog)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "downloading model tiny")
 	assertNoDownload(t, dest)
@@ -177,7 +178,7 @@ func TestDownloadModel_UnwritableDestination(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	dest := filepath.Join(blocker, "ggml-tiny.bin")
-	require.Error(t, downloadModel(context.Background(), "tiny", dest))
+	require.Error(t, downloadModel(context.Background(), "tiny", dest, discardLog))
 	assert.NoFileExists(t, dest)
 }
 
@@ -188,7 +189,7 @@ func TestDownloadModel_DestinationIsDirectory(t *testing.T) {
 	// A non-empty directory at dest makes the final rename fail.
 	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
 	require.NoError(t, os.MkdirAll(filepath.Join(dest, "keep"), 0o755))
-	require.Error(t, downloadModel(context.Background(), "tiny", dest))
+	require.Error(t, downloadModel(context.Background(), "tiny", dest, discardLog))
 	assert.DirExists(t, filepath.Join(dest, "keep"))
 	leftovers, err := filepath.Glob(filepath.Join(filepath.Dir(dest), ".download-*"))
 	require.NoError(t, err)
@@ -203,7 +204,7 @@ func TestDownloadModel_ConnectionError(t *testing.T) {
 	modelBaseURL = url + "/"
 	t.Cleanup(func() { modelBaseURL = orig })
 	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
-	err := downloadModel(context.Background(), "tiny", dest)
+	err := downloadModel(context.Background(), "tiny", dest, discardLog)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "downloading model tiny")
 	assertNoDownload(t, dest)
@@ -214,6 +215,105 @@ func TestDownloadModel_InvalidURL(t *testing.T) {
 	modelBaseURL = "://bad/"
 	t.Cleanup(func() { modelBaseURL = orig })
 	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
-	require.Error(t, downloadModel(context.Background(), "tiny", dest))
+	require.Error(t, downloadModel(context.Background(), "tiny", dest, discardLog))
 	assertNoDownload(t, dest)
+}
+
+func discardLog(string) {
+	// Tests that don't check progress drop its lines.
+}
+
+func TestDownloadModel_CancelRemovesTempFile(t *testing.T) {
+	sent := make(chan struct{})
+	useModelServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000000")
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()
+		close(sent)
+		<-r.Context().Done()
+	})
+	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-sent
+		cancel()
+	}()
+	err := downloadModel(ctx, "tiny", dest, discardLog)
+	require.ErrorIs(t, err, context.Canceled)
+	assertNoDownload(t, dest)
+}
+
+func TestDownloadModel_RemovesStaleDownloads(t *testing.T) {
+	useModelServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("model-bytes"))
+	})
+	dir := t.TempDir()
+	stale := filepath.Join(dir, ".download-111")
+	fresh := filepath.Join(dir, ".download-222")
+	require.NoError(t, os.WriteFile(stale, []byte("old"), 0o600))
+	require.NoError(t, os.WriteFile(fresh, []byte("in progress"), 0o600))
+	old := time.Now().Add(-2 * staleDownloadAge)
+	require.NoError(t, os.Chtimes(stale, old, old))
+
+	dest := filepath.Join(dir, "ggml-tiny.bin")
+	require.NoError(t, downloadModel(context.Background(), "tiny", dest, discardLog))
+
+	assert.NoFileExists(t, stale)
+	assert.FileExists(t, fresh, "a recently written download may belong to another process")
+	data, err := os.ReadFile(dest)
+	require.NoError(t, err)
+	assert.Equal(t, "model-bytes", string(data))
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(dest)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
+	}
+}
+
+func TestDownloadModel_LogsProgress(t *testing.T) {
+	body := strings.Repeat("x", 4096)
+	useModelServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		for i := 0; i < len(body); i += 1024 {
+			_, _ = w.Write([]byte(body[i : i+1024]))
+			w.(http.Flusher).Flush()
+		}
+	})
+	var lines []string
+	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
+	require.NoError(t, downloadModel(context.Background(), "tiny", dest, func(l string) { lines = append(lines, l) }))
+	require.NotEmpty(t, lines)
+	assert.Equal(t, "Downloaded 4.0 KiB of 4.0 KiB (100%)", lines[len(lines)-1])
+}
+
+func TestDownloadModel_LogsProgressWithoutLength(t *testing.T) {
+	orig := progressInterval
+	progressInterval = 0
+	t.Cleanup(func() { progressInterval = orig })
+	useModelServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		// Flushing before the body is complete makes the response chunked,
+		// so the client sees no Content-Length.
+		_, _ = w.Write([]byte("model"))
+		w.(http.Flusher).Flush()
+		_, _ = w.Write([]byte("-bytes"))
+	})
+	var lines []string
+	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
+	require.NoError(t, downloadModel(context.Background(), "tiny", dest, func(l string) { lines = append(lines, l) }))
+	require.NotEmpty(t, lines)
+	assert.Equal(t, "Downloaded 11 B", lines[len(lines)-1])
+}
+
+func TestFormatBytes(t *testing.T) {
+	for n, want := range map[int64]string{
+		0:          "0 B",
+		1023:       "1023 B",
+		1024:       "1.0 KiB",
+		43055348:   "41.1 MiB",
+		3095033483: "2.9 GiB",
+		5 << 40:    "5.0 TiB",
+		5 << 50:    "5120.0 TiB",
+	} {
+		assert.Equal(t, want, formatBytes(n), "formatBytes(%d)", n)
+	}
 }

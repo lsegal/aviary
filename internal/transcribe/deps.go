@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lsegal/aviary/internal/store"
 )
@@ -158,7 +159,7 @@ func Install(ctx context.Context, model string, logf func(string)) (Status, erro
 			errs = append(errs, fmt.Sprintf("model %s is not at %s; download it there or choose a model such as %s", st.Model.Name, st.Model.Path, DefaultModel))
 		} else {
 			logf("Downloading whisper model " + st.Model.Name)
-			if err := downloadModel(ctx, st.Model.Name, st.Model.Path); err != nil {
+			if err := downloadModel(ctx, st.Model.Name, st.Model.Path, logf); err != nil {
 				errs = append(errs, err.Error())
 			}
 		}
@@ -176,7 +177,19 @@ var knownModels = []string{
 	"medium", "medium.en", "large-v3", "large-v3-turbo",
 }
 
-func downloadModel(ctx context.Context, name, dest string) error {
+// downloadPrefix names the temporary file a model downloads into before it
+// is renamed into place.
+const downloadPrefix = ".download-"
+
+var (
+	// staleDownloadAge is how long a temporary download file can go unwritten
+	// before a new download treats it as left behind by an interrupted one.
+	staleDownloadAge = 5 * time.Minute
+	// progressInterval is the most time between two progress lines.
+	progressInterval = 5 * time.Second
+)
+
+func downloadModel(ctx context.Context, name, dest string, logf func(string)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelBaseURL+"ggml-"+name+".bin", nil)
 	if err != nil {
 		return err
@@ -189,22 +202,91 @@ func downloadModel(ctx context.Context, name, dest string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("downloading model %s: %s", name, resp.Status)
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	dir := filepath.Dir(dest)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".download-*")
+	removeStaleDownloads(dir)
+	tmp, err := os.CreateTemp(dir, downloadPrefix+"*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name()) //nolint:errcheck
-	if _, err := io.Copy(tmp, resp.Body); err != nil {
+	progress := &downloadProgress{total: resp.ContentLength, logf: logf, last: time.Now()}
+	if _, err := io.Copy(io.MultiWriter(tmp, progress), resp.Body); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("downloading model %s: %w", name, err)
 	}
+	progress.finish()
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	// CreateTemp makes the file private; a model is as readable as any other
+	// downloaded file, so a deps directory shared with another user works.
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil { //nolint:gosec // model files are not secret
+		return err
+	}
 	return os.Rename(tmp.Name(), dest)
+}
+
+// removeStaleDownloads deletes temporary download files in dir that an
+// interrupted download left behind. A file written to recently may belong to
+// a download still running in another process, so it is kept.
+func removeStaleDownloads(dir string) {
+	matches, _ := filepath.Glob(filepath.Join(dir, downloadPrefix+"*"))
+	for _, path := range matches {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || time.Since(info.ModTime()) < staleDownloadAge {
+			continue
+		}
+		_ = os.Remove(path)
+	}
+}
+
+// downloadProgress logs how much of a download has arrived, at most every
+// progressInterval and at least at every tenth of a download of known size.
+type downloadProgress struct {
+	total, done, logged int64
+	logf                func(string)
+	last                time.Time
+}
+
+func (p *downloadProgress) Write(b []byte) (int, error) {
+	p.done += int64(len(b))
+	step := p.total / 10
+	if (step > 0 && p.done-p.logged >= step) || time.Since(p.last) >= progressInterval {
+		p.logf(p.String())
+		p.logged, p.last = p.done, time.Now()
+	}
+	return len(b), nil
+}
+
+// finish logs the final size unless the last progress line already showed it.
+func (p *downloadProgress) finish() {
+	if p.logged != p.done {
+		p.logf(p.String())
+	}
+}
+
+func (p *downloadProgress) String() string {
+	if p.total <= 0 {
+		return "Downloaded " + formatBytes(p.done)
+	}
+	return fmt.Sprintf("Downloaded %s of %s (%d%%)", formatBytes(p.done), formatBytes(p.total), p.done*100/p.total)
+}
+
+// formatBytes shows n in the largest binary unit that keeps it at least 1.
+func formatBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit && exp < 3; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGT"[exp])
 }
 
 // installPackages uses Homebrew where it exists (macOS and Linuxbrew) and

@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"os/signal"
 
 	"github.com/spf13/cobra"
 
@@ -40,7 +41,11 @@ model (default base.en), downloaded to Aviary's deps directory. ffmpeg
 converts channel voice notes; the web UI's mic doesn't need it.`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		out := cmd.OutOrStdout()
-		st, err := depsInstall(cmd.Context(), depsModel(), func(line string) {
+		// Ctrl-C or SIGTERM cancels the download instead of killing the
+		// process, so the partial model file is removed on the way out.
+		ctx, stop := signal.NotifyContext(cmd.Context(), interruptSignals...)
+		defer stop()
+		st, err := depsInstall(ctx, depsModel(), func(line string) {
 			_, _ = fmt.Fprintln(out, line)
 		})
 		printDepsStatus(out, st)
