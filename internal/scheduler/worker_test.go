@@ -17,7 +17,9 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 // newAlphaPool returns a worker pool whose manager runs agent "alpha", which
@@ -441,6 +443,64 @@ func TestWorkerPool_StopJobsMatcher(t *testing.T) {
 	assert.Equal(t, map[string]bool{"job_a": true}, canceled)
 	assert.Equal(t, 2, p.StopJobs(nil))
 	assert.Equal(t, map[string]bool{"job_a": true, "job_b": true}, canceled)
+}
+
+// #2516: StopJobs stops the agent's session before it cancels the job, so the
+// run can end on the agent's stop event alone. It is still a canceled run, or a
+// requeued one during a safe restart's checkpoint.
+func TestWorkerPool_StoppedSessionEndsJobAsCanceled(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		note   string
+		status domain.JobStatus
+	}{
+		{"stop request", "", domain.JobStatusCanceled},
+		{"safe restart checkpoint", "restarted", domain.JobStatusPending},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupSchedulerDataDir(t)
+			model := fakemodel.New(nil)
+			model.Block()
+			url := model.Serve(t) + "/v1"
+			factory := llm.NewFactory(func(string) (string, error) { return "", nil }).
+				WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
+					return llm.ProviderOptions{BaseURI: url}, true
+				})
+			mgr := agent.NewManager(factory)
+			mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "vllm/test"}}})
+			q := NewJobQueue()
+			p := NewWorkerPool(q, mgr, 1)
+			if tc.note != "" {
+				p.checkpointNote.Store(&tc.note)
+			}
+			sess, err := agent.EnsureTaskSession("alpha", "slow")
+			require.NoError(t, err)
+			_, err = q.Enqueue("alpha/slow", "alpha", "x", "", 1, "", "")
+			require.NoError(t, err)
+			job, err := q.Claim()
+			require.NoError(t, err)
+			require.NotNil(t, job)
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				p.processJob(context.Background(), job)
+			}()
+			model.WaitStarted(t, 10*time.Second)
+			// Only the session is stopped: the job's context stays live.
+			require.Equal(t, 1, agent.StopSession("alpha", sess.ID))
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the stopped run never ended")
+			}
+
+			saved := readJob(t, job.ID)
+			assert.Equal(t, tc.status, saved.Status)
+			assert.Equal(t, tc.note, saved.ResumeNote)
+			assert.Contains(t, saved.Output, "stopped", "a stopped run keeps its logs")
+		})
+	}
 }
 
 func TestProjectScriptFailureCause(t *testing.T) {
