@@ -24,7 +24,8 @@
 			"brace-expansion@1": "^1.1.22",
 			"cross-spawn@7": "^7.1.0",
 			"glob@13": "^14.0.2",
-			"minimatch@10": "^11.0.1",
+			"minimatch@10": "^11.0.10",
+			"minimatch@11": "^11.0.10",
 			"nanoid@5": "^5.1.16",
 			"postcss-selector-parser@6": "^6.1.6",
 			"source-map-js": "^1.2.4"
@@ -101,6 +102,6 @@
 		"vite": "^8.3.8",
 		"vitest": "^5.1.2",
 		"vitest-browser-vue": "^3.1.0",
-		"vpr": "^1.4.6"
+		"vpr": "^1.4.7"
 	}
 }
