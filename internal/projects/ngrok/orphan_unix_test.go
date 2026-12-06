@@ -3,8 +3,11 @@
 package ngrok
 
 import (
+	"bufio"
+	"errors"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 
@@ -58,5 +61,69 @@ func TestPlatformProcessSweepFindsAndStopsARealProcess(t *testing.T) {
 		}
 	}) {
 		t.Fatalf("process %d survived the sweep", pid)
+	}
+}
+
+func TestPlatformRunningProcessesReportsMissingPS(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	processes, err := platformRunningProcesses()
+	if !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("error = %v, want %v", err, exec.ErrNotFound)
+	}
+	if processes != nil {
+		t.Fatalf("processes = %v, want none", processes)
+	}
+}
+
+func TestPlatformTerminateProcessReportsExitedProcess(t *testing.T) {
+	cmd := exec.Command("true")
+	if err := process.Start(cmd); err != nil {
+		t.Fatalf("start child process: %v", err)
+	}
+	pid := cmd.Process.Pid
+	if err := process.Wait(cmd); err != nil {
+		t.Fatalf("wait for child process: %v", err)
+	}
+
+	if err := platformTerminateProcess(pid); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("error = %v, want %v", err, syscall.ESRCH)
+	}
+}
+
+func TestPlatformTerminateProcessKillsProcessIgnoringSIGTERM(t *testing.T) {
+	// An ignored signal stays ignored across exec, so the child is a single
+	// process that only SIGKILL can stop.
+	cmd := exec.Command("sh", "-c", `trap "" TERM; echo ready; exec sleep 60`)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("open child stdout: %v", err)
+	}
+	if err := process.Start(cmd); err != nil {
+		t.Fatalf("start child process: %v", err)
+	}
+	waited := false
+	t.Cleanup(func() {
+		if !waited {
+			_ = cmd.Process.Kill()
+			_ = process.Wait(cmd)
+		}
+	})
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("child reported %q, %v, want ready", line, err)
+	}
+
+	if err := platformTerminateProcess(cmd.Process.Pid); err != nil {
+		t.Fatalf("terminate process %d: %v", cmd.Process.Pid, err)
+	}
+	waitErr := process.Wait(cmd)
+	waited = true
+	var exitErr *exec.ExitError
+	if !errors.As(waitErr, &exitErr) {
+		t.Fatalf("wait error = %v, want an exit error", waitErr)
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+		t.Fatalf("child ended with %v, want %v", exitErr, syscall.SIGKILL)
 	}
 }
