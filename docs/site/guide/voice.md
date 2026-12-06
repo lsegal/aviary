@@ -65,3 +65,5 @@ transcription:
 ```
 
 See [`transcription`](../reference/config.md#transcription) in the configuration reference. English-only models (`*.en`) are smaller and faster for English; use a multilingual model such as `base` or `small` with `language: auto` for other languages. Run `aviary deps install` again after changing `model` to download it.
+
+A model path may start with `~` for your home directory, as in `~/models/ggml-base.en.bin`. A relative path such as `models/my.bin` is resolved against Aviary's data directory (`~/.config/aviary` by default), not the directory you run `aviary` from, so `aviary deps status` and the server agree on where the file is. `aviary deps status` reports a path that points at a directory or an empty file as unusable rather than missing.
