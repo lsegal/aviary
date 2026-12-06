@@ -70,8 +70,10 @@ func (w wallTimer) Stop() { w.t.Stop() }
 
 // runPromptWatched starts a run with prompt and waits for it to finish,
 // passing each of its stream events to handle. A run that emits no event for
-// idle is canceled and ends with a *jobStalledError. handle is never called
-// after runPromptWatched returns, so the caller may read what it collected.
+// idle is canceled and ends with a *jobStalledError. A run that reports it was
+// stopped ends with context.Canceled, even when ctx is not canceled yet.
+// handle is never called after runPromptWatched returns, so the caller may
+// read what it collected.
 func runPromptWatched(ctx context.Context, idle time.Duration, prompt func(context.Context, agent.StreamConsumer), handle agent.StreamConsumer) error {
 	return runPromptWatchedTimer(ctx, idle, newWallTimer, prompt, handle)
 }
@@ -91,7 +93,7 @@ func runPromptWatchedTimer(ctx context.Context, idle time.Duration, newTimer fun
 	}()
 
 	activity := make(chan struct{}, 1)
-	done := make(chan struct{}, 1)
+	done := make(chan error, 1)
 	prompt(runCtx, func(e agent.StreamEvent) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -99,14 +101,22 @@ func runPromptWatchedTimer(ctx context.Context, idle time.Duration, newTimer fun
 			return
 		}
 		handle(e)
-		signal := activity
 		switch e.Type {
-		case agent.StreamEventDone, agent.StreamEventStop, agent.StreamEventError:
-			signal = done
-		}
-		select {
-		case signal <- struct{}{}:
+		case agent.StreamEventDone, agent.StreamEventError:
+			select {
+			case done <- nil:
+			default:
+			}
+		case agent.StreamEventStop:
+			select {
+			case done <- context.Canceled:
+			default:
+			}
 		default:
+			select {
+			case activity <- struct{}{}:
+			default:
+			}
 		}
 	})
 
@@ -120,8 +130,8 @@ func runPromptWatchedTimer(ctx context.Context, idle time.Duration, newTimer fun
 	started := false
 	for {
 		select {
-		case <-done:
-			return nil
+		case err := <-done:
+			return err
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-activity:

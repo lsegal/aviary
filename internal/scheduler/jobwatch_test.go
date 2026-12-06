@@ -69,6 +69,15 @@ func TestRunPromptWatched_CompletesOnDone(t *testing.T) {
 	assert.Equal(t, []agent.StreamEventType{agent.StreamEventText, agent.StreamEventDone}, got)
 }
 
+// #2516: the agent can report the stop before the job's context is canceled.
+func TestRunPromptWatched_StopEventBeforeCancelIsCanceled(t *testing.T) {
+	err := runPromptWatched(context.Background(), time.Minute, func(_ context.Context, consume agent.StreamConsumer) {
+		consume(agent.StreamEvent{Type: agent.StreamEventText, Text: "partial"})
+		consume(agent.StreamEvent{Type: agent.StreamEventStop})
+	}, discardStreamEvent)
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
 func TestRunPromptWatched_AgentNeverStarts(t *testing.T) {
 	var runCtx context.Context
 	err := runPromptWatched(context.Background(), 50*time.Millisecond, func(ctx context.Context, _ agent.StreamConsumer) {

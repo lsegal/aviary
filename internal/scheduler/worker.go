@@ -438,6 +438,9 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *domain.Job) error {
 		live.Line("error: %v", runErr)
 		logs.Addf("error: %v", runErr)
 		lastErr = runErr
+	case errors.Is(runErr, context.Canceled):
+		// The run was stopped: keep its logs, but deliver no partial reply.
+		lastErr = runErr
 	case runErr != nil:
 		return runErr
 	}
@@ -455,7 +458,7 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *domain.Job) error {
 			slog.Warn("job: failed to persist output", "id", job.ID, "err", err)
 		}
 	}
-	if p.skipReply(job) {
+	if errors.Is(runErr, context.Canceled) || p.skipReply(job) {
 		return lastErr
 	}
 	replyOutput := reply.String()
