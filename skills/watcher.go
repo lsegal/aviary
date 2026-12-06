@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/lsegal/aviary/internal/fswatch"
 )
 
 const watchDebounce = 300 * time.Millisecond
@@ -204,7 +206,7 @@ func addWatchDir(fw *fsnotify.Watcher, watched map[string]struct{}, dir string) 
 	if _, ok := watched[dir]; ok {
 		return nil
 	}
-	if err := fw.Add(dir); err != nil {
+	if err := fswatch.AddDir(fw, dir); err != nil {
 		return err
 	}
 	watched[dir] = struct{}{}

@@ -432,12 +432,14 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	// Start config watcher in background.
 	go func() {
 		if err := s.watcher.Start(); err != nil {
-			_ = err // Non-fatal; hot-reload just won't work.
+			// Non-fatal; hot-reload just won't work.
+			slog.Warn("server: config watcher failed; config hot reload disabled", "err", err)
 		}
 	}()
 	go func() {
 		if err := s.skillsWatcher.Start(); err != nil {
-			_ = err // Non-fatal; skill hot-reload just won't work.
+			// Non-fatal; skill hot-reload just won't work.
+			slog.Warn("server: skills watcher failed; skill hot reload disabled", "err", err)
 		}
 	}()
 
