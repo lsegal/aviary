@@ -12,9 +12,7 @@ var files embed.FS
 
 // Agent returns the embedded agent template tree rooted at support/templates/agent.
 func Agent() fs.FS {
-	sub, err := fs.Sub(files, "agent")
-	if err != nil {
-		panic(err)
-	}
+	// fs.Sub fails only on an invalid path, and "agent" is a valid constant.
+	sub, _ := fs.Sub(files, "agent")
 	return sub
 }
