@@ -79,3 +79,121 @@ describe("JobOutputRows wrap rules", () => {
 		expect(text?.text()).toBe(`lsegal: ${LONG}`);
 	});
 });
+
+describe("JobOutputRows row content", () => {
+	it("renders agent messages as markdown and drops blank ones", () => {
+		const wrapper = mount(JobOutputRows, {
+			props: {
+				events: [
+					{ kind: "message", time: T, text: "Fixed the **parser**." },
+					{ kind: "message", time: T, text: "   \n" },
+				],
+			},
+		});
+		const messages = wrapper.findAll('[data-row="message"]');
+		expect(messages).toHaveLength(1);
+		expect(messages[0].find("strong").text()).toBe("parser");
+		wrapper.unmount();
+	});
+
+	it("shows a file change as an edit row with its line counts", () => {
+		const wrapper = mount(JobOutputRows, {
+			props: {
+				events: [
+					{
+						kind: "file_change",
+						time: T,
+						path: "web/src/app.ts",
+						diff: "@@ -1,2 +1,3 @@\n context\n-old line\n+new line\n+another line",
+					},
+				],
+			},
+		});
+		const row = wrapper.get('[data-row="tool"]');
+		expect(row.attributes("data-status")).toBe("ok");
+		expect(row.get('[data-testid="tool-text"]').text()).toBe(
+			"edit web/src/app.ts",
+		);
+		expect(row.get('[data-testid="tool-status"]').text()).toBe("✓ +2 −1");
+		wrapper.unmount();
+	});
+
+	it("leaves reasoning and token usage out of the card", () => {
+		const wrapper = mount(JobOutputRows, {
+			props: {
+				events: [
+					{ kind: "reasoning", time: T, text: "Thinking it over" },
+					{
+						kind: "usage",
+						time: T,
+						inputTokens: 10,
+						outputTokens: 5,
+						cost: 0.01,
+					},
+				],
+			},
+		});
+		expect(wrapper.findAll("li")).toHaveLength(0);
+		expect(wrapper.text()).not.toContain("Thinking it over");
+		wrapper.unmount();
+	});
+
+	it("marks running, failed and relayed-output rows", () => {
+		const wrapper = mount(JobOutputRows, {
+			props: {
+				events: [
+					{
+						kind: "tool_call",
+						time: T,
+						callID: "c1",
+						name: "Bash",
+						input: { command: "ls" },
+					},
+					{
+						kind: "tool_call",
+						time: T,
+						callID: "c2",
+						name: "Bash",
+						input: { command: "false" },
+						result: { output: "boom", error: true, images: [] },
+					},
+					{
+						kind: "command",
+						time: T,
+						callID: "",
+						command: "make test",
+						output: "",
+						exitCode: 2,
+						running: false,
+						failed: true,
+					},
+					{
+						kind: "comment_relay",
+						time: T,
+						author: "",
+						body: "all green",
+						url: "",
+						source: "ci",
+					},
+				],
+			},
+		});
+		const rows = wrapper.findAll('[data-row="tool"]');
+		expect(rows.map((r) => r.attributes("data-status"))).toEqual([
+			"running",
+			"error",
+			"error",
+			"ok",
+		]);
+		expect(rows[0].attributes("data-call-id")).toBe("c1");
+		expect(rows[0].get('[data-testid="tool-status"]').text()).toBe("running");
+		const failed = rows[1].get('[data-testid="tool-status"]');
+		expect(failed.text()).toBe("✕ error");
+		expect(failed.attributes("title")).toBe("boom");
+		expect(rows[2].get('[data-testid="tool-status"]').text()).toBe("✕ exit 2");
+		expect(rows[3].get('[data-testid="tool-text"]').text()).toBe(
+			"output from ci: all green",
+		);
+		wrapper.unmount();
+	});
+});
