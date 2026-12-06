@@ -312,8 +312,10 @@ describe("applyProjectEvent", () => {
 			store.applyProjectEvent({ type: "project-removed", target: "a/x" }),
 		).toBe(true);
 		expect(names()).toEqual(["a/y"]);
-		await store.refreshProjectList();
+		// The event starts the read itself.
 		expect(call).toHaveBeenCalledTimes(2);
+		await store.refreshProjectList();
+		expect(names()).toEqual(["a/y"]);
 	});
 
 	it("reads the list for a removed event without a target", async () => {
@@ -353,9 +355,9 @@ describe("applyProjectEvent", () => {
 	it("ignores other event types", () => {
 		const call = vi.fn(async () => status([]));
 		store.readProjectListFrom(call, false);
-		expect(store.applyProjectEvent({ type: "job-updated", target: "a/x" })).toBe(
-			false,
-		);
+		expect(
+			store.applyProjectEvent({ type: "job-updated", target: "a/x" }),
+		).toBe(false);
 		expect(call).not.toHaveBeenCalled();
 		expect(names()).toEqual([]);
 	});
