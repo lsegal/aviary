@@ -47,39 +47,10 @@ func readLinuxProcStats(pid int) (ticks uint64, stats ProcStats) {
 		return
 	}
 
-	// The comm field (second field) is wrapped in parentheses and may itself
-	// contain spaces or parentheses. Find the last ')' to safely skip it.
-	end := strings.LastIndex(string(data), ")")
-	if end < 0 {
-		stats.Status = "unknown"
+	var ok bool
+	ticks, stats.Status, ok = parseLinuxProcStat(string(data))
+	if !ok {
 		return
-	}
-
-	fields := strings.Fields(string(data[end+1:]))
-	// After ')': state ppid pgrp session tty_nr tpgid flags
-	//             minflt cminflt majflt cmajflt utime stime ...
-	// indices:     0     1      2     3        4      5      6
-	//              7     8      9     10       11     12
-	if len(fields) > 0 {
-		switch fields[0] {
-		case "R":
-			stats.Status = "running"
-		case "S":
-			stats.Status = "sleeping"
-		case "D":
-			stats.Status = "disk-wait"
-		case "Z":
-			stats.Status = "zombie"
-		case "T", "t":
-			stats.Status = "stopped"
-		default:
-			stats.Status = strings.ToLower(fields[0])
-		}
-	}
-	if len(fields) >= 13 {
-		utime, _ := strconv.ParseUint(fields[11], 10, 64)
-		stime, _ := strconv.ParseUint(fields[12], 10, 64)
-		ticks = utime + stime
 	}
 
 	// RSS from /proc/<pid>/statm: "total rss shared text lib data dt" in pages.
@@ -91,4 +62,44 @@ func readLinuxProcStats(pid int) (ticks uint64, stats ProcStats) {
 	}
 
 	return
+}
+
+// parseLinuxProcStat extracts the CPU ticks (utime + stime) and the process
+// state from the text of /proc/<pid>/stat. ok is false, with status "unknown",
+// when the text has no command name to anchor the remaining fields.
+func parseLinuxProcStat(data string) (ticks uint64, status string, ok bool) {
+	// The comm field (second field) is wrapped in parentheses and may itself
+	// contain spaces or parentheses. Find the last ')' to safely skip it.
+	end := strings.LastIndex(data, ")")
+	if end < 0 {
+		return 0, "unknown", false
+	}
+
+	fields := strings.Fields(data[end+1:])
+	// After ')': state ppid pgrp session tty_nr tpgid flags
+	//             minflt cminflt majflt cmajflt utime stime ...
+	// indices:     0     1      2     3        4      5      6
+	//              7     8      9     10       11     12
+	if len(fields) > 0 {
+		switch fields[0] {
+		case "R":
+			status = "running"
+		case "S":
+			status = "sleeping"
+		case "D":
+			status = "disk-wait"
+		case "Z":
+			status = "zombie"
+		case "T", "t":
+			status = "stopped"
+		default:
+			status = strings.ToLower(fields[0])
+		}
+	}
+	if len(fields) >= 13 {
+		utime, _ := strconv.ParseUint(fields[11], 10, 64)
+		stime, _ := strconv.ParseUint(fields[12], 10, 64)
+		ticks = utime + stime
+	}
+	return ticks, status, true
 }
