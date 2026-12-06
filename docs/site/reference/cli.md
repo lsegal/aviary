@@ -205,7 +205,7 @@ aviary deps status
 
 ### aviary deps install
 
-Install what is missing: `whisper-cli` and `ffmpeg` through Homebrew (or winget on Windows), and the configured whisper model, downloaded to `deps/whisper/` under Aviary's data directory. Exits with an error naming anything it could not install.
+Install what is missing: `whisper-cli` and `ffmpeg` through Homebrew (or winget on Windows), and the configured whisper model, downloaded to `deps/whisper/` under Aviary's data directory. The download prints its progress every few seconds. Stopping it with Ctrl-C deletes the partial file, and the next download removes any partial `.download-*` file an earlier, killed run left behind. Exits with an error naming anything it could not install.
 
 ```
 aviary deps install
