@@ -288,6 +288,19 @@ func (cw *countingWatcher) waitForChange(t *testing.T, file string) int {
 	return cw.count()
 }
 
+// settle waits until no notification has arrived for longer than the debounce,
+// so a later one can only come from a later change. It returns the count.
+func (cw *countingWatcher) settle(t *testing.T) int {
+	t.Helper()
+	last := cw.count()
+	require.Eventually(t, func() bool {
+		previous := last
+		last = cw.count()
+		return last == previous
+	}, 10*time.Second, watchDebounce*2)
+	return cw.count()
+}
+
 func newSkillFile(t *testing.T, root string) string {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "demo"), 0o700))
@@ -371,6 +384,57 @@ func TestWatcherNoticesRootCreatedAfterItsMissingParent(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no event for the created root")
 	}
+}
+
+func TestWatcherNoticesRecreatedDirs(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		gone string // relative to the test's base dir
+		take func(t *testing.T, path string)
+	}{
+		{"parent deleted", "second", removeTree},
+		{"root deleted", filepath.Join("second", "skills"), removeTree},
+		{"skill deleted", filepath.Join("second", "skills", "demo"), removeTree},
+		{"parent renamed", "second", renameAway},
+		{"root renamed", filepath.Join("second", "skills"), renameAway},
+		{"skill renamed", filepath.Join("second", "skills", "demo"), renameAway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			first := filepath.Join(base, "first", "skills")
+			newSkillFile(t, first)
+			second := filepath.Join(base, "second", "skills")
+			probe := newSkillFile(t, second)
+			cw := startCountingWatcher(t, first, second)
+			cw.waitForChange(t, probe)
+
+			settled := cw.settle(t)
+			tc.take(t, filepath.Join(base, tc.gone))
+			require.Eventually(t, func() bool { return cw.count() > settled }, 10*time.Second, 10*time.Millisecond, "removal")
+
+			settled = cw.settle(t)
+			skill := newSkillFile(t, second)
+			require.Eventually(t, func() bool { return cw.count() > settled }, 10*time.Second, 10*time.Millisecond, "recreation")
+
+			// A single edit, so only a live watch on the new tree can report it.
+			settled = cw.settle(t)
+			require.NoError(t, os.WriteFile(skill, []byte("edited"), 0o600))
+			assert.Eventually(t, func() bool { return cw.count() > settled }, 5*time.Second, 10*time.Millisecond, "edit")
+		})
+	}
+}
+
+func removeTree(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.RemoveAll(path))
+}
+
+func renameAway(t *testing.T, path string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not rename a directory with open handles below it")
+	}
+	require.NoError(t, os.Rename(path, filepath.Join(t.TempDir(), "moved")))
 }
 
 func TestWatcherIgnoresUnrelatedFiles(t *testing.T) {

@@ -17,7 +17,7 @@ import (
 const (
 	watchDebounce = 300 * time.Millisecond
 	// missingParentPoll is how often Start looks for skill dirs whose parent
-	// did not exist yet.
+	// does not exist.
 	missingParentPoll = 2 * time.Second
 )
 
@@ -112,6 +112,11 @@ func (w *Watcher) Start() error {
 			if !w.matches(event.Name) {
 				continue
 			}
+			if event.Has(fsnotify.Remove | fsnotify.Rename) {
+				watchedMu.Lock()
+				forgetWatchTree(fw, watched, event)
+				watchedMu.Unlock()
+			}
 			if event.Has(fsnotify.Create) {
 				watchedMu.Lock()
 				watchCreatedDir(fw, watched, event.Name)
@@ -130,7 +135,8 @@ func (w *Watcher) Start() error {
 	}
 }
 
-// watchAppeared starts watching the dirs whose parent was missing until now. It
+// watchAppeared starts watching the dirs whose parent was missing until now,
+// either since startup or because it was deleted. It
 // reports whether any of those dirs already exists, since its creation happened
 // before the watch and produced no event.
 func (w *Watcher) watchAppeared(fw *fsnotify.Watcher, watched map[string]struct{}) bool {
@@ -163,6 +169,23 @@ func watchCreatedDir(fw *fsnotify.Watcher, watched map[string]struct{}, path str
 	}
 	if err := addWatchTree(fw, watched, path); err != nil {
 		slog.Warn("skills watcher: could not watch created dir", "dir", path, "err", err)
+	}
+}
+
+// forgetWatchTree drops the removed or renamed path and everything below it
+// from watched, so the directories are watched again if they come back.
+func forgetWatchTree(fw *fsnotify.Watcher, watched map[string]struct{}, event fsnotify.Event) {
+	root := filepath.Clean(event.Name)
+	for dir := range watched {
+		if dir != root && !strings.HasPrefix(dir, root+string(os.PathSeparator)) {
+			continue
+		}
+		delete(watched, dir)
+		// A deleted directory's watch is already gone, but the directories
+		// below a renamed one are still watched under their old paths.
+		if event.Has(fsnotify.Rename) {
+			_ = fw.Remove(dir)
+		}
 	}
 }
 
