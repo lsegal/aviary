@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -26,7 +29,11 @@ var depsStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show whether whisper-cli, its model, and ffmpeg are installed",
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		printDepsStatus(cmd.OutOrStdout(), depsDetect(depsModel()))
+		model, err := depsModel()
+		if err != nil {
+			return err
+		}
+		printDepsStatus(cmd.OutOrStdout(), depsDetect(model))
 		return nil
 	},
 }
@@ -39,8 +46,12 @@ ffmpeg through Homebrew (or winget on Windows), and the configured whisper
 model (default base.en), downloaded to Aviary's deps directory. ffmpeg
 converts channel voice notes; the web UI's mic doesn't need it.`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		model, err := depsModel()
+		if err != nil {
+			return err
+		}
 		out := cmd.OutOrStdout()
-		st, err := depsInstall(cmd.Context(), depsModel(), func(line string) {
+		st, err := depsInstall(cmd.Context(), model, func(line string) {
 			_, _ = fmt.Fprintln(out, line)
 		})
 		printDepsStatus(out, st)
@@ -53,12 +64,21 @@ func init() {
 	rootCmd.AddCommand(depsCmd)
 }
 
-func depsModel() string {
-	var tc config.TranscriptionConfig
-	if cfg, err := config.Load(cfgFile); err == nil && cfg != nil {
-		tc = cfg.Transcription
+// depsModel returns the whisper model the config asks for. A config that
+// fails to load, or a --config path that doesn't exist, is an error rather
+// than a silent fallback to the default model, so deps never checks or
+// downloads a model the user didn't configure.
+func depsModel() (string, error) {
+	if cfgFile != "" {
+		if _, err := os.Stat(cfgFile); errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("config file %s not found", cfgFile)
+		}
 	}
-	return transcribe.SettingsFrom(tc).Model
+	cfg, err := config.Load(cfgFile)
+	if err != nil {
+		return "", fmt.Errorf("cannot determine the whisper model: %w", err)
+	}
+	return transcribe.SettingsFrom(cfg.Transcription).Model, nil
 }
 
 func printDepsStatus(w io.Writer, st transcribe.Status) {
