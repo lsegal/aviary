@@ -36,10 +36,9 @@ func newProjectsAgentServer(t *testing.T) (*Server, *fakemodel.Model) {
 	}
 	srv := New(cfg, "tok")
 	srv.agents.Stop()
-	srv.agents = agent.NewManager(llm.NewFactory(func(string) (string, error) { return "", nil }).
-		WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
-			return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
-		}))
+	srv.agents = agent.NewManager(llm.NewFactory(func(string) (string, error) { return "", nil }, func(string) (llm.ProviderOptions, bool) {
+		return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
+	}))
 	srv.agents.Reconcile(cfg)
 	t.Cleanup(func() {
 		for _, name := range []string{"bot", config.ProjectsAgentName} {
@@ -106,7 +105,7 @@ func TestPromptProjectsAgent_Errors(t *testing.T) {
 	t.Run("agent not running", func(t *testing.T) {
 		srv, model := newProjectsAgentServer(t)
 		srv.agents.Stop()
-		srv.agents = agent.NewManager(llm.NewFactory(func(string) (string, error) { return "", nil }))
+		srv.agents = agent.NewManager(llm.NewFactory(func(string) (string, error) { return "", nil }, nil))
 		err := srv.promptProjectsAgent(context.Background(), "hi")
 		assert.EqualError(t, err, `agent "projects" is not running`)
 		assert.Empty(t, model.Bodies())

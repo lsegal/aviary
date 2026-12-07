@@ -299,15 +299,12 @@ func writeDoctorOrphans(cfg *config.Config) (nerrs, nwarns int) {
 // know is skipped: Validation already reports it as an error.
 func writeDoctorModelCredentials(cfg *config.Config, getSecret func(string) (string, error)) int {
 	writeDoctorSection("Model credentials")
+	// Ping each provider where the server would reach it, such as a vLLM or
+	// Ollama endpoint at its configured base_uri.
 	factory := llm.NewFactory(func(ref string) (string, error) {
 		key := strings.TrimPrefix(ref, "auth:")
 		return getSecret(key)
-	}).WithProviderOptionsResolver(func(provider string) (llm.ProviderOptions, bool) {
-		// Ping each provider where the server would reach it, such as a
-		// vLLM or Ollama endpoint at its configured base_uri.
-		pc, ok := cfg.Models.Providers[strings.TrimSpace(provider)]
-		return llm.ProviderOptions{Auth: pc.Auth, BaseURI: pc.BaseURI}, ok
-	})
+	}, cfg.ProviderOptions)
 	providerModels := config.UniqueProviderModels(cfg)
 	if len(providerModels) == 0 {
 		_, _ = fmt.Fprintln(os.Stdout, "  (no models configured)")

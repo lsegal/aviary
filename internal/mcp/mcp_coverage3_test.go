@@ -58,7 +58,7 @@ func TestStartProviderPingIfStale_AlreadyInFlight(t *testing.T) {
 	providerPingActive.Store(provider, struct{}{})
 	defer providerPingActive.Delete(provider)
 
-	factory := llm.NewFactory(func(_ string) (string, error) { return "", nil })
+	factory := llm.NewFactory(func(_ string) (string, error) { return "", nil }, nil)
 	// Calling when in-flight should return immediately without starting another goroutine
 	startProviderPingIfStale(provider, "test/model", factory)
 
@@ -253,7 +253,7 @@ func TestStartProviderPingIfStale_Concurrent(_ *testing.T) {
 	providerPingMu.Unlock()
 	providerPingActive.Delete(provider)
 
-	factory := llm.NewFactory(func(_ string) (string, error) { return "", nil })
+	factory := llm.NewFactory(func(_ string) (string, error) { return "", nil }, nil)
 
 	// Launch multiple goroutines concurrently — only one should win the LoadOrStore
 	var wg sync.WaitGroup

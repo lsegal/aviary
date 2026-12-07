@@ -164,20 +164,14 @@ func listDynamicModels(provider string, allowDefault bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	pc, ok := cfg.Models.Providers[provider]
-	if !ok && !allowDefault {
+	if _, ok := cfg.ProviderOptions(provider); !ok && !allowDefault {
 		return nil, nil
 	}
 	st := authStore()
 	resolveAuth := func(ref string) (string, error) {
 		return auth.Resolve(st, ref)
 	}
-	factory := llm.NewFactory(resolveAuth).WithProviderOptionsResolver(func(name string) (llm.ProviderOptions, bool) {
-		if strings.TrimSpace(name) != provider {
-			return llm.ProviderOptions{}, false
-		}
-		return llm.ProviderOptions{Auth: pc.Auth, BaseURI: pc.BaseURI}, true
-	})
+	factory := llm.NewFactory(resolveAuth, cfg.ProviderOptions)
 	providerInst, err := factory.ForModel(provider + "/_")
 	if err != nil {
 		return nil, err

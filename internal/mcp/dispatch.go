@@ -111,7 +111,7 @@ func ensureInProcessDeps() error {
 		return auth.Resolve(authStore, ref)
 	}
 
-	factory := llm.NewFactory(authResolver)
+	factory := llm.NewFactory(authResolver, cfg.ProviderOptions)
 	if authStore != nil {
 		factory.WithTokenSetter(authStore.Set)
 	}

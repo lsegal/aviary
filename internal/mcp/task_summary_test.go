@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"os"
 	"sync/atomic"
 	"testing"
 
@@ -95,6 +96,56 @@ func TestSummarizeTasks_GeneratesOnceAndCachesByPromptHash(t *testing.T) {
 	backgroundSummaries.Wait()
 	assert.Equal(t, int32(2), calls.Load())
 	assert.NotEmpty(t, loadTask(t, "codecs").Summary)
+}
+
+// A summary is saved without the user asking, so the rest of aviary.yaml,
+// comments included, stays as they wrote it.
+func TestSummarizeTasks_KeepsConfigComments(t *testing.T) {
+	setupSummaryTest(t, &config.Config{}, func(context.Context, string, string) (string, error) {
+		return "Says hi: politely.", nil
+	})
+	require.NoError(t, os.WriteFile(config.DefaultPath(), []byte(`# top comment
+agents:
+  - name: bot
+    model: test/x
+    # tasks comment
+    tasks:
+      - name: greet
+        schedule: "0 11 * * *" # schedule comment
+        prompt: say hi
+      # second comment
+      - name: lua
+        type: script
+        schedule: "0 13 * * *"
+        prompt: print('hi')
+`), 0o600))
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	SummarizeTasksInBackground(cfg)
+	backgroundSummaries.Wait()
+
+	task := loadTask(t, "greet")
+	assert.Equal(t, "Says hi: politely.", task.Summary)
+	data, err := os.ReadFile(config.DefaultPath())
+	require.NoError(t, err)
+	assert.Equal(t, `# top comment
+agents:
+  - name: bot
+    model: test/x
+    # tasks comment
+    tasks:
+      - name: greet
+        schedule: "0 11 * * *" # schedule comment
+        prompt: say hi
+        summary: 'Says hi: politely.'
+        summary_key: `+task.SummaryKey+`
+      # second comment
+      - name: lua
+        type: script
+        schedule: "0 13 * * *"
+        prompt: print('hi')
+`, string(data))
 }
 
 func TestSummarizeTasks_FailureWaitsBeforeRetrying(t *testing.T) {

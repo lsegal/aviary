@@ -130,22 +130,21 @@ type Factory struct {
 	tokenSetter           func(key, value string) error // optional: persists refreshed tokens
 }
 
-// NewFactory creates a Factory. authResolver resolves "auth:<x>:<y>" references.
-func NewFactory(authResolver func(string) (string, error)) *Factory {
-	return &Factory{authResolver: authResolver}
+// NewFactory creates a Factory. authResolver resolves "auth:<x>:<y>"
+// references. providerOptions returns the configured options of a provider
+// such as "vllm"; callers pass config.Config's ProviderOptions, so that every
+// factory reaches a provider at its configured base_uri.
+func NewFactory(
+	authResolver func(ref string) (string, error),
+	providerOptions func(provider string) (ProviderOptions, bool),
+) *Factory {
+	return &Factory{authResolver: authResolver, providerOptionsLookup: providerOptions}
 }
 
 // WithTokenSetter sets a callback that persists a refreshed OAuth token.
 // key is the bare credential key without the "auth:" prefix (e.g. "anthropic:oauth").
 func (f *Factory) WithTokenSetter(setter func(key, value string) error) *Factory {
 	f.tokenSetter = setter
-	return f
-}
-
-// WithProviderOptionsResolver sets a callback that returns provider-specific
-// config for a provider name such as "vllm".
-func (f *Factory) WithProviderOptionsResolver(lookup func(provider string) (ProviderOptions, bool)) *Factory {
-	f.providerOptionsLookup = lookup
 	return f
 }
 
