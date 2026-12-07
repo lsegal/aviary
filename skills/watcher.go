@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,7 @@ func (w *Watcher) Start() error {
 		return err
 	}
 	defer fw.Close() //nolint:errcheck
+	events := drainEvents(fw)
 
 	// watched is shared by the event loop and the debounce timer goroutine.
 	var watchedMu sync.Mutex
@@ -105,7 +107,7 @@ func (w *Watcher) Start() error {
 				trigger()
 			}
 
-		case event, ok := <-fw.Events:
+		case event, ok := <-events:
 			if !ok {
 				return nil
 			}
@@ -125,14 +127,46 @@ func (w *Watcher) Start() error {
 			if event.Has(fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
 				trigger()
 			}
-
-		case err, ok := <-fw.Errors:
-			if !ok {
-				return nil
-			}
-			slog.Warn("skills watcher error", "err", err)
 		}
 	}
+}
+
+// drainEvents logs fw's errors and queues its events, so that fw is never
+// blocked on a channel nobody is reading. On Windows, fsnotify sends events and
+// errors from the same thread that carries out Add and Remove: an event loop
+// that calls Add while that thread waits to send would deadlock. The returned
+// channel closes when fw does.
+func drainEvents(fw *fsnotify.Watcher) <-chan fsnotify.Event {
+	out := make(chan fsnotify.Event)
+	go func() {
+		defer close(out)
+		errs := fw.Errors
+		var queue []fsnotify.Event
+		for {
+			// A nil channel keeps the send from being chosen on an empty queue.
+			var send chan<- fsnotify.Event
+			var next fsnotify.Event
+			if len(queue) > 0 {
+				send, next = out, queue[0]
+			}
+			select {
+			case event, ok := <-fw.Events:
+				if !ok {
+					return
+				}
+				queue = append(queue, event)
+			case err, ok := <-errs:
+				if !ok {
+					errs = nil
+					continue
+				}
+				slog.Warn("skills watcher error", "err", err)
+			case send <- next:
+				queue = queue[1:]
+			}
+		}
+	}()
+	return out
 }
 
 // watchAppeared starts watching the dirs whose parent was missing until now,
@@ -170,7 +204,10 @@ func watchCreatedDir(fw *fsnotify.Watcher, watched map[string]struct{}, path str
 	// On kqueue, a directory that was renamed away leaves its files' watches
 	// behind under their old paths, and adding its replacement reuses them.
 	// Removing a directory's watch drops them, so add and remove it once first.
-	if _, ok := watched[filepath.Clean(path)]; !ok && fswatch.AddDir(fw, path) == nil {
+	// Not on Windows: if a file is written to the directory in between, fsnotify
+	// handles that event after Remove closed the directory's handle, and can
+	// then cancel and close the watch added next, which may reuse the handle.
+	if _, ok := watched[filepath.Clean(path)]; !ok && runtime.GOOS != "windows" && fswatch.AddDir(fw, path) == nil {
 		_ = fw.Remove(path)
 	}
 	if err := addWatchTree(fw, watched, path); err != nil {
