@@ -354,9 +354,13 @@ func registerAgentTools(s *sdkmcp.Server) {
 			if agentName == "" {
 				return nil, struct{}{}, fmt.Errorf("name is required when session_id is not provided")
 			}
-			agentID = agentName
-			// Ensure the session exists (defaults to "main").
 			var err error
+			agentID, err = resolveConfiguredAgent(agentName)
+			if err != nil {
+				return nil, struct{}{}, err
+			}
+			agentName = agentID
+			// Ensure the session exists (defaults to "main").
 			sess, err = agent.NewSessionManager().GetOrCreateNamed(agentID, args.Session)
 			if err != nil {
 				return nil, struct{}{}, fmt.Errorf("initializing session: %w", err)
@@ -500,43 +504,44 @@ func registerAgentTools(s *sdkmcp.Server) {
 		if d.Agents == nil {
 			return nil, struct{}{}, fmt.Errorf("agent manager not initialized; is the server running?")
 		}
-		runner, ok := d.Agents.Get(args.Name)
+		agentName, err := resolveConfiguredAgent(args.Name)
+		if err != nil {
+			return nil, struct{}{}, err
+		}
+		runner, ok := d.Agents.Get(agentName)
 		if !ok {
-			return nil, struct{}{}, fmt.Errorf("agent %q not found", args.Name)
+			return nil, struct{}{}, fmt.Errorf("agent %q not found", agentName)
 		}
 
 		// If a session was specified, only stop that session and delete matching
 		// checkpoints. Otherwise stop the whole agent and delete all checkpoints.
 		sid := strings.TrimSpace(args.SessionID)
-		if sid == "" && strings.TrimSpace(args.Session) != "" {
-			// Resolve agent ID then get/create named session to obtain session ID.
-			agentID, _, err := resolveAgentIdentity(args.Name)
-			if err == nil {
-				if sess, err2 := agent.NewSessionManager().GetOrCreateNamed(agentID, args.Session); err2 == nil && sess != nil {
-					sid = sess.ID
-				}
+		if name := strings.TrimSpace(args.Session); sid == "" && name != "" {
+			sid, err = findNamedSessionID(agentName, name)
+			if err != nil {
+				return nil, struct{}{}, err
 			}
 		}
 
 		if sid != "" {
 			// Stop only the specified session (does nothing if no active work).
-			stopped := agent.StopSession(args.Name, sid)
+			stopped := agent.StopSession(agentName, sid)
 			if stopped == 0 {
 				// Still attempt to delete matching checkpoints even if nothing was running.
-				slog.Info("mcp: agent_stop - no active runs for session", "agent", args.Name, "session", sid)
+				slog.Info("mcp: agent_stop - no active runs for session", "agent", agentName, "session", sid)
 			}
-			deleteSessionCheckpoints(args.Name, sid)
-			return text(fmt.Sprintf("agent %q stopped (session %s)", args.Name, sid))
+			deleteSessionCheckpoints(agentName, sid)
+			return text(fmt.Sprintf("agent %q stopped (session %s)", agentName, sid))
 		}
 
 		// No session specified: stop whole agent and delete all checkpoints.
 		runner.Stop()
-		forEachCheckpointFile(args.Name, func(p string) {
+		forEachCheckpointFile(agentName, func(p string) {
 			if err := store.DeleteJSON(p); err != nil {
-				slog.Warn("mcp: failed to delete checkpoint", "agent", args.Name, "path", p, "err", err)
+				slog.Warn("mcp: failed to delete checkpoint", "agent", agentName, "path", p, "err", err)
 			}
 		})
-		return text(fmt.Sprintf("agent %q stopped", args.Name))
+		return text(fmt.Sprintf("agent %q stopped", agentName))
 	})
 
 	addTool(s, &sdkmcp.Tool{
@@ -555,6 +560,10 @@ func registerAgentTools(s *sdkmcp.Server) {
 		}
 		if agentName == "" {
 			return nil, struct{}{}, fmt.Errorf("agent is required")
+		}
+		agentName, err := resolveConfiguredAgent(agentName)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 
 		var sess *domain.Session
