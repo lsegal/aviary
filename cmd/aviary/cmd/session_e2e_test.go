@@ -174,6 +174,9 @@ func TestSessionE2E_UnknownAgentOrSessionCreatesNothing(t *testing.T) {
 		{[]string{"session_create", "--agent", "../../escape"}, `agent "../../escape" not found`},
 		{[]string{"session_list", "--agent", "   "}, "agent name is required"},
 		{[]string{"session_stop", "--agent", "beta", "--session", "nosuch"}, `session "nosuch" not found for agent "beta"`},
+		{[]string{"agent_run", "--name", "ghost", "--message", "hi"}, `agent "ghost" not found`},
+		{[]string{"agent_run_script", "--agent", "ghost", "--script", "print(1)"}, `agent "ghost" not found`},
+		{[]string{"agent_stop", "--name", "beta", "--session", "nosuch"}, `session "nosuch" not found for agent "beta"`},
 	} {
 		res := e.run(t, append([]string{"tool"}, tc.args...)...)
 		assert.Equal(t, 1, res.code, "%v: %s", tc.args, res)
