@@ -506,7 +506,7 @@ describe("useProjectJob", () => {
 		number.value = 4;
 		await nextTick();
 		expect(view.detail.value).toBeNull();
-		next.resolve(serve("project_job_get", { target: "o/r", number: 4 }));
+		next.resolve(await serve("project_job_get", { target: "o/r", number: 4 }));
 		await flushPromises();
 		expect(view.detail.value?.job.number).toBe(4);
 
