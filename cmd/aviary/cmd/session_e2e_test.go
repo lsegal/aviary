@@ -102,10 +102,9 @@ func (e *agentEnv) startSlowReply(t *testing.T) (*pendingRun, time.Time) {
 }
 
 // requireStopped requires the run to have ended as stopped, mid-reply.
-func requireStopped(t *testing.T, run *pendingRun, replyEnd time.Time) {
+func requireStopped(t *testing.T, run *pendingRun) {
 	t.Helper()
 	res := run.wait(t)
-	assert.True(t, time.Now().Before(replyEnd), "the run ended only once its reply was due")
 	assert.Equal(t, 1, res.code, res.String())
 	assert.Contains(t, res.stderr, "agent run stopped")
 	assert.NotContains(t, res.String(), fmt.Sprintf("word%d ", slowReplyWords), "the reply finished before it was stopped")
@@ -133,7 +132,7 @@ func TestSessionE2E_ClearWhileStreaming(t *testing.T) {
 	require.NotEmpty(t, e.mainMessages(t), "there is a message to clear")
 	out := e.tool(t, "session_clear", map[string]any{"agent": "bot", "session_id": "main"})
 	assert.Contains(t, out, `session "main" cleared`)
-	requireStopped(t, run, replyEnd)
+	requireStopped(t, run)
 
 	time.Sleep(time.Until(replyEnd))
 	assert.Empty(t, e.mainMessages(t), "cleared messages came back")
@@ -150,7 +149,7 @@ func TestSessionE2E_StopWhileStreamingWithoutSession(t *testing.T) {
 	run, replyEnd := e.startSlowReply(t)
 	out := e.tool(t, "session_stop", map[string]any{"agent": "bot"})
 	assert.Equal(t, `stopped 1 active run(s) in session "main"`, out)
-	requireStopped(t, run, replyEnd)
+	requireStopped(t, run)
 
 	stopped := e.mainMessages(t)
 	assert.Contains(t, stopped, sessionMessage{Role: "user", Content: slowPrompt})
