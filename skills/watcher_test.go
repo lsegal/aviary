@@ -141,25 +141,20 @@ func TestWatcherStartReturnsAfterStop(t *testing.T) {
 	}
 }
 
-func TestWatchCreatedDir(t *testing.T) {
+func TestDropStaleWatchesKeepsDirsUntilTheyAreReplaced(t *testing.T) {
 	fw := newTestFSWatcher(t)
-	watched := map[string]struct{}{}
-	dir := t.TempDir()
-
-	watchCreatedDir(fw, watched, filepath.Join(dir, "missing"))
-	assert.Empty(t, watched, "missing paths are ignored")
-
-	file := filepath.Join(dir, "SKILL.md")
+	base := t.TempDir()
+	missing := filepath.Join(base, "missing")
+	file := filepath.Join(base, "file")
 	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
-	watchCreatedDir(fw, watched, file)
-	assert.Empty(t, watched, "regular files are ignored")
+	dir := filepath.Join(base, "dir")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	renamed := map[string]struct{}{missing: {}, file: {}, dir: {}}
 
-	nested := filepath.Join(dir, "new", "nested")
-	require.NoError(t, os.MkdirAll(nested, 0o700))
-	watchCreatedDir(fw, watched, filepath.Join(dir, "new"))
-	assert.Contains(t, watched, filepath.Join(dir, "new"))
-	assert.Contains(t, watched, nested)
-	assert.ElementsMatch(t, []string{filepath.Join(dir, "new"), nested}, fw.WatchList())
+	dropStaleWatches(fw, renamed)
+
+	assert.Equal(t, map[string]struct{}{missing: {}}, renamed)
+	assert.Empty(t, fw.WatchList(), "the refresh adds the replacement, not this")
 }
 
 func TestAddWatchTreeSkipsMissingAndFiles(t *testing.T) {
