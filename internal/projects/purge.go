@@ -191,6 +191,7 @@ func (s *transcriptStore) purge(target string) int {
 			delete(s.logs, key)
 		}
 	}
+	clear(s.tails)
 	s.mu.Unlock()
 	removed := 0
 	for _, dir := range s.dirsOf(target) {

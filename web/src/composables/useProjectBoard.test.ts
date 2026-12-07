@@ -7,9 +7,12 @@ const callTool = vi.fn();
 enableAutoUnmount(afterEach);
 vi.mock("./useMCP", () => ({ useMCP: () => ({ callTool }) }));
 
-const { CARD_OUTPUT_EVENTS, CARD_OUTPUT_LINES, useProjectBoard } = await import(
-	"./useProjects"
-);
+const {
+	CARD_OUTPUT_EVENTS,
+	CARD_OUTPUT_LINES,
+	clearBoardCache,
+	useProjectBoard,
+} = await import("./useProjects");
 const { applyProjectEvent, PROJECT_EVENT_BATCH_MS } = await import(
 	"./projectListStore"
 );
@@ -82,6 +85,7 @@ const calls = (tool: string) =>
 
 describe("useProjectBoard", () => {
 	beforeEach(() => {
+		clearBoardCache();
 		revision = "r1";
 		delta = null;
 		callTool.mockReset();

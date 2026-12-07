@@ -37,7 +37,7 @@ The Overview page's agent badges show the same state.
 
 ## agent_run
 
-Send a message to an agent and stream the response. This is the primary tool for interacting with a configured agent.
+Send a message to an agent and stream the response. This is the primary tool for interacting with a configured agent. The agent must be configured or built in, and an unknown name is an error. An unknown `session` name creates that session.
 
 **Arguments:**
 
@@ -64,13 +64,15 @@ Send a message to an agent and stream the response. This is the primary tool for
 
 ## agent_stop
 
-Immediately cancel all work in progress for an agent across all sessions. The agent stays available: the next `agent_run` starts a fresh turn.
+Immediately cancel all work in progress for an agent across all sessions, or only one session's work when `session` or `session_id` is given. It never creates a session: an unknown agent or `session` name is an error. The agent stays available: the next `agent_run` starts a fresh turn.
 
 **Arguments:**
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string | yes | Agent name |
+| `session` | string | | Name of the only session to stop |
+| `session_id` | string | | ID of the only session to stop; takes precedence over `session` |
 
 **Returns:** Text confirmation (e.g. `agent "assistant" stopped`).
 
@@ -78,7 +80,7 @@ Immediately cancel all work in progress for an agent across all sessions. The ag
 
 ## agent_run_script
 
-Run an embedded Lua script directly against the agent's tool sandbox without invoking the LLM. Useful for deterministic automation and compiled task scripts.
+Run an embedded Lua script directly against the agent's tool sandbox without invoking the LLM. Useful for deterministic automation and compiled task scripts. As with `agent_run`, an unknown agent is an error.
 
 **Arguments:**
 

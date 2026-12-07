@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/lsegal/aviary/internal/transcript"
 )
@@ -15,15 +16,39 @@ import (
 // the engine, which records Code Loop's own events, and the runner, which
 // records the CLI's output.
 type transcriptStore struct {
-	dir  string
+	dir string
+	// mu guards only the map: a transcript is read from disk under its own
+	// entry, so opening a long one never holds up another job's.
 	mu   sync.Mutex
-	logs map[string]*transcript.Log
+	logs map[string]*transcriptEntry
+	// tails holds the stored events Latest last read for each transcript
+	// that is not open, at most maxTails of them, so a polling board reads
+	// a finished job's once.
+	tails map[string]transcriptTail
+}
+
+// maxTails covers the cards of a few dozen open boards.
+const maxTails = 512
+
+// transcriptTail is the last limit events of a stored transcript, as of its
+// version.
+type transcriptTail struct {
+	version transcript.Version
+	limit   int
+	events  []transcript.Event
+}
+
+// transcriptEntry is one job's transcript, opened once on first use. log is
+// nil until it is open.
+type transcriptEntry struct {
+	open sync.Once
+	log  atomic.Pointer[transcript.Log]
 }
 
 // newTranscriptStore keeps transcripts under dir; an empty dir keeps them in
 // memory only.
 func newTranscriptStore(dir string) *transcriptStore {
-	return &transcriptStore{dir: dir, logs: map[string]*transcript.Log{}}
+	return &transcriptStore{dir: dir, logs: map[string]*transcriptEntry{}, tails: map[string]transcriptTail{}}
 }
 
 var unsafeKeyChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -41,20 +66,60 @@ func (s *transcriptStore) For(key string) *transcript.Log {
 		return nil
 	}
 	s.mu.Lock()
+	entry, ok := s.logs[key]
+	if !ok {
+		entry = &transcriptEntry{}
+		s.logs[key] = entry
+	}
+	s.mu.Unlock()
+	entry.open.Do(func() {
+		log, err := transcript.Open(s.dirFor(key))
+		if err != nil {
+			log, _ = transcript.Open("")
+		}
+		entry.log.Store(log)
+	})
+	return entry.log.Load()
+}
+
+// dirFor is where the transcript of the job with key is stored, "" when
+// transcripts are kept in memory only.
+func (s *transcriptStore) dirFor(key string) string {
+	if s.dir == "" {
+		return ""
+	}
+	return filepath.Join(s.dir, transcriptDirName(key))
+}
+
+// Latest returns the last limit events of the job with key. Unlike For it
+// does not open a transcript that is not open yet, which parses all of it and
+// keeps it in memory: it reads the end of the stored file, so a board's cards
+// cost the same however long their jobs ran (issue #2551).
+func (s *transcriptStore) Latest(key string, limit int) []transcript.Event {
+	if s == nil || key == "" {
+		return []transcript.Event{}
+	}
+	s.mu.Lock()
+	entry, tail := s.logs[key], s.tails[key]
+	s.mu.Unlock()
+	if entry != nil {
+		if log := entry.log.Load(); log != nil {
+			return log.Events(limit)
+		}
+	}
+	dir := s.dirFor(key)
+	version := transcript.StoredVersion(dir)
+	if tail.events != nil && tail.limit == limit && tail.version == version {
+		return tail.events
+	}
+	events := transcript.ReadLatest(dir, limit)
+	s.mu.Lock()
 	defer s.mu.Unlock()
-	if log, ok := s.logs[key]; ok {
-		return log
+	if len(s.tails) >= maxTails {
+		clear(s.tails)
 	}
-	dir := ""
-	if s.dir != "" {
-		dir = filepath.Join(s.dir, transcriptDirName(key))
-	}
-	log, err := transcript.Open(dir)
-	if err != nil {
-		log, _ = transcript.Open("")
-	}
-	s.logs[key] = log
-	return log
+	s.tails[key] = transcriptTail{version: version, limit: limit, events: events}
+	return events
 }
 
 // remove forgets the transcript of the job with key and deletes its stored
@@ -65,6 +130,7 @@ func (s *transcriptStore) remove(key string) {
 	}
 	s.mu.Lock()
 	delete(s.logs, key)
+	delete(s.tails, key)
 	s.mu.Unlock()
 	if s.dir != "" {
 		_ = os.RemoveAll(filepath.Join(s.dir, transcriptDirName(key)))

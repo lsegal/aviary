@@ -1,18 +1,17 @@
 /**
  * Board-load timing (#1661). Each Code Loop board load records performance
  * marks and measures, so a regression shows up in the browser's performance
- * timeline and in tests as numbers: how long its requests took, how long
- * parsing and applying the responses took, and how long until the board
- * rendered them.
+ * timeline and in tests as numbers: how long its job list took to arrive,
+ * how long applying it took, and how long until the board rendered it.
  */
 export const BOARD_LOAD_MEASURES = {
-	/** From the load's start until every response arrived. */
+	/** From the load's start until the job list arrived. */
 	request: "aviary:board-load:request",
-	/** Parsing the responses and applying them to the board's state. */
+	/** Applying the job list to the board's state. */
 	parse: "aviary:board-load:parse",
 	/** From the state change until Vue rendered it. */
 	render: "aviary:board-load:render",
-	/** The whole load. */
+	/** From the load's start until its jobs are on screen. */
 	total: "aviary:board-load",
 } as const;
 

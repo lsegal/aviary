@@ -194,6 +194,7 @@ func TestEnableConsole_WritesToStderr(t *testing.T) {
 		assert.NoError(t, Init())
 		EnableConsole()
 		slog.Info("console enabled")
+		FlushConsole(time.Minute)
 	})
 	assert.Contains(t, out, "console enabled")
 }

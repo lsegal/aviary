@@ -243,6 +243,7 @@ func runStart(_ *cobra.Command, _ []string) error {
 	defer cancel()
 
 	logging.EnableConsole()
+	defer logging.FlushConsole(consoleFlushTimeout)
 
 	stopSignals := cancelOnSignal(ctx, cancel)
 	defer stopSignals()
@@ -261,6 +262,10 @@ func runStart(_ *cobra.Command, _ []string) error {
 
 	return serveUntilDone(ctx, cfg, tok, resolvedCfgPath)
 }
+
+// consoleFlushTimeout bounds how long exiting waits for the console to show
+// the last log lines, so a stalled terminal cannot hold the process.
+const consoleFlushTimeout = time.Second
 
 // checkNotAlreadyRunning fails when another server for the config is running.
 func checkNotAlreadyRunning() error {
@@ -357,6 +362,7 @@ func restartProcess(path string) error {
 		return nil
 	}
 	slog.Info("server: restarting")
+	logging.FlushConsole(consoleFlushTimeout)
 	return reexec(path, os.Args[1:], os.Environ())
 }
 
