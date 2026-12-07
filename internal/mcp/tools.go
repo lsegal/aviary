@@ -2789,7 +2789,7 @@ func registerServerTools(s *sdkmcp.Server) {
 				return "", nil
 			}
 			return authGet(strings.TrimPrefix(ref, "auth:"))
-		})
+		}, cfg.ProviderOptions)
 		for provider, model := range config.UniqueProviderModels(cfg) {
 			startProviderPingIfStale(provider, model, pingFactory)
 			providerPingMu.RLock()

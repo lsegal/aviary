@@ -46,7 +46,7 @@ func TestRequestAndMessageZeroValues(t *testing.T) {
 }
 
 func TestFactoryForModel(t *testing.T) {
-	f := NewFactory(func(_ string) (string, error) { return "test-key", nil })
+	f := NewFactory(func(_ string) (string, error) { return "test-key", nil }, nil)
 
 	cases := []struct {
 		model    string
@@ -122,7 +122,7 @@ var localOpenAIProviders = []struct {
 func TestFactoryForModel_LocalOpenAIProviders(t *testing.T) {
 	for _, lp := range localOpenAIProviders {
 		t.Run(lp.name, func(t *testing.T) {
-			f := NewFactory(func(_ string) (string, error) { return "test-key", nil }).WithProviderOptionsResolver(func(provider string) (ProviderOptions, bool) {
+			f := NewFactory(func(_ string) (string, error) { return "test-key", nil }, func(provider string) (ProviderOptions, bool) {
 				if provider != lp.name {
 					return ProviderOptions{}, false
 				}
@@ -139,7 +139,7 @@ func TestFactoryForModel_LocalOpenAIProviders(t *testing.T) {
 func TestFactoryResolverError(t *testing.T) {
 	f := NewFactory(func(_ string) (string, error) {
 		return "", errors.New("boom")
-	})
+	}, nil)
 	_, err := f.ForModel("openai/gpt-4o")
 	assert.Error(t, err)
 
@@ -154,14 +154,14 @@ func TestFactoryOpenAICodexRequiresOAuth(t *testing.T) {
 			return "", errors.New("missing")
 		}
 		return "key", nil
-	})
+	}, nil)
 	_, err := f.ForModel("openai-codex/gpt-5.5")
 	assert.Error(t, err)
 
 }
 
 func TestFactoryNilResolver(t *testing.T) {
-	f := NewFactory(nil)
+	f := NewFactory(nil, nil)
 	_, err := f.ForModel("anthropic/claude-3-5-sonnet")
 	assert.NoError(t, err)
 
@@ -193,7 +193,7 @@ func TestFactoryGeminiRouting(t *testing.T) {
 					return tc.secret, nil
 				}
 				return "", fmt.Errorf("not found")
-			})
+			}, nil)
 			p, err := f.ForModel(tc.model)
 			if tc.wantErr {
 				assert.Error(t, err)
@@ -206,7 +206,7 @@ func TestFactoryGeminiRouting(t *testing.T) {
 }
 
 func TestWithTokenSetter(t *testing.T) {
-	f := NewFactory(nil)
+	f := NewFactory(nil, nil)
 	var called bool
 	f2 := f.WithTokenSetter(func(_, _ string) error {
 		called = true
@@ -219,7 +219,7 @@ func TestWithTokenSetter(t *testing.T) {
 }
 
 func TestForModel_UnknownProvider(t *testing.T) {
-	f := NewFactory(nil)
+	f := NewFactory(nil, nil)
 	_, err := f.ForModel("unknown/model")
 	assert.Error(t, err)
 
@@ -1987,7 +1987,7 @@ func TestFactory_PingModel_Pinger(t *testing.T) {
 
 	f := NewFactory(func(_ string) (string, error) {
 		return "test-key", nil
-	})
+	}, nil)
 	// Override the internal provider to use our test server.
 	// We test PingModel indirectly by verifying it calls Ping on the provider.
 	p := NewOpenAIProvider("test-key", "gpt-4o", srv.URL)
@@ -2032,7 +2032,7 @@ func TestFactory_PingModel_FallbackStream(t *testing.T) {
 }
 
 func TestFactory_PingModel_Error(t *testing.T) {
-	f := NewFactory(nil)
+	f := NewFactory(nil, nil)
 	err := f.PingModel(context.Background(), "invalid")
 	assert.Error(t, err)
 
@@ -2067,7 +2067,7 @@ func TestResolveOAuthToken(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tok, ok := NewFactory(tc.resolver).resolveOAuthToken("auth:anthropic:oauth", false)
+			tok, ok := NewFactory(tc.resolver, nil).resolveOAuthToken("auth:anthropic:oauth", false)
 			assert.Equal(t, tc.wantOK, ok)
 			if tc.wantOK {
 				assert.Equal(t, tc.wantTok, tok)
@@ -2098,7 +2098,7 @@ func TestResolveOAuthToken_OpenAIRefreshesExpiredToken(t *testing.T) {
 	var persistedValue string
 	f := NewFactory(func(_ string) (string, error) {
 		return tokenJSON, nil
-	}).WithTokenSetter(func(key, value string) error {
+	}, nil).WithTokenSetter(func(key, value string) error {
 		persistedKey = key
 		persistedValue = value
 		return nil
@@ -2135,7 +2135,7 @@ func TestFactory_CopilotProvider(t *testing.T) {
 					return tc.secret, nil
 				}
 				return "", fmt.Errorf("not found")
-			})
+			}, nil)
 			p, err := f.ForModel(tc.model)
 			if tc.wantErr {
 				assert.Error(t, err)
@@ -2203,7 +2203,7 @@ func TestCopilotProvider_PingAndStream(t *testing.T) {
 // Every API provider validation accepts must resolve at runtime, so the two
 // cannot drift apart again.
 func TestFactoryHandlesEveryAPIProvider(t *testing.T) {
-	f := NewFactory(func(string) (string, error) { return "key", nil })
+	f := NewFactory(func(string) (string, error) { return "key", nil }, nil)
 	for _, provider := range APIProviders() {
 		_, err := f.ForModel(provider + "/model")
 		if err != nil && strings.Contains(err.Error(), "unknown provider") {
@@ -2213,7 +2213,7 @@ func TestFactoryHandlesEveryAPIProvider(t *testing.T) {
 }
 
 func TestFactoryUnknownProviderListsTheProviderSet(t *testing.T) {
-	f := NewFactory(func(string) (string, error) { return "", nil })
+	f := NewFactory(func(string) (string, error) { return "", nil }, nil)
 	_, err := f.ForModel("bogus/model")
 	if err == nil {
 		t.Fatal("ForModel(bogus/model) succeeded")

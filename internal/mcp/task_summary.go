@@ -124,8 +124,15 @@ func summarizeTask(agentName, taskName, prompt, key string) error {
 	if task.Summary == summary && task.SummaryKey == key {
 		return nil
 	}
-	task.Summary, task.SummaryKey = summary, key
-	if err := saveConfiguredTask(agentCfg, task); err != nil {
+	if task.FromFile {
+		task.Summary, task.SummaryKey = summary, key
+		err = saveConfiguredTask(agentCfg, task)
+	} else if err = config.SetTaskSummary("", agentCfg.Name, task.Name, summary, key); err == nil {
+		// Nobody asked for this write, so it leaves the comments and
+		// formatting of aviary.yaml alone.
+		err = reloadTaskConfig()
+	}
+	if err != nil {
 		return fmt.Errorf("saving the summary: %w", err)
 	}
 	slog.Info("task_summary: summarized task prompt", "component", "task_summary", "agent", agentName, "task", taskName)

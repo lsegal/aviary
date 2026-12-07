@@ -101,18 +101,9 @@ func New(cfg *config.Config, token string) *Server {
 	}
 
 	authResolver := makeAuthResolver()
-	factory := llm.NewFactory(authResolver).WithProviderOptionsResolver(func(provider string) (llm.ProviderOptions, bool) {
-		if s.cfg == nil || s.cfg.Models.Providers == nil {
-			return llm.ProviderOptions{}, false
-		}
-		pc, ok := s.cfg.Models.Providers[strings.TrimSpace(provider)]
-		if !ok {
-			return llm.ProviderOptions{}, false
-		}
-		return llm.ProviderOptions{
-			Auth:    pc.Auth,
-			BaseURI: pc.BaseURI,
-		}, true
+	// s.cfg is read on every lookup: a config reload replaces it.
+	factory := llm.NewFactory(authResolver, func(provider string) (llm.ProviderOptions, bool) {
+		return s.cfg.ProviderOptions(provider)
 	})
 	if authStore != nil {
 		factory.WithTokenSetter(authStore.Set)

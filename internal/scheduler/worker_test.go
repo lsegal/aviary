@@ -462,10 +462,9 @@ func TestWorkerPool_StoppedSessionEndsJobAsCanceled(t *testing.T) {
 			model := fakemodel.New(nil)
 			model.Block()
 			url := model.Serve(t) + "/v1"
-			factory := llm.NewFactory(func(string) (string, error) { return "", nil }).
-				WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
-					return llm.ProviderOptions{BaseURI: url}, true
-				})
+			factory := llm.NewFactory(func(string) (string, error) { return "", nil }, func(string) (llm.ProviderOptions, bool) {
+				return llm.ProviderOptions{BaseURI: url}, true
+			})
 			mgr := agent.NewManager(factory)
 			mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "vllm/test"}}})
 			q := NewJobQueue()

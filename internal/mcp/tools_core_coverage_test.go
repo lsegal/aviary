@@ -72,10 +72,9 @@ func tcSetupModelAgent(t *testing.T) (*Dispatcher, *fakemodel.Model) {
 
 	model := fakemodel.New(fakemodel.Reply("hello ", "world"))
 	modelURL := model.Serve(t)
-	factory := llm.NewFactory(func(string) (string, error) { return "", nil }).
-		WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
-			return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
-		})
+	factory := llm.NewFactory(func(string) (string, error) { return "", nil }, func(string) (llm.ProviderOptions, bool) {
+		return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
+	})
 	mgr := agent.NewManager(factory)
 	t.Cleanup(mgr.Stop)
 	mgr.Reconcile(cfg)

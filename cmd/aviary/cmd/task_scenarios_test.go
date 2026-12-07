@@ -71,10 +71,9 @@ func setupModelCLI(t *testing.T, handler http.Handler) *scheduler.Scheduler {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	factory := llm.NewFactory(func(string) (string, error) { return "", nil }).
-		WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
-			return llm.ProviderOptions{BaseURI: srv.URL + "/v1"}, true
-		})
+	factory := llm.NewFactory(func(string) (string, error) { return "", nil }, func(string) (llm.ProviderOptions, bool) {
+		return llm.ProviderOptions{BaseURI: srv.URL + "/v1"}, true
+	})
 	return setupCLIWithModel(t, factory, "vllm/test", "bot")
 }
 

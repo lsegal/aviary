@@ -1555,7 +1555,7 @@ func TestStartProviderPingIfStale(t *testing.T) {
 	providerPingMu.Unlock()
 
 	// Factory is needed as a parameter but won't be called because the entry is fresh.
-	factory := llm.NewFactory(func(_ string) (string, error) { return "", nil })
+	factory := llm.NewFactory(func(_ string) (string, error) { return "", nil }, nil)
 	startProviderPingIfStale("test-provider-stale", "test/model", factory) // should return immediately
 
 	// Entry should still be there with ok=true.

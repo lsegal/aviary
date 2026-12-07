@@ -19,7 +19,7 @@ func TestFactoryForModel_Meta(t *testing.T) {
 	f := NewFactory(func(r string) (string, error) {
 		ref = r
 		return "LLM_test-key", nil
-	})
+	}, nil)
 
 	p, err := f.ForModel("meta/muse-spark-1.3")
 	require.NoError(t, err)
@@ -29,7 +29,7 @@ func TestFactoryForModel_Meta(t *testing.T) {
 }
 
 func TestFactoryForModel_MetaNeedsAKey(t *testing.T) {
-	f := NewFactory(func(string) (string, error) { return "", nil })
+	f := NewFactory(func(string) (string, error) { return "", nil }, nil)
 
 	_, err := f.ForModel("meta/muse-spark-1.3")
 	require.Error(t, err)

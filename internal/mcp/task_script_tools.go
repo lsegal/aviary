@@ -490,12 +490,16 @@ func compileTaskProvider(model string) (llm.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := config.Load("")
+	if err != nil {
+		return nil, fmt.Errorf("loading config: %w", err)
+	}
 	factory := llm.NewFactory(func(ref string) (string, error) {
 		if store == nil {
 			return "", nil
 		}
 		return store.Get(strings.TrimPrefix(ref, "auth:"))
-	})
+	}, cfg.ProviderOptions)
 	return factory.ForModel(model)
 }
 

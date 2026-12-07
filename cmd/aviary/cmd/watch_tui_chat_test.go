@@ -450,10 +450,9 @@ func TestWatchTUIChatSharesTheWebSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	modelURL := fakemodel.New(fakemodel.Echo("echo: ")).Serve(t)
-	factory := llm.NewFactory(func(string) (string, error) { return "", nil }).
-		WithProviderOptionsResolver(func(string) (llm.ProviderOptions, bool) {
-			return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
-		})
+	factory := llm.NewFactory(func(string) (string, error) { return "", nil }, func(string) (llm.ProviderOptions, bool) {
+		return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
+	})
 	mgr := agent.NewManager(factory)
 	t.Cleanup(mgr.Stop)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: config.ProjectsAgentName, Model: "vllm/test"}}})
