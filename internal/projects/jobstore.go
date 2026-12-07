@@ -6,7 +6,9 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lsegal/aviary/internal/projects/core"
@@ -77,6 +79,9 @@ func jobFinished(job JobSnapshot) bool {
 type jobStore struct {
 	path string
 	now  func() time.Time
+
+	// revision changes whenever the store's contents do.
+	revision atomic.Uint64
 
 	mu       sync.Mutex
 	meta     *core.Snapshot
@@ -176,6 +181,7 @@ func (s *jobStore) observe(live core.Snapshot) {
 		changed = true
 	}
 	if changed {
+		s.revision.Add(1)
 		s.scheduleWriteLocked()
 	}
 }
@@ -282,6 +288,7 @@ func (s *jobStore) sweep(ttl finishedTTL) []string {
 func (s *jobStore) removeLocked(key string, stored storedJob, now time.Time) {
 	delete(s.jobs, key)
 	s.cleared[key] = clearedJob{Started: stored.Job.Started, ClearedAt: now}
+	s.revision.Add(1)
 	s.dirty = true
 }
 
@@ -362,6 +369,7 @@ func (s *jobStore) purgeTarget(target string) {
 			delete(s.cleared, key)
 		}
 	}
+	s.revision.Add(1)
 	s.scheduleWriteLocked()
 }
 
@@ -381,6 +389,10 @@ type storeView struct {
 	cachedAt time.Time
 	jobs     []JobSnapshot
 	hidden   map[string]bool
+	// revision is the store's when it was read, and expires when the next
+	// of jobs outlives its finished_ttl, zero when none will.
+	revision uint64
+	expires  time.Time
 }
 
 // view returns the store's contents for display, without expired jobs, and
@@ -389,10 +401,20 @@ func (s *jobStore) view(live []JobSnapshot, ttl finishedTTL) storeView {
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := storeView{meta: s.meta, cachedAt: s.cachedAt, hidden: map[string]bool{}}
+	v := storeView{meta: s.meta, cachedAt: s.cachedAt, hidden: map[string]bool{}, revision: s.revision.Load()}
+	v.jobs = make([]JobSnapshot, 0, len(s.jobs))
 	for _, stored := range s.jobs {
-		if !expired(ttl, stored.Job, stored.FinishedAt, now) {
-			v.jobs = append(v.jobs, stored.Job)
+		if expired(ttl, stored.Job, stored.FinishedAt, now) {
+			continue
+		}
+		v.jobs = append(v.jobs, stored.Job)
+		if stored.FinishedAt.IsZero() || ttl == nil {
+			continue
+		}
+		if keep := ttl(stored.Job.Target); keep > 0 {
+			if at := stored.FinishedAt.Add(keep); v.expires.IsZero() || at.Before(v.expires) {
+				v.expires = at
+			}
 		}
 	}
 	for _, job := range live {
@@ -424,6 +446,8 @@ type displayState struct {
 	// staleJobs holds the keys of the jobs shown from the store and not yet
 	// confirmed by live data.
 	staleJobs map[string]bool
+	// entries are the board entries of Jobs; see boardEntries.
+	entries []boardEntry
 }
 
 // jobStale reports whether job is shown from the store and not yet confirmed.
@@ -442,7 +466,7 @@ func (d displayState) anyStale(targets []string) bool {
 	return false
 }
 
-func jobKey(job JobSnapshot) string { return fmt.Sprintf("%s#%d", job.Target, job.Number) }
+func jobKey(job JobSnapshot) string { return job.Target + "#" + strconv.Itoa(job.Number) }
 
 // targetLive reports whether the engine has polled target: it has listed the
 // target's issues, or finished a whole poll that covered it. A target added
