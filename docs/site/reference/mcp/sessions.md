@@ -22,7 +22,7 @@ Message roles follow the standard LLM convention: `user`, `assistant`, and `tool
 
 ## session_list
 
-List all sessions for an agent, leaving out hidden sessions and the sessions of its channels (see [Channel Sessions](#channel-sessions)). Creates the `"main"` session if it does not exist.
+List all sessions for an agent, leaving out hidden sessions and the sessions of its channels (see [Channel Sessions](#channel-sessions)). Creates the `"main"` session if it does not exist. The agent must be configured or built in; its name matches case-insensitively, and an unknown name is an error.
 
 **Arguments:**
 
@@ -51,7 +51,7 @@ List all sessions for an agent, leaving out hidden sessions and the sessions of 
 
 ## session_create
 
-Create a new session for an agent.
+Create a new session for an agent. As with `session_list`, an unknown agent is an error.
 
 **Arguments:**
 
@@ -111,7 +111,7 @@ Alias for `session_messages` with the same arguments and return shape. Prefer `o
 
 ## session_stop
 
-Stop all in-progress work for a specific session.
+Stop all in-progress work for a specific session. Without `session_id` or `session`, it stops the agent's `"main"` session. It never creates a session: an unknown `session` name is an error.
 
 **Arguments:**
 
