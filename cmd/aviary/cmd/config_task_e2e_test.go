@@ -28,10 +28,18 @@ type taskConfigEnv struct {
 }
 
 // newTaskConfigEnv starts a server whose aviary.yaml has extra after a fake
-// model provider. Agents in extra use the model vllm/test.
+// model provider. Agents in extra use the model vllm/test. The model returns
+// no task summaries: the server saves those in the background, which would
+// change aviary.yaml while a test compares it.
 func newTaskConfigEnv(t *testing.T, extra string) *taskConfigEnv {
 	t.Helper()
-	modelURL := fakemodel.New(fakemodel.Echo("pong: ")).Serve(t)
+	echo := fakemodel.Echo("pong: ")
+	modelURL := fakemodel.New(func(r fakemodel.Request) fakemodel.Response {
+		if strings.Contains(r.Body, "You summarize the instructions of a scheduled AI agent task") {
+			return fakemodel.Response{}
+		}
+		return echo(r)
+	}).Serve(t)
 	e := newCLIEnv(t)
 	e.writeConfig(t, fmt.Sprintf("models:\n  providers:\n    vllm:\n      base_uri: %s/v1\n%s", modelURL, extra))
 	e.startServer(t)
