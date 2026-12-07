@@ -5,6 +5,7 @@ package transcript
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -200,6 +201,43 @@ func Open(dir string) (*Log, error) {
 		l.raw = raw
 	}
 	return l, nil
+}
+
+// latestChunk is how much of the end of a stored transcript ReadLatest reads
+// first; it doubles until the chunk holds every event asked for.
+const latestChunk = 64 * 1024
+
+// ReadLatest returns the last limit events stored in dir without loading the
+// rest of the transcript. A dir without one has no events.
+func ReadLatest(dir string, limit int) []Event {
+	events := []Event{}
+	if dir == "" || limit <= 0 {
+		return events
+	}
+	path := filepath.Join(dir, eventsFile)
+	for size := int64(latestChunk); ; size *= 2 {
+		tail, err := readTail(path, size)
+		if err != nil {
+			return events
+		}
+		whole := int64(len(tail)) < size
+		if !whole {
+			// The chunk most likely starts inside a line.
+			_, tail, _ = bytes.Cut(tail, []byte{'\n'})
+		}
+		lines := bytes.Split(bytes.TrimSuffix(tail, []byte{'\n'}), []byte{'\n'})
+		// A partly written last line does not parse, so one spare is read.
+		if !whole && len(lines) <= limit {
+			continue
+		}
+		for _, line := range lines[max(len(lines)-limit-1, 0):] {
+			var event Event
+			if json.Unmarshal(line, &event) == nil {
+				events = append(events, event)
+			}
+		}
+		return events[max(len(events)-limit, 0):]
+	}
 }
 
 func readTail(path string, limit int64) ([]byte, error) {

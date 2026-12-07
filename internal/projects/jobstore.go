@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -442,7 +443,7 @@ func (d displayState) anyStale(targets []string) bool {
 	return false
 }
 
-func jobKey(job JobSnapshot) string { return fmt.Sprintf("%s#%d", job.Target, job.Number) }
+func jobKey(job JobSnapshot) string { return job.Target + "#" + strconv.Itoa(job.Number) }
 
 // targetLive reports whether the engine has polled target: it has listed the
 // target's issues, or finished a whole poll that covered it. A target added

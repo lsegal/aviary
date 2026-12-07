@@ -22,6 +22,7 @@ var (
 	initErr    error
 	rotLogger  *lumberjack.Logger
 	memory     *memoryLog
+	console    *consoleWriter
 	mu         sync.Mutex
 	stopRotate chan struct{}
 )
@@ -155,11 +156,23 @@ func dailyRotate(l *lumberjack.Logger, stop <-chan struct{}) {
 
 // EnableConsole mirrors slog + stdlib logs to stderr in addition to the log
 // file. This is intended for the foreground server command, not short-lived
-// CLI commands.
+// CLI commands. Logging never waits for the console, so call FlushConsole
+// before the process exits.
 func EnableConsole() {
 	mu.Lock()
 	defer mu.Unlock()
 	configureLocked(true)
+}
+
+// FlushConsole waits until every line logged so far is on the console, for
+// at most timeout. It does nothing without EnableConsole.
+func FlushConsole(timeout time.Duration) {
+	mu.Lock()
+	c := console
+	mu.Unlock()
+	if c != nil {
+		c.flush(timeout)
+	}
 }
 
 // Shutdown closes any open log file and resets logging state. This is intended
@@ -178,6 +191,7 @@ func Shutdown() {
 		rotLogger = nil
 	}
 	memory = nil
+	closeConsoleLocked()
 
 	stdlog.SetOutput(os.Stderr)
 	stderrHandler := NewOrderedTextHandler(os.Stderr, slog.LevelDebug)
@@ -187,7 +201,15 @@ func Shutdown() {
 	initErr = nil
 }
 
-func configureLocked(console bool) {
+// closeConsoleLocked stops the console writer. mu must be held.
+func closeConsoleLocked() {
+	if console != nil {
+		console.close()
+		console = nil
+	}
+}
+
+func configureLocked(withConsole bool) {
 	var sink io.Writer
 	switch {
 	case rotLogger != nil:
@@ -201,10 +223,12 @@ func configureLocked(console bool) {
 	fileHandler := NewOrderedJSONHandler(sink, slog.LevelDebug)
 	handler := slog.Handler(fileHandler)
 	output := sink
-	if console {
-		stderrHandler := NewOrderedTextHandler(os.Stderr, slog.LevelDebug)
+	closeConsoleLocked()
+	if withConsole {
+		console = newConsoleWriter(os.Stderr, consoleQueueLines)
+		stderrHandler := NewOrderedTextHandler(console, slog.LevelDebug)
 		handler = &teeHandler{a: stderrHandler, b: fileHandler}
-		output = io.MultiWriter(os.Stderr, sink)
+		output = io.MultiWriter(console, sink)
 	}
 
 	slog.SetDefault(slog.New(handler))

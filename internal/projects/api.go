@@ -461,7 +461,7 @@ func (m *Manager) addCardOutput(summary map[string]any, job core.JobSnapshot, li
 		summary["scrollback"] = lastLogLines(job.Log, lines)
 	}
 	if events > 0 {
-		summary["events"] = m.transcripts.For(jobKey(job)).Events(events)
+		summary["events"] = m.transcripts.Latest(jobKey(job), events)
 	}
 }
 

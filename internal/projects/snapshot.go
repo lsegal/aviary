@@ -2,6 +2,7 @@ package projects
 
 import (
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -37,14 +38,36 @@ func jobStatusRank(status string) int {
 }
 
 // sortJobSnapshots orders jobs by jobStatusRank, breaking ties within a rank
-// by most recently started first.
+// by most recently started first, then by highest number and target, so jobs
+// that started together keep their order from one read to the next. It sorts
+// small keys rather than the jobs, which are large to move, so placing
+// thousands of stored jobs stays cheap (issue #2551).
 func sortJobSnapshots(jobs []JobSnapshot) {
-	slices.SortFunc(jobs, func(a, b JobSnapshot) int {
-		if rankDiff := jobStatusRank(a.Status) - jobStatusRank(b.Status); rankDiff != 0 {
-			return rankDiff
+	type sortKey struct {
+		rank, index int
+		started     time.Time
+	}
+	keys := make([]sortKey, len(jobs))
+	for i := range jobs {
+		keys[i] = sortKey{rank: jobStatusRank(jobs[i].Status), index: i, started: jobs[i].Started}
+	}
+	slices.SortFunc(keys, func(a, b sortKey) int {
+		if a.rank != b.rank {
+			return a.rank - b.rank
 		}
-		return b.Started.Compare(a.Started)
+		if order := b.started.Compare(a.started); order != 0 {
+			return order
+		}
+		if order := jobs[b.index].Number - jobs[a.index].Number; order != 0 {
+			return order
+		}
+		return strings.Compare(jobs[a.index].Target, jobs[b.index].Target)
 	})
+	sorted := make([]JobSnapshot, len(jobs))
+	for i, key := range keys {
+		sorted[i] = jobs[key.index]
+	}
+	copy(jobs, sorted)
 }
 
 // publishedJobs lists every in-flight job for the published snapshot, sorted
