@@ -57,7 +57,7 @@ func TestConsoleWriter_StalledConsoleNeverBlocksLogging(t *testing.T) {
 	assert.Contains(t, console.buf.String(), "(7 log lines not shown")
 }
 
-func TestConsoleWriter_FlushGivesUpOnAStalledConsole(t *testing.T) {
+func TestConsoleWriter_FlushGivesUpOnAStalledConsole(_ *testing.T) {
 	console := newStalledConsole()
 	c := newConsoleWriter(console, 1)
 	defer c.close()
