@@ -58,9 +58,6 @@ var (
 	// failedTaskSummaries maps agent/task/key to when generating it last
 	// failed, so a failing model is not called on every reload.
 	failedTaskSummaries sync.Map
-	// taskSummarySaveMu serializes saving summaries, which rewrite the
-	// config file.
-	taskSummarySaveMu sync.Mutex
 	// backgroundSummaries tracks generations, so tests can wait for them.
 	backgroundSummaries sync.WaitGroup
 )
@@ -113,8 +110,8 @@ func summarizeTask(agentName, taskName, prompt, key string) error {
 	if summary == "" {
 		return fmt.Errorf("the model returned no summary")
 	}
-	taskSummarySaveMu.Lock()
-	defer taskSummarySaveMu.Unlock()
+	taskSaveMu.Lock()
+	defer taskSaveMu.Unlock()
 	_, agentCfg, task, err := findConfiguredTask(agentName, taskName)
 	if err != nil {
 		return err

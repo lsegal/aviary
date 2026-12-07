@@ -230,16 +230,16 @@ func TestCFPCovRemoveWorkflowFileOnlyDeletesFileTasks(t *testing.T) {
 	path := cfpWriteTaskFile(t, a, "flow.md", "---\nname: flow\ntrigger: message\nchannel: Ops\n---\nDo it\n")
 
 	// An inline task has no file, so a same-named file is left alone.
-	removeWorkflowFile(a, config.TaskConfig{Name: "flow"})
+	require.NoError(t, removeWorkflowFile(a, config.TaskConfig{Name: "flow"}))
 	_, err := os.Stat(path)
 	require.NoError(t, err)
 
 	// A file task whose file is already gone is a no-op.
-	removeWorkflowFile(a, config.TaskConfig{Name: "missing", FromFile: true})
+	require.NoError(t, removeWorkflowFile(a, config.TaskConfig{Name: "missing", FromFile: true}))
 	_, err = os.Stat(path)
 	require.NoError(t, err)
 
-	removeWorkflowFile(a, config.TaskConfig{Name: "flow", FromFile: true})
+	require.NoError(t, removeWorkflowFile(a, config.TaskConfig{Name: "flow", FromFile: true}))
 	_, err = os.Stat(path)
 	assert.True(t, os.IsNotExist(err))
 }

@@ -11,20 +11,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// openShared opens path for reading with delete sharing, which os.Open leaves
-// out, so replaceFile can still rename a new file over path while it is open.
-func openShared(path string) (*os.File, error) {
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	handle, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
-	if err != nil {
-		return nil, &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	return os.NewFile(uintptr(handle), path), nil
-}
-
 // fileRenameInfo is FILE_RENAME_INFO in its FileRenameInfoEx form, where the
 // first field holds flags rather than a ReplaceIfExists boolean.
 type fileRenameInfo struct {

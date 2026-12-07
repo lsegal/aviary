@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/lsegal/aviary/internal/sharedfile"
 )
 
 // testItem is a simple struct used as the type parameter in generic functions.
@@ -282,7 +284,7 @@ func TestWriteJSONReplacesAFileOpenForReading(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	assert.NoError(t, WriteJSON(path, testItem{Name: "old", Value: 1}))
 
-	reader, err := openShared(path)
+	reader, err := sharedfile.Open(path)
 	if !assert.NoError(t, err) {
 		return
 	}

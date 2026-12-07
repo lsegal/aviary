@@ -3,6 +3,10 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -136,12 +140,102 @@ func TestChannelRemoveDeletesItsWorkflows(t *testing.T) {
 	require.Len(t, cfg.Agents[0].Tasks, 1)
 	assert.Equal(t, "Ops", cfg.Agents[0].Tasks[0].Channel, "the workflow follows the rename")
 
-	_, err = d.CallTool(ctx, "channel_remove", map[string]any{"agent": "bot", "channel": "Ops", "delete_data": true})
+	out, err := d.CallTool(ctx, "channel_remove", map[string]any{"agent": "bot", "channel": "Ops", "delete_data": true})
 	require.NoError(t, err)
+	// The dispatcher returns a failed tool's error as text.
+	require.Equal(t, `channel "Ops" removed; its sessions were deleted`, out)
 	cfg, err = config.Load("")
 	require.NoError(t, err)
 	assert.Empty(t, cfg.Agents[0].Tasks)
 	assert.Empty(t, s.ListTasks())
+}
+
+// TestChannelChangeDuringCompileSticks covers a channel renamed or removed
+// while its workflow compiles: the finished compile must not write back the
+// workflow it read beforehand (#2537).
+func TestChannelChangeDuringCompileSticks(t *testing.T) {
+	setup := func(t *testing.T) (*Dispatcher, func()) {
+		started, finish := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(finish) })
+		d := setupTaskScheduleCompile(t, workflowCompileConfig(), func(context.Context, string, string, string, bool) (*compiledTaskResult, error) {
+			close(started)
+			<-finish
+			return &compiledTaskResult{Type: "script", Script: "print(1)"}, nil
+		})
+		t.Cleanup(release)
+		out, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
+			"agent": "bot", "name": "triage", "content": "x", "trigger": "message", "channel": "Team",
+		})
+		require.NoError(t, err)
+		require.Contains(t, out, "Precompiling")
+		<-started
+		return d, func() {
+			release()
+			backgroundCompiles.Wait()
+		}
+	}
+
+	t.Run("removed", func(t *testing.T) {
+		d, finishCompile := setup(t)
+		out, err := d.CallTool(context.Background(), "channel_remove", map[string]any{"agent": "bot", "channel": "Team", "delete_data": true})
+		require.NoError(t, err)
+		require.Contains(t, out, `channel "Team" removed`)
+		finishCompile()
+		cfg, err := config.Load("")
+		require.NoError(t, err)
+		assert.Empty(t, cfg.Agents[0].Tasks)
+		assert.Empty(t, GetDeps().Scheduler.ListTasks())
+	})
+
+	t.Run("renamed", func(t *testing.T) {
+		d, finishCompile := setup(t)
+		out, err := d.CallTool(context.Background(), "channel_rename", map[string]any{"agent": "bot", "channel": "Team", "new_name": "Ops"})
+		require.NoError(t, err)
+		require.Contains(t, out, `renamed to "Ops"`)
+		finishCompile()
+		task := loadedTask(t, "triage")
+		assert.Equal(t, "Ops", task.Channel)
+		assert.Equal(t, "print(1)", task.Compiled, "the script is still saved")
+	})
+
+	t.Run("prompt edited", func(t *testing.T) {
+		_, finishCompile := setup(t)
+		_, agentCfg, task, err := findConfiguredTask("bot", "triage")
+		require.NoError(t, err)
+		task.Prompt = "y"
+		require.NoError(t, saveConfiguredTask(agentCfg, task))
+		finishCompile()
+		task = loadedTask(t, "triage")
+		assert.Equal(t, "y", task.Prompt)
+		assert.Empty(t, task.Compiled, "the old prompt's script is dropped")
+	})
+}
+
+// TestChannelRemoveReportsUndeletableWorkflow checks that a workflow file that
+// cannot be deleted fails the removal instead of outliving its channel.
+func TestChannelRemoveReportsUndeletableWorkflow(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	a := cfpAgent(t, cfpLoadConfig(t), "bot")
+	path := cfpWriteTaskFile(t, a, "flow.md", "---\nname: flow\ntrigger: message\nchannel: Team\n---\nDo it\n")
+	if runtime.GOOS == "windows" {
+		// os.Open does not share deletion.
+		f, err := os.Open(path)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = f.Close() })
+	} else {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores directory permissions")
+		}
+		dir := filepath.Dir(path)
+		require.NoError(t, os.Chmod(dir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	}
+
+	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "channel_remove", map[string]any{
+		"agent": "bot", "channel": "Team", "delete_data": true,
+	})), `deleting workflow "flow"`)
+	assert.Len(t, cfpAgent(t, cfpLoadConfig(t), "bot").Channels, 1, "the channel stays, so the removal can be retried")
 }
 
 func TestSessionEntry(t *testing.T) {
