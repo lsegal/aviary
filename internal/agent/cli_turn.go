@@ -935,8 +935,7 @@ func (r *AgentRunner) loadCLISessionID(sessionID string, backend cliagent.Backen
 }
 
 func (r *AgentRunner) saveCLISessionID(sessionID string, backend cliagent.Backend, id string) {
-	path := store.SessionMetaPath(r.agent.ID, sessionID)
-	err := store.UpdateSessionMeta(path, func(meta *store.SessionMeta) {
+	err := updateSessionMeta(r.agent.ID, sessionID, func(meta *store.SessionMeta) {
 		if id == "" {
 			meta.CLI = nil
 		} else {

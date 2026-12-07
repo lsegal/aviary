@@ -1236,7 +1236,7 @@ func registerSessionTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "session_remove",
-		Description: "Permanently delete a session and all its messages. Main Chat and other permanent sessions cannot be deleted; use session_clear for them",
+		Description: "Permanently delete a session and all its messages, stopping its in-progress work. Main Chat and other permanent sessions cannot be deleted; use session_clear for them",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args sessionStopArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		if strings.TrimSpace(args.Agent) == "" {
 			return nil, struct{}{}, fmt.Errorf("agent is required")
