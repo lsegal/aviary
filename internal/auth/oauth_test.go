@@ -65,15 +65,46 @@ func readOpenedURL(t *testing.T, out string) string {
 	return opened
 }
 
+// checkPortFree returns an error when the loopback port is already taken. It
+// dials before binding because macOS lets a loopback bind succeed while another
+// process listens on the same port on all interfaces.
+func checkPortFree(port int) error {
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+		_ = conn.Close()
+		return fmt.Errorf("another process accepts connections on %s", addr)
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return ln.Close()
+}
+
 // requireFreePort skips when a fixed OAuth callback port is already taken on
 // this machine (for example by a running Aviary or Codex login).
 func requireFreePort(t *testing.T, port int) {
 	t.Helper()
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-	if err != nil {
+	if err := checkPortFree(port); err != nil {
 		t.Skipf("port %d is in use: %v", port, err)
 	}
-	_ = ln.Close()
+}
+
+func TestRequireFreePort_WildcardListener(t *testing.T) {
+	ln, err := net.Listen("tcp", ":0") //nolint:gosec // the wildcard address is what is under test
+	require.NoError(t, err)
+	defer ln.Close() //nolint:errcheck
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	skipped := false
+	t.Run("in use", func(t *testing.T) {
+		defer func() { skipped = t.Skipped() }()
+		requireFreePort(t, port)
+	})
+	assert.True(t, skipped, "a wildcard listener must count as in use")
+
+	require.NoError(t, ln.Close())
+	assert.NoError(t, checkPortFree(port))
 }
 
 // releaseBrowserLoginOnCleanup cancels any pending flow for provider and waits
