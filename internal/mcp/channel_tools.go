@@ -152,6 +152,8 @@ func registerChannelTools(s *sdkmcp.Server) {
 		if newName == "" {
 			return nil, struct{}{}, fmt.Errorf("new_name is required")
 		}
+		taskSaveMu.Lock()
+		defer taskSaveMu.Unlock()
 		cfg, a, idx, err := loadChannel(args.Agent, args.Channel)
 		if err != nil {
 			return nil, struct{}{}, err
@@ -163,7 +165,9 @@ func registerChannelTools(s *sdkmcp.Server) {
 		ai := agentIndex(cfg, a.Name)
 		oldName := cfg.Agents[ai].Channels[idx].EffectiveName()
 		cfg.Agents[ai].Channels[idx].Name = newName
-		retargetChannel(cfg, a.Name, oldName, newName)
+		if err := retargetChannel(cfg, a.Name, oldName, newName); err != nil {
+			return nil, struct{}{}, err
+		}
 		if err := saveChannelConfig(prev, cfg); err != nil {
 			return nil, struct{}{}, err
 		}
@@ -198,6 +202,8 @@ func registerChannelTools(s *sdkmcp.Server) {
 		Description: "Remove a channel from an agent. delete_data=true deletes its sessions with their messages and media; without it they are kept as regular chats. Delivery targets that pick it by name are cleared.",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args channelRemoveArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "channels", "tool", "channel_remove", "agent", args.Agent, "channel", args.Channel, "delete_data", args.DeleteData)
+		taskSaveMu.Lock()
+		defer taskSaveMu.Unlock()
 		cfg, a, idx, err := loadChannel(args.Agent, args.Channel)
 		if err != nil {
 			return nil, struct{}{}, err
@@ -209,7 +215,9 @@ func registerChannelTools(s *sdkmcp.Server) {
 		ai := agentIndex(cfg, a.Name)
 		name := cfg.Agents[ai].Channels[idx].EffectiveName()
 		cfg.Agents[ai].Channels = append(cfg.Agents[ai].Channels[:idx:idx], cfg.Agents[ai].Channels[idx+1:]...)
-		retargetChannel(cfg, a.Name, name, "")
+		if err := retargetChannel(cfg, a.Name, name, ""); err != nil {
+			return nil, struct{}{}, err
+		}
 		if err := saveChannelConfig(prev, cfg); err != nil {
 			return nil, struct{}{}, err
 		}
@@ -293,7 +301,7 @@ func uniqueChannelID(a config.AgentConfig, channelType, name string) string {
 
 // retargetChannel points delivery targets that pick agentName's channel
 // oldName at newName, or clears them when newName is empty.
-func retargetChannel(cfg *config.Config, agentName, oldName, newName string) {
+func retargetChannel(cfg *config.Config, agentName, oldName, newName string) error {
 	move := func(target string) string {
 		name, ok := config.ChannelTargetName(target)
 		if !ok || !strings.EqualFold(name, oldName) {
@@ -307,23 +315,28 @@ func retargetChannel(cfg *config.Config, agentName, oldName, newName string) {
 	for i := range cfg.Agents {
 		a := &cfg.Agents[i]
 		if a.Name == agentName {
-			retargetAgentTasks(a, oldName, newName, move)
+			if err := retargetAgentTasks(a, oldName, newName, move); err != nil {
+				return err
+			}
 		}
 		retargetProjectReports(a, agentName, move)
 	}
+	return nil
 }
 
 // retargetAgentTasks applies move to the targets of a's tasks and moves its
 // workflows on channel oldName to newName, removing them when newName is
 // empty.
-func retargetAgentTasks(a *config.AgentConfig, oldName, newName string, move func(string) string) {
+func retargetAgentTasks(a *config.AgentConfig, oldName, newName string, move func(string) string) error {
 	kept := a.Tasks[:0]
 	for _, t := range a.Tasks {
 		t.Target = move(t.Target)
 		onChannel := t.IsWorkflow() && strings.EqualFold(strings.TrimSpace(t.Channel), oldName)
 		if onChannel && newName == "" {
 			// A workflow belongs to its channel and goes with it.
-			removeWorkflowFile(*a, t)
+			if err := removeWorkflowFile(*a, t); err != nil {
+				return err
+			}
 			continue
 		}
 		if onChannel {
@@ -332,6 +345,7 @@ func retargetAgentTasks(a *config.AgentConfig, oldName, newName string, move fun
 		kept = append(kept, t)
 	}
 	a.Tasks = kept
+	return nil
 }
 
 // retargetProjectReports applies move to the report targets of a's projects
@@ -357,15 +371,16 @@ func retargetProjectReports(a *config.AgentConfig, agentName string, move func(s
 
 // removeWorkflowFile deletes the definition file of a workflow whose channel
 // is being removed.
-func removeWorkflowFile(a config.AgentConfig, t config.TaskConfig) {
+func removeWorkflowFile(a config.AgentConfig, t config.TaskConfig) error {
 	if !t.FromFile {
-		return
+		return nil
 	}
 	if path, err := config.FindMarkdownTask(config.AgentTasksDir(a), t.Name); err == nil {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			slog.Warn("channel: removing workflow file failed", "path", path, "err", err)
+			return fmt.Errorf("deleting workflow %q: %w", t.Name, err)
 		}
 	}
+	return nil
 }
 
 // cloneChannels copies the agents' channel lists, which are all a channel

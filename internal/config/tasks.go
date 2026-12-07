@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/lsegal/aviary/internal/sharedfile"
 )
 
 // taskFileFrontmatter holds the YAML frontmatter fields recognised in a task
@@ -124,8 +126,10 @@ func ParseMarkdownTask(defaultName string, data []byte) (TaskConfig, error) {
 
 // LoadMarkdownTask reads a task markdown file and parses it.  The default task
 // name is derived from the filename stem (everything before the final ".md").
+// Config loads run in the background, so reading never blocks another
+// goroutine from deleting the file.
 func LoadMarkdownTask(filename string) (TaskConfig, error) {
-	data, err := os.ReadFile(filename)
+	data, err := sharedfile.ReadFile(filename)
 	if err != nil {
 		return TaskConfig{}, fmt.Errorf("reading task file %s: %w", filename, err)
 	}

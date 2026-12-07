@@ -144,6 +144,11 @@ func EffectiveTaskPrecompile(task config.TaskConfig) bool {
 	return task.PrecompilesBesidePrompt() && config.BoolOr(task.Precompile, false)
 }
 
+// taskSaveMu serializes background saves of a task with each other and with
+// the tools that rename or delete tasks, so a save never brings back a task
+// deleted meanwhile or undoes a rename of its channel.
+var taskSaveMu sync.Mutex
+
 // backgroundCompiles tracks compiles started by compileTaskInBackground,
 // so tests can wait for them before restoring the state they read.
 var backgroundCompiles sync.WaitGroup
@@ -248,12 +253,31 @@ func EnsureTaskCompiled(ctx context.Context, agentName, taskName, trigger string
 	// analyzed again on every run until something it depends on changes.
 	task.CompiledKey = key
 	persistProjectCompileRecord(tracker)
-	if err := saveConfiguredTask(agentCfg, task); err != nil {
+	if err := saveCompiledScript(agentCfg.Name, task); err != nil {
 		return task.Compiled, fmt.Errorf("saving %s task %q's compiled script: %w", kind, task.Name, err)
 	}
 	slog.Info("task_compile: compiled "+kind+" task", "component", "task_compile", "agent", agentCfg.Name,
 		"task", task.Name, "project", task.Project, "status", tracker.record.Status, "reason", tracker.record.Reason)
 	return task.Compiled, nil
+}
+
+// saveCompiledScript saves compiled's script and key on the task as it is
+// configured now. Compiling takes a while, so the task may have changed since
+// it was read: its other settings are left alone, and a script compiled from
+// a prompt or project it no longer has is dropped.
+func saveCompiledScript(agentName string, compiled config.TaskConfig) error {
+	taskSaveMu.Lock()
+	defer taskSaveMu.Unlock()
+	_, agentCfg, task, err := findConfiguredTask(agentName, compiled.Name)
+	if err != nil {
+		return err
+	}
+	if task.Prompt != compiled.Prompt || task.Project != compiled.Project {
+		return nil
+	}
+	task.Compiled, task.CompiledKey = compiled.Compiled, compiled.CompiledKey
+	task.ScriptVerified, task.ScriptFailures, task.ScriptLastError, task.PrecompileNote = false, 0, "", ""
+	return saveConfiguredTask(agentCfg, task)
 }
 
 // TaskScriptResult is what recording a precompiled script run changed.
@@ -285,6 +309,8 @@ func RecordTaskScriptResult(agentName, taskName string, runErr error) error {
 // transient failure, such as a rate limit or a network error, says nothing
 // about the script and is not counted.
 func RecordTaskScriptOutcome(agentName, taskName string, runErr error) (TaskScriptResult, error) {
+	taskSaveMu.Lock()
+	defer taskSaveMu.Unlock()
 	_, agentCfg, task, err := findConfiguredTask(agentName, taskName)
 	if err != nil {
 		return TaskScriptResult{}, err

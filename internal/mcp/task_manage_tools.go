@@ -460,7 +460,10 @@ func deleteTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskDeleteArg
 	if err != nil {
 		return nil, struct{}{}, err
 	}
-	if err := os.Remove(path); err != nil {
+	taskSaveMu.Lock()
+	err = os.Remove(path)
+	taskSaveMu.Unlock()
+	if err != nil {
 		return nil, struct{}{}, fmt.Errorf("deleting task file: %w", err)
 	}
 	if err := reloadTaskConfig(); err != nil {
