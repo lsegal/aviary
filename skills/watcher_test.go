@@ -258,8 +258,19 @@ func startCountingWatcher(t *testing.T, dirs ...string) *countingWatcher {
 		cw.calls++
 		cw.mu.Unlock()
 	})
-	startWatcher(t, cw.Watcher)
-	t.Cleanup(cw.Stop)
+	errc := startWatcher(t, cw.Watcher)
+	// Wait for the watcher to close before the temp dir is deleted. On kqueue,
+	// fsnotify can close a descriptor twice when files vanish while it closes,
+	// and the second close can hit one the deletion just opened.
+	t.Cleanup(func() {
+		cw.Stop()
+		select {
+		case err := <-errc:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Error("Start did not return after Stop")
+		}
+	})
 	return cw
 }
 
