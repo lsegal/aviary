@@ -430,7 +430,7 @@ func (p *promptRun) runToolLoop(modelMessage string, modelMedia []string, useHis
 		if round == 0 && conversationID != "" {
 			req.PreviousResponseID = conversationID
 		}
-		switch p.runRound(p.fitRequestToBudget(req), toolNames, metaPath) {
+		switch p.runRound(p.fitRequestToBudget(req), toolNames) {
 		case roundRetry:
 			round--
 		case roundStop:
@@ -447,7 +447,7 @@ func (p *promptRun) runToolLoop(modelMessage string, modelMedia []string, useHis
 
 // runRound streams one round and runs the tools it requests. roundOK means
 // the loop goes on to the next round.
-func (p *promptRun) runRound(req llm.Request, toolNames map[string]struct{}, metaPath string) roundOutcome {
+func (p *promptRun) runRound(req llm.Request, toolNames map[string]struct{}) roundOutcome {
 	res, outcome := p.streamRound(req)
 	if outcome != roundOK {
 		return outcome
@@ -466,7 +466,7 @@ func (p *promptRun) runRound(req llm.Request, toolNames map[string]struct{}, met
 		}
 		return roundOK
 	}
-	p.finishAnswer(answer, res.mediaURLs, metaPath)
+	p.finishAnswer(answer, res.mediaURLs)
 	return roundStop
 }
 
@@ -688,7 +688,7 @@ func (p *promptRun) appendToolExchange(call llm.ToolCall, resultText string) {
 
 // finishAnswer persists the final answer and any returned images, marks the
 // prompt responded, and saves the provider's response ID for continuity.
-func (p *promptRun) finishAnswer(answer string, mediaURLs []string, metaPath string) {
+func (p *promptRun) finishAnswer(answer string, mediaURLs []string) {
 	// Persist each returned image as a separate assistant message.
 	for _, mURL := range mediaURLs {
 		p.r.appendSessionMessage(p.sessionID, domain.MessageRoleAssistant, "", []string{mURL}, p.model)
@@ -699,7 +699,7 @@ func (p *promptRun) finishAnswer(answer string, mediaURLs []string, metaPath str
 	}
 	slog.Info("agent: prompt done", "agent", p.r.agent.Name, "model", p.model)
 	p.markResponded(assistantMsgID)
-	p.saveResponseID(metaPath)
+	p.saveResponseID()
 	p.deliver(answer)
 	p.emit(StreamEvent{Type: StreamEventDone})
 }
@@ -718,7 +718,7 @@ func (p *promptRun) markResponded(assistantMsgID string) {
 	}
 }
 
-func (p *promptRun) saveResponseID(metaPath string) {
+func (p *promptRun) saveResponseID() {
 	if p.lastResponseID == "" {
 		return
 	}

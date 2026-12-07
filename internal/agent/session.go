@@ -454,6 +454,7 @@ func removeSessionFiles(agentID string, sess *domain.Session, p string, tombston
 		return fmt.Errorf("deleting session %q: %w", sessionID, err)
 	}
 	if tombstone {
+		deletedSessions[p] = struct{}{}
 		recordSessionDeleted(agentID, sessionID, name)
 	}
 	for _, sidecar := range []string{store.SessionMetaPath(agentID, sessionID), store.SessionChannelsPath(agentID, sessionID)} {
@@ -605,6 +606,9 @@ func (m *SessionManager) Rename(agentID, sessionID, title string) error {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return fmt.Errorf("session name is required")
+	}
+	if store.FindSessionPath(agentID, sessionID) == "" {
+		return fmt.Errorf("session %q not found", sessionID)
 	}
 	err := updateSessionMeta(agentID, sessionID, func(meta *store.SessionMeta) {
 		meta.Title = title
@@ -768,30 +772,44 @@ func MarkMessageResponded(agentID, sessionID, promptMsgID, responseMsgID string)
 	return appendSessionRecord(agentID, sessionID, marker)
 }
 
-// sessionFilesMu keeps a session from being removed between a write's check
-// that the session exists and the write itself, which would recreate it.
-var sessionFilesMu sync.RWMutex
+// sessionFilesMu keeps a session from being deleted between a write's check
+// that it was not deleted and the write itself, which would recreate it. It
+// also guards deletedSessions, the file paths of the sessions deleted since
+// the process started.
+var (
+	sessionFilesMu  sync.RWMutex
+	deletedSessions = map[string]struct{}{}
+)
 
-// withSessionFiles runs write while the session cannot be removed, or fails
-// when the session does not exist. A run can outlive its session, so writes
-// to a session never create it.
+// withSessionFiles runs write while the session cannot be deleted. It fails
+// when the session was deleted and not created again since, so a run that
+// outlives its session does not bring it back.
 func withSessionFiles(agentID, sessionID string, write func() error) error {
 	sessionFilesMu.RLock()
 	defer sessionFilesMu.RUnlock()
-	if store.FindSessionPath(agentID, sessionID) == "" {
-		return fmt.Errorf("session %q not found", sessionID)
+	if _, deleted := deletedSessions[store.SessionPath(agentID, sessionID)]; deleted && store.FindSessionPath(agentID, sessionID) == "" {
+		return fmt.Errorf("session %q was deleted", sessionID)
 	}
 	return write()
 }
 
-// appendSessionRecord appends rec to the existing session's file.
+// appendSessionRecord appends rec to the session file, writing the session's
+// header first when the file does not exist, so a session file always starts
+// with its header. It fails for a deleted session.
 func appendSessionRecord(agentID, sessionID string, rec any) error {
 	return withSessionFiles(agentID, sessionID, func() error {
-		return store.AppendJSONL(store.SessionPath(agentID, sessionID), rec)
+		path := store.SessionPath(agentID, sessionID)
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			if err := store.AppendJSONL(path, newSessionHeader(agentID, sessionID, time.Time{})); err != nil {
+				return err
+			}
+		}
+		return store.AppendJSONL(path, rec)
 	})
 }
 
-// updateSessionMeta applies update to the existing session's metadata.
+// updateSessionMeta applies update to the session's metadata. It fails for a
+// deleted session.
 func updateSessionMeta(agentID, sessionID string, update func(*store.SessionMeta)) error {
 	return withSessionFiles(agentID, sessionID, func() error {
 		return store.UpdateSessionMeta(store.SessionMetaPath(agentID, sessionID), update)

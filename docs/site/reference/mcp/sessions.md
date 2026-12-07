@@ -173,7 +173,7 @@ Get what a session's running turn has streamed so far. The control panel uses it
 
 ## session_remove
 
-Permanently delete a session and all of its messages.
+Permanently delete a session and all of its messages, stopping any in-progress work first. A reply that was still running is discarded.
 
 **Arguments:**
 
