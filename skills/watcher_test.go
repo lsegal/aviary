@@ -1,9 +1,11 @@
 package skills
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -422,6 +424,61 @@ func TestWatcherNoticesRecreatedDirs(t *testing.T) {
 			assert.Eventually(t, func() bool { return cw.count() > settled }, 5*time.Second, 10*time.Millisecond, "edit")
 		})
 	}
+}
+
+// The events of a large copy outnumber fsnotify's event buffer while the
+// watcher is adding the new directories, which must not block either side.
+func TestWatcherNoticesManySkillsCreatedAtOnce(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "skills")
+	probe := newSkillFile(t, root)
+	cw := startCountingWatcher(t, root)
+	cw.waitForChange(t, probe)
+
+	settled := cw.settle(t)
+	var skill string
+	for i := range 100 {
+		dir := filepath.Join(root, "skill-"+strconv.Itoa(i))
+		require.NoError(t, os.Mkdir(dir, 0o700))
+		for _, name := range []string{"SKILL.md", "a.md", "b.md"} {
+			skill = filepath.Join(dir, name)
+			require.NoError(t, os.WriteFile(skill, []byte("created"), 0o600))
+		}
+	}
+	require.Eventually(t, func() bool { return cw.count() > settled }, 10*time.Second, 10*time.Millisecond, "creation")
+
+	// A single edit, so only a live watch on the last directory can report it.
+	settled = cw.settle(t)
+	require.NoError(t, os.WriteFile(skill, []byte("edited"), 0o600))
+	assert.Eventually(t, func() bool { return cw.count() > settled }, 5*time.Second, 10*time.Millisecond, "edit")
+}
+
+// fsnotify sends errors on an unbuffered channel, so one sent while the event
+// loop is busy must still be taken.
+func TestDrainEventsNeverBlocksTheSender(t *testing.T) {
+	fw := &fsnotify.Watcher{Events: make(chan fsnotify.Event), Errors: make(chan error)}
+	events := drainEvents(fw)
+
+	// Nothing reads events yet.
+	for i := range 100 {
+		select {
+		case fw.Events <- fsnotify.Event{Name: strconv.Itoa(i)}:
+		case <-time.After(5 * time.Second):
+			t.Fatal("event send blocked")
+		}
+		select {
+		case fw.Errors <- errors.New("failed"):
+		case <-time.After(5 * time.Second):
+			t.Fatal("error send blocked")
+		}
+	}
+	close(fw.Errors)
+
+	for i := range 100 {
+		assert.Equal(t, strconv.Itoa(i), (<-events).Name)
+	}
+	close(fw.Events)
+	_, ok := <-events
+	assert.False(t, ok, "closes with the watcher")
 }
 
 func removeTree(t *testing.T, path string) {
