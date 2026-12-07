@@ -5,6 +5,7 @@
 package fakemodel
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -65,9 +66,11 @@ type ToolCall struct {
 }
 
 // Response is what the model streams for a request: tool calls when there
-// are any, otherwise text, one delta per element.
+// are any, otherwise text, one delta per element. Delay is the pause before
+// each text delta after the first; a canceled request ends the stream.
 type Response struct {
 	Text      []string
+	Delay     time.Duration
 	ToolCalls []ToolCall
 }
 
@@ -277,10 +280,10 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if script != nil {
 		resp = script(req)
 	}
-	writeStream(w, resp)
+	writeStream(r.Context(), w, resp)
 }
 
-func writeStream(w http.ResponseWriter, resp Response) {
+func writeStream(ctx context.Context, w http.ResponseWriter, resp Response) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	chunk := func(delta map[string]any, finish any) {
 		data, _ := json.Marshal(map[string]any{
@@ -302,6 +305,15 @@ func writeStream(w http.ResponseWriter, resp Response) {
 		chunk(map[string]any{}, "tool_calls")
 	} else {
 		for i, part := range resp.Text {
+			if i > 0 && resp.Delay > 0 {
+				// Send what is written so far before pausing.
+				_ = http.NewResponseController(w).Flush()
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(resp.Delay):
+				}
+			}
 			delta := map[string]any{"content": part}
 			if i == 0 {
 				delta["role"] = "assistant"
