@@ -396,3 +396,52 @@ test("a slow list for the previous agent does not replace the current agent's se
 	await expectFirstCells(["Helper chat"]);
 	await expectValue(agentPicker(), "helper");
 });
+
+for (const { label, width, name } of [
+	{
+		label: "a URL at a phone width",
+		width: 375,
+		name: "https://github.com/lsegal/aviary/pull/2542/files",
+	},
+	{
+		label: "600 unbroken characters at a desktop width",
+		width: 1280,
+		name: "x".repeat(600),
+	},
+]) {
+	test(`a long chat name keeps every row's actions reachable: ${label}`, async () => {
+		await page.viewport(width, 812);
+		mockSessions({
+			assistant: [
+				mainChat("assistant"),
+				session("assistant", "a1", { name, is_processing: true }),
+			],
+			helper: [],
+		});
+		await renderApp("/system/sessions");
+		await expectFirstCells(["Main Chat", name]);
+
+		// The name is cut short, and its title has all of it.
+		const cell = rows().locator("td:first-child").elements()[1];
+		expect(cell.scrollWidth).toBeGreaterThan(cell.clientWidth);
+		expect(cell.clientWidth).toBeGreaterThan(80);
+		expect(cell.getAttribute("title")).toBe(name);
+
+		// Scroll the table as a user can: an overflow-hidden box would also
+		// move when scrolled from script.
+		const box = sessionsCard().locator("table").element()
+			.parentElement as HTMLElement;
+		if (box.scrollWidth > box.clientWidth)
+			expect(getComputedStyle(box).overflowX).toBe("auto");
+		box.scrollLeft = box.scrollWidth;
+		const bounds = box.getBoundingClientRect();
+		expect(bounds.right).toBeLessThanOrEqual(width);
+		const buttons = rows().getByRole("button").elements();
+		expect(buttons).toHaveLength(4);
+		for (const button of buttons) {
+			const rect = button.getBoundingClientRect();
+			expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+			expect(rect.right).toBeLessThanOrEqual(bounds.right);
+		}
+	});
+}
