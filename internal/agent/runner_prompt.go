@@ -722,7 +722,7 @@ func (p *promptRun) saveResponseID(metaPath string) {
 	if p.lastResponseID == "" {
 		return
 	}
-	err := store.UpdateSessionMeta(metaPath, func(meta *store.SessionMeta) {
+	err := updateSessionMeta(p.r.agent.ID, p.sessionID, func(meta *store.SessionMeta) {
 		meta.Conversation = &store.ConversationMeta{
 			ID:         p.lastResponseID,
 			LastUsedAt: time.Now(),

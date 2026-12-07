@@ -412,7 +412,7 @@ func sessionAt(agentID, sessionID, path string) (*domain.Session, []map[string]a
 	return sess, lines, nil
 }
 
-// Delete removes the session file for the given session ID.
+// Delete stops the session's active runs and removes its files.
 // It returns an error if the session cannot be found or deleted, or is a
 // permanent session such as Main Chat, which can only be cleared.
 func (m *SessionManager) Delete(agentID, sessionID string) error {
@@ -433,6 +433,22 @@ func (m *SessionManager) remove(agentID, sessionID string, tombstone bool) error
 	if !sess.Deletable() {
 		return fmt.Errorf("session %q cannot be deleted; clear it instead", sessionID)
 	}
+	if tombstone {
+		StopSession(agentID, sessionID)
+	}
+	if err := removeSessionFiles(agentID, sess, p, tombstone); err != nil {
+		return err
+	}
+	notifySessionRemoved(agentID, sessionID)
+	return nil
+}
+
+// removeSessionFiles deletes the session file at p and its sidecars, holding
+// off writes by runs that are still ending.
+func removeSessionFiles(agentID string, sess *domain.Session, p string, tombstone bool) error {
+	sessionFilesMu.Lock()
+	defer sessionFilesMu.Unlock()
+	sessionID := sess.ID
 	name := SessionDisplayName(sess, SessionTitle(agentID, sessionID))
 	if err := os.Remove(p); err != nil {
 		return fmt.Errorf("deleting session %q: %w", sessionID, err)
@@ -445,7 +461,6 @@ func (m *SessionManager) remove(agentID, sessionID string, tombstone bool) error
 			return fmt.Errorf("deleting session %q: %w", sessionID, err)
 		}
 	}
-	notifySessionRemoved(agentID, sessionID)
 	return nil
 }
 
@@ -591,10 +606,7 @@ func (m *SessionManager) Rename(agentID, sessionID, title string) error {
 	if title == "" {
 		return fmt.Errorf("session name is required")
 	}
-	if store.FindSessionPath(agentID, sessionID) == "" {
-		return fmt.Errorf("session %q not found", sessionID)
-	}
-	err := store.UpdateSessionMeta(store.SessionMetaPath(agentID, sessionID), func(meta *store.SessionMeta) {
+	err := updateSessionMeta(agentID, sessionID, func(meta *store.SessionMeta) {
 		meta.Title = title
 	})
 	if err != nil {
@@ -682,7 +694,7 @@ func appendSessionMessage(agentID, sessionID string, msg domain.Message) error {
 	}
 	if msg.Role == domain.MessageRoleUser || msg.Role == domain.MessageRoleAssistant {
 		ts := msg.Timestamp
-		err := store.UpdateSessionMeta(store.SessionMetaPath(agentID, sessionID), func(meta *store.SessionMeta) {
+		err := updateSessionMeta(agentID, sessionID, func(meta *store.SessionMeta) {
 			if meta.LastMessageAt == nil || ts.After(*meta.LastMessageAt) {
 				meta.LastMessageAt = &ts
 			}
@@ -756,17 +768,34 @@ func MarkMessageResponded(agentID, sessionID, promptMsgID, responseMsgID string)
 	return appendSessionRecord(agentID, sessionID, marker)
 }
 
-// appendSessionRecord appends rec to the session file, writing the session's
-// header first when the file does not exist, so a session file always starts
-// with its header.
-func appendSessionRecord(agentID, sessionID string, rec any) error {
-	path := store.SessionPath(agentID, sessionID)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		if err := store.AppendJSONL(path, newSessionHeader(agentID, sessionID, time.Time{})); err != nil {
-			return err
-		}
+// sessionFilesMu keeps a session from being removed between a write's check
+// that the session exists and the write itself, which would recreate it.
+var sessionFilesMu sync.RWMutex
+
+// withSessionFiles runs write while the session cannot be removed, or fails
+// when the session does not exist. A run can outlive its session, so writes
+// to a session never create it.
+func withSessionFiles(agentID, sessionID string, write func() error) error {
+	sessionFilesMu.RLock()
+	defer sessionFilesMu.RUnlock()
+	if store.FindSessionPath(agentID, sessionID) == "" {
+		return fmt.Errorf("session %q not found", sessionID)
 	}
-	return store.AppendJSONL(path, rec)
+	return write()
+}
+
+// appendSessionRecord appends rec to the existing session's file.
+func appendSessionRecord(agentID, sessionID string, rec any) error {
+	return withSessionFiles(agentID, sessionID, func() error {
+		return store.AppendJSONL(store.SessionPath(agentID, sessionID), rec)
+	})
+}
+
+// updateSessionMeta applies update to the existing session's metadata.
+func updateSessionMeta(agentID, sessionID string, update func(*store.SessionMeta)) error {
+	return withSessionFiles(agentID, sessionID, func() error {
+		return store.UpdateSessionMeta(store.SessionMetaPath(agentID, sessionID), update)
+	})
 }
 
 // UnansweredUserMessageID returns the ID of the session's latest user
