@@ -50,10 +50,15 @@ func SaveKey(path string, cfg *Config, parts []string) error {
 		return Save(path, cfg)
 	}
 
+	return writeConfigNode(path, &doc)
+}
+
+// writeConfigNode backs up the config file at path and overwrites it with doc.
+func writeConfigNode(path string, doc *yaml.Node) error {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		return fmt.Errorf("marshaling config: %w", err)
 	}
 	if err := enc.Close(); err != nil {
@@ -198,22 +203,7 @@ func editTask(path, agentName, taskName string, edit func(agent, task *yaml.Node
 	}
 	edit(agent, task)
 
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return fmt.Errorf("marshaling config: %w", err)
-	}
-	if err := enc.Close(); err != nil {
-		return fmt.Errorf("finalizing config yaml: %w", err)
-	}
-	if err := backupConfigFile(path); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, buf.Bytes(), 0o640); err != nil {
-		return fmt.Errorf("writing config %s: %w", path, err)
-	}
-	return nil
+	return writeConfigNode(path, &doc)
 }
 
 // sequenceItemNamed returns the mapping in sequence seq whose "name" key is

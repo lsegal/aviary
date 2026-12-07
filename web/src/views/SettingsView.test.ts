@@ -831,6 +831,97 @@ describe("sessions", () => {
 		m.wrapper.unmount();
 	});
 
+	it("drops a session removed elsewhere", async () => {
+		let rows = [
+			{ id: "s1", name: "main", updated_at: "" },
+			{ id: "s2", name: "other", updated_at: "", deletable: true },
+		];
+		fakes.tools.session_list = () => JSON.stringify(rows);
+		const m = await mountSettings(
+			"/system/sessions",
+			makeConfig({ agents: [agent("alpha")] }),
+		);
+		expect(m.ctx.sessions).toHaveLength(2);
+		rows = rows.slice(0, 1);
+		await fakes.sockets[0].onmessage?.({
+			data: JSON.stringify({
+				type: "session_removed",
+				agent_id: "alpha",
+				session_id: "s2",
+			}),
+		});
+		expect(m.ctx.sessions).toEqual(rows);
+		m.wrapper.unmount();
+	});
+
+	it("reconnects after the socket closes and takes live updates again", async () => {
+		let rows = [{ id: "s1", name: "main", updated_at: "a" }];
+		fakes.tools.session_list = () => JSON.stringify(rows);
+		const m = await mountSettings(
+			"/system/sessions",
+			makeConfig({ agents: [agent("alpha")] }),
+		);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			// The first retry finds the server still down.
+			fakes.sockets[0].onclose?.();
+			vi.advanceTimersByTime(2000);
+			expect(fakes.sockets).toHaveLength(2);
+			fakes.sockets[1].onclose?.();
+			vi.advanceTimersByTime(2000);
+			expect(fakes.sockets).toHaveLength(3);
+
+			// Opening catches up on what was missed.
+			rows = [{ id: "s1", name: "main", updated_at: "b" }];
+			fakes.sockets[2].onopen?.();
+			await vi.waitFor(() => expect(m.ctx.sessions).toEqual(rows));
+
+			rows = [{ id: "s1", name: "main", updated_at: "c" }];
+			await fakes.sockets[2].onmessage?.({
+				data: JSON.stringify({ type: "session_message" }),
+			});
+			expect(m.ctx.sessions).toEqual(rows);
+
+			// Leaving the page closes the socket for good, also mid-wait.
+			fakes.sockets[2].onclose?.();
+			m.wrapper.unmount();
+			vi.advanceTimersByTime(10_000);
+			expect(fakes.sockets).toHaveLength(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("reloads the list when Remove or Clear fails", async () => {
+		const main = { id: "s1", name: "main", updated_at: "", deletable: false };
+		const other = { id: "s2", name: "other", updated_at: "", deletable: true };
+		let rows = [main, other];
+		fakes.tools.session_list = () => JSON.stringify(rows);
+		fakes.tools.session_remove = () => {
+			throw new Error('session "s2" not found');
+		};
+		const m = await mountSettings(
+			"/system/sessions",
+			makeConfig({ agents: [agent("alpha")] }),
+		);
+		const confirm = () =>
+			(dialog(m, "remove-session-dialog").action as () => Promise<void>)();
+
+		m.ctx.askRemoveSession(other);
+		await m.settle();
+		rows = [main];
+		await expect(confirm()).rejects.toThrow('session "s2" not found');
+		expect(m.ctx.sessions).toEqual([main]);
+
+		m.ctx.askRemoveSession(main);
+		await m.settle();
+		rows = [];
+		fakes.chatSessions.clear.mockRejectedValueOnce(new Error("clear failed"));
+		await expect(confirm()).rejects.toThrow("clear failed");
+		expect(m.ctx.sessions).toEqual([]);
+		m.wrapper.unmount();
+	});
+
 	it("loads sessions when the route moves to Sessions", async () => {
 		const m = await mountSettings(
 			"/system/settings",

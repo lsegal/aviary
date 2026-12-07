@@ -352,3 +352,116 @@ func TestRemoveTaskErrorsLeaveFileUntouched(t *testing.T) {
 		assert.Error(t, RemoveTask(filepath.Join(t.TempDir(), "aviary.yaml"), "bot", "t"))
 	})
 }
+
+func TestSetTaskSummaryAddsThenReplacesSummary(t *testing.T) {
+	const before = `# top comment: keep me
+agents:
+  - name: other
+    tasks:
+      - name: daily
+        prompt: other agent's task
+  - name: bot # the bot
+    tasks:
+      # first task
+      - name: daily
+        prompt: say hi # greeting
+`
+	const after = `      # second task
+      - name: keep
+        schedule: '0 10 * * *'
+        prompt: say bye
+`
+	path := writeSaveKeyFile(t, before+after)
+
+	require.NoError(t, SetTaskSummary(path, "bot", "daily", "Says hi", "key1"))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, before+"        summary: Says hi\n        summary_key: key1\n"+after, string(data))
+	backup, err := os.ReadFile(filepath.Join(filepath.Dir(path), "backups", "aviary.yml.bak.1"))
+	require.NoError(t, err)
+	assert.Equal(t, before+after, string(backup))
+
+	require.NoError(t, SetTaskSummary(path, "bot", "daily", "Greets you", "key2"))
+
+	data, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, before+"        summary: Greets you\n        summary_key: key2\n"+after, string(data))
+}
+
+func TestSetTaskSummaryDefaultPathWhenEmpty(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	path := filepath.Join(xdg, "aviary", "aviary.yaml")
+	require.Equal(t, path, DefaultPath())
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+	const contents = "agents:\n  - name: bot\n    tasks:\n      - name: t\n        prompt: hi\n"
+	require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
+
+	require.NoError(t, SetTaskSummary("", "bot", "t", "Says hi", "key1"))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, contents+"        summary: Says hi\n        summary_key: key1\n", string(data))
+}
+
+func TestSetTaskSummarySkipsNonMappingTasks(t *testing.T) {
+	path := writeSaveKeyFile(t, "agents:\n  - name: bot\n    tasks:\n      - t\n      - name: t\n        prompt: hi\n")
+
+	require.NoError(t, SetTaskSummary(path, "bot", "t", "Says hi", "key1"))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "agents:\n  - name: bot\n    tasks:\n      - t\n      - name: t\n        prompt: hi\n        summary: Says hi\n        summary_key: key1\n", string(data))
+}
+
+func TestSetTaskSummaryUndefinedTaskLeavesFileUntouched(t *testing.T) {
+	for name, contents := range map[string]string{
+		"other task only":     "agents:\n    - name: bot\n      tasks:\n        - name: other\n",
+		"no tasks list":       "agents:\n    - name: bot\n      model: test/x\n",
+		"tasks is not a list": "agents:\n    - name: bot\n      tasks: t\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := writeSaveKeyFile(t, contents)
+
+			err := SetTaskSummary(path, "bot", "t", "Says hi", "key1")
+
+			require.ErrorContains(t, err, `does not define task "t" in agent "bot"`)
+			data, readErr := os.ReadFile(path)
+			require.NoError(t, readErr)
+			assert.Equal(t, contents, string(data))
+			assert.NoDirExists(t, filepath.Join(filepath.Dir(path), "backups"))
+		})
+	}
+}
+
+func TestSetTaskSummaryReportsBackupFailure(t *testing.T) {
+	const contents = "agents:\n  - name: bot\n    tasks:\n      - name: t\n"
+	path := writeSaveKeyFile(t, contents)
+	// A regular file where the backups directory belongs makes the backup fail.
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(path), "backups"), nil, 0o600))
+
+	err := SetTaskSummary(path, "bot", "t", "Says hi", "key1")
+
+	require.ErrorContains(t, err, "backup")
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Equal(t, contents, string(data))
+}
+
+func TestSetTaskSummaryReportsWriteFailure(t *testing.T) {
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
+	const contents = "agents:\n  - name: bot\n    tasks:\n      - name: t\n"
+	path := writeSaveKeyFile(t, contents)
+	require.NoError(t, os.Chmod(path, 0o400))
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+	err := SetTaskSummary(path, "bot", "t", "Says hi", "key1")
+
+	require.ErrorContains(t, err, "writing config")
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Equal(t, contents, string(data))
+}
