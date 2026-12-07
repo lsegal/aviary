@@ -141,25 +141,20 @@ func TestWatcherStartReturnsAfterStop(t *testing.T) {
 	}
 }
 
-func TestWatchCreatedDir(t *testing.T) {
+func TestDropStaleWatchesKeepsDirsUntilTheyAreReplaced(t *testing.T) {
 	fw := newTestFSWatcher(t)
-	watched := map[string]struct{}{}
-	dir := t.TempDir()
-
-	watchCreatedDir(fw, watched, filepath.Join(dir, "missing"))
-	assert.Empty(t, watched, "missing paths are ignored")
-
-	file := filepath.Join(dir, "SKILL.md")
+	base := t.TempDir()
+	missing := filepath.Join(base, "missing")
+	file := filepath.Join(base, "file")
 	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
-	watchCreatedDir(fw, watched, file)
-	assert.Empty(t, watched, "regular files are ignored")
+	dir := filepath.Join(base, "dir")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	renamed := map[string]struct{}{missing: {}, file: {}, dir: {}}
 
-	nested := filepath.Join(dir, "new", "nested")
-	require.NoError(t, os.MkdirAll(nested, 0o700))
-	watchCreatedDir(fw, watched, filepath.Join(dir, "new"))
-	assert.Contains(t, watched, filepath.Join(dir, "new"))
-	assert.Contains(t, watched, nested)
-	assert.ElementsMatch(t, []string{filepath.Join(dir, "new"), nested}, fw.WatchList())
+	dropStaleWatches(fw, renamed)
+
+	assert.Equal(t, map[string]struct{}{missing: {}}, renamed)
+	assert.Empty(t, fw.WatchList(), "the refresh adds the replacement, not this")
 }
 
 func TestAddWatchTreeSkipsMissingAndFiles(t *testing.T) {
@@ -263,8 +258,19 @@ func startCountingWatcher(t *testing.T, dirs ...string) *countingWatcher {
 		cw.calls++
 		cw.mu.Unlock()
 	})
-	startWatcher(t, cw.Watcher)
-	t.Cleanup(cw.Stop)
+	errc := startWatcher(t, cw.Watcher)
+	// Wait for the watcher to close before the temp dir is deleted. On kqueue,
+	// fsnotify can close a descriptor twice when files vanish while it closes,
+	// and the second close can hit one the deletion just opened.
+	t.Cleanup(func() {
+		cw.Stop()
+		select {
+		case err := <-errc:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Error("Start did not return after Stop")
+		}
+	})
 	return cw
 }
 

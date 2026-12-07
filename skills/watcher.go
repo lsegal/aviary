@@ -58,9 +58,12 @@ func (w *Watcher) Start() error {
 	defer fw.Close() //nolint:errcheck
 	events := drainEvents(fw)
 
-	// watched is shared by the event loop and the debounce timer goroutine.
+	// watched and renamed are shared by the event loop and the debounce timer
+	// goroutine. renamed holds the watched directories that were renamed away
+	// and not replaced yet.
 	var watchedMu sync.Mutex
 	watched := make(map[string]struct{})
+	renamed := make(map[string]struct{})
 	for _, dir := range w.dirs {
 		if err := addWatchRoots(fw, watched, dir); err != nil {
 			return err
@@ -74,6 +77,7 @@ func (w *Watcher) Start() error {
 		}
 		debounceTimer = time.AfterFunc(watchDebounce, func() {
 			watchedMu.Lock()
+			dropStaleWatches(fw, renamed)
 			for _, dir := range w.dirs {
 				if err := addWatchRoots(fw, watched, dir); err != nil {
 					slog.Warn("skills watcher: refresh failed", "dir", dir, "err", err)
@@ -116,14 +120,18 @@ func (w *Watcher) Start() error {
 			}
 			if event.Has(fsnotify.Remove | fsnotify.Rename) {
 				watchedMu.Lock()
+				path := filepath.Clean(event.Name)
+				if _, ok := watched[path]; ok && event.Has(fsnotify.Rename) {
+					renamed[path] = struct{}{}
+				}
 				forgetWatchTree(fw, watched, event)
 				watchedMu.Unlock()
 			}
-			if event.Has(fsnotify.Create) {
-				watchedMu.Lock()
-				watchCreatedDir(fw, watched, event.Name)
-				watchedMu.Unlock()
-			}
+			// A created directory is watched by the refresh after the burst, not
+			// here. On kqueue, fsnotify is still setting up its own watch on the
+			// directory, and adding or removing one at the same time can hang or
+			// fail with a closed descriptor. Nothing is missed: the refresh comes
+			// before the notification, so handlers see what was written until then.
 			if event.Has(fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
 				trigger()
 			}
@@ -194,24 +202,26 @@ func (w *Watcher) watchAppeared(fw *fsnotify.Watcher, watched map[string]struct{
 	return found
 }
 
-// watchCreatedDir adds a newly created directory tree at path to fw, if path
-// is a directory.
-func watchCreatedDir(fw *fsnotify.Watcher, watched map[string]struct{}, path string) {
-	info, err := os.Stat(path)
-	if err != nil || !info.IsDir() {
-		return
-	}
-	// On kqueue, a directory that was renamed away leaves its files' watches
-	// behind under their old paths, and adding its replacement reuses them.
-	// Removing a directory's watch drops them, so add and remove it once first.
-	// Not on Windows: if a file is written to the directory in between, fsnotify
-	// handles that event after Remove closed the directory's handle, and can
-	// then cancel and close the watch added next, which may reuse the handle.
-	if _, ok := watched[filepath.Clean(path)]; !ok && runtime.GOOS != "windows" && fswatch.AddDir(fw, path) == nil {
-		_ = fw.Remove(path)
-	}
-	if err := addWatchTree(fw, watched, path); err != nil {
-		slog.Warn("skills watcher: could not watch created dir", "dir", path, "err", err)
+// dropStaleWatches clears what is left of the watches on the renamed directories
+// that have been replaced, so the replacements can be watched, and drops those
+// directories from renamed.
+//
+// On kqueue, a directory that was renamed away leaves its files' watches behind
+// under their old paths, and adding its replacement reuses them. Removing a
+// directory's watch drops them, so add and remove it once first.
+// Not on Windows: if a file is written to the directory in between, fsnotify
+// handles that event after Remove closed the directory's handle, and can then
+// cancel and close the watch added next, which may reuse the handle.
+func dropStaleWatches(fw *fsnotify.Watcher, renamed map[string]struct{}) {
+	for path := range renamed {
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		delete(renamed, path)
+		if info.IsDir() && runtime.GOOS != "windows" && fswatch.AddDir(fw, path) == nil {
+			_ = fw.Remove(path)
+		}
 	}
 }
 
