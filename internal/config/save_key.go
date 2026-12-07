@@ -148,6 +148,30 @@ func setMappingPath(m *yaml.Node, parts []string, value *yaml.Node) bool {
 // in from task files are not written back into the file. It returns an error,
 // leaving the file untouched, when the file does not define that task.
 func RemoveTask(path, agentName, taskName string) error {
+	return editTask(path, agentName, taskName, func(agent, task *yaml.Node) {
+		tasksKey, tasks := mappingEntry(agent, "tasks")
+		tasks.Content = slices.DeleteFunc(tasks.Content, func(n *yaml.Node) bool { return n == task })
+		if len(tasks.Content) == 0 {
+			// A full Save omits an empty tasks list; drop the key the same way.
+			agent.Content = append(agent.Content[:tasksKey], agent.Content[tasksKey+2:]...)
+		}
+	})
+}
+
+// SetTaskSummary stores summary, generated from the prompt key identifies (see
+// TaskSummaryKey), on the task named taskName in agent agentName's tasks list
+// in the config file at path. Like RemoveTask, it preserves the rest of the
+// file, and returns an error when the file does not define that task.
+func SetTaskSummary(path, agentName, taskName, summary, key string) error {
+	return editTask(path, agentName, taskName, func(_, task *yaml.Node) {
+		setMappingPath(task, []string{"summary"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: summary})
+		setMappingPath(task, []string{"summary_key"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key})
+	})
+}
+
+// editTask applies edit to the YAML nodes of agent agentName and its task
+// taskName in the config file at path, and writes the file back.
+func editTask(path, agentName, taskName string, edit func(agent, task *yaml.Node)) error {
 	if path == "" {
 		path = DefaultPath()
 	}
@@ -167,16 +191,12 @@ func RemoveTask(path, agentName, taskName string) error {
 	if agent == nil {
 		return fmt.Errorf("config %s does not define agent %q", path, agentName)
 	}
-	tasksKey, tasks := mappingEntry(agent, "tasks")
+	_, tasks := mappingEntry(agent, "tasks")
 	task := sequenceItemNamed(tasks, taskName)
 	if task == nil {
 		return fmt.Errorf("config %s does not define task %q in agent %q", path, taskName, agentName)
 	}
-	tasks.Content = slices.DeleteFunc(tasks.Content, func(n *yaml.Node) bool { return n == task })
-	if len(tasks.Content) == 0 {
-		// A full Save omits an empty tasks list; drop the key the same way.
-		agent.Content = append(agent.Content[:tasksKey], agent.Content[tasksKey+2:]...)
-	}
+	edit(agent, task)
 
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
