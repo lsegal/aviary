@@ -166,3 +166,29 @@ func TestUserWordsAndContentText(t *testing.T) {
 	assert.Empty(t, ContentText(42))
 	assert.Equal(t, "s", Message{Content: "s"}.Text())
 }
+
+func TestDelayStreamsPartsOneAtATime(t *testing.T) {
+	m := New(func(Request) Response {
+		return Response{Text: []string{"first", "second"}, Delay: time.Hour}
+	})
+	url := m.Serve(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("{}"))
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close() //nolint:errcheck
+
+	buf := make([]byte, 1024)
+	n, err := resp.Body.Read(buf)
+	require.NoError(t, err)
+	assert.Contains(t, string(buf[:n]), "first", "the first part arrives before the delay")
+	assert.NotContains(t, string(buf[:n]), "second")
+
+	// Canceling the request ends the stream, or the server could not close.
+	cancel()
+	_, err = io.ReadAll(resp.Body)
+	require.ErrorIs(t, err, context.Canceled)
+}
