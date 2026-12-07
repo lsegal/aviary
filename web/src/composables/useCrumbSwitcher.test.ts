@@ -16,13 +16,13 @@ const config = {
 	agents: [
 		{
 			name: "bot",
-			projects: ["acme/site", "acme/api"],
+			projects: [{ target: "acme/site" }, { target: "acme/api" }],
 			tasks: [
 				{ name: "daily" },
 				{ name: "triage", trigger: "message", enabled: false },
 			],
 		},
-		{ name: "other", projects: ["acme/docs"] },
+		{ name: "other", projects: [{ target: "acme/docs" }] },
 	],
 } as unknown as AppConfig;
 
