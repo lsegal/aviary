@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/lsegal/aviary/internal/cliagent"
+	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/testenv"
 )
 
@@ -503,6 +504,16 @@ type ModelsConfig struct {
 type ProviderConfig struct {
 	Auth    string `yaml:"auth,omitempty" json:"auth,omitempty"`
 	BaseURI string `yaml:"base_uri,omitempty" json:"base_uri,omitempty"`
+}
+
+// ProviderOptions returns the options models.providers sets for provider, and
+// whether it has an entry there. Every llm.Factory is built with it.
+func (c *Config) ProviderOptions(provider string) (llm.ProviderOptions, bool) {
+	if c == nil {
+		return llm.ProviderOptions{}, false
+	}
+	pc, ok := c.Models.Providers[strings.TrimSpace(provider)]
+	return llm.ProviderOptions{Auth: pc.Auth, BaseURI: pc.BaseURI}, ok
 }
 
 // ModelDefaults holds default model settings.

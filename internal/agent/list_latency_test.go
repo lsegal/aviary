@@ -34,7 +34,7 @@ func TestManager_ListDoesNotWaitOnReconcile(t *testing.T) {
 			<-release
 		}
 		return "key", nil
-	})
+	}, nil)
 	mgr := NewManager(factory)
 	t.Cleanup(mgr.WaitRecovery)
 	// Cleanups run last-registered first: release a blocked reconcile

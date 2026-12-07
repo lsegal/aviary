@@ -49,7 +49,7 @@ func TestForModelForceRefresh_RefreshesUnexpiredGeminiToken(t *testing.T) {
 	f := NewFactory(func(ref string) (string, error) {
 		refs = append(refs, ref)
 		return oauthTokenJSON("at-current", "rt-old", time.Now().Add(time.Hour)), nil
-	}).WithTokenSetter(func(key, value string) error {
+	}, nil).WithTokenSetter(func(key, value string) error {
 		persisted[key] = value
 		return nil
 	})
@@ -70,7 +70,7 @@ func TestForModel_DoesNotRefreshUnexpiredToken(t *testing.T) {
 	calls := refreshServer(t, http.StatusOK, "at-forced")
 	f := NewFactory(func(string) (string, error) {
 		return oauthTokenJSON("at-current", "rt-old", time.Now().Add(time.Hour)), nil
-	})
+	}, nil)
 
 	p, err := f.ForModel("gemini-code-assist/gemini-2.5-pro")
 	require.NoError(t, err)
@@ -85,7 +85,7 @@ func TestForModelForceRefresh_AnthropicPersistsRefreshedToken(t *testing.T) {
 	f := NewFactory(func(ref string) (string, error) {
 		require.Equal(t, "auth:anthropic:oauth", ref)
 		return oauthTokenJSON("at-current", "rt-old", time.Now().Add(time.Hour)), nil
-	}).WithTokenSetter(func(key, value string) error {
+	}, nil).WithTokenSetter(func(key, value string) error {
 		persistedKey, persistedValue = key, value
 		return nil
 	})
@@ -105,7 +105,7 @@ func TestForModelForceRefresh_RefreshFailureKeepsStaleToken(t *testing.T) {
 	setterCalled := false
 	f := NewFactory(func(string) (string, error) {
 		return oauthTokenJSON("at-stale", "rt-old", time.Now().Add(time.Hour)), nil
-	}).WithTokenSetter(func(string, string) error {
+	}, nil).WithTokenSetter(func(string, string) error {
 		setterCalled = true
 		return nil
 	})
@@ -121,7 +121,7 @@ func TestForModelForceRefresh_TokenSetterErrorStillUsesRefreshedToken(t *testing
 	refreshServer(t, http.StatusOK, "at-forced")
 	f := NewFactory(func(string) (string, error) {
 		return oauthTokenJSON("at-current", "rt-old", time.Now().Add(time.Hour)), nil
-	}).WithTokenSetter(func(string, string) error {
+	}, nil).WithTokenSetter(func(string, string) error {
 		return errors.New("credential store is read-only")
 	})
 
@@ -139,7 +139,7 @@ func TestForModelForceRefresh_ProviderWithoutRefreshFlow(t *testing.T) {
 			return oauthTokenJSON("gh-token", "rt-old", time.Now().Add(time.Hour)), nil
 		}
 		return "", nil
-	})
+	}, nil)
 
 	p, err := f.ForModelForceRefresh("github-copilot/gpt-5")
 	require.NoError(t, err)
@@ -153,7 +153,7 @@ func TestForModelForceRefresh_InvalidModel(t *testing.T) {
 	f := NewFactory(func(string) (string, error) {
 		t.Fatal("an invalid model string must not resolve credentials")
 		return "", nil
-	})
+	}, nil)
 	for _, model := range []string{"", "anthropic", "no-slash-model"} {
 		_, err := f.ForModelForceRefresh(model)
 		require.Error(t, err, model)
@@ -176,8 +176,7 @@ func TestForModel_AuthResolverErrors(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.model, func(t *testing.T) {
-			f := NewFactory(func(string) (string, error) { return "", resolverErr }).
-				WithProviderOptionsResolver(func(string) (ProviderOptions, bool) { return tc.opts, true })
+			f := NewFactory(func(string) (string, error) { return "", resolverErr }, func(string) (ProviderOptions, bool) { return tc.opts, true })
 			_, err := f.ForModel(tc.model)
 			require.Error(t, err)
 			assert.ErrorIs(t, err, resolverErr)
@@ -187,7 +186,7 @@ func TestForModel_AuthResolverErrors(t *testing.T) {
 }
 
 func TestForModel_GeminiCodeAssistNeedsOAuth(t *testing.T) {
-	f := NewFactory(func(string) (string, error) { return "", nil })
+	f := NewFactory(func(string) (string, error) { return "", nil }, nil)
 	_, err := f.ForModel("gemini-code-assist/gemini-2.5-pro")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "aviary auth login gemini")
@@ -202,7 +201,7 @@ func TestResolveOptionalAuth(t *testing.T) {
 			return "", resolverErr
 		}
 		return "secret-for-" + ref, nil
-	})
+	}, nil)
 
 	tests := []struct {
 		name    string
@@ -230,7 +229,7 @@ func TestResolveOptionalAuth(t *testing.T) {
 	assert.Equal(t, []string{"auth:vllm:default", "auth:missing:key"}, resolved,
 		"only auth: references reach the resolver")
 
-	got, err := NewFactory(nil).resolveOptionalAuth("auth:vllm:default")
+	got, err := NewFactory(nil, nil).resolveOptionalAuth("auth:vllm:default")
 	require.NoError(t, err)
 	assert.Empty(t, got, "a factory without a resolver resolves references to nothing")
 }
@@ -259,7 +258,7 @@ func TestPingModel_UsesPinger(t *testing.T) {
 	f := NewFactory(func(ref string) (string, error) {
 		require.Equal(t, "auth:vllm:default", ref)
 		return "vllm-secret", nil
-	}).WithProviderOptionsResolver(func(provider string) (ProviderOptions, bool) {
+	}, func(provider string) (ProviderOptions, bool) {
 		require.Equal(t, "vllm", provider)
 		return ProviderOptions{Auth: "auth:vllm:default", BaseURI: srv.URL + "/v1"}, true
 	})
@@ -271,7 +270,7 @@ func TestPingModel_UsesPinger(t *testing.T) {
 func TestPingModel_PingerError(t *testing.T) {
 	var gotAuth string
 	srv := localModelsServer(t, http.StatusUnauthorized, &gotAuth)
-	f := NewFactory(nil).WithProviderOptionsResolver(func(string) (ProviderOptions, bool) {
+	f := NewFactory(nil, func(string) (ProviderOptions, bool) {
 		return ProviderOptions{Auth: "plain-key", BaseURI: srv.URL + "/v1"}, true
 	})
 
@@ -282,7 +281,7 @@ func TestPingModel_PingerError(t *testing.T) {
 }
 
 func TestPingModel_ForModelError(t *testing.T) {
-	f := NewFactory(func(string) (string, error) { return "", nil })
+	f := NewFactory(func(string) (string, error) { return "", nil }, nil)
 	err := f.PingModel(context.Background(), "meta/muse-spark-1.3")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "meta auth: missing API key")
@@ -291,10 +290,9 @@ func TestPingModel_ForModelError(t *testing.T) {
 // metaFactory returns a factory whose Meta provider (which has no Pinger)
 // talks to srv.
 func metaFactory(srv *httptest.Server) *Factory {
-	return NewFactory(func(string) (string, error) { return "meta-key", nil }).
-		WithProviderOptionsResolver(func(string) (ProviderOptions, bool) {
-			return ProviderOptions{BaseURI: srv.URL + "/v1"}, true
-		})
+	return NewFactory(func(string) (string, error) { return "meta-key", nil }, func(string) (ProviderOptions, bool) {
+		return ProviderOptions{BaseURI: srv.URL + "/v1"}, true
+	})
 }
 
 func TestPingModel_FallsBackToOneTokenStream(t *testing.T) {
