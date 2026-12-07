@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -158,4 +159,31 @@ func TestSessionE2E_StopWhileStreamingWithoutSession(t *testing.T) {
 	assert.False(t, e.mainTurn(t).Processing)
 
 	e.requireNextPromptWorks(t, stopped)
+}
+
+func TestSessionE2E_UnknownAgentOrSessionCreatesNothing(t *testing.T) {
+	t.Parallel()
+	e := newAgentEnv(t, "Alpha", "beta")
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"session_list", "--agent", "ghost"}, `agent "ghost" not found`},
+		{[]string{"session_create", "--agent", "typo-agent"}, `agent "typo-agent" not found`},
+		{[]string{"session_create", "--agent", "../../escape"}, `agent "../../escape" not found`},
+		{[]string{"session_list", "--agent", "   "}, "agent name is required"},
+		{[]string{"session_stop", "--agent", "beta", "--session", "nosuch"}, `session "nosuch" not found for agent "beta"`},
+	} {
+		res := e.run(t, append([]string{"tool"}, tc.args...)...)
+		assert.Equal(t, 1, res.code, "%v: %s", tc.args, res)
+		assert.Contains(t, res.stderr, tc.want, "%v", tc.args)
+	}
+
+	agentsDir := filepath.Join(e.dataDir(), "agents")
+	for _, name := range []string{"ghost", "typo-agent", ".._.._escape", "default"} {
+		assert.NoDirExists(t, filepath.Join(agentsDir, name))
+	}
+	assert.NotContains(t, e.mustRun(t, "tool", "session_list", "--agent", "beta").stdout, "nosuch")
+	assert.Contains(t, e.mustRun(t, "tool", "session_list", "--agent", "alpha").stdout, `"agent_id": "Alpha"`)
 }

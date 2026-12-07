@@ -26,7 +26,7 @@ The filters match what `usage_sessions` lists, so totals summed from these recor
   {
     "timestamp": "2026-03-22T14:30:00Z",
     "agent_id": "assistant",
-    "session_id": "01HZ...",
+    "session_id": "sess_1774189800000000000_1",
     "provider": "anthropic",
     "model": "claude-sonnet-4-6",
     "input_tokens": 1842,
@@ -75,7 +75,7 @@ Return one sorted page of the sessions that spent tokens within a date range, ea
 {
   "sessions": [
     {
-      "session_id": "sess_01HZ...",
+      "session_id": "sess_1774189800000000000_1",
       "agent_id": "assistant",
       "model": "claude-sonnet-4-6",
       "input": 18420, "output": 3120, "tool_calls": 4, "messages": 6,

@@ -239,6 +239,46 @@ func resolveAgentIdentity(agentName string) (agentID, resolvedName string, err e
 	return agentName, agentName, nil
 }
 
+// resolveConfiguredAgent returns the name of the running agent agentName
+// refers to, matched case-insensitively, including built-in agents such as the
+// Code Loop agent. A blank or unknown name is an error.
+func resolveConfiguredAgent(agentName string) (string, error) {
+	agentName = strings.TrimSpace(agentName)
+	if agentName == "" {
+		return "", fmt.Errorf("agent name is required")
+	}
+	d := GetDeps()
+	if d.Agents == nil {
+		return "", fmt.Errorf("agent manager not initialized; is the server running?")
+	}
+	if _, ok := d.Agents.Get(agentName); ok {
+		return agentName, nil
+	}
+	for _, a := range d.Agents.List() {
+		if strings.EqualFold(a.Name, agentName) {
+			return a.Name, nil
+		}
+	}
+	return "", fmt.Errorf("agent %q not found", agentName)
+}
+
+// findNamedSessionID returns the ID of agentID's session named name without
+// creating it. An empty name means the main session, which every agent has
+// even before its file is written.
+func findNamedSessionID(agentID, name string) (string, error) {
+	if name == "" {
+		name = "main"
+	}
+	if name == "main" && store.FindSessionPath(agentID, name) == "" {
+		return name, nil
+	}
+	sess, err := agent.NewSessionManager().Load(agentID, name)
+	if err != nil {
+		return "", err
+	}
+	return sess.ID, nil
+}
+
 // resolveAgentRunWorkdir checks that an agent_run workdir is an existing
 // absolute directory and returns it with symlinks resolved, so the granted
 // root matches the paths the file tools resolve.
@@ -1004,25 +1044,11 @@ func registerSessionTools(s *sdkmcp.Server) {
 		Description: "List an agent's chats, leaving out hidden sessions such as the Code Loop prompt chat and the sessions of the agent's channels (see channel_sessions)",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args sessionAgentArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "chat_session", "tool", "session_list", "agent", args.Agent)
-		if args.Agent == "" {
-			return nil, struct{}{}, fmt.Errorf("agent name is required")
+		agentID, err := resolveConfiguredAgent(args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
-		agentsDir := filepath.Join(store.DataDir(), store.DirAgents)
-		agentNameDir := strings.TrimSpace(args.Agent)
-		if entries, err := os.ReadDir(agentsDir); err == nil {
-			for _, e := range entries {
-				if !e.IsDir() {
-					continue
-				}
-				if strings.EqualFold(e.Name(), args.Agent) {
-					agentNameDir = e.Name()
-					break
-				}
-			}
-		}
-		agentID := agentNameDir
 		sm := agent.NewSessionManager()
-		slog.Info("mcp: session_list resolving", "agent", args.Agent, "resolved_agent_dir", agentNameDir, "agent_id", agentID)
 		if _, err := sm.GetOrCreateNamed(agentID, "main"); err != nil {
 			slog.Error("mcp: session_list get/create main failed", "agent", agentID, "err", err)
 			return nil, struct{}{}, err
@@ -1117,12 +1143,11 @@ func registerSessionTools(s *sdkmcp.Server) {
 		Description: "Create a new session for an agent",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args sessionAgentArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "chat_session", "tool", "session_create", "agent", args.Agent)
-		if args.Agent == "" {
-			return nil, struct{}{}, fmt.Errorf("agent name is required")
+		agentID, err := resolveConfiguredAgent(args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
-		agentID := args.Agent
-		sm := agent.NewSessionManager()
-		sess, err := sm.Create(agentID)
+		sess, err := agent.NewSessionManager().Create(agentID)
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -1173,16 +1198,15 @@ func registerSessionTools(s *sdkmcp.Server) {
 			}
 		}
 		if sid == "" && agentName != "" {
-			sessionName := strings.TrimSpace(args.Session)
-			agentID, _, err := resolveAgentIdentity(agentName)
+			agentID, err := resolveConfiguredAgent(agentName)
 			if err != nil {
 				return nil, struct{}{}, err
 			}
-			sess, err := agent.NewSessionManager().GetOrCreateNamed(agentID, sessionName)
+			agentName = agentID
+			sid, err = findNamedSessionID(agentID, strings.TrimSpace(args.Session))
 			if err != nil {
 				return nil, struct{}{}, err
 			}
-			sid = sess.ID
 		}
 		if agentName == "" {
 			return nil, struct{}{}, fmt.Errorf("agent is required")

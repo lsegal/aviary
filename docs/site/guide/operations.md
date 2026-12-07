@@ -121,7 +121,7 @@ session_list { agent: "assistant" }
 **Delete a session:**
 
 ```bash
-session_remove { agent: "assistant", session_id: "01HZ..." }
+session_remove { agent: "assistant", session_id: "sess_1774189800000000000_1" }
 ```
 
 Or use **System → Sessions** in the control panel to delete sessions across all agents at once.
