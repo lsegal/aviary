@@ -62,6 +62,7 @@ export const fakes = {
 
 export class FakeWebSocket {
 	onmessage: ((e: { data: string }) => unknown) | null = null;
+	onopen: (() => void) | null = null;
 	onclose: (() => void) | null = null;
 	closed = false;
 	constructor(public url: string) {
