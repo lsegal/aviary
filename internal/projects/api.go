@@ -98,7 +98,7 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 		delete(counts, target)
 	}
 	modes, modeSources := m.ProjectModes(watched)
-	states, targetJobs := boardCounts(snapshot.Jobs, targets)
+	states, targetJobs := boardCounts(display.entries, targets)
 	finishedTTLs, finishedTTLSources, defaultFinishedTTL := m.projectFinishedTTLs(watched)
 	status := map[string]any{
 		"identity":     m.Identity(),
@@ -282,18 +282,18 @@ type TargetJobCounts struct {
 // waitingStatuses are the job statuses the project list counts as waiting.
 var waitingStatuses = []string{"waiting", "paused", "queued"}
 
-// boardCounts counts the board entries of targets, or of every project
+// boardCounts counts the entries of targets, or of every project
 // without targets, in each board state, so the board's counts match its
 // filters. A schedule counts once, and only while it is starting, running or
 // failed: its finished runs never count as done. It also counts every
 // project's running and waiting entries, whatever targets says.
-func boardCounts(jobs []JobSnapshot, targets []string) (map[string]int, map[string]TargetJobCounts) {
+func boardCounts(entries []boardEntry, targets []string) (map[string]int, map[string]TargetJobCounts) {
 	counts := make(map[string]int, len(core.BoardStates))
 	for _, state := range core.BoardStates {
 		counts[state] = 0
 	}
 	perTarget := map[string]TargetJobCounts{}
-	for _, entry := range boardEntries(jobs) {
+	for _, entry := range entries {
 		target := perTarget[entry.job.Target]
 		if entry.state == core.BoardRunning {
 			target.Running++
@@ -389,7 +389,7 @@ func (m *Manager) ListJobsPage(q JobListQuery) map[string]any {
 	var tasks map[string]domain.ScheduledTask
 	var matched []boardEntry
 	unfiltered := 0
-	for _, entry := range boardEntries(display.Jobs) {
+	for _, entry := range display.entries {
 		job := entry.job
 		if len(q.Targets) > 0 && !slices.Contains(q.Targets, job.Target) {
 			continue

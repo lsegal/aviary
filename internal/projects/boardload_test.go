@@ -12,10 +12,10 @@ import (
 
 // Issue #1657: a large job store must not slow the Code Loop boards down.
 // seedBoard fills the board with boardSeedJobs jobs as a busy instance has
-// them: five schedules with 300 runs each and 500 finished issue jobs, each
+// them: five schedules with 900 runs each and 500 finished issue jobs, each
 // carrying the job store's full 32 KiB of scrollback.
 const (
-	boardSeedJobs      = 2000
+	boardSeedJobs      = 5000
 	boardSeedSchedules = 5
 	boardSeedIssues    = 500
 	// boardListLimit is the board's page size when it reads every job.

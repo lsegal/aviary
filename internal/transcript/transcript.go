@@ -203,6 +203,25 @@ func Open(dir string) (*Log, error) {
 	return l, nil
 }
 
+// Version identifies the contents of a stored transcript's events. It
+// changes when events are added, and is zero without a stored transcript.
+type Version struct {
+	size     int64
+	modified time.Time
+}
+
+// StoredVersion returns the version of the transcript stored in dir.
+func StoredVersion(dir string) Version {
+	if dir == "" {
+		return Version{}
+	}
+	info, err := os.Stat(filepath.Join(dir, eventsFile))
+	if err != nil {
+		return Version{}
+	}
+	return Version{size: info.Size(), modified: info.ModTime()}
+}
+
 // latestChunk is how much of the end of a stored transcript ReadLatest reads
 // first; it doubles until the chunk holds every event asked for.
 const latestChunk = 64 * 1024

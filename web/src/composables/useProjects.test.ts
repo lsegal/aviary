@@ -13,6 +13,7 @@ const {
 	PROJECTS_POLL_MS,
 	UP_NEXT_PER_SCHEDULE,
 	UP_NEXT_RUNS,
+	clearBoardCache,
 	useProjectBoard,
 	useProjectJob,
 	useProjectList,
@@ -30,7 +31,9 @@ function serve(tool: string, args: Record<string, unknown> = {}) {
 	const handler = handlers[tool];
 	if (!handler) throw new Error(`unexpected ${tool}`);
 	const out = handler(args);
-	return typeof out === "string" ? out : JSON.stringify(out);
+	return typeof out === "string" || out instanceof Promise
+		? out
+		: JSON.stringify(out);
 }
 
 const calls = (tool: string) =>
@@ -130,6 +133,7 @@ describe("usePoll", () => {
 
 describe("useProjectBoard", () => {
 	beforeEach(() => {
+		clearBoardCache();
 		handlers.project_status = () => ({ targets: ["o/r"] });
 		handlers.project_job_list = (args) =>
 			(args.kinds as string[] | undefined)?.includes("schedule")
@@ -305,7 +309,7 @@ describe("useProjectBoard", () => {
 	it("keeps only the latest filters' lists", async () => {
 		const { board } = mountBoard();
 		await flushPromises();
-		for (let p = 1; p <= 6; p++) {
+		for (let p = 1; p <= 32; p++) {
 			board.page.value = p;
 			await flushPromises();
 		}
@@ -313,6 +317,96 @@ describe("useProjectBoard", () => {
 		await flushPromises();
 		// Page 0's list was evicted, so it is read as new again.
 		expect(calls("project_job_list").at(-1)?.[1].revision).toBe("new");
+	});
+
+	it("shows the jobs before the status and schedules arrive", async () => {
+		const held = deferred<string>();
+		handlers.project_status = () => held.promise;
+		const jobList = handlers.project_job_list;
+		handlers.project_job_list = (args) =>
+			(args.kinds as string[] | undefined)?.join() === "schedule"
+				? held.promise
+				: jobList(args);
+		const { board } = mountBoard({ withSchedules: ref(true) });
+		await flushPromises();
+		expect(board.status.value).toBeNull();
+		expect(board.loading.value).toBe(false);
+		expect(board.jobs.value.length).toBeGreaterThan(0);
+	});
+
+	// #2551: leaving a board used to drop its jobs, so coming back showed
+	// the loading state until they were read again.
+	it("shows a board's last jobs at once when it is opened again", async () => {
+		let board!: ReturnType<typeof useProjectBoard>;
+		const open = () =>
+			mount(
+				defineComponent({
+					setup() {
+						board = useProjectBoard(ref(["o/r"]), ref([]));
+						return () => h("div");
+					},
+				}),
+			);
+		handlers.project_job_list = () => ({
+			jobs: [job(1), job(2)],
+			total: 2,
+			revision: "r1",
+		});
+		const first = open();
+		await flushPromises();
+		first.unmount();
+
+		const held = deferred<string>();
+		handlers.project_job_list = () => held.promise;
+		const second = open();
+		expect(board.loading.value).toBe(false);
+		expect(board.jobs.value.map((j) => j.number)).toEqual([1, 2]);
+		expect(board.total.value).toBe(2);
+		await flushPromises();
+		expect(calls("project_job_list").at(-1)?.[1].revision).toBe("r1");
+		expect(board.loading.value).toBe(false);
+		expect(board.jobs.value).toHaveLength(2);
+
+		held.resolve(
+			JSON.stringify({
+				delta: true,
+				jobs: [job(3)],
+				removed: ["o/r#1"],
+				keys: ["o/r#3", "o/r#2"],
+				total: 2,
+				revision: "r2",
+			}),
+		);
+		await flushPromises();
+		expect(board.jobs.value.map((j) => j.number).sort()).toEqual([2, 3]);
+		second.unmount();
+	});
+
+	it("switches between projects without showing one's jobs as the other's", async () => {
+		handlers.project_job_list = (args) => {
+			const [target] = args.targets as string[];
+			return args.revision === target
+				? { unchanged: true, revision: target }
+				: { jobs: [job(1, target)], total: 1, revision: target };
+		};
+		const { board, targets } = mountBoard();
+		await flushPromises();
+		const shown = () => board.jobs.value.map((j) => j.target);
+		expect(shown()).toEqual(["o/r"]);
+
+		targets.value = ["o/s"];
+		await nextTick();
+		expect(shown()).toEqual([]);
+		expect(board.loading.value).toBe(true);
+		await flushPromises();
+		expect(shown()).toEqual(["o/s"]);
+
+		targets.value = ["o/r"];
+		await nextTick();
+		expect(shown()).toEqual(["o/r"]);
+		expect(board.loading.value).toBe(false);
+		await flushPromises();
+		expect(shown()).toEqual(["o/r"]);
 	});
 
 	it("ignores events for other projects and clears a pending batch on unmount", async () => {

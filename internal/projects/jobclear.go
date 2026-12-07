@@ -43,17 +43,18 @@ func (m *Manager) finishedTTLsLocked(targets []string) (map[string]time.Duration
 // finishedTTL returns the lookup the job store expires finished jobs by. A
 // target no longer watched keeps the shared value.
 func (m *Manager) finishedTTL() finishedTTL {
+	_, ttls := m.displaySettings()
+	return ttls.lookup
+}
+
+// displaySettings is the settings the displayed state depends on: the
+// configured targets and how long finished jobs are kept.
+func (m *Manager) displaySettings() ([]string, finishedTTLs) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	settings, _ := m.settingsLocked()
 	ttls, _ := m.finishedTTLsLocked(settings.Targets)
-	global := m.effectiveSettingsLocked().EffectiveFinishedTTL()
-	m.mu.Unlock()
-	return func(target string) time.Duration {
-		if ttl, ok := ttls[target]; ok {
-			return ttl
-		}
-		return global
-	}
+	return settings.Targets, finishedTTLs{targets: ttls, shared: m.effectiveSettingsLocked().EffectiveFinishedTTL()}
 }
 
 // ProjectFinishedTTL returns how long target's done and failed jobs are kept,
@@ -109,17 +110,11 @@ func (m *Manager) sweepJobsInBackground() {
 // display is the state the read APIs show: the live snapshot, with the job
 // store filling in every job the engine does not report. Only reads use it;
 // every action goes through currentSnapshot, so stored state never starts,
-// claims or restarts a job.
+// claims or restarts a job. Reads share the result, so it must not be
+// modified.
 func (m *Manager) display() displayState {
-	m.mu.Lock()
-	settings, _ := m.settingsLocked()
-	m.mu.Unlock()
-	live := m.snapshot.Load()
-	var liveJobs []JobSnapshot
-	if live != nil {
-		liveJobs = live.Jobs
-	}
-	return mergeStored(live, m.jobs.view(liveJobs, m.finishedTTL()), settings.Targets)
+	targets, ttls := m.displaySettings()
+	return m.displayed.read(m.snapshot.Load(), m.jobs, targets, ttls)
 }
 
 // ClearJobs is project_job_clear: it removes done and failed jobs from the

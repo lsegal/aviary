@@ -96,6 +96,8 @@ type Manager struct {
 	logSource atomic.Pointer[LogSource]
 
 	snapshot atomic.Pointer[core.Snapshot]
+	// displayed is the state the read APIs last showed; see display.
+	displayed displayCache
 	// jobs is the durable store of every job Code Loop has seen, which the
 	// read APIs show beside the live snapshot; see jobStore. lastSweep is
 	// when its expired jobs were last removed, as Unix nanoseconds.

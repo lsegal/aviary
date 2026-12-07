@@ -78,6 +78,29 @@ export function useProjectList(interval = 10_000, withSchedules = false) {
 	return { projects: projectList, available: projectListAvailable, refresh };
 }
 
+// The job lists and statuses read in this browser session, by their request,
+// shared by every board and kept when one unmounts: returning to a board
+// shows its last jobs at once while they are read again, and that read costs
+// only what changed since (#2551). The least recently read go first.
+const boardLists = new Map<string, JobListState>();
+const boardStatuses = new Map<string, ProjectStatus>();
+const BOARD_CACHE_SIZE = 32;
+
+function remember<T>(cache: Map<string, T>, key: string, value: T) {
+	cache.delete(key);
+	cache.set(key, value);
+	for (const oldest of cache.keys()) {
+		if (cache.size <= BOARD_CACHE_SIZE) break;
+		cache.delete(oldest);
+	}
+}
+
+/** Forgets every board read in this session, for tests. */
+export function clearBoardCache() {
+	boardLists.clear();
+	boardStatuses.clear();
+}
+
 /**
  * The live status and one page of the jobs of a set of projects, with their
  * recent output: one project's board, or an agent's board of all its
@@ -113,52 +136,35 @@ export function useProjectBoard(
 	// finds it changed reads only the entries added or changed and the keys
 	// removed since, and applies them in place, so the cards of unchanged
 	// jobs keep their objects and don't re-render (#1661).
-	const lists = new Map<string, JobListState>();
-	type ListRead = { key: string; raw: Record<string, unknown> | null };
-	async function fetchList(
-		name: string,
-		args: Record<string, unknown>,
-	): Promise<ListRead> {
-		const key = `${name} ${JSON.stringify(args)}`;
+	type ListRequest = { key: string; args: Record<string, unknown> };
+	function listRequest(args: Record<string, unknown>): ListRequest {
+		return { key: JSON.stringify(args), args };
+	}
+	async function readList({ key, args }: ListRequest): Promise<JobListState> {
+		// The read is a delta against this state, whatever another board
+		// caches while it is under way.
+		const last = boardLists.get(key);
 		const parsed = parseToolJSON(
 			await callTool("project_job_list", {
 				...args,
-				revision: lists.get(key)?.revision ?? "new",
+				revision: last?.revision ?? "new",
 				delta: true,
 			}),
 		);
-		return {
-			key,
-			raw: parsed && typeof parsed === "object" ? (parsed as never) : {},
-		};
-	}
-	// Applies a read to its list's state, returning the list when it
-	// changed and null when it didn't.
-	function applyList({ key, raw }: ListRead): JobListState | null {
-		if (!raw) return null;
-		const last = lists.get(key);
-		const next = applyJobListRead(last, raw);
-		if (next === last) return null;
-		lists.delete(key);
-		if (next.revision) lists.set(key, next);
-		// Only the latest filter's lists are kept.
-		while (lists.size > 4) {
-			const oldest = lists.keys().next().value;
-			if (oldest === undefined) break;
-			lists.delete(oldest);
-		}
+		const next = applyJobListRead(last, parsed);
+		if (next.revision) remember(boardLists, key, next);
 		return next;
 	}
 
-	function listJobs(projects: string[]) {
+	function jobsRequest(): ListRequest {
 		// The kanban view lays every job out in its state's column, so it
 		// reads them all instead of one page. A list card shows its job's
 		// latest output, which the list carries, so a board load is one
 		// request however many cards it shows (#1657); kanban cards show
 		// none.
 		const all = kanban.value;
-		return fetchList("jobs", {
-			targets: projects,
+		return listRequest({
+			targets: targets.value,
 			// Naming every job state leaves out schedules between runs.
 			states: states.value.length ? states.value : BOARD_STATES,
 			kinds: withSchedules.value ? BOARD_JOB_KINDS : undefined,
@@ -170,18 +176,51 @@ export function useProjectBoard(
 		});
 	}
 
-	async function listScheduleEntries(projects: string[]): Promise<ListRead> {
-		if (!withSchedules.value) return { key: "", raw: null };
+	function schedulesRequest(): ListRequest {
 		// A scheduled card shows its run's output only while it runs; the
 		// list carries it for those entries alone.
-		return fetchList("schedules", {
-			targets: projects,
+		return listRequest({
+			targets: targets.value,
 			kinds: ["schedule"],
 			limit: ALL_JOBS_LIMIT,
 			output_lines: kanban.value ? undefined : CARD_OUTPUT_LINES,
 			output_events: kanban.value ? undefined : CARD_OUTPUT_EVENTS,
 		});
 	}
+
+	// What the board shows now, so an unchanged list is left as it is.
+	let shownJobs: JobListState | null = null;
+	let shownEntries: JobListState | null = null;
+	function showJobs(list: JobListState | null) {
+		if (list === shownJobs) return;
+		shownJobs = list;
+		jobs.value = list ? sortJobs(list.jobs) : [];
+		total.value = list?.total ?? 0;
+		unfilteredTotal.value = list?.unfilteredTotal ?? 0;
+	}
+	function showEntries(list: JobListState | null) {
+		if (list === shownEntries) return;
+		shownEntries = list;
+		scheduleEntries.value = list?.jobs ?? [];
+	}
+
+	// Shows what this session last read of the board, if anything, before
+	// it is read again. Another project's jobs never stand in for it.
+	let shownTargets = "";
+	function showCached() {
+		const key = targets.value.join(" ");
+		const moved = key !== shownTargets;
+		shownTargets = key;
+		const list = boardLists.get(jobsRequest().key);
+		if (list || moved) showJobs(list ?? null);
+		const entries = withSchedules.value
+			? boardLists.get(schedulesRequest().key)
+			: undefined;
+		if (entries || moved || !withSchedules.value) showEntries(entries ?? null);
+		status.value = boardStatuses.get(key) ?? status.value;
+		if (list) loading.value = false;
+	}
+	showCached();
 
 	// Typing fires a load per keystroke, so only the latest one may land.
 	let latest = 0;
@@ -190,44 +229,49 @@ export function useProjectBoard(
 		const projects = targets.value;
 		const key = projects.join(" ");
 		if (!projects.length) {
-			jobs.value = [];
-			scheduleEntries.value = [];
-			total.value = 0;
-			unfilteredTotal.value = 0;
+			showJobs(null);
+			showEntries(null);
 			loading.value = false;
 			return;
 		}
-		try {
-			markBoardLoad("start");
-			const [statusText, jobRead, entryRead] = await Promise.all([
-				// The stat cards count the board's own projects, like its filters.
-				callTool("project_status", { targets: projects }),
-				listJobs(projects),
-				listScheduleEntries(projects),
-			]);
-			if (key !== targets.value.join(" ") || call !== latest) return;
-			markBoardLoad("response");
-			status.value = normalizeStatus(parseToolJSON(statusText));
-			const list = applyList(jobRead);
-			if (list) {
-				jobs.value = sortJobs(list.jobs);
-				total.value = list.total;
-				unfilteredTotal.value = list.unfilteredTotal;
+		const current = () => key === targets.value.join(" ") && call === latest;
+		// Each response shows as it arrives, so the jobs never wait for the
+		// status or the schedules (#2551).
+		async function loadStatus() {
+			// The stat cards count the board's own projects, like its filters.
+			const text = await callTool("project_status", { targets: projects });
+			const next = normalizeStatus(parseToolJSON(text));
+			remember(boardStatuses, key, next);
+			if (current()) status.value = next;
+		}
+		async function loadJobs() {
+			try {
+				const list = await readList(jobsRequest());
+				if (!current()) return;
+				markBoardLoad("response");
+				showJobs(list);
+			} finally {
+				if (current()) loading.value = false;
 			}
-			if (!withSchedules.value) scheduleEntries.value = [];
-			else {
-				const entries = applyList(entryRead);
-				if (entries) scheduleEntries.value = entries.jobs;
-			}
-			error.value = "";
 			markBoardLoad("parsed");
 			await nextTick();
 			markBoardLoad("rendered");
-		} catch (e) {
-			error.value = e instanceof Error ? e.message : String(e);
-		} finally {
-			loading.value = false;
 		}
+		async function loadEntries() {
+			if (!withSchedules.value) return showEntries(null);
+			const list = await readList(schedulesRequest());
+			if (current()) showEntries(list);
+		}
+		markBoardLoad("start");
+		const reads = await Promise.allSettled([
+			loadStatus(),
+			loadJobs(),
+			loadEntries(),
+		]);
+		if (!current()) return;
+		const failed = reads.find((read) => read.status === "rejected");
+		const reason = failed?.reason ?? "";
+		error.value = reason instanceof Error ? reason.message : String(reason);
 	}
 
 	const { refresh } = usePoll(load, PROJECTS_POLL_MS);
@@ -258,16 +302,21 @@ export function useProjectBoard(
 		() => {
 			page.value = 0;
 			loading.value = true;
+			showCached();
 			void refresh();
 		},
 	);
 	// A new search starts on the first page of its matches; when the page is
 	// already first, the page watcher stays quiet, so load here.
 	watch(search, () => {
-		if (page.value === 0) void refresh();
+		if (page.value === 0) reload();
 		else page.value = 0;
 	});
-	watch(page, () => void refresh());
+	watch(page, reload);
+	function reload() {
+		showCached();
+		void refresh();
+	}
 
 	async function action(
 		tool:
