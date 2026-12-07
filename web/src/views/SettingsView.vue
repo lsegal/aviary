@@ -561,13 +561,25 @@ const renamingTask = ref(false);
 const renameTaskError = ref<string | null>(null);
 
 let settingsWs: WebSocket | null = null;
+let wsReconnectTimer: ReturnType<typeof setTimeout> | undefined;
 
-function connectWs() {
+function reloadVisibleSessions() {
+	if (activeTab.value === "sessions" && sessionAgent.value) {
+		return loadSessions();
+	}
+}
+
+function connectWs(reconnect = false) {
 	const protocol = location.protocol === "https:" ? "wss:" : "ws:";
 	const tok = authStore.getToken();
 	const qs = tok ? `?token=${encodeURIComponent(tok)}` : "";
-	settingsWs = new WebSocket(`${protocol}//${location.host}/api/ws${qs}`);
-	settingsWs.onmessage = async (e) => {
+	const socket = new WebSocket(`${protocol}//${location.host}/api/ws${qs}`);
+	settingsWs = socket;
+	// Events missed while disconnected are caught up by reloading the list.
+	socket.onopen = () => {
+		if (reconnect) void reloadVisibleSessions();
+	};
+	socket.onmessage = async (e) => {
 		try {
 			const data = JSON.parse(e.data as string) as {
 				type?: string;
@@ -579,18 +591,20 @@ function connectWs() {
 			}
 			if (
 				data.type === "session_message" ||
-				data.type === "session_processing"
+				data.type === "session_processing" ||
+				data.type === "session_removed"
 			) {
-				if (activeTab.value === "sessions" && sessionAgent.value) {
-					await loadSessions();
-				}
+				await reloadVisibleSessions();
 			}
 		} catch {
 			// ignore malformed frames
 		}
 	};
-	settingsWs.onclose = () => {
+	socket.onclose = () => {
+		// The page closed it on leaving.
+		if (settingsWs !== socket) return;
 		settingsWs = null;
+		wsReconnectTimer = setTimeout(() => connectWs(true), 2000);
 	};
 }
 
@@ -2090,8 +2104,10 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
-	settingsWs?.close();
+	clearTimeout(wsReconnectTimer);
+	const socket = settingsWs;
 	settingsWs = null;
+	socket?.close();
 	window.removeEventListener("keydown", onWindowKeydown);
 	if (saveSuccessTimer) {
 		clearTimeout(saveSuccessTimer);
@@ -3367,15 +3383,19 @@ async function stopSession(sessionID: string) {
 async function confirmRemoveSession() {
 	const sess = removeTarget.value;
 	if (!sess) return;
-	if (removeKind.value === "clear") {
-		await chatSessions.clear(sessionAgent.value, sess.id);
-	} else {
-		await callTool("session_remove", {
-			agent: sessionAgent.value,
-			session_id: sess.id,
-		});
+	try {
+		if (removeKind.value === "clear") {
+			await chatSessions.clear(sessionAgent.value, sess.id);
+		} else {
+			await callTool("session_remove", {
+				agent: sessionAgent.value,
+				session_id: sess.id,
+			});
+		}
+	} finally {
+		// Also after a failure, so a session already gone leaves the list.
+		await loadSessions();
 	}
-	await loadSessions();
 }
 
 function formatDate(value: string): string {
