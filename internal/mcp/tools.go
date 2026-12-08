@@ -833,15 +833,16 @@ type agentFileWriteArgs struct {
 }
 
 // resolveAgentID returns the agent ID from session context, falling back to the
-// explicit agent arg for callers without a session (e.g. the web UI).
-func resolveAgentID(ctx context.Context, argAgent string) (string, bool) {
+// explicit agent arg, which must name a configured agent, for callers without a
+// session (e.g. the CLI and web UI). tool names the calling tool in errors.
+func resolveAgentID(ctx context.Context, tool, argAgent string) (string, error) {
 	if id, ok := agent.SessionAgentIDFromContext(ctx); ok && id != "" {
-		return id, true
+		return id, nil
 	}
-	if argAgent != "" {
-		return argAgent, true
+	if strings.TrimSpace(argAgent) == "" {
+		return "", fmt.Errorf("%s requires an agent session context", tool)
 	}
-	return "", false
+	return resolveConfiguredAgent(argAgent)
 }
 
 func registerAgentContextTools(s *sdkmcp.Server) {
@@ -849,9 +850,9 @@ func registerAgentContextTools(s *sdkmcp.Server) {
 		Name:        "agent_file_list",
 		Description: "List all files under the current agent's data directory, including subdirectories and built-in files such as AGENTS.md, RULES.md, and MEMORY.md.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args sessionAgentArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		agentID, ok := resolveAgentID(ctx, args.Agent)
-		if !ok {
-			return nil, struct{}{}, fmt.Errorf("agent_file_list requires an agent session context")
+		agentID, err := resolveAgentID(ctx, "agent_file_list", args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		files, err := store.ListAgentFiles(agentID)
 		if err != nil {
@@ -864,9 +865,9 @@ func registerAgentContextTools(s *sdkmcp.Server) {
 		Name:        "agent_file_read",
 		Description: "Read a file from the current agent's data directory. Use agent_file_list first when you need extra context and are not sure which file is relevant.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args agentFileReadArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		agentID, ok := resolveAgentID(ctx, args.Agent)
-		if !ok {
-			return nil, struct{}{}, fmt.Errorf("agent_file_read requires an agent session context")
+		agentID, err := resolveAgentID(ctx, "agent_file_read", args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		content, err := store.ReadAgentFile(agentID, args.File)
 		if err != nil {
@@ -879,9 +880,9 @@ func registerAgentContextTools(s *sdkmcp.Server) {
 		Name:        "agent_file_write",
 		Description: "Create or replace a file in the current agent's data directory. Use paths like notes/foo.txt for notes or MEMORY.md for memory. Protected built-in files such as AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md cannot be deleted but can be written.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args agentFileWriteArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		agentID, ok := resolveAgentID(ctx, args.Agent)
-		if !ok {
-			return nil, struct{}{}, fmt.Errorf("agent_file_write requires an agent session context")
+		agentID, err := resolveAgentID(ctx, "agent_file_write", args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		if err := store.WriteAgentFile(agentID, args.File, args.Content); err != nil {
 			return nil, struct{}{}, fmt.Errorf("writing agent file: %w", err)
@@ -891,11 +892,11 @@ func registerAgentContextTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "agent_file_delete",
-		Description: "Delete a file from the current agent's data directory. Protected built-in files such as AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md cannot be deleted.",
+		Description: "Delete a file from the current agent's data directory. Directories and protected built-in files such as AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md cannot be deleted.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args agentFileReadArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		agentID, ok := resolveAgentID(ctx, args.Agent)
-		if !ok {
-			return nil, struct{}{}, fmt.Errorf("agent_file_delete requires an agent session context")
+		agentID, err := resolveAgentID(ctx, "agent_file_delete", args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		if err := deleteAgentFile(agentID, args.File); err != nil {
 			return nil, struct{}{}, fmt.Errorf("deleting agent file: %w", err)
@@ -905,11 +906,11 @@ func registerAgentContextTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "agent_file_rename",
-		Description: "Rename or move a file within the current agent's data directory. Fails when the destination already exists. Protected built-in files such as AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md cannot be renamed.",
+		Description: "Rename or move a file within the current agent's data directory. Fails when the destination already exists. Directories and protected built-in files such as AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md cannot be renamed.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args agentFileRenameArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		agentID, ok := resolveAgentID(ctx, args.Agent)
-		if !ok {
-			return nil, struct{}{}, fmt.Errorf("agent_file_rename requires an agent session context")
+		agentID, err := resolveAgentID(ctx, "agent_file_rename", args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		if err := store.RenameAgentFile(agentID, args.File, args.To); err != nil {
 			return nil, struct{}{}, fmt.Errorf("renaming agent file: %w", err)
