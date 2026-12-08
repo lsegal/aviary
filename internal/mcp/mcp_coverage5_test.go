@@ -160,7 +160,9 @@ func TestAgentRulesSet_Success(t *testing.T) {
 	err := store.EnsureDirs()
 	assert.NoError(t, err)
 
-	d := useInProcessDispatch(t, &Deps{})
+	mgr := agent.NewManager(nil)
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "testbot", Model: "x"}}})
+	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Valid set
 	out, err := d.CallTool(context.Background(), "agent_rules_set", map[string]any{

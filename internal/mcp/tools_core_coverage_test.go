@@ -317,12 +317,16 @@ func TestToolsCoreAgentToolsReportUnreadableConfig(t *testing.T) {
 // ── rules and agent files ─────────────────────────────────────────────────────
 
 func TestToolsCoreAgentRulesRoundTripAndErrors(t *testing.T) {
-	d := tcSetup(t, botConfig())
+	cfg := botConfig()
+	for _, name := range []string{"norules", "odd", "blocked"} {
+		cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: name, Model: "test/x"})
+	}
+	d := tcSetup(t, cfg)
 
 	assert.Equal(t, `RULES.md written for agent "bot"`, tcCall(t, d, "agent_rules_set", map[string]any{"agent": "bot", "content": "Be brief."}))
 	assert.Equal(t, "Be brief.", tcCall(t, d, "agent_rules_get", map[string]any{"name": "bot"}))
 	assert.Equal(t, "", tcCall(t, d, "agent_rules_get", map[string]any{"name": "norules"}), "an agent without RULES.md has empty rules")
-	assert.Contains(t, tcCall(t, d, "agent_rules_set", map[string]any{"agent": " ", "content": "x"}), "agent is required")
+	assert.Contains(t, tcCall(t, d, "agent_rules_set", map[string]any{"agent": " ", "content": "x"}), "agent name is required")
 
 	// RULES.md that is a directory can be neither read nor written.
 	path := store.AgentRulesPath("odd")
@@ -331,8 +335,31 @@ func TestToolsCoreAgentRulesRoundTripAndErrors(t *testing.T) {
 	assert.Contains(t, tcCall(t, d, "agent_rules_set", map[string]any{"agent": "odd", "content": "x"}), "writing rules")
 
 	// An agent directory blocked by a file cannot be created.
+	require.NoError(t, os.RemoveAll(store.AgentDir("blocked")))
 	require.NoError(t, os.WriteFile(store.AgentDir("blocked"), []byte("file"), 0o600))
 	assert.Contains(t, tcCall(t, d, "agent_rules_set", map[string]any{"agent": "blocked", "content": "x"}), "creating agent dir")
+}
+
+func TestToolsCoreAgentRulesMatchConfiguredAgents(t *testing.T) {
+	d := tcSetup(t, botConfig())
+
+	assert.Equal(t, `RULES.md written for agent "bot"`, tcCall(t, d, "agent_rules_set", map[string]any{"agent": "BOT", "content": "Be brief."}))
+	assert.Equal(t, "Be brief.", tcCall(t, d, "agent_rules_get", map[string]any{"name": "Bot"}))
+
+	// A directory left on disk does not make its name an agent.
+	require.NoError(t, os.MkdirAll(store.AgentDir("removed"), 0o700))
+	for _, name := range []string{"ghost", "removed", ".."} {
+		want := fmt.Sprintf("agent %q not found", name)
+		path := store.AgentRulesPath(name)
+		assert.Contains(t, tcCall(t, d, "agent_rules_set", map[string]any{"agent": name, "content": "x"}), want)
+		assert.NoFileExists(t, path)
+
+		if name != "ghost" {
+			require.NoError(t, os.WriteFile(path, []byte("secret"), 0o600))
+		}
+		assert.Contains(t, tcCall(t, d, "agent_rules_get", map[string]any{"name": name}), want)
+	}
+	assert.NoDirExists(t, store.AgentDir("ghost"))
 }
 
 func TestToolsCoreAgentFileToolsNeedAnAgent(t *testing.T) {

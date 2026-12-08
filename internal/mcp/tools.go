@@ -777,7 +777,7 @@ func registerRulesTools(s *sdkmcp.Server) {
 		Name:        "agent_rules_get",
 		Description: "Read the RULES.md file for an agent (returns empty string if none)",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args agentNameArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		agentID, _, err := resolveAgentIdentity(args.Name)
+		agentID, err := resolveConfiguredAgent(args.Name)
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -796,7 +796,7 @@ func registerRulesTools(s *sdkmcp.Server) {
 		Name:        "agent_rules_set",
 		Description: "Write the RULES.md file for an agent (creates or replaces)",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args agentRulesSetArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		agentID, _, err := resolveAgentIdentity(args.Agent)
+		agentID, err := resolveConfiguredAgent(args.Agent)
 		if err != nil {
 			return nil, struct{}{}, err
 		}
