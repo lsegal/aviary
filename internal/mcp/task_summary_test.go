@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -51,6 +52,10 @@ func loadTask(t *testing.T, name string) config.TaskConfig {
 
 func TestSummarizeTasks_GeneratesOnceAndCachesByPromptHash(t *testing.T) {
 	var calls atomic.Int32
+	// The edited prompt's generation waits until the test has read the task
+	// without a summary.
+	release := make(chan struct{})
+	releaseEdited := sync.OnceFunc(func() { close(release) })
 	setupSummaryTest(t, &config.Config{Agents: []config.AgentConfig{{
 		Name:  "bot",
 		Model: "test/x",
@@ -58,11 +63,15 @@ func TestSummarizeTasks_GeneratesOnceAndCachesByPromptHash(t *testing.T) {
 			{Name: "codecs", Type: "project", Project: "o/r", Schedule: "0 0 * * 6", Prompt: "Find codecs we can't decode and add them."},
 			{Name: "lua", Type: "script", Schedule: "0 0 * * *", Prompt: "-- prints hi\nprint('hi')"},
 		},
-	}}}, func(_ context.Context, agentName, _ string) (string, error) {
+	}}}, func(_ context.Context, agentName, prompt string) (string, error) {
 		calls.Add(1)
+		if prompt == "Triage new issues." {
+			<-release
+		}
 		assert.Equal(t, "bot", agentName)
 		return "Summary: \"Finds codecs zvidlib can't decode yet and adds support for them.\"\n", nil
 	})
+	t.Cleanup(releaseEdited)
 
 	cfg, err := config.Load("")
 	require.NoError(t, err)
@@ -92,10 +101,33 @@ func TestSummarizeTasks_GeneratesOnceAndCachesByPromptHash(t *testing.T) {
 	assert.Empty(t, edited.SummaryKey)
 	cfg, err = config.Load("")
 	require.NoError(t, err)
+	releaseEdited()
 	SummarizeTasksInBackground(cfg)
 	backgroundSummaries.Wait()
 	assert.Equal(t, int32(2), calls.Load())
 	assert.NotEmpty(t, loadTask(t, "codecs").Summary)
+}
+
+// A config loaded before a summary was saved does not generate it again once
+// that generation has finished (#2579).
+func TestSummarizeTasks_StaleConfigReusesSavedSummary(t *testing.T) {
+	var calls atomic.Int32
+	setupSummaryTest(t, &config.Config{Agents: []config.AgentConfig{{
+		Name:  "bot",
+		Model: "test/x",
+		Tasks: []config.TaskConfig{{Name: "p", Schedule: "0 0 * * *", Prompt: "Say hi."}},
+	}}}, func(context.Context, string, string) (string, error) {
+		calls.Add(1)
+		return "Says hi.", nil
+	})
+	stale, err := config.Load("")
+	require.NoError(t, err)
+	for range 2 {
+		SummarizeTasksInBackground(stale)
+		backgroundSummaries.Wait()
+		assert.Equal(t, "Says hi.", loadTask(t, "p").Summary)
+	}
+	assert.Equal(t, int32(1), calls.Load())
 }
 
 // A summary is saved without the user asking, so the rest of aviary.yaml,
