@@ -97,9 +97,26 @@ func SummarizeTasksInBackground(cfg *config.Config) {
 	}
 }
 
+// taskNeedsSummary reports whether the saved task still has the prompt key
+// belongs to and no summary of it.
+func taskNeedsSummary(agentName, taskName, key string) (bool, error) {
+	taskSaveMu.Lock()
+	defer taskSaveMu.Unlock()
+	_, _, task, err := findConfiguredTask(agentName, taskName)
+	if err != nil {
+		return false, err
+	}
+	return config.TaskSummaryKey(task) == key && !config.TaskSummaryCurrent(task), nil
+}
+
 // summarizeTask generates the summary of prompt and saves it on the task,
 // unless its prompt changed meanwhile.
 func summarizeTask(agentName, taskName, prompt, key string) error {
+	// The caller's config may have been loaded before another generation
+	// saved this summary, so check the saved task before calling the model.
+	if needed, err := taskNeedsSummary(agentName, taskName, key); err != nil || !needed {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), taskSummaryTimeout)
 	defer cancel()
 	reply, err := taskSummaryGenerator(ctx, agentName, truncateRunes(strings.TrimSpace(prompt), taskSummaryPromptCap))
