@@ -391,30 +391,33 @@ func TestScheduler_DelayedCronStart(t *testing.T) {
 
 	t.Cleanup(s.Stop)
 
-	startAt := time.Now().UTC().Truncate(time.Second).Add(3 * time.Second).Format(time.RFC3339)
+	startAt := time.Now().UTC().Truncate(time.Second).Add(3 * time.Second)
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name: "alpha",
 			Tasks: []config.TaskConfig{{
 				Name:     "delayed",
 				Schedule: "*/1 * * * * *",
-				StartAt:  startAt,
+				StartAt:  startAt.Format(time.RFC3339),
 				Prompt:   "tick",
 			}},
 		}},
 	}
 	s.Reconcile(cfg)
 
-	time.Sleep(1200 * time.Millisecond)
-	before, err := s.Queue().List("alpha/delayed")
-	assert.NoError(t, err)
-	assert.Equal(t, 0, len(before))
+	var jobs []domain.Job
+	require.Eventually(t, func() bool {
+		var err error
+		jobs, err = s.Queue().List("alpha/delayed")
+		return err == nil && len(jobs) > 0
+	}, 30*time.Second, 10*time.Millisecond)
 
-	time.Sleep(3200 * time.Millisecond)
-	after, err := s.Queue().List("alpha/delayed")
-	assert.NoError(t, err)
-	assert.NotEqual(t, 0, len(after))
-
+	// The cron fires on whole seconds, so a fire that ignored StartAt would be
+	// at least a second early. The half second allows for clock adjustments.
+	for _, job := range jobs {
+		assert.False(t, job.CreatedAt.Before(startAt.Add(-500*time.Millisecond)),
+			"job created at %s, before StartAt %s", job.CreatedAt, startAt)
+	}
 }
 
 func TestScheduler_RunOnceCron_OnlyEnqueuesOneJob(t *testing.T) {
