@@ -1,0 +1,129 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test as base } from "@playwright/test";
+
+// A real `aviary serve` with its own config home, for specs that check what
+// the app does to files on disk. Everything else mocks the server (mockMCP).
+
+/** The binary CI builds before the specs, with the web UI embedded. */
+const BINARY = path.resolve("aviary");
+
+/** An isolated server with one agent, bot. */
+export interface AviaryServer {
+	url: string;
+	token: string;
+	/** bot's data directory, whose files the Files page edits. */
+	agentDir: string;
+}
+
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const probe = createServer();
+		probe.once("error", reject);
+		probe.listen(0, () => {
+			const address = probe.address();
+			const port = address && typeof address === "object" ? address.port : 0;
+			probe.close(() => resolve(port));
+		});
+	});
+}
+
+/** This process's environment without anything that names the real config. */
+function isolatedEnv(home: string): NodeJS.ProcessEnv {
+	const env = Object.fromEntries(
+		Object.entries(process.env).filter(([key]) => !key.startsWith("AVIARY_")),
+	);
+	return { ...env, HOME: home, XDG_CONFIG_HOME: path.join(home, "config") };
+}
+
+async function waitUntilReady(
+	server: ChildProcess,
+	url: string,
+	output: () => string,
+) {
+	const deadline = Date.now() + 20_000;
+	while (Date.now() < deadline) {
+		if (server.exitCode !== null || server.signalCode !== null)
+			throw new Error(`aviary serve exited early:\n${output()}`);
+		const ok = await fetch(`${url}/api/health`).then(
+			(res) => res.ok,
+			() => false,
+		);
+		if (ok) return;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	throw new Error(`aviary serve did not start:\n${output()}`);
+}
+
+async function stop(server: ChildProcess) {
+	if (server.exitCode !== null || server.signalCode !== null) return;
+	const exited = new Promise((resolve) => server.once("exit", resolve));
+	server.kill("SIGKILL");
+	await exited;
+}
+
+/** `test` with a running server, and the page signed in to it. */
+export const test = base.extend<{ aviary: AviaryServer }>({
+	aviary: [
+		async ({ page }, use) => {
+			base.skip(
+				!process.env.CI && !existsSync(BINARY),
+				"needs ./aviary: pnpm build:web && node scripts/build-go.mjs --output aviary",
+			);
+			const home = await mkdtemp(path.join(tmpdir(), "aviary-e2e-"));
+			const dataDir = path.join(home, "config", "aviary");
+			const agentDir = path.join(dataDir, "agents", "bot");
+			const port = await freePort();
+			const url = `http://localhost:${port}`;
+			await mkdir(agentDir, { recursive: true });
+			await writeFile(
+				path.join(dataDir, "aviary.yaml"),
+				`server:
+  port: ${port}
+  no_tls: true
+  auto_update: false
+agents:
+  - name: bot
+    model: vllm/test
+`,
+			);
+			// Marks the first launch done, or the server installs coding skills.
+			await writeFile(path.join(dataDir, ".coding-skills-installed"), "");
+
+			let output = "";
+			const server = spawn(BINARY, ["serve"], {
+				env: isolatedEnv(home),
+				stdio: ["ignore", "pipe", "pipe"],
+			});
+			const collect = (chunk: Buffer) => {
+				output += chunk.toString();
+			};
+			server.stdout.on("data", collect);
+			server.stderr.on("data", collect);
+			// A failed spawn never sets an exit code, so it is reported by the
+			// readiness timeout.
+			server.on("error", (err) => {
+				output += String(err);
+			});
+			try {
+				await waitUntilReady(server, url, () => output);
+				const token = (
+					await readFile(path.join(dataDir, "token"), "utf8")
+				).trim();
+				await page.addInitScript(
+					(value) => localStorage.setItem("aviary_token", value),
+					token,
+				);
+				await use({ url, token, agentDir });
+			} finally {
+				if (server.pid) await stop(server);
+				await rm(home, { recursive: true, force: true, maxRetries: 5 });
+			}
+		},
+		{ timeout: 60_000 },
+	],
+});
