@@ -68,28 +68,38 @@ func requireFileContent(t *testing.T, path, want string) {
 	require.Equal(t, want, string(data))
 }
 
-func TestFileToolsE2E_SymlinkOutOfAllowedDirIsRefused(t *testing.T) {
+func TestFileToolsE2E_SymlinkOutOfAllowedDirReachesNothingOutside(t *testing.T) {
 	t.Parallel()
 	e := newFileToolsEnv(t, `["./**"]`)
-	outside := filepath.Join(t.TempDir(), "outside.txt")
+	outsideDir := t.TempDir()
+	outside := filepath.Join(outsideDir, "outside.txt")
 	writeTestFile(t, outside, "outside secret")
 	writeTestFile(t, filepath.Join(e.workDir, "inside.txt"), "inside text")
 	link := filepath.Join(e.workDir, "link.txt")
-	if err := os.Symlink(outside, link); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+	for path, target := range map[string]string{link: outside, filepath.Join(e.workDir, "linkdir"): outsideDir} {
+		if err := os.Symlink(target, path); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
 	}
 
 	assert.Contains(t, e.script(t, `print(tool.file_read({path="inside.txt"}).content)`), "inside text")
 
-	out := e.script(t, `print(tool.file_read({path="link.txt"}))`)
-	assert.Contains(t, out, "read refused by Aviary")
-	assert.NotContains(t, out, "outside secret")
+	for _, path := range []string{"link.txt", "linkdir/outside.txt"} {
+		out := e.script(t, fmt.Sprintf("print(tool.file_read({path=%q}))", path))
+		assert.Contains(t, out, "read refused by Aviary", path)
+		assert.NotContains(t, out, "outside secret", path)
+	}
 
-	out = e.script(t, `print(tool.file_delete({path="link.txt"}))`)
+	out := e.script(t, `print(tool.file_delete({path="linkdir/outside.txt"}))`)
 	assert.Contains(t, out, "delete refused by Aviary")
 	requireFileContent(t, outside, "outside secret")
+
+	// The link itself is inside the allowed directory, so it can be deleted.
+	out = e.script(t, `print(tool.file_delete({path="link.txt"}))`)
+	assert.Contains(t, out, "file deleted")
 	_, err := os.Lstat(link)
-	assert.NoError(t, err, "the link is left alone")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	requireFileContent(t, outside, "outside secret")
 }
 
 func TestFileToolsE2E_DenyRuleWinsAndIsNamed(t *testing.T) {
