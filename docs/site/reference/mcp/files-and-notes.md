@@ -4,7 +4,7 @@ These tools provide agents with access to the filesystem and their own workspace
 
 **File tools** (`file_*`) operate on the host filesystem, constrained to paths permitted by the agent's `permissions.filesystem.allowed_paths` rules. They require either the `full` permissions preset or explicit allowlist inclusion.
 
-**Agent file tools** (`agent_file_*`) provide full read/write/delete access to the agent's own data directory. They operate on the calling agent's session context; an explicit `agent` argument is also accepted for callers without session context, such as the web UI. Available under the `standard` preset.
+**Agent file tools** (`agent_file_*`) provide full read/write/delete access to the agent's own data directory. They operate on the calling agent's session context; an explicit `agent` argument is also accepted for callers without session context, such as the CLI and web UI, and must name a configured agent. Available under the `standard` preset.
 
 ---
 
@@ -14,7 +14,7 @@ List all files in the current agent's data directory, including subdirectories a
 
 **Arguments:** none when called from an agent session; accepts optional `agent` for callers without session context.
 
-**Returns:** JSON array of relative file paths.
+**Returns:** JSON array of relative file paths, empty when the agent has no files.
 
 ---
 
@@ -49,7 +49,7 @@ Create or replace a file in the current agent's data directory. Supports both ro
 
 ## agent_file_delete
 
-Delete a file from the current agent's data directory. Protected built-in files (`AGENTS.md`, `SYSTEM.md`, `MEMORY.md`, `RULES.md`) cannot be deleted.
+Delete a file from the current agent's data directory. Directories cannot be deleted. Protected built-in files (`AGENTS.md`, `SYSTEM.md`, `MEMORY.md`, `RULES.md`) cannot be deleted.
 
 **Arguments:**
 
@@ -63,7 +63,7 @@ Delete a file from the current agent's data directory. Protected built-in files 
 
 ## agent_file_rename
 
-Rename or move a file within the current agent's data directory. Fails when the destination already exists. Protected built-in files (`AGENTS.md`, `SYSTEM.md`, `MEMORY.md`, `RULES.md`) cannot be renamed, and no file can be renamed to one of their names.
+Rename or move a file within the current agent's data directory. Fails when the destination already exists. Directories cannot be renamed. Protected built-in files (`AGENTS.md`, `SYSTEM.md`, `MEMORY.md`, `RULES.md`) cannot be renamed, and no file can be renamed to one of their names.
 
 **Arguments:**
 
