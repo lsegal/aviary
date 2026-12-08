@@ -164,7 +164,7 @@ func WriteAgentFile(agentID, file, content string) error {
 	return os.WriteFile(path, []byte(content), 0o600)
 }
 
-// DeleteAgentFile deletes a file from an agent directory.
+// DeleteAgentFile deletes a file from an agent directory, refusing directories.
 // Root-level protected files (AGENTS.md, MEMORY.md, RULES.md, SYSTEM.md) cannot be deleted.
 func DeleteAgentFile(agentID, file string) error {
 	clean, err := normalizeAgentFile(file)
@@ -175,11 +175,15 @@ func DeleteAgentFile(agentID, file string) error {
 	if filepath.Base(clean) == clean && isProtectedAgentRootFile(clean) {
 		return fmt.Errorf("%s is protected and cannot be deleted", clean)
 	}
-	return os.Remove(filepath.Join(AgentDir(agentID), clean))
+	path := filepath.Join(AgentDir(agentID), clean)
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		return fmt.Errorf("%s is a directory, not a file", clean)
+	}
+	return os.Remove(path)
 }
 
-// RenameAgentFile moves a file within an agent directory, refusing to replace
-// an existing file. Root-level protected files cannot be renamed, nor can a
+// RenameAgentFile moves a file within an agent directory, refusing directories
+// and refusing to replace an existing file. Root-level protected files cannot be renamed, nor can a
 // file be renamed to one of their names.
 func RenameAgentFile(agentID, from, to string) error {
 	src, err := normalizeAgentFile(from)
@@ -205,6 +209,9 @@ func RenameAgentFile(agentID, from, to string) error {
 	if err != nil {
 		return err
 	}
+	if srcInfo.IsDir() {
+		return fmt.Errorf("%s is a directory, not a file", src)
+	}
 	// A case-only rename on a case-insensitive filesystem finds the source
 	// itself at the destination; anything else there is a conflict.
 	if dstInfo, err := os.Stat(dstPath); err == nil && !os.SameFile(srcInfo, dstInfo) {
@@ -218,7 +225,7 @@ func RenameAgentFile(agentID, from, to string) error {
 
 // ListAgentFiles returns all files under an agent directory, recursively
 // including subdirectories. Returned paths are slash-delimited and relative to
-// the agent dir.
+// the agent dir. An agent without a directory has an empty, non-nil list.
 func ListAgentFiles(agentID string) ([]string, error) {
 	root := AgentDir(agentID)
 	entries := []string{}
@@ -238,7 +245,7 @@ func ListAgentFiles(agentID string) ([]string, error) {
 	})
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return []string{}, nil
 		}
 		return nil, err
 	}

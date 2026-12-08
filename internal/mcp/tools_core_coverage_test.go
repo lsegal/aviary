@@ -353,6 +353,45 @@ func TestToolsCoreAgentFileToolsNeedAnAgent(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(filepath.Dir(store.AgentDir("bot")), "escape.txt"))
 }
 
+func TestToolsCoreAgentFileToolsRefuseUnknownAgents(t *testing.T) {
+	d := tcSetup(t, botConfig())
+	require.NoError(t, os.MkdirAll(store.DataDir(), 0o700))
+	secret := filepath.Join(store.DataDir(), "probe.txt")
+	require.NoError(t, os.WriteFile(secret, []byte("secret"), 0o600))
+
+	for _, name := range []string{"ghost", "..", "."} {
+		for tool, args := range map[string]map[string]any{
+			"agent_file_list":   {},
+			"agent_file_read":   {"file": "probe.txt"},
+			"agent_file_write":  {"file": "new.txt", "content": "x"},
+			"agent_file_delete": {"file": "probe.txt"},
+			"agent_file_rename": {"file": "probe.txt", "to": "moved.txt"},
+		} {
+			args["agent"] = name
+			assert.Contains(t, tcCall(t, d, tool, args), fmt.Sprintf("agent %q not found", name), tool)
+		}
+	}
+
+	assert.NoDirExists(t, store.AgentDir("ghost"))
+	assert.NoFileExists(t, filepath.Join(store.DataDir(), "new.txt"))
+	assert.FileExists(t, secret)
+}
+
+func TestToolsCoreAgentFileToolsOnConfiguredAgent(t *testing.T) {
+	d := tcSetup(t, botConfig())
+	require.NoError(t, os.RemoveAll(store.AgentDir("bot")))
+
+	// An agent with no files lists as an empty array, not null.
+	assert.JSONEq(t, "[]", tcCall(t, d, "agent_file_list", map[string]any{"agent": "bot"}))
+
+	// The name matches case-insensitively and uses the configured directory.
+	assert.Contains(t, tcCall(t, d, "agent_file_write", map[string]any{"agent": "BOT", "file": "notes/a.txt", "content": "x"}), "written")
+	assert.JSONEq(t, `["notes/a.txt"]`, tcCall(t, d, "agent_file_list", map[string]any{"agent": "bot"}))
+
+	assert.Contains(t, tcCall(t, d, "agent_file_rename", map[string]any{"agent": "bot", "file": "notes", "to": "n2"}), "is a directory")
+	assert.Contains(t, tcCall(t, d, "agent_file_delete", map[string]any{"agent": "bot", "file": "notes"}), "is a directory")
+}
+
 // ── session tools ─────────────────────────────────────────────────────────────
 
 func TestToolsCoreSessionHistoryValidatesArguments(t *testing.T) {
