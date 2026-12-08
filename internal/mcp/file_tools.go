@@ -253,19 +253,38 @@ func registerFileTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "file_move",
-		Description: "Move or rename a file within the current agent's filesystem allowlist. Moving a symlink moves the link, not its target. Arguments: source, destination. An agent must file_read an existing destination before replacing it.",
+		Description: "Move or rename a file within the current agent's filesystem allowlist. Directories are refused. Moving a symlink moves the link, not its target. Arguments: source, destination. An agent must file_read an existing destination before replacing it.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args fileCopyArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		source, _, err := resolveAllowedAgentLink(ctx, args.Source, "move source")
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		destination, _, err := resolveAllowedAgentPath(ctx, args.Destination, "move destination")
+		destination, access, err := resolveAllowedAgentPath(ctx, args.Destination, "move destination")
 		if err != nil {
 			return nil, struct{}{}, err
 		}
 		info, err := os.Lstat(source)
 		if err != nil {
 			return nil, struct{}{}, fmt.Errorf("moving file: %w", err)
+		}
+		// Moving a directory would carry files a deny rule covers to a path it
+		// does not.
+		if info.IsDir() {
+			return nil, struct{}{}, fmt.Errorf("source is a directory: %s", source)
+		}
+		// A rename that only changes letter case resolves to the source itself
+		// on a case-insensitive filesystem, so take the new name as given.
+		if name := filepath.Base(strings.TrimSpace(args.Destination)); destination == source && strings.EqualFold(name, filepath.Base(source)) {
+			entry, _, err := resolveAgentPathWith(ctx, args.Destination, "move destination", filesystem.ResolveLinkPath)
+			if err != nil {
+				return nil, struct{}{}, err
+			}
+			if entry == source {
+				destination = filepath.Join(filepath.Dir(source), name)
+				if err := access.check(destination, "move destination"); err != nil {
+					return nil, struct{}{}, err
+				}
+			}
 		}
 		replaced := false
 		if existing, err := os.Stat(destination); err == nil {
@@ -349,13 +368,19 @@ func resolveAllowedAgentLink(ctx context.Context, rawPath, operation string) (st
 	if err := access.check(resolved, operation); err != nil {
 		return "", nil, err
 	}
-	// The target may lie outside the allowlist, but not under a deny rule: a
-	// rule written as the link's path matches only the target, and would stop
-	// covering it once the link is gone.
-	if target, err := filepath.EvalSymlinks(resolved); err == nil && !access.Allows(target) && access.static != nil {
-		if _, rule := access.static.Decide(target); rule != "" {
-			return "", nil, access.check(target, operation)
-		}
+	// The target may lie outside the allowlist, but not under a deny rule, nor
+	// be a directory with one beneath it: a rule written through the link's path
+	// matches only the target, and would stop covering it once the link is gone.
+	target, err := filesystem.ResolvePath(resolved, "")
+	if err != nil || target == resolved || access.static == nil || (access.grant != nil && access.grant.Allows(target)) {
+		return resolved, access, nil
+	}
+	allowed, rule := access.static.Decide(target)
+	if allowed || rule == "" {
+		rule = access.static.DeniesWithin(target)
+	}
+	if rule != "" {
+		return "", nil, fmt.Errorf("%s refused by Aviary: the agent's Filesystem Allowed Paths %s: %s", operation, refusingRule(rule), target)
 	}
 	return resolved, access, nil
 }
