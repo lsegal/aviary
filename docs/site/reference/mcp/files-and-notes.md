@@ -32,7 +32,7 @@ List all files in the current agent's data directory, including subdirectories a
 
 ## agent_file_read
 
-Read a file from the current agent's data directory. Use `agent_file_list` first when you need extra context and are unsure which file is relevant.
+Read a text file from the current agent's data directory. Use `agent_file_list` first when you need extra context and are unsure which file is relevant.
 
 **Arguments:**
 
@@ -41,7 +41,7 @@ Read a file from the current agent's data directory. Use `agent_file_list` first
 | `file` | string | yes | Path relative to the agent's data directory (e.g. `"MEMORY.md"`, `"notes/foo.json"`) |
 | `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
-**Returns:** Text content of the file.
+**Returns:** Text content of the file. A file that is not UTF-8 text, such as an image, fails with `file is not UTF-8 text`.
 
 ---
 
