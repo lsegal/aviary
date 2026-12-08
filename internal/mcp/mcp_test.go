@@ -2645,6 +2645,14 @@ func TestAgentFileCRUD_WithTempDir(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Contains(t, out, `{"ok":true}`)
 
+	// Markdown comments survive a write and a read.
+	commented := "<!-- draft --> Always reply in French.\n<!-- unfinished\nkeep\n"
+	_, err = d.CallTool(ctx, "agent_file_write", map[string]any{"file": "COMMENTS.md", "content": commented})
+	assert.NoError(t, err)
+	out, err = d.CallTool(ctx, "agent_file_read", map[string]any{"file": "COMMENTS.md"})
+	assert.NoError(t, err)
+	assert.Equal(t, commented, out)
+
 	// A file that is not UTF-8 is reported, not returned as lossy text.
 	assert.NoError(t, store.WriteAgentFile("bot", "pic.png", "\x89PNG\x00\xff\xfe"))
 	out, err = d.CallTool(ctx, "agent_file_read", map[string]any{"file": "pic.png"})
