@@ -535,15 +535,24 @@ func (r *ghREST) feed(repo string, kind commentFeedKind) *commentFeed {
 	return feed
 }
 
+// feedRequest asks for the comments of kind on repo#number, which feed holds.
+type feedRequest struct {
+	repo   string
+	number int
+	kind   commentFeedKind
+	feed   *commentFeed
+}
+
 // feedComments lists repo#number's comments of kind, oldest first, from the
 // repository's shared feed.
 func (r *ghREST) feedComments(ctx context.Context, g GHCLI, repo string, number int, kind commentFeedKind) ([]Comment, error) {
 	feed := r.feed(repo, kind)
-	issue, err := r.checkFeed(ctx, g, repo, number, kind, feed)
+	request := feedRequest{repo: repo, number: number, kind: kind, feed: feed}
+	issue, err := r.checkFeed(ctx, g, request)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.loadFeedIssue(ctx, g, repo, number, kind, feed, issue); err != nil {
+	if err := r.loadFeedIssue(ctx, g, request, issue); err != nil {
 		return nil, err
 	}
 	feed.mu.Lock()
@@ -561,13 +570,14 @@ func (r *ghREST) feedComments(ctx context.Context, g GHCLI, repo string, number 
 	return comments, nil
 }
 
-// checkFeed finds number in feed, adding it when it is new, and rereads the
+// checkFeed finds the requested issue in its feed, adding it when it is new, and rereads the
 // repository's listing when an issue already read in full needs a newer one.
-func (r *ghREST) checkFeed(ctx context.Context, g GHCLI, repo string, number int, kind commentFeedKind, feed *commentFeed) (*feedIssue, error) {
+func (r *ghREST) checkFeed(ctx context.Context, g GHCLI, request feedRequest) (*feedIssue, error) {
+	feed := request.feed
 	feed.mu.Lock()
 	defer feed.mu.Unlock()
 	now := r.now()
-	issue := feed.issues[number]
+	issue := feed.issues[request.number]
 	if issue == nil {
 		if feed.since.IsZero() {
 			// The cursor is set before the first full read, so nothing
@@ -577,10 +587,10 @@ func (r *ghREST) checkFeed(ctx context.Context, g GHCLI, repo string, number int
 		// Added before its full read, so a listing that moves the cursor
 		// while that read runs still reaches it.
 		issue = &feedIssue{comments: map[int64]Comment{}}
-		feed.issues[number] = issue
+		feed.issues[request.number] = issue
 	}
 	if issue.loaded && now.Sub(feed.fetched) >= commentFeedRefresh {
-		if err := r.refreshFeed(ctx, g, repo, kind, feed); err != nil {
+		if err := r.refreshFeed(ctx, g, request.repo, request.kind, feed); err != nil {
 			return nil, err
 		}
 		feed.fetched = now
@@ -596,7 +606,8 @@ func (r *ghREST) checkFeed(ctx context.Context, g GHCLI, repo string, number int
 
 // loadFeedIssue reads all of an issue's comments the first time it is asked
 // about.
-func (r *ghREST) loadFeedIssue(ctx context.Context, g GHCLI, repo string, number int, kind commentFeedKind, feed *commentFeed, issue *feedIssue) error {
+func (r *ghREST) loadFeedIssue(ctx context.Context, g GHCLI, request feedRequest, issue *feedIssue) error {
+	feed := request.feed
 	issue.reading.Lock()
 	defer issue.reading.Unlock()
 	feed.mu.Lock()
@@ -606,7 +617,7 @@ func (r *ghREST) loadFeedIssue(ctx context.Context, g GHCLI, repo string, number
 		return nil
 	}
 	var raw []feedComment
-	output, err := g.run(ctx, "api", fmt.Sprintf("repos/%s/"+kind.item, repo, number), "--paginate")
+	output, err := g.run(ctx, "api", fmt.Sprintf("repos/%s/"+request.kind.item, request.repo, request.number), "--paginate")
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
 	}

@@ -110,6 +110,13 @@ func (r *ghREST) stateFeed(repo string) *stateFeed {
 	return feed
 }
 
+// stateRequest asks for the state of repo#number, which feed holds.
+type stateRequest struct {
+	repo   string
+	number int
+	feed   *stateFeed
+}
+
 // sharedWorkState answers repo#number's state from the repository's batched
 // read. Once the last check is older than stateFeedRefresh, one listing of
 // the repository's recently updated issues and pull requests decides which
@@ -117,28 +124,30 @@ func (r *ghREST) stateFeed(repo string) *stateFeed {
 // asks for it; fresh rereads number at once.
 func (r *ghREST) sharedWorkState(ctx context.Context, g GHCLI, repo string, number int, fresh bool) (OriginatingWorkState, error) {
 	feed := r.stateFeed(repo)
-	issue, due, err := r.checkWorkState(ctx, g, repo, feed, number, fresh)
+	request := stateRequest{repo: repo, number: number, feed: feed}
+	issue, due, err := r.checkWorkState(ctx, g, request, fresh)
 	if err != nil {
 		return OriginatingWorkState{}, err
 	}
 	if due {
-		return r.readWorkState(ctx, g, repo, feed, issue, number)
+		return r.readWorkState(ctx, g, request, issue)
 	}
 	feed.mu.Lock()
 	defer feed.mu.Unlock()
 	return issue.state, issue.err
 }
 
-// checkWorkState finds number in feed, rereading the repository's listing
-// when it is old, and reports whether the issue must be read in full.
-func (r *ghREST) checkWorkState(ctx context.Context, g GHCLI, repo string, feed *stateFeed, number int, fresh bool) (issue *feedState, due bool, err error) {
+// checkWorkState finds the requested issue in its feed, rereading the
+// repository's listing when it is old, and reports whether the issue must be read in full.
+func (r *ghREST) checkWorkState(ctx context.Context, g GHCLI, request stateRequest, fresh bool) (issue *feedState, due bool, err error) {
+	feed := request.feed
 	feed.mu.Lock()
 	defer feed.mu.Unlock()
 	now := r.now()
-	issue = feed.issues[number]
+	issue = feed.issues[request.number]
 	if issue == nil {
 		issue = &feedState{}
-		feed.issues[number] = issue
+		feed.issues[request.number] = issue
 	}
 	issue.used = now
 	issue.stale = issue.stale || fresh
@@ -151,7 +160,7 @@ func (r *ghREST) checkWorkState(ctx context.Context, g GHCLI, repo string, feed 
 		}
 	}
 	if now.Sub(feed.listed) >= stateFeedRefresh {
-		changed, err := g.changedWorkStates(ctx, repo, feed)
+		changed, err := g.changedWorkStates(ctx, request.repo, feed)
 		switch {
 		case restRateLimited(err):
 			return nil, false, err
@@ -175,7 +184,8 @@ func (r *ghREST) checkWorkState(ctx context.Context, g GHCLI, repo string, feed 
 
 // readWorkState reads issue in full, unless another caller did while this one
 // waited for it.
-func (r *ghREST) readWorkState(ctx context.Context, g GHCLI, repo string, feed *stateFeed, issue *feedState, number int) (OriginatingWorkState, error) {
+func (r *ghREST) readWorkState(ctx context.Context, g GHCLI, request stateRequest, issue *feedState) (OriginatingWorkState, error) {
+	feed := request.feed
 	issue.reading.Lock()
 	defer issue.reading.Unlock()
 	feed.mu.Lock()
@@ -189,7 +199,7 @@ func (r *ghREST) readWorkState(ctx context.Context, g GHCLI, repo string, feed *
 	issue.stale = false
 	feed.mu.Unlock()
 
-	state, err := g.restWorkState(ctx, repo, number)
+	state, err := g.restWorkState(ctx, request.repo, request.number)
 
 	feed.mu.Lock()
 	defer feed.mu.Unlock()
