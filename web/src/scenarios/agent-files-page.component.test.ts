@@ -28,8 +28,13 @@ function mockFiles(files: Record<string, string>) {
 		auth_list: [],
 		tool_list: [],
 		agent_file_list: () => Array.from(store.keys()).sort(),
-		agent_file_read: (args?: Record<string, unknown>) =>
-			store.get(String(args?.file ?? "")) ?? "",
+		agent_file_read: (args?: Record<string, unknown>) => {
+			const file = String(args?.file ?? "");
+			const content = store.get(file);
+			if (content === undefined)
+				throw new Error(`open ${file}: no such file or directory`);
+			return content;
+		},
 		agent_file_write: (args?: Record<string, unknown>) => {
 			store.set(String(args?.file ?? ""), String(args?.content ?? ""));
 			return "ok";
@@ -309,6 +314,64 @@ test("the menu renames and deletes the open file", async () => {
 		await expect
 			.element(page.getByRole("menuitem", { name }))
 			.toHaveAttribute("data-disabled", "");
+});
+
+for (const file of ["missing.md", "memory/2026-12-08.md"])
+	test(`?file=${file} says the file does not exist and opens no other (#2584)`, async () => {
+		const { store } = mockFiles({
+			"AGENTS.md": "# Agents",
+			"memory/2026-12-08.md": "# Daily",
+		});
+		await renderApp(`/agents/assistant/files?file=${file}`);
+		await expect
+			.element(page.getByTestId("agent-file-missing"))
+			.toMatchTextContent(`${file} does not exist at the agent's root.`);
+		await expect.element(page.getByTestId("settings-title")).toHaveText(file);
+		const editor = page.getByTestId("agent-file-editor");
+		await expect.element(editor).toHaveValue("");
+		await expect.element(editor).toBeDisabled();
+		await expect.element(page.getByTestId("agent-file-save")).toBeDisabled();
+		expect(count(page.getByTestId("agent-file-builtin"))).toBe(0);
+
+		// A file that exists still opens from here.
+		await page
+			.getByTestId("sidebar-files")
+			.getByTestId("file-row")
+			.filter({ hasText: "AGENTS.md" })
+			.click();
+		await expect.element(editor).toHaveValue("# Agents");
+		expect(count(page.getByTestId("agent-file-missing"))).toBe(0);
+		expect(store.get("AGENTS.md")).toBe("# Agents");
+	});
+
+test("clicking a file deleted on disk closes the open one (#2584)", async () => {
+	const { store } = mockFiles({ "AGENTS.md": "# Agents", "NOTES.md": "# N" });
+	await renderApp("/agents/assistant/files?file=AGENTS.md");
+	const editor = page.getByTestId("agent-file-editor");
+	await expect.element(editor).toHaveValue("# Agents");
+
+	store.delete("NOTES.md");
+	await page
+		.getByTestId("sidebar-files")
+		.getByTestId("file-row")
+		.filter({ hasText: "NOTES.md" })
+		.click();
+	await expect
+		.element(page.getByText(/no such file or directory/))
+		.toBeVisible();
+	await expect
+		.element(page.getByTestId("settings-title"))
+		.toHaveText("NOTES.md");
+	await expect.element(editor).toHaveValue("");
+	await expect.element(editor).toBeDisabled();
+	await expect.element(page.getByTestId("agent-file-save")).toBeDisabled();
+
+	// Refresh drops it from the list and says it is gone.
+	await fileMenu("Refresh");
+	await expect
+		.element(page.getByTestId("agent-file-missing"))
+		.toMatchTextContent("NOTES.md does not exist");
+	expect([...store]).toEqual([["AGENTS.md", "# Agents"]]);
 });
 
 test("other agent pages keep the settings page header", async () => {
