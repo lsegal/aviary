@@ -119,6 +119,57 @@ func TestGitHubReadKeepsLogTail(t *testing.T) {
 	assert.True(t, strings.HasSuffix(result["text"].(string), "Error: tests failed\n"))
 }
 
+func TestGitHubReadLogWithEscapeSequences(t *testing.T) {
+	const (
+		read    = "api --method GET repos/o/r/actions/jobs/55/logs"
+		allowed = read + " --allow-escape-sequences"
+		log     = "\x1b[36;1mgo test\x1b[0m\r\n\x1b]8;;https://x.test\x1b\\link\x1b]8;;\x1b\\ \x1b]0;title\x07\x1b(Bok\n\x1b]0;cut\nError: é failed\x1b\n"
+		clean   = "go test\r\nlink ok\n0;cut\nError: é failed\n"
+		refusal = "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"
+	)
+	tests := []struct {
+		name  string
+		fake  *fakeGH
+		calls []string
+		err   string
+	}{
+		{
+			name:  "gh that refuses escape sequences",
+			fake:  &fakeGH{failures: map[string]string{read: refusal}, responses: map[string]string{allowed: log}},
+			calls: []string{read, allowed},
+		},
+		{
+			name:  "older gh without the flag",
+			fake:  &fakeGH{failures: map[string]string{allowed: "unknown flag: --allow-escape-sequences"}, responses: map[string]string{read: log}},
+			calls: []string{read},
+		},
+		{
+			name:  "allowed read fails",
+			fake:  &fakeGH{failures: map[string]string{read: refusal, allowed: "gh: API rate limit exceeded (HTTP 403)"}},
+			calls: []string{read, allowed},
+			err:   "rate limit is used up",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := readTestManager(t, tt.fake)
+			result, err := m.GitHubRead(context.Background(), "o/r", "actions/jobs/55/logs", "", "")
+			var calls []string
+			for _, args := range tt.fake.calls {
+				calls = append(calls, strings.Join(args, " "))
+			}
+			assert.Equal(t, tt.calls, calls)
+			if tt.err != "" {
+				assert.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, clean, result["text"])
+			assert.Equal(t, false, result["truncated"])
+		})
+	}
+}
+
 func TestGitHubReadStaysInWatchedRepositories(t *testing.T) {
 	fake := &fakeGH{}
 	m := readTestManager(t, fake)
