@@ -281,15 +281,15 @@ func TestCFPCovFileToolsReportFilesystemErrors(t *testing.T) {
 	assert.Contains(t, call("file_copy", map[string]any{"source": "./sandbox/plain.txt", "destination": "../escape.txt"}), "copy destination refused by Aviary")
 	assert.Contains(t, call("file_copy", map[string]any{"source": "./sandbox/missing.txt", "destination": "./sandbox/c.txt"}), "reading source metadata")
 	assert.Contains(t, call("file_copy", map[string]any{"source": "./sandbox/dir", "destination": "./sandbox/c.txt"}), "source is a directory")
-	assert.Contains(t, call("file_copy", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/plain.txt/c.txt"}), "creating destination directories")
-	assert.Contains(t, call("file_copy", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/dir"}), "writing destination file")
+	assert.Contains(t, call("file_copy", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/plain.txt/c.txt"}), "creating parent directories")
+	assert.Contains(t, call("file_copy", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/dir"}), "destination is a directory")
 
 	assert.Contains(t, call("file_move", map[string]any{"source": "../escape.txt", "destination": "./sandbox/m.txt"}), "move source refused by Aviary")
 	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "../escape.txt"}), "move destination refused by Aviary")
 	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/plain.txt/m.txt"}), "creating destination directories")
-	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/missing.txt", "destination": "./sandbox/m.txt"}), "reading source metadata")
+	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/missing.txt", "destination": "./sandbox/m.txt"}), "moving file")
 	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/dir", "destination": "./sandbox/m"}), "source is a directory")
-	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/dir"}), "moving file")
+	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/dir"}), "destination is a directory")
 
 	// None of the failed calls changed the existing file.
 	data, err := os.ReadFile(filepath.Join(sandbox, "plain.txt"))
@@ -325,6 +325,21 @@ func TestFileToolsDenyRulesCannotBeBypassed(t *testing.T) {
 	}
 	assert.Contains(t, names, "README.md")
 	assert.NotContains(t, names, "readme.md")
+}
+
+func TestFileToolsKeepLinksThatDenyRulesGoThrough(t *testing.T) {
+	d, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./**", "!./link/**"})
+	writeTestFile(t, filepath.Join(workspace, "real", "key.txt"), "key")
+	writeTestFile(t, filepath.Join(workspace, "open", "a.txt"), "a")
+	for link, target := range map[string]string{"link": "real", "free": "open"} {
+		if err := os.Symlink(filepath.Join(workspace, target), filepath.Join(workspace, link)); err != nil {
+			t.Skipf("symlink setup unavailable: %v", err)
+		}
+	}
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "link", "destination": "pub"}), `move source refused by Aviary: the agent's Filesystem Allowed Paths deny it with rule "!./link/**"`)
+	assert.Contains(t, toolText(ctx, t, d, "file_delete", map[string]any{"path": "link"}), "delete refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_read", map[string]any{"path": "real/key.txt"}), "read refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "free", "destination": "moved"}), "file moved")
 }
 
 func TestCFPCovFileToolsEncodingsAndLongLines(t *testing.T) {

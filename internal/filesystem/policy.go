@@ -141,10 +141,52 @@ func (p *Policy) MayAllowWithin(resolvedDir string) bool {
 	return false
 }
 
+// DeniesWithin returns the last deny rule, as written, that names paths beneath
+// dir, or an empty string when there is none.
+func (p *Policy) DeniesWithin(resolvedDir string) string {
+	if p == nil {
+		return ""
+	}
+	dir := strings.TrimSuffix(normalizePath(resolvedDir), "/")
+	denied := ""
+	for _, rule := range p.rules {
+		if rule.negated && strings.HasPrefix(rule.pattern, dir+"/") {
+			denied = strings.TrimSpace(rule.raw)
+		}
+	}
+	return denied
+}
+
 // ResolvePath resolves a user-supplied path against baseDir (for relative
 // paths), expands special prefixes, resolves any existing symlink ancestors, and
 // spells the part that exists as it is on disk.
 func ResolvePath(raw, baseDir string) (string, error) {
+	abs, err := absolutePath(raw, baseDir)
+	if err != nil {
+		return "", err
+	}
+	return resolveExistingAncestor(abs)
+}
+
+// ResolveLinkPath resolves a path as ResolvePath does, except that a path
+// naming a symlink resolves to the link itself rather than its target. Use it
+// for operations on the directory entry, such as a rename or a delete.
+func ResolveLinkPath(raw, baseDir string) (string, error) {
+	abs, err := absolutePath(raw, baseDir)
+	if err != nil {
+		return "", err
+	}
+	if info, err := os.Lstat(abs); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return resolveExistingAncestor(abs)
+	}
+	parent, err := resolveExistingAncestor(filepath.Dir(abs))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, onDiskName(abs)), nil
+}
+
+func absolutePath(raw, baseDir string) (string, error) {
 	expanded, err := expandPath(raw, false, baseDir)
 	if err != nil {
 		return "", err
@@ -153,7 +195,7 @@ func ResolvePath(raw, baseDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolving absolute path: %w", err)
 	}
-	return resolveExistingAncestor(filepath.Clean(abs))
+	return filepath.Clean(abs), nil
 }
 
 // PolicyFromAgent creates a path policy from an agent config. Relative paths
