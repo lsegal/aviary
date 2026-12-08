@@ -25,6 +25,28 @@ export function normalizeAgentFileName(file: string): string {
 	return trimmed.toLowerCase().endsWith(".md") ? trimmed : `${trimmed}.md`;
 }
 
+/** A name's extension with its dot, or "" for none or a dotfile. */
+function extension(file: string): string {
+	const dot = file.lastIndexOf(".");
+	return dot > 0 ? file.slice(dot) : "";
+}
+
+/**
+ * A renamed file's name: a Markdown file stays Markdown, and any other file
+ * keeps its extension unless the new name has one.
+ */
+export function normalizeRenamedAgentFile(from: string, name: string): string {
+	const ext = extension(from);
+	if (ext.toLowerCase() === ".md") return normalizeAgentFileName(name);
+	const trimmed = name.trim();
+	return !trimmed || extension(trimmed) ? trimmed : `${trimmed}${ext}`;
+}
+
+/** Whether agent_file_read refused a file for not being UTF-8 text. */
+export function isNotTextError(e: unknown): boolean {
+	return e instanceof Error && e.message.includes("file is not UTF-8 text");
+}
+
 /** The Files page of an agent, optionally opened on one file. */
 export function agentFilePath(agent: string, file = "") {
 	const path = `/agents/${encodeURIComponent(agent)}/files`;
@@ -41,7 +63,7 @@ function parseList(raw: string): string[] {
 }
 
 /**
- * Each agent's root markdown files, shared by the sidebar's Files list and
+ * Each agent's root files, shared by the sidebar's Files list and
  * the Files page's editor.
  */
 export const useAgentFilesStore = defineStore("agentFiles", () => {
@@ -95,7 +117,7 @@ export const useAgentFilesStore = defineStore("agentFiles", () => {
 		from: string,
 		name: string,
 	): Promise<string> {
-		const file = normalizeAgentFileName(name);
+		const file = normalizeRenamedAgentFile(from, name);
 		if (!file) throw new Error("File name is required.");
 		if (file === from) return file;
 		if (file.includes("/")) throw new Error("Files live at the agent's root.");

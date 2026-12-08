@@ -74,7 +74,7 @@ func startQueueEngineWith(t *testing.T, runner *queueRunner, dir string, concurr
 
 func queueJob(t *testing.T, w *Engine, skill string, numbers ...int) []QueueOutcome {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), runLoopWait)
 	defer cancel()
 	outcomes, err := w.QueueJobs(ctx, QueueRequest{Target: "o/r", Skill: skill, Numbers: numbers})
 	if err != nil {
@@ -88,7 +88,7 @@ func waitStarted(t *testing.T, runner *queueRunner) Issue {
 	select {
 	case issue := <-runner.started:
 		return issue
-	case <-time.After(5 * time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("no queued job started")
 	}
 	return Issue{}
@@ -96,7 +96,7 @@ func waitStarted(t *testing.T, runner *queueRunner) Issue {
 
 func waitJob(t *testing.T, w *Engine, number int, ok func(JobSnapshot) bool) JobSnapshot {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(runLoopWait)
 	for {
 		job, found := scheduledJob(w, number)
 		if found && ok(job) {
@@ -111,7 +111,7 @@ func waitJob(t *testing.T, w *Engine, number int, ok func(JobSnapshot) bool) Job
 
 func queueAction(t *testing.T, w *Engine, action string, number int) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), runLoopWait)
 	defer cancel()
 	return w.handleJobAction(ctx, core.JobAction{Action: action, Target: "o/r", Number: number})
 }
@@ -185,7 +185,7 @@ func TestRaisingConcurrencyStartsMoreQueuedMerges(t *testing.T) {
 	queueJob(t, w, SkillSafeMerge, 1, 2)
 	waitStarted(t, runner)
 	waitJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), runLoopWait)
 	defer cancel()
 	two := 2
 	if _, err := w.ApplySettings(ctx, SettingsUpdate{Concurrency: &two}); err != nil {
@@ -376,7 +376,7 @@ func TestQueuedJobsSurviveARestart(t *testing.T) {
 	waitStarted(t, restarted)
 	restarted.finish <- nil
 	waitJob(t, w, 11, func(j JobSnapshot) bool { return j.Status == "complete" })
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(runLoopWait)
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "queue.json")); errors.Is(err, os.ErrNotExist) {
 			break

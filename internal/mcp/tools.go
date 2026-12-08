@@ -863,7 +863,7 @@ func registerAgentContextTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "agent_file_read",
-		Description: "Read a file from the current agent's data directory. Use agent_file_list first when you need extra context and are not sure which file is relevant.",
+		Description: "Read a text file from the current agent's data directory. Fails for a file that is not UTF-8 text, such as an image. Use agent_file_list first when you need extra context and are not sure which file is relevant.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args agentFileReadArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		agentID, err := resolveAgentID(ctx, "agent_file_read", args.Agent)
 		if err != nil {

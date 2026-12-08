@@ -2,6 +2,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/lsegal/aviary/internal/testenv"
 )
@@ -252,9 +254,14 @@ func ListAgentFiles(agentID string) ([]string, error) {
 	return entries, nil
 }
 
-// ReadAgentFile reads a file's exact contents from an agent directory, so that
-// writing them back leaves the file unchanged.
-// file must be a relative path beneath the agent directory.
+// ErrNotText reports a file that is not UTF-8 text, such as an image. The web
+// UI's Files page recognizes its message.
+var ErrNotText = errors.New("file is not UTF-8 text")
+
+// ReadAgentFile reads a text file's exact contents from an agent directory, so
+// that writing them back leaves the file unchanged.
+// file must be a relative path beneath the agent directory. A file that is not
+// UTF-8 fails with ErrNotText, since its bytes would not survive as JSON text.
 func ReadAgentFile(agentID, file string) (string, error) {
 	root := AgentDir(agentID)
 	clean, err := normalizeAgentFile(file)
@@ -274,6 +281,9 @@ func ReadAgentFile(agentID, file string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
+	}
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("%s: %w", filepath.ToSlash(clean), ErrNotText)
 	}
 	return string(data), nil
 }

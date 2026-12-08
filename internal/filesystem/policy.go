@@ -18,6 +18,19 @@ type compiledRule struct {
 	negated bool
 	pattern string
 	matcher *regexp.Regexp
+	// folded is a deny rule's matcher ignoring letter case, for paths on a
+	// case-insensitive filesystem. Nil for allow rules.
+	folded *regexp.Regexp
+}
+
+// matches reports whether the rule covers path, the normalized resolvedPath.
+// A deny rule ignores letter case where the filesystem does, so it also covers
+// a path that does not exist yet and so has no on-disk spelling.
+func (r compiledRule) matches(path, resolvedPath string) bool {
+	if r.matcher.MatchString(path) {
+		return true
+	}
+	return r.folded != nil && r.folded.MatchString(path) && ignoresCase(resolvedPath)
 }
 
 // Policy evaluates ordered allow/deny filesystem rules.
@@ -58,7 +71,7 @@ func (p *Policy) Decide(resolvedPath string) (bool, string) {
 	path := normalizePath(resolvedPath)
 	allowed, decided := false, ""
 	for _, rule := range p.rules {
-		if rule.matcher.MatchString(path) {
+		if rule.matches(path, resolvedPath) {
 			allowed, decided = !rule.negated, strings.TrimSpace(rule.raw)
 		}
 	}
@@ -170,9 +183,26 @@ func (p *Policy) MayAllowWithin(resolvedDir string) bool {
 	return false
 }
 
+// DeniesWithin returns the last deny rule, as written, that names paths beneath
+// dir, or an empty string when there is none.
+func (p *Policy) DeniesWithin(resolvedDir string) string {
+	if p == nil {
+		return ""
+	}
+	prefix := EscapeGlob(strings.TrimSuffix(normalizePath(resolvedDir), "/")) + "/"
+	denied := ""
+	for _, rule := range p.rules {
+		if rule.negated && strings.HasPrefix(rule.pattern, prefix) {
+			denied = strings.TrimSpace(rule.raw)
+		}
+	}
+	return denied
+}
+
 // ResolvePath resolves a user-supplied path against baseDir (for relative
-// paths), expands special prefixes, and resolves any existing symlink ancestors.
-// Glob characters in the path are literal.
+// paths), expands special prefixes, resolves any existing symlink ancestors, and
+// spells the part that exists as it is on disk. Glob
+// characters in the path are literal.
 func ResolvePath(raw, baseDir string) (string, error) {
 	abs, err := absolutePath(raw, baseDir)
 	if err != nil {
@@ -196,7 +226,7 @@ func ResolveLinkPath(raw, baseDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(parent, filepath.Base(abs)), nil
+	return filepath.Join(parent, onDiskName(abs)), nil
 }
 
 func absolutePath(raw, baseDir string) (string, error) {
@@ -241,12 +271,19 @@ func compileRule(raw, baseDir string) (compiledRule, error) {
 	if err != nil {
 		return compiledRule{}, fmt.Errorf("compiling allowlist rule %q: %w", raw, err)
 	}
-	return compiledRule{
+	rule := compiledRule{
 		raw:     raw,
 		negated: negated,
 		pattern: pattern,
 		matcher: re,
-	}, nil
+	}
+	if negated {
+		rule.folded, err = regexp.Compile("(?i)" + re.String())
+		if err != nil {
+			return compiledRule{}, fmt.Errorf("compiling allowlist rule %q: %w", raw, err)
+		}
+	}
+	return rule, nil
 }
 
 // expandPath makes raw absolute. When raw is a rule pattern, the directory it
@@ -358,6 +395,7 @@ func resolveExistingAncestor(cleanPath string) (string, error) {
 			if err != nil {
 				return "", fmt.Errorf("resolving symlinks for %s: %w", current, err)
 			}
+			resolved = onDiskPath(resolved)
 			for i := len(missing) - 1; i >= 0; i-- {
 				resolved = filepath.Join(resolved, missing[i])
 			}
