@@ -2,6 +2,8 @@ package core
 
 import (
 	"errors"
+	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -11,20 +13,25 @@ import (
 
 func TestReadEachReadsEveryIndexWithinItsLimit(t *testing.T) {
 	const n = readConcurrency * 5
-	var running, most atomic.Int32
+	var mu sync.Mutex
+	running, most := 0, 0
 	read := make([]int, n)
 	require.NoError(t, ReadEach(n, func(i int) error {
-		now := running.Add(1)
-		defer running.Add(-1)
-		for seen := most.Load(); now > seen && !most.CompareAndSwap(seen, now); seen = most.Load() {
-		}
+		mu.Lock()
+		running++
+		most = max(most, running)
 		read[i]++
+		mu.Unlock()
+		runtime.Gosched()
+		mu.Lock()
+		running--
+		mu.Unlock()
 		return nil
 	}))
 	for i, times := range read {
 		assert.Equal(t, 1, times, "index %d", i)
 	}
-	assert.LessOrEqual(t, most.Load(), int32(readConcurrency))
+	assert.LessOrEqual(t, most, readConcurrency)
 	require.NoError(t, ReadEach(0, func(int) error { return errors.New("nothing to read") }))
 }
 
