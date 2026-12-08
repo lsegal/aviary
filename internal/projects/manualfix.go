@@ -134,11 +134,16 @@ func (w *Engine) RequestFix(target, repository string, number int) error {
 // request still waits to merge stays tracked, so the merge, a rejection or an
 // allowed commenter's comment is still seen.
 func (w *Engine) requestedFixIssues(ctx context.Context, hydrator IssueHydrator, target string) []Issue {
+	requests := w.fixRequests().forTarget(target)
+	tracked := make([]Issue, len(requests))
+	for i, request := range requests {
+		tracked[i] = Issue{Number: request.Number, Target: target, Repository: request.Repository}
+	}
 	var issues []Issue
-	for _, request := range w.fixRequests().forTarget(target) {
+	for i, err := range hydrateIssues(ctx, hydrator, tracked) {
+		request, issue := requests[i], tracked[i]
 		key := request.key()
-		issue := Issue{Number: request.Number, Target: target, Repository: request.Repository}
-		if err := hydrator.HydrateIssue(ctx, issue.Repository, &issue); err != nil {
+		if err != nil {
 			if ctx.Err() == nil {
 				w.logChanged("fix-request-"+key, err.Error(), "issue #%d tracked issue could not be read: %v", request.Number, err)
 			}
