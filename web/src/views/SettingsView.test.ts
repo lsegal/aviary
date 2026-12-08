@@ -1495,6 +1495,27 @@ describe("agent files", () => {
 		m.wrapper.unmount();
 	});
 
+	it("reports a conflict as an error once another file is open", async () => {
+		fakes.agentFiles.lists = { alpha: ["a.md", "b.md"] };
+		fakes.tools.agent_file_read = (args) => String(args?.file);
+		const m = await mountSettings(
+			"/agents/alpha/files?file=a.md",
+			filesConfig(),
+		);
+		await m.settle();
+		const state = m.ctx.getAgentFileState("alpha");
+		const conflict = "a.md: it changed since it was last read";
+		fakes.tools.agent_file_write = () => {
+			state.selectedFile = "b.md";
+			throw new Error(conflict);
+		};
+		await m.ctx.saveAgentFile("alpha");
+		await m.settle();
+		expect(dialog(m, "overwrite-file-dialog").open).toBe(false);
+		expect(state.error).toBe(conflict);
+		m.wrapper.unmount();
+	});
+
 	it("shows file errors", async () => {
 		fakes.agentFiles.lists = { alpha: ["notes.md"] };
 		fakes.tools.agent_file_read = () => "disk";

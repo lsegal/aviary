@@ -2087,7 +2087,11 @@ async function saveAgentFile(agentName: string) {
 		await writeOpenAgentFile(agentName, state.savedContent);
 	} catch (e) {
 		const message = e instanceof Error ? e.message : String(e);
-		if (message.includes("changed since it was last read"))
+		// The prompt acts on the open file, so it is only for this one.
+		if (
+			state.selectedFile === file &&
+			message.includes("changed since it was last read")
+		)
 			overwritePrompt.value = { agent: agentName, file };
 		else state.error = message;
 	}
