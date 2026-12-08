@@ -19,9 +19,16 @@ type Manager struct {
 // New creates a Manager.
 func New() *Manager { return &Manager{} }
 
-// GetNotes reads the human-editable markdown notes file for a pool.
+// GetNotes reads the human-editable markdown notes file for a pool, without its
+// HTML comments.
 // Returns an empty string (no error) when the file does not yet exist.
 func (m *Manager) GetNotes(poolID string) (string, error) {
+	notes, err := readNotes(poolID)
+	return store.StripMarkdownCommentLines(notes), err
+}
+
+// readNotes reads a pool's notes file exactly as it is on disk.
+func readNotes(poolID string) (string, error) {
 	data, err := os.ReadFile(store.NotesPath(poolID))
 	if os.IsNotExist(err) {
 		return "", nil
@@ -29,7 +36,7 @@ func (m *Manager) GetNotes(poolID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("reading notes for pool %s: %w", poolID, err)
 	}
-	return store.StripMarkdownCommentLines(string(data)), nil
+	return string(data), nil
 }
 
 // SetNotes replaces the entire notes file content for a pool.
@@ -46,7 +53,7 @@ func (m *Manager) AppendNote(poolID, note string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	existing, err := m.GetNotes(poolID)
+	existing, err := readNotes(poolID)
 	if err != nil {
 		return err
 	}

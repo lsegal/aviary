@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 
@@ -244,7 +245,8 @@ func ListAgentFiles(agentID string) ([]string, error) {
 	return entries, nil
 }
 
-// ReadAgentFile reads a file from an agent directory.
+// ReadAgentFile reads a file's exact contents from an agent directory, so that
+// writing them back leaves the file unchanged.
 // file must be a relative path beneath the agent directory.
 func ReadAgentFile(agentID, file string) (string, error) {
 	root := AgentDir(agentID)
@@ -266,42 +268,72 @@ func ReadAgentFile(agentID, file string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	content := string(data)
-	if strings.EqualFold(filepath.Ext(clean), ".md") {
-		content = StripMarkdownCommentLines(content)
-	}
-	return content, nil
+	return string(data), nil
 }
 
-// StripMarkdownCommentLines removes HTML comment blocks from markdown when the
-// content is being fed back into prompts or prompt-adjacent tools.
+// codeFenceRE matches a line that opens a fenced code block, optionally as the
+// first line of a list item.
+var codeFenceRE = regexp.MustCompile("^\\s*(?:(?:[-*+]|\\d{1,9}[.)])\\s+)*(`{3,}[^`]*|~{3,}.*)$")
+
+// StripMarkdownCommentLines removes HTML comments that start a line from
+// markdown being fed into prompts, along with the lines they leave blank. Text
+// after a comment, comments in fenced code blocks, and comments that are never
+// closed are kept.
 func StripMarkdownCommentLines(content string) string {
-	if content == "" {
+	var out strings.Builder
+	fence := "" // the run of ` or ~ that opened the current code block
+	for content != "" {
+		if fence == "" {
+			if rest, ok := cutLeadingComment(content); ok {
+				content = rest
+				continue
+			}
+		}
+		line, rest, found := strings.Cut(content, "\n")
+		fence = nextCodeFence(fence, strings.TrimSpace(line))
+		out.WriteString(line)
+		if found {
+			out.WriteByte('\n')
+		}
+		content = rest
+	}
+	return out.String()
+}
+
+// cutLeadingComment removes the closed HTML comment that content's first line
+// starts with, and the rest of the comment's last line when it is blank.
+func cutLeadingComment(content string) (string, bool) {
+	trimmed := strings.TrimLeft(content, " \t")
+	if !strings.HasPrefix(trimmed, "<!--") {
+		return content, false
+	}
+	// "<!-->" is a whole comment, so its dashes can also close it.
+	_, after, closed := strings.Cut(trimmed[len("<!"):], "-->")
+	if !closed {
+		return content, false
+	}
+	line, next, _ := strings.Cut(after, "\n")
+	if strings.TrimSpace(line) == "" {
+		return next, true
+	}
+	indent := content[:len(content)-len(trimmed)]
+	return indent + strings.TrimLeft(after, " \t"), true
+}
+
+// nextCodeFence returns the fence of the code block that is open after line,
+// given the one open before it, or "" outside a code block.
+func nextCodeFence(fence, line string) string {
+	if fence != "" {
+		if strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]) == "" {
+			return ""
+		}
+		return fence
+	}
+	m := codeFenceRE.FindStringSubmatch(line)
+	if m == nil {
 		return ""
 	}
-
-	lines := strings.Split(content, "\n")
-	out := make([]string, 0, len(lines))
-	inComment := false
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if inComment {
-			if strings.Contains(trimmed, "-->") {
-				inComment = false
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "<!--") {
-			if !strings.Contains(trimmed, "-->") {
-				inComment = true
-			}
-			continue
-		}
-		out = append(out, line)
-	}
-
-	return strings.Join(out, "\n")
+	return m[1][:len(m[1])-len(strings.TrimLeft(m[1], m[1][:1]))]
 }
 
 // EnsureDirs creates all required data subdirectories.

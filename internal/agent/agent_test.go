@@ -499,9 +499,9 @@ func TestAgentRunner_DefaultPromptIncludesSystemPreamble(t *testing.T) {
 	rulesPath := store.AgentRulesPath("agent_default")
 	err := os.MkdirAll(filepath.Dir(rulesPath), 0o700)
 	assert.NoError(t, err)
-	err = os.WriteFile(rulesPath, []byte("Follow local rules."), 0o600)
+	err = os.WriteFile(rulesPath, []byte("<!-- hidden rule note --> Follow local rules.\n<!-- unfinished\nKeep this rule."), 0o600)
 	assert.NoError(t, err)
-	err = store.WriteAgentFile("agent_default", "AGENTS.md", "Agent workspace instructions.")
+	err = store.WriteAgentFile("agent_default", "AGENTS.md", "<!-- hidden agent note -->\nAgent workspace instructions.")
 	assert.NoError(t, err)
 
 	runner := NewAgentRunner(
@@ -517,6 +517,10 @@ func TestAgentRunner_DefaultPromptIncludesSystemPreamble(t *testing.T) {
 		system := provider.requests[0].System
 		assert.Contains(t, system, "Agent workspace instructions.")
 		assert.Contains(t, system, "<rules>")
+		assert.Contains(t, system, "Follow local rules.")
+		assert.Contains(t, system, "Keep this rule.")
+		assert.NotContains(t, system, "hidden rule note")
+		assert.NotContains(t, system, "hidden agent note")
 		agentsIdx := strings.Index(system, "Agent workspace instructions.")
 		rulesIdx := strings.Index(system, "<rules>")
 		assert.NotEqual(t, -1, agentsIdx)

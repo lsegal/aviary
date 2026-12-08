@@ -98,7 +98,7 @@ func TestAppendNote_ExistingContent(t *testing.T) {
 		{"with trailing newline", "- one\n", "two", "- one\n- two\n"},
 		{"with several trailing newlines", "- one\n\n\n", "two", "- one\n- two\n"},
 		{"note is trimmed", "- one", "  two \n", "- one\n- two\n"},
-		{"comment lines are dropped", "<!-- hint -->\n- one\n", "two", "- one\n- two\n"},
+		{"comments are kept", "<!-- hint -->\n- one\n", "two", "<!-- hint -->\n- one\n- two\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

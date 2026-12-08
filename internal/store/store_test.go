@@ -651,18 +651,28 @@ func TestStripMarkdownCommentLines(t *testing.T) {
 	}, "\n"), got)
 }
 
-func TestReadAgentFile_StripsCommentLinesForMarkdown(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", tmp)
-
-	agentDir := AgentDir("assistant")
-	err := os.MkdirAll(agentDir, 0o700)
-	assert.NoError(t, err)
-	assert.NoError(t, os.WriteFile(filepath.Join(agentDir, "IDENTITY.md"), []byte("visible\n<!-- hidden -->\nstill here\n"), 0o600))
-
-	content, err := ReadAgentFile("assistant", "IDENTITY.md")
-	assert.NoError(t, err)
-	assert.Equal(t, "visible\nstill here\n", content)
+func TestStripMarkdownCommentLinesKeepsOtherText(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"text after a comment", "a\n<!-- draft --> Always reply in French.\nb", "a\nAlways reply in French.\nb"},
+		{"text after a multi-line comment", "<!-- one\ntwo --> rule\nb", "rule\nb"},
+		{"indented text after a comment", "- a\n  <!-- x --> b\n", "- a\n  b\n"},
+		{"several comments on a line", "<!-- a --> <!-- b -->\n<!-- c --><!-- d --> text", "text"},
+		{"empty comments", "<!-->\na\n<!---->\nb", "a\nb"},
+		{"unclosed comment", "<!-- ok -->\na\n<!-- unfinished\nkeep 2\nkeep 3\n", "a\n<!-- unfinished\nkeep 2\nkeep 3\n"},
+		{"backtick fence", "```html\n<!-- example -->\n```\n<!-- gone -->\nb", "```html\n<!-- example -->\n```\nb"},
+		{"tilde fence", "~~~\n```\n<!-- example -->\n~~~\n<!-- gone -->\nb", "~~~\n```\n<!-- example -->\n~~~\nb"},
+		{"shorter fence inside a longer one", "````\n```\n<!-- example -->\n````\n<!-- gone -->\nb", "````\n```\n<!-- example -->\n````\nb"},
+		{"fence in a list item", "1. ```html\n   <!-- example -->\n   ```\n<!-- gone -->\nb", "1. ```html\n   <!-- example -->\n   ```\nb"},
+		{"inline code is not a fence", "```x``` y\n<!-- gone -->\nb", "```x``` y\nb"},
+		{"fence inside a comment", "<!--\n```\n-->\n<!-- gone -->\nb", "b"},
+		{"windows line endings", "a\r\n<!-- gone -->\r\n```\r\n<!-- x -->\r\n```\r\n<!-- gone -->\r\nb\r\n", "a\r\n```\r\n<!-- x -->\r\n```\r\nb\r\n"},
+		{"empty", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, StripMarkdownCommentLines(tt.in))
+		})
+	}
 }
 
 // TestUsagePath verifies usage path format.
@@ -811,18 +821,21 @@ func TestListAgentFilesMissingAgent(t *testing.T) {
 	assert.Nil(t, files)
 }
 
-func TestReadAgentFileStripsMarkdownComments(t *testing.T) {
+func TestReadAgentFileReturnsExactContents(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	assert.NoError(t, WriteAgentFile("bot", "NOTES.MD", "keep\n<!-- one-line -->\n<!--\nmulti\n-->\nend"))
-	assert.NoError(t, WriteAgentFile("bot", "raw.txt", "<!-- kept -->"))
+	want := "\n# Notes\r\n<!-- draft --> Always reply in French.\n```html\n<!-- example -->\n```\n<!-- unfinished\nkeep 2\n\n"
+	path := filepath.Join(AgentDir("bot"), "NOTES.md")
+	assert.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	assert.NoError(t, os.WriteFile(path, []byte(want), 0o600))
 
-	content, err := ReadAgentFile("bot", "NOTES.MD")
+	content, err := ReadAgentFile("bot", "NOTES.md")
 	assert.NoError(t, err)
-	assert.Equal(t, "keep\nend", content)
+	assert.Equal(t, want, content)
 
-	content, err = ReadAgentFile("bot", "raw.txt")
+	assert.NoError(t, WriteAgentFile("bot", "NOTES.md", content))
+	data, err := os.ReadFile(path)
 	assert.NoError(t, err)
-	assert.Equal(t, "<!-- kept -->", content)
+	assert.Equal(t, want, string(data))
 
 	_, err = ReadAgentFile("bot", "absent.md")
 	assert.True(t, os.IsNotExist(err))

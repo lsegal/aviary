@@ -41,7 +41,7 @@ Read a file from the current agent's data directory. Use `agent_file_list` first
 | `file` | string | yes | Path relative to the agent's data directory (e.g. `"MEMORY.md"`, `"notes/foo.json"`) |
 | `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
-**Returns:** Text content of the file.
+**Returns:** The file's exact text, including any HTML comments. Aviary leaves comments out only when it adds `AGENTS.md`, `RULES.md` and `MEMORY.md` to the prompt.
 
 ---
 

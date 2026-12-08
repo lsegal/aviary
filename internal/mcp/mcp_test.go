@@ -2645,6 +2645,14 @@ func TestAgentFileCRUD_WithTempDir(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Contains(t, out, `{"ok":true}`)
 
+	// Markdown comments survive a write and a read.
+	commented := "<!-- draft --> Always reply in French.\n<!-- unfinished\nkeep\n"
+	_, err = d.CallTool(ctx, "agent_file_write", map[string]any{"file": "COMMENTS.md", "content": commented})
+	assert.NoError(t, err)
+	out, err = d.CallTool(ctx, "agent_file_read", map[string]any{"file": "COMMENTS.md"})
+	assert.NoError(t, err)
+	assert.Equal(t, commented, out)
+
 	// Write a new file (root level).
 	out, err = d.CallTool(ctx, "agent_file_write", map[string]any{"file": "PROFILE.txt", "content": "profile"})
 	assert.NoError(t, err)
