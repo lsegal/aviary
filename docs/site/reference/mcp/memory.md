@@ -1,6 +1,6 @@
 # Memory
 
-Memory in Aviary is managed through the agent's workspace files rather than dedicated MCP tools. Agents read and write these files directly using the [filesystem and note tools](./files-and-notes).
+Memory in Aviary is managed through the agent's workspace files rather than dedicated MCP tools. Agents read and write these files directly using the [agent file tools](./files-and-notes#agent-file-read). There are no separate note tools: notes are files too, written with `agent_file_write` (for example to `notes/summary.md`).
 
 ## Memory Files
 

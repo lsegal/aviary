@@ -1792,6 +1792,8 @@ watch(activeTab, (tab) => {
 interface AgentFileEditorState {
 	files: string[];
 	selectedFile: string;
+	/** The file being read from disk, if any. */
+	opening: string;
 	content: string;
 	/** The open file's content as last read from or saved to disk. */
 	savedContent: string;
@@ -1837,6 +1839,7 @@ function getAgentFileState(agentName: string): AgentFileEditorState {
 		agentFileEditorState.value[agentName] = {
 			files: [],
 			selectedFile: "",
+			opening: "",
 			content: "",
 			savedContent: "",
 			loaded: false,
@@ -1861,50 +1864,86 @@ function flashAgentFileSave(agentName: string) {
 	}, 3200);
 }
 
+/** Empties the editor, so Save has no file to write to. */
+function closeAgentFile(state: AgentFileEditorState) {
+	state.selectedFile = "";
+	state.opening = "";
+	state.content = "";
+	state.savedContent = "";
+}
+
+/**
+ * Reads a file into the editor. The previous file closes first, so its content
+ * never sits under this file's name, and a read that another one replaced is
+ * dropped.
+ */
 async function readAgentFile(agentName: string, file: string) {
 	const state = getAgentFileState(agentName);
 	state.error = "";
-	state.content = await callTool("agent_file_read", {
-		agent: agentName,
-		file,
-	});
-	state.savedContent = state.content;
-	state.selectedFile = file;
+	if (file !== state.selectedFile) closeAgentFile(state);
+	state.opening = file;
+	try {
+		const content = await callTool("agent_file_read", {
+			agent: agentName,
+			file,
+		});
+		if (state.opening !== file) return;
+		state.content = content;
+		state.savedContent = content;
+		state.selectedFile = file;
+		state.opening = "";
+	} catch (e) {
+		if (state.opening !== file) return;
+		closeAgentFile(state);
+		throw e;
+	}
 }
 
-/** The file the Files page names in its ?file, if any. */
-function routeAgentFile(): string {
+/** The file the Files page names in its ?file, if it shows this agent. */
+function routeAgentFile(agentName: string): string {
 	const q = route.query.file;
-	return selectedAgentSubtab.value === "files" && typeof q === "string"
+	return selectedAgentSubtab.value === "files" &&
+		draft.value.agents[selectedAgentIdx.value]?.name?.trim() === agentName &&
+		typeof q === "string"
 		? q
 		: "";
 }
 
+/** The routed file when the agent's loaded list does not have it. */
+const missingAgentFile = computed(() => {
+	const agentName =
+		draft.value.agents[selectedAgentIdx.value]?.name?.trim() ?? "";
+	const state = agentFileEditorState.value[agentName];
+	const wanted = routeAgentFile(agentName);
+	return state?.loaded && !state.loading && !state.files.includes(wanted)
+		? wanted
+		: "";
+});
+
 /**
  * Opens the routed file, else keeps the open one, else opens the first on the
- * first load. Once loaded, a file that goes away (renamed or deleted) leaves
- * the editor empty rather than jumping to another file.
+ * first load. A routed file that does not exist, or an open one that goes away
+ * (renamed or deleted), leaves the editor empty rather than jumping to another
+ * file.
  */
 async function openAgentFile(agentName: string, reread = false) {
 	const state = getAgentFileState(agentName);
-	const wanted = routeAgentFile();
-	const file = [wanted, state.selectedFile].find(
-		(f) => f && state.files.includes(f),
-	);
-	if (file) {
-		if (reread || file !== state.selectedFile || !state.loaded)
-			await readAgentFile(agentName, file);
-	} else if (!state.loaded && state.files.length > 0) {
-		await readAgentFile(agentName, state.files[0]);
-		// Name the default file in the URL so the sidebar marks it open.
-		const path = agentFilePath(agentName, state.files[0]);
-		if (route.path === path.path && !route.query.file)
-			void router.replace(path);
-	} else {
-		state.selectedFile = "";
-		state.content = "";
-		state.savedContent = "";
+	const wanted = routeAgentFile(agentName);
+	const file = [
+		wanted || state.selectedFile,
+		wanted || state.loaded ? "" : state.files[0],
+	].find((f) => f && state.files.includes(f));
+	if (!file) {
+		closeAgentFile(state);
+		return;
 	}
+	if (!reread && state.loaded && file === state.selectedFile) return;
+	const first = !state.loaded && !wanted && file !== state.selectedFile;
+	await readAgentFile(agentName, file);
+	// Name the default file in the URL so the sidebar marks it open.
+	const path = agentFilePath(agentName, file);
+	if (first && route.path === path.path && !route.query.file)
+		void router.replace(path);
 }
 
 /** Loads the agent's file list; `reread` also re-reads the open file. */
@@ -1915,8 +1954,11 @@ async function loadAgentFiles(agentName: string, reread = false) {
 	state.error = "";
 	try {
 		state.files = await agentFilesStore.load(agentName);
-		await openAgentFile(agentName, reread);
-		state.loaded = true;
+		try {
+			await openAgentFile(agentName, reread);
+		} finally {
+			state.loaded = true;
+		}
 	} catch (e) {
 		state.error = e instanceof Error ? e.message : String(e);
 	} finally {
@@ -1940,17 +1982,25 @@ watch(
 	},
 );
 
-// Picking a file in the sidebar routes to it.
+// Picking a file in the sidebar routes to it. A routed file the list lacks may
+// be new on disk, so the list reloads before the page calls it missing.
 watch(
-	() => route.query.file,
 	() => {
-		const agentName =
-			draft.value.agents[selectedAgentIdx.value]?.name?.trim() ?? "";
-		const wanted = routeAgentFile();
+		const name = draft.value.agents[selectedAgentIdx.value]?.name?.trim() ?? "";
+		return [name, routeAgentFile(name)] as const;
+	},
+	([agentName, wanted]) => {
 		if (!agentName || !wanted) return;
 		const state = getAgentFileState(agentName);
-		if (wanted !== state.selectedFile && state.files.includes(wanted))
+		// The first list load opens the routed file itself.
+		if (!state.loaded && !state.files.length) return;
+		if (wanted === state.selectedFile || wanted === state.opening) return;
+		if (state.files.includes(wanted)) {
 			void selectAgentFile(agentName, wanted);
+			return;
+		}
+		closeAgentFile(state);
+		void loadAgentFiles(agentName);
 	},
 );
 
@@ -3817,6 +3867,7 @@ const settingsContext = proxyRefs({
 	formatCountdown,
 	sessionActivityAt,
 	getAgentFileState,
+	missingAgentFile,
 	hasEntryToolRestriction,
 	hasToolRestriction,
 	installedSkills,

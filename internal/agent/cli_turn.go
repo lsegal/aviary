@@ -852,7 +852,7 @@ func allowsEveryCommand(rules []clidefs.Rule) bool {
 func allowsAviaryDir(rules []clidefs.PathRule) bool {
 	base := config.BaseDir()
 	for _, rule := range rules {
-		if rule.Deny || filepath.Base(rule.Pattern) != "**" || filepath.Dir(rule.Pattern) != rule.Dir {
+		if rule.Deny || filepath.Base(rule.Pattern) != "**" || filepath.Dir(rule.Pattern) != filesystem.EscapeGlob(rule.Dir) {
 			continue
 		}
 		if rel, err := filepath.Rel(rule.Dir, base); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
