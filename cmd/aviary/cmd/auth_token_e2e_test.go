@@ -30,14 +30,17 @@ func credentialsFile(t *testing.T, dataDir string) map[string]string {
 }
 
 func TestAuthTokenE2E_CredentialRoundTripWithRunningServer(t *testing.T) {
-	skipUntilFixed(t, 1769)
 	e := newCLIEnv(t)
 	e.startServer(t)
 
 	e.mustRun(t, "auth", "set", "k", "v-secret")
 	out, isErr := e.serverTool(t, "auth_get", map[string]any{"name": "k"})
 	require.False(t, isErr, "server auth_get k after `aviary auth set`: %s", out)
-	assert.Contains(t, out, `"set":true`)
+	var cred struct {
+		Set bool `json:"set"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &cred), out)
+	assert.True(t, cred.Set, out)
 
 	out, isErr = e.serverTool(t, "auth_set", map[string]any{"name": "other", "value": "x"})
 	require.False(t, isErr, out)
@@ -52,7 +55,6 @@ func TestAuthTokenE2E_CredentialRoundTripWithRunningServer(t *testing.T) {
 }
 
 func TestAuthTokenE2E_TokenRotationWithRunningServer(t *testing.T) {
-	skipUntilFixed(t, 1770)
 	e := newCLIEnv(t)
 	e.startServer(t)
 
@@ -76,7 +78,6 @@ func TestAuthTokenE2E_TokenRotationWithRunningServer(t *testing.T) {
 }
 
 func TestAuthTokenE2E_SetRejectsEmptyNameOrValue(t *testing.T) {
-	skipUntilFixed(t, 1771)
 	e := newCLIEnv(t)
 
 	for _, args := range [][]string{{"", "v"}, {"k", ""}} {
@@ -88,7 +89,6 @@ func TestAuthTokenE2E_SetRejectsEmptyNameOrValue(t *testing.T) {
 }
 
 func TestAuthTokenE2E_RuntimeErrorPrintedOnceWithoutUsage(t *testing.T) {
-	skipUntilFixed(t, 1772)
 	e := newCLIEnv(t)
 
 	res := e.run(t, "auth", "get", "missing")

@@ -31,18 +31,6 @@ import (
 // cliProcessEnv makes the test binary act as the aviary CLI.
 const cliProcessEnv = "AVIARY_CMD_TEST_RUN_CLI"
 
-// knownBugsEnv runs tests that are skipped until their issue is fixed.
-const knownBugsEnv = "AVIARY_RUN_KNOWN_BUGS"
-
-// skipUntilFixed skips a test that fails until issue is fixed, unless
-// knownBugsEnv is set. Remove the call once the fix merges.
-func skipUntilFixed(t *testing.T, issue int) {
-	t.Helper()
-	if os.Getenv(knownBugsEnv) == "" {
-		t.Skipf("fails until https://github.com/lsegal/aviary/issues/%d is fixed; set %s=1 to run", issue, knownBugsEnv)
-	}
-}
-
 // cliEnv is an isolated XDG config home shared by CLI and server processes.
 type cliEnv struct {
 	configHome string

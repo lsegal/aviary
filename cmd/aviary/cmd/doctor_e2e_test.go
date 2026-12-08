@@ -93,7 +93,6 @@ func TestDoctorE2E_NoConfigFile(t *testing.T) {
 }
 
 func TestDoctorE2E_NoConfigFileWarningCounted(t *testing.T) {
-	skipUntilFixed(t, 1938)
 	e := newCLIEnv(t)
 	require.NoError(t, os.Remove(filepath.Join(e.dataDir(), "aviary.yaml")))
 
@@ -151,7 +150,6 @@ func TestDoctorE2E_YAMLSyntaxError(t *testing.T) {
 }
 
 func TestDoctorE2E_YAMLSyntaxErrorFullReport(t *testing.T) {
-	skipUntilFixed(t, 1938)
 	e := newCLIEnv(t)
 	e.writeConfig(t, "agents: [\n")
 
@@ -165,7 +163,6 @@ func TestDoctorE2E_YAMLSyntaxErrorFullReport(t *testing.T) {
 }
 
 func TestDoctorE2E_UnknownKeysWarned(t *testing.T) {
-	skipUntilFixed(t, 1937)
 	// Misspellings of model and permissions, which the loader ignores.
 	typos := []string{"modle", "permisions"} //nolint:misspell // deliberate
 	e := newCLIEnv(t)
@@ -184,7 +181,6 @@ func TestDoctorE2E_UnknownKeysWarned(t *testing.T) {
 }
 
 func TestDoctorE2E_VersionCheckDoesNotPromptWithoutTerminal(t *testing.T) {
-	skipUntilFixed(t, 1936)
 	e := newCLIEnv(t)
 	e.writeConfig(t, validConfig(t))
 
