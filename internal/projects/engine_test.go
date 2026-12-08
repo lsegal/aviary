@@ -3525,12 +3525,23 @@ func TestEngineKeepsPollingWhileAHandoffWaitsOutItsGraceWindow(t *testing.T) {
 		if got != 8 {
 			t.Fatalf("dispatched issue #%d first, want #8 while #7 is still negotiating", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(runLoopWait):
 		_ = stop()
 		t.Fatalf("polling stopped while the handoff waited out its grace window:\n%s", logs.String())
 	}
 
-	// Every poll in that window leaves the in-flight handshake alone.
+	// The handshake runs beside the poll loop, so #8 can be dispatched before
+	// the ask on #7 is posted.
+	waitForComments(t, comments, "o/r", 7, 1)
+
+	// Every poll in that window leaves the in-flight handshake alone. The
+	// second listing from here starts only after a whole poll has run since the
+	// ask. A repeated handshake posts in the background too, but the poll logs
+	// it before handing it off, so the log shows one whose ask is still pending.
+	waitForListCalls(t, src, listCalls(src)+2)
+	if got := strings.Count(logs.String(), "issue #7 negotiating ownership in the background"); got != 1 {
+		t.Fatalf("started %d handshakes for issue #7, want 1 while it waits:\n%s", got, logs.String())
+	}
 	posted, err := comments.ListComments(context.Background(), "o/r", 7)
 	if err != nil {
 		t.Fatal(err)
@@ -3546,7 +3557,7 @@ func TestEngineKeepsPollingWhileAHandoffWaitsOutItsGraceWindow(t *testing.T) {
 		if got != 7 {
 			t.Fatalf("dispatched issue #%d, want #7 once its handshake settled", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(runLoopWait):
 		_ = stop()
 		t.Fatalf("the reclaimed issue was never dispatched:\n%s", logs.String())
 	}

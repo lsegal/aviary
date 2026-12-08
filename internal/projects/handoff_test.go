@@ -882,7 +882,7 @@ func (b *syncBuffer) String() string {
 // test does not race a handshake running in the background.
 func waitForComments(t *testing.T, comments CommentClient, repo string, number, want int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(runLoopWait)
 	for {
 		posted, err := comments.ListComments(context.Background(), repo, number)
 		if err != nil {
