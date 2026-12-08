@@ -12,7 +12,7 @@ aviary tool agent_run_script --agent <name> --script 'print(tool.file_read({ pat
 
 The agent's permissions and `allowed_paths` still apply. A tool that returns a JSON object returns a Lua table to the script, so print one of its fields, such as `content`.
 
-**Agent file tools** (`agent_file_*`) provide full read/write/delete access to the calling agent's own data directory. Callers without an agent session, such as the web UI and `aviary tool` on the command line, must name the agent with the `agent` argument; inside a session `agent` is ignored. Available under the `standard` preset.
+**Agent file tools** (`agent_file_*`) provide full read/write/delete access to the calling agent's own data directory. Callers without an agent session, such as the web UI and `aviary tool` on the command line, must name a configured agent with the `agent` argument; inside a session `agent` is ignored. Available under the `standard` preset.
 
 ---
 
@@ -26,7 +26,7 @@ List all files in the current agent's data directory, including subdirectories a
 | --- | --- | --- | --- |
 | `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
-**Returns:** JSON array of relative file paths.
+**Returns:** JSON array of relative file paths, empty when the agent has no files.
 
 ---
 
@@ -64,7 +64,7 @@ Create or replace a file in the current agent's data directory. Supports both ro
 
 ## agent_file_delete
 
-Delete a file from the current agent's data directory. Protected built-in files (`AGENTS.md`, `SYSTEM.md`, `MEMORY.md`, `RULES.md`) cannot be deleted.
+Delete a file from the current agent's data directory. Directories cannot be deleted. Protected built-in files (`AGENTS.md`, `SYSTEM.md`, `MEMORY.md`, `RULES.md`) cannot be deleted.
 
 **Arguments:**
 
@@ -79,7 +79,7 @@ Delete a file from the current agent's data directory. Protected built-in files 
 
 ## agent_file_rename
 
-Rename or move a file within the current agent's data directory. Fails when the destination already exists. Protected built-in files (`AGENTS.md`, `SYSTEM.md`, `MEMORY.md`, `RULES.md`) cannot be renamed, and no file can be renamed to one of their names.
+Rename or move a file within the current agent's data directory. Fails when the destination already exists. Directories cannot be renamed. Protected built-in files (`AGENTS.md`, `SYSTEM.md`, `MEMORY.md`, `RULES.md`) cannot be renamed, and no file can be renamed to one of their names.
 
 **Arguments:**
 
