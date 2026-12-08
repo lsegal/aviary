@@ -22,11 +22,11 @@
 			<span :class="HEADER_COLLAPSE_LABEL_CLS">{{ syncLabel }}</span>
 		</button>
 		<button type="button" data-testid="agent-file-save" :class="HEADER_ACTION_CLS"
-			:disabled="!agent || !state.selectedFile || state.saving" @click="settings.saveAgentFile(agent)">
+			:disabled="!agent || !state.selectedFile || state.notText || state.saving" @click="settings.saveAgentFile(agent)">
 			<ArrowDownTrayIcon aria-hidden="true" class="h-4 w-4" />
 			{{ state.saving ? "Saving…" : "Save" }}
 		</button>
-		<FilePreviewToggle :file-name="state.selectedFile" />
+		<FilePreviewToggle v-if="!state.notText" :file-name="state.selectedFile" />
 		<DropdownMenuRoot>
 			<DropdownMenuTrigger asChild>
 				<button type="button" data-testid="agent-file-menu" aria-label="More file actions" title="More file actions"

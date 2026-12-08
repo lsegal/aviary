@@ -1507,6 +1507,39 @@ describe("agent files", () => {
 		m.wrapper.unmount();
 	});
 
+	it("never saves over a file that is not text", async () => {
+		fakes.agentFiles.lists = { alpha: ["notes.md", "pic.png"] };
+		fakes.tools.agent_file_read = (args) => {
+			if (args?.file === "pic.png")
+				throw new Error("reading agent file: pic.png: file is not UTF-8 text");
+			return "disk";
+		};
+		const m = await mountSettings(
+			"/agents/alpha/files?file=notes.md",
+			filesConfig(),
+		);
+		await m.settle();
+		const state = m.ctx.getAgentFileState("alpha");
+		await m.router.push("/agents/alpha/files?file=pic.png");
+		await m.settle();
+		expect(state).toMatchObject({
+			selectedFile: "pic.png",
+			content: "",
+			notText: true,
+			error: "",
+		});
+		await m.ctx.saveAgentFile("alpha");
+		expect(fakes.callTool).not.toHaveBeenCalledWith(
+			"agent_file_write",
+			expect.anything(),
+		);
+
+		await m.router.push("/agents/alpha/files?file=notes.md");
+		await m.settle();
+		expect(state).toMatchObject({ content: "disk", notText: false });
+		m.wrapper.unmount();
+	});
+
 	it("follows the sidebar's file list", async () => {
 		fakes.agentFiles.lists = { alpha: ["a.md", "b.md"] };
 		fakes.tools.agent_file_read = (args) => String(args?.file);

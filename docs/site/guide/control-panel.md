@@ -93,7 +93,7 @@ Clicking a task opens its editor (`/agents/<agent>/tasks?task=<name>`), which ha
 
 ### Files (`/agents/<agent>/files`)
 
-Browse and edit root-level markdown files in the agent's data directory (RULES.md, MEMORY.md, etc.).
+Browse and edit the files at the root of the agent's data directory, such as `RULES.md` and `MEMORY.md`. Text files of any type can be edited. A file that is not UTF-8 text, such as an image, is listed but opens as a notice: it can be renamed or deleted, not edited.
 
 ### Channels (`/agents/<agent>/channels`)
 

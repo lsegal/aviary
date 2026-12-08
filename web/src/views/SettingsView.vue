@@ -380,6 +380,7 @@ import {
 } from "../lib/trigger";
 import {
 	agentFilePath,
+	isNotTextError,
 	isProtectedAgentFile,
 	useAgentFilesStore,
 } from "../stores/agentFiles";
@@ -1275,7 +1276,7 @@ const agentFileSelected = computed(
 		]?.selectedFile ?? "",
 );
 const AGENT_FILE_HINT =
-	"Root-level .md only. AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md are built in and cannot be renamed or deleted.";
+	"Files at the agent's root. AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md are built in and cannot be renamed or deleted.";
 
 const selectedAgentAsSingletonList = computed(() =>
 	selectedAgentIdx.value < draft.value.agents.length
@@ -1795,6 +1796,8 @@ interface AgentFileEditorState {
 	content: string;
 	/** The open file's content as last read from or saved to disk. */
 	savedContent: string;
+	/** The open file is not UTF-8 text, so it is neither shown nor saved. */
+	notText: boolean;
 	loaded: boolean;
 	loading: boolean;
 	saving: boolean;
@@ -1839,6 +1842,7 @@ function getAgentFileState(agentName: string): AgentFileEditorState {
 			selectedFile: "",
 			content: "",
 			savedContent: "",
+			notText: false,
 			loaded: false,
 			loading: false,
 			saving: false,
@@ -1864,11 +1868,17 @@ function flashAgentFileSave(agentName: string) {
 async function readAgentFile(agentName: string, file: string) {
 	const state = getAgentFileState(agentName);
 	state.error = "";
-	state.content = await callTool("agent_file_read", {
-		agent: agentName,
-		file,
-	});
-	state.savedContent = state.content;
+	let content = "";
+	let notText = false;
+	try {
+		content = await callTool("agent_file_read", { agent: agentName, file });
+	} catch (e) {
+		if (!isNotTextError(e)) throw e;
+		notText = true;
+	}
+	state.content = content;
+	state.savedContent = content;
+	state.notText = notText;
 	state.selectedFile = file;
 }
 
@@ -1904,6 +1914,7 @@ async function openAgentFile(agentName: string, reread = false) {
 		state.selectedFile = "";
 		state.content = "";
 		state.savedContent = "";
+		state.notText = false;
 	}
 }
 
@@ -2019,7 +2030,7 @@ async function selectAgentFile(agentName: string, file: string) {
 async function saveAgentFile(agentName: string) {
 	if (!agentName) return;
 	const state = getAgentFileState(agentName);
-	if (!state.selectedFile) return;
+	if (!state.selectedFile || state.notText) return;
 	state.saving = true;
 	state.error = "";
 	try {
