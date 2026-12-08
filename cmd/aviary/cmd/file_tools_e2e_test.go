@@ -124,14 +124,21 @@ func TestFileToolsE2E_DenyRuleWinsAndIsNamed(t *testing.T) {
 	requireFileContent(t, env, "API_KEY=hunter2")
 }
 
-func TestFileToolsE2E_AgentFileListOfEmptyDir(t *testing.T) {
+func TestFileToolsE2E_AgentFileListWithoutFiles(t *testing.T) {
 	t.Parallel()
 	e := newFileToolsEnv(t, `["./**"]`)
-	require.NoError(t, os.MkdirAll(e.agentDir("bot"), 0o750))
+	requireEmptyList := func() {
+		t.Helper()
+		res := e.agentFile(t, "list")
+		require.Zero(t, res.code, res.String())
+		assert.JSONEq(t, "[]", res.stdout)
+	}
 
-	res := e.agentFile(t, "list")
-	require.Zero(t, res.code, res.String())
-	assert.JSONEq(t, "[]", res.stdout)
+	require.NoDirExists(t, e.agentDir("bot"))
+	requireEmptyList()
+
+	require.NoError(t, os.MkdirAll(e.agentDir("bot"), 0o750))
+	requireEmptyList()
 }
 
 func TestFileToolsE2E_AgentFileMissingOrOutside(t *testing.T) {
