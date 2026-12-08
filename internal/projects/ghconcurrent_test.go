@@ -84,7 +84,9 @@ func TestSharedWorkStateKeepsAChangeListedDuringARead(t *testing.T) {
 	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour)}
 	shared := withSharedWorkState(context.Background(), false)
 	var g GHCLI
-	during := func() {}
+	during := func() {
+		// Nothing happens during a read until the test sets a change below.
+	}
 	fake.respond = func(path, etag string) (int, map[string]string, string) {
 		status, header, body := repo.respond(path, etag)
 		if path == "repos/o/r/issues/1" {
@@ -97,7 +99,9 @@ func TestSharedWorkStateKeepsAChangeListedDuringARead(t *testing.T) {
 	_, err := g.OriginatingWorkState(shared, "o/r", 2)
 	require.NoError(t, err)
 	during = func() {
-		during = func() {}
+		during = func() {
+			// The change happens once, so later reads see nothing new.
+		}
 		now = now.Add(30 * time.Second)
 		repo.issues[1].state, repo.issues[1].updated = "closed", now
 		_, err := g.OriginatingWorkState(shared, "o/r", 2)

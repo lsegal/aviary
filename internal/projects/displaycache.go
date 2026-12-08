@@ -46,15 +46,25 @@ type displayCache struct {
 	ttls    finishedTTLs
 }
 
+// current reports whether the kept state was built from live, the store and
+// the settings as they are now. The caller holds c.mu.
+func (c *displayCache) current(live *core.Snapshot, store *jobStore, targets []string, ttls finishedTTLs) bool {
+	if !c.built || c.live != live || c.revision != store.revision.Load() {
+		return false
+	}
+	if !c.expires.IsZero() && store.now().After(c.expires) {
+		return false
+	}
+	return slices.Equal(c.targets, targets) && c.ttls.equal(ttls)
+}
+
 // read returns the state for live, the store and the settings, rebuilding it
 // only when one of them changed. Callers share the result and must not
 // modify it.
 func (c *displayCache) read(live *core.Snapshot, store *jobStore, targets []string, ttls finishedTTLs) displayState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.built && c.live == live && c.revision == store.revision.Load() &&
-		(c.expires.IsZero() || !store.now().After(c.expires)) &&
-		slices.Equal(c.targets, targets) && c.ttls.equal(ttls) {
+	if c.current(live, store, targets, ttls) {
 		return c.state
 	}
 	var liveJobs []JobSnapshot
