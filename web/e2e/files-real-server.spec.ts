@@ -80,3 +80,22 @@ test("a file name with spaces and URL characters opens and saves", async ({
 	);
 	expect(markdown.sort()).toEqual(["AGENTS.md", name].sort());
 });
+
+test("a ?file that does not exist opens no other file and creates nothing", async ({
+	page,
+	aviary,
+}) => {
+	const agents = path.join(aviary.agentDir, "AGENTS.md");
+	await writeFile(agents, "# Agents\n");
+
+	const editor = await openFile(page, aviary, "missing.md");
+	await expect(page.getByTestId("agent-file-missing")).toContainText(
+		"missing.md does not exist",
+	);
+	await expect(editor).toHaveValue("");
+	await expect(editor).toBeDisabled();
+	await expect(page.getByTestId("agent-file-save")).toBeDisabled();
+
+	expect(await readFile(agents, "utf8")).toBe("# Agents\n");
+	expect(await readdir(aviary.agentDir)).not.toContain("missing.md");
+});
