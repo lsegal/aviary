@@ -237,15 +237,32 @@ func registerFileTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "file_move",
-		Description: "Move or rename a file within the current agent's filesystem allowlist. Arguments: source, destination.",
+		Description: "Move or rename a file within the current agent's filesystem allowlist. Directories are refused. Arguments: source, destination.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args fileCopyArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		source, _, err := resolveAllowedAgentPath(ctx, args.Source, "move source")
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		destination, _, err := resolveAllowedAgentPath(ctx, args.Destination, "move destination")
+		destination, access, err := resolveAllowedAgentPath(ctx, args.Destination, "move destination")
 		if err != nil {
 			return nil, struct{}{}, err
+		}
+		info, err := os.Stat(source)
+		if err != nil {
+			return nil, struct{}{}, fmt.Errorf("reading source metadata: %w", err)
+		}
+		// Moving a directory would carry files a deny rule covers to a path it
+		// does not.
+		if info.IsDir() {
+			return nil, struct{}{}, fmt.Errorf("source is a directory: %s", source)
+		}
+		// A rename that only changes letter case resolves to the source itself
+		// on a case-insensitive filesystem, so take the new name as given.
+		if name := filepath.Base(strings.TrimSpace(args.Destination)); destination == source && strings.EqualFold(name, filepath.Base(source)) {
+			destination = filepath.Join(filepath.Dir(source), name)
+			if !access.Allows(destination) {
+				return nil, struct{}{}, fmt.Errorf("move destination refused by Aviary: the agent's Filesystem Allowed Paths do not allow it: %s", destination)
+			}
 		}
 		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 			return nil, struct{}{}, fmt.Errorf("creating destination directories: %w", err)

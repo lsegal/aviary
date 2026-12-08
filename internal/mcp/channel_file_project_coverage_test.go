@@ -287,12 +287,44 @@ func TestCFPCovFileToolsReportFilesystemErrors(t *testing.T) {
 	assert.Contains(t, call("file_move", map[string]any{"source": "../escape.txt", "destination": "./sandbox/m.txt"}), "move source refused by Aviary")
 	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "../escape.txt"}), "move destination refused by Aviary")
 	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/plain.txt/m.txt"}), "creating destination directories")
-	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/missing.txt", "destination": "./sandbox/m.txt"}), "moving file")
+	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/missing.txt", "destination": "./sandbox/m.txt"}), "reading source metadata")
+	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/dir", "destination": "./sandbox/m"}), "source is a directory")
+	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/dir"}), "moving file")
 
 	// None of the failed calls changed the existing file.
 	data, err := os.ReadFile(filepath.Join(sandbox, "plain.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "plain", string(data))
+}
+
+func TestFileToolsDenyRulesCannotBeBypassed(t *testing.T) {
+	d, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./**", "!./secrets/**", "!./.env"})
+	writeTestFile(t, filepath.Join(workspace, ".env"), "TOKEN=1")
+	writeTestFile(t, filepath.Join(workspace, "secrets", "key.txt"), "key")
+	writeTestFile(t, filepath.Join(workspace, "readme.md"), "readme")
+
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "secrets", "destination": "pub"}), "source is a directory")
+	assert.FileExists(t, filepath.Join(workspace, "secrets", "key.txt"))
+	assert.NoDirExists(t, filepath.Join(workspace, "pub"))
+
+	if _, err := os.Stat(filepath.Join(workspace, ".ENV")); err != nil {
+		t.Skip("case-sensitive filesystem")
+	}
+	assert.Contains(t, toolText(ctx, t, d, "file_read", map[string]any{"path": ".ENV"}), "read refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_read", map[string]any{"path": "Secrets/key.txt"}), "read refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_edit", map[string]any{"path": ".ENV", "old_string": "1", "new_string": "2"}), "refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": ".ENV", "destination": "pub.txt"}), "move source refused by Aviary")
+
+	// Renaming a file to another letter case still works.
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "readme.md", "destination": "README.md"}), "file moved")
+	entries, err := os.ReadDir(workspace)
+	require.NoError(t, err)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.Contains(t, names, "README.md")
+	assert.NotContains(t, names, "readme.md")
 }
 
 func TestCFPCovFileToolsEncodingsAndLongLines(t *testing.T) {
