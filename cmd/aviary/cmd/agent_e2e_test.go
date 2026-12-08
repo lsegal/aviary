@@ -1,13 +1,10 @@
 package cmd
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +17,7 @@ import (
 )
 
 // End-to-end tests for `aviary agent`, run as separate processes against a
-// real `aviary serve` (see auth_token_e2e_test.go). Agents run on the vllm
+// real `aviary serve` (see cli_env_test.go). Agents run on the vllm
 // provider pointed at a fakemodel.Model replying "pong: <prompt>", whose
 // behavior each test controls.
 
@@ -39,67 +36,15 @@ func newAgentEnv(t *testing.T, agents ...string) *agentEnv {
 	modelURL := model.Serve(t)
 
 	e := newCLIEnv(t)
-	cfgPath := filepath.Join(e.dataDir(), "aviary.yaml")
-	cfg, err := os.ReadFile(cfgPath)
-	require.NoError(t, err)
 	var b strings.Builder
-	b.Write(cfg)
 	fmt.Fprintf(&b, "models:\n  providers:\n    vllm:\n      base_uri: %s/v1\n", modelURL)
 	b.WriteString("agents:\n")
 	for _, name := range agents {
 		fmt.Fprintf(&b, "  - name: %s\n    model: vllm/test\n", name)
 	}
-	require.NoError(t, os.WriteFile(cfgPath, []byte(b.String()), 0o600))
+	e.writeConfig(t, b.String())
 	e.startServer(t)
 	return &agentEnv{cliEnv: e, model: model}
-}
-
-// pendingRun is a CLI process still running.
-type pendingRun struct {
-	done chan cliResult
-}
-
-// start runs the aviary CLI in the background.
-func (e *cliEnv) start(t *testing.T, args ...string) *pendingRun {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	c := e.command(ctx, args...)
-	var stdout, stderr bytes.Buffer
-	c.Stdout, c.Stderr = &stdout, &stderr
-	require.NoError(t, c.Start())
-	p := &pendingRun{done: make(chan cliResult, 1)}
-	go func() {
-		defer cancel()
-		err := c.Wait()
-		res := cliResult{stdout: stdout.String(), stderr: stderr.String(), code: -1}
-		if err == nil {
-			res.code = 0
-		} else if exitErr, ok := err.(*exec.ExitError); ok {
-			res.code = exitErr.ExitCode()
-		}
-		p.done <- res
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-p.done:
-		case <-time.After(10 * time.Second):
-		}
-	})
-	return p
-}
-
-// wait waits for the process to exit.
-func (p *pendingRun) wait(t *testing.T) cliResult {
-	t.Helper()
-	select {
-	case res := <-p.done:
-		p.done <- res
-		return res
-	case <-time.After(60 * time.Second):
-		t.Fatal("aviary did not exit")
-		return cliResult{}
-	}
 }
 
 // agentStates is `aviary agent list` as name → state.

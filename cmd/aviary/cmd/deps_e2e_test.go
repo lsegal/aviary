@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -116,22 +115,15 @@ func (s *whisperModelServer) totalRequests() int {
 type depsEnv struct {
 	*cliEnv
 	models *whisperModelServer
-	// pathDir is the only directory on the processes' PATH. It is empty, so
-	// no real package manager can be found.
-	pathDir string
-	env     []string
 }
 
 func newDepsEnv(t *testing.T) *depsEnv {
 	t.Helper()
-	return &depsEnv{cliEnv: newCLIEnv(t), models: newWhisperModelServer(t), pathDir: t.TempDir()}
-}
-
-// setConfig replaces aviary.yaml with the server config plus extra.
-func (e *depsEnv) setConfig(t *testing.T, extra string) {
-	t.Helper()
-	cfg := fmt.Sprintf("server:\n  port: %d\n  no_tls: true\n  auto_update: false\n%s", e.port, extra)
-	require.NoError(t, os.WriteFile(filepath.Join(e.dataDir(), "aviary.yaml"), []byte(cfg), 0o600))
+	e := &depsEnv{cliEnv: newCLIEnv(t), models: newWhisperModelServer(t)}
+	// The only directory on PATH is empty, so no real package manager can be
+	// found.
+	e.env = append(e.env, modelServerEnv+"="+e.models.URL, "PATH="+t.TempDir())
+	return e
 }
 
 // installFakeBinaries puts whisper-cli and ffmpeg in dataDir's deps
@@ -151,37 +143,6 @@ func installFakeBinaries(t *testing.T, dataDir string) {
 
 func modelsDir(dataDir string) string { return filepath.Join(dataDir, "deps", "whisper") }
 
-func (e *depsEnv) command(ctx context.Context, args ...string) *exec.Cmd {
-	c := e.cliEnv.command(ctx, args...)
-	c.Env = append(c.Env, modelServerEnv+"="+e.models.URL, "PATH="+e.pathDir)
-	c.Env = append(c.Env, e.env...)
-	return c
-}
-
-func (e *depsEnv) run(t *testing.T, args ...string) cliResult {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	c := e.command(ctx, args...)
-	var stdout, stderr bytes.Buffer
-	c.Stdout, c.Stderr = &stdout, &stderr
-	err := c.Run()
-	res := cliResult{stdout: stdout.String(), stderr: stderr.String()}
-	if exitErr, ok := err.(*exec.ExitError); ok {
-		res.code = exitErr.ExitCode()
-	} else {
-		require.NoError(t, err, "running aviary %v", args)
-	}
-	return res
-}
-
-func (e *depsEnv) mustRun(t *testing.T, args ...string) cliResult {
-	t.Helper()
-	res := e.run(t, args...)
-	require.Zero(t, res.code, "aviary %v\n%s", args, res)
-	return res
-}
-
 // modelLine is the status line for model at path.
 func modelLine(model, state, path string) string {
 	return fmt.Sprintf("  model        %s %s  %s\n", model, state, path)
@@ -196,7 +157,7 @@ func downloadTemps(t *testing.T, dir string) []string {
 
 func TestDepsE2EStatusUsesConfiguredModel(t *testing.T) {
 	e := newDepsEnv(t)
-	e.setConfig(t, "transcription:\n  model: small\n")
+	e.writeConfig(t, "transcription:\n  model: small\n")
 
 	res := e.mustRun(t, "deps", "status")
 	path := filepath.Join(modelsDir(e.dataDir()), "ggml-small.bin")
@@ -207,7 +168,7 @@ func TestDepsE2EStatusUsesConfiguredModel(t *testing.T) {
 
 func TestDepsE2EStatusDataDir(t *testing.T) {
 	e := newDepsEnv(t)
-	e.setConfig(t, "transcription:\n  model: small\n")
+	e.writeConfig(t, "transcription:\n  model: small\n")
 	other := t.TempDir()
 
 	res := e.mustRun(t, "--data-dir", other, "deps", "status")
@@ -218,7 +179,7 @@ func TestDepsE2EStatusDataDir(t *testing.T) {
 
 func TestDepsE2EStatusConfigFlag(t *testing.T) {
 	e := newDepsEnv(t)
-	e.setConfig(t, "transcription:\n  model: small\n")
+	e.writeConfig(t, "transcription:\n  model: small\n")
 	alt := filepath.Join(t.TempDir(), "other.yaml")
 	require.NoError(t, os.WriteFile(alt, []byte("transcription:\n  model: tiny.en\n"), 0o600))
 
@@ -231,7 +192,7 @@ func TestDepsE2EStatusConfigFlag(t *testing.T) {
 func TestDepsE2EStatusModelEnv(t *testing.T) {
 	t.Run("used without a configured model", func(t *testing.T) {
 		e := newDepsEnv(t)
-		e.env = []string{transcribe.ModelEnv + "=medium"}
+		e.env = append(e.env, transcribe.ModelEnv+"=medium")
 
 		res := e.mustRun(t, "deps", "status")
 		path := filepath.Join(modelsDir(e.dataDir()), "ggml-medium.bin")
@@ -239,8 +200,8 @@ func TestDepsE2EStatusModelEnv(t *testing.T) {
 	})
 	t.Run("config wins over env", func(t *testing.T) {
 		e := newDepsEnv(t)
-		e.setConfig(t, "transcription:\n  model: small\n")
-		e.env = []string{transcribe.ModelEnv + "=medium"}
+		e.writeConfig(t, "transcription:\n  model: small\n")
+		e.env = append(e.env, transcribe.ModelEnv+"=medium")
 
 		res := e.mustRun(t, "deps", "status")
 		path := filepath.Join(modelsDir(e.dataDir()), "ggml-small.bin")
@@ -282,7 +243,7 @@ func TestDepsE2EInvalidConfigIsReported(t *testing.T) {
 func TestDepsE2EInstallUnknownModel(t *testing.T) {
 	e := newDepsEnv(t)
 	installFakeBinaries(t, e.dataDir())
-	e.setConfig(t, "transcription:\n  model: BASE.EN\n")
+	e.writeConfig(t, "transcription:\n  model: BASE.EN\n")
 
 	res := e.run(t, "deps", "install")
 	assert.NotZero(t, res.code, res.String())
@@ -299,7 +260,7 @@ func TestDepsE2EInstallUnknownModel(t *testing.T) {
 func TestDepsE2EInstallDownloadsModelOnce(t *testing.T) {
 	e := newDepsEnv(t)
 	installFakeBinaries(t, e.dataDir())
-	e.setConfig(t, "transcription:\n  model: small\n")
+	e.writeConfig(t, "transcription:\n  model: small\n")
 	path := filepath.Join(modelsDir(e.dataDir()), "ggml-small.bin")
 
 	res := e.mustRun(t, "deps", "install")
@@ -328,7 +289,7 @@ func TestDepsE2EInterruptedInstallLeavesNoTempFile(t *testing.T) {
 	}
 	e := newDepsEnv(t)
 	installFakeBinaries(t, e.dataDir())
-	e.setConfig(t, "transcription:\n  model: large-v3\n")
+	e.writeConfig(t, "transcription:\n  model: large-v3\n")
 	e.models.mu.Lock()
 	e.models.slow["ggml-large-v3.bin"] = true
 	e.models.mu.Unlock()
