@@ -116,7 +116,7 @@ permissions:
 | `preset` | string | `"standard"` | Base tool surface: `"full"`, `"standard"`, or `"minimal"` |
 | `tools` | []string | | Explicit tool allowlist. When non-empty, only the listed tools are offered. |
 | `disabled_tools` | []string | | Tools to remove from the available set regardless of preset |
-| `filesystem.allowed_paths` | []string | | Ordered allow/deny glob rules for `file_*` tools. Rules use gitignore-style globbing; prefix with `!` to deny. Relative paths resolve to the agent's data directory. |
+| `filesystem.allowed_paths` | []string | | Ordered allow/deny glob rules for `file_*` tools. Rules use gitignore-style globbing; prefix with `!` to deny. On a case-insensitive filesystem, such as the macOS default, deny rules cover a path in any letter case. Relative paths resolve to the agent's data directory. |
 | `exec.allowed_commands` | []string | | Ordered glob rules matched against the raw command string. Prefix with `!` to deny. |
 | `exec.shell_interpolate` | bool | `false` | Allow shell variable interpolation in commands |
 | `cli_builtin_tools` | bool | `false` | For `cli/...` models, let the Claude Code or Codex CLI use its own shell, file-edit and web tools. Requires `preset: full`. |

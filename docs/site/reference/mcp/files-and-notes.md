@@ -290,7 +290,7 @@ Copy a file. Both paths must be within the agent's allowlist. Creates parent dir
 
 ## file_move
 
-Move or rename a file. Both paths must be within the agent's allowlist. Creates parent directories for the destination as needed. Moving a symlink moves the link and leaves its target alone. During an agent run, replacing an existing destination follows the same read-first rule as [`file_write`](#file-write).
+Move or rename a file. Both paths must be within the agent's allowlist. A directory source is refused, so files a deny rule covers cannot be moved out from under it. Creates parent directories for the destination as needed. Moving a symlink moves the link and leaves its target alone. During an agent run, replacing an existing destination follows the same read-first rule as [`file_write`](#file-write).
 
 **Arguments:**
 
