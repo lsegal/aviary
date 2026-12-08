@@ -30,6 +30,7 @@ func setupProjectTasks(t *testing.T) (*Dispatcher, *scheduler.Scheduler) {
 	m, err := projects.NewManager(filepath.Join(t.TempDir(), "projects"))
 	require.NoError(t, err)
 	m.SetEngineEnabled(false)
+	t.Cleanup(m.Shutdown)
 	m.Reconcile(cfg)
 	deps := GetDeps()
 	deps.Agents.Reconcile(cfg)

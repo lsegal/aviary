@@ -47,6 +47,9 @@ func setupProjects(t *testing.T) (*Dispatcher, *projects.Manager) {
 	m, err := projects.NewManager(filepath.Join(base, "projects"))
 	require.NoError(t, err)
 	m.SetEngineEnabled(false)
+	// Background work still writes to the projects directory after a tool
+	// call returns, so it has to finish before the temp directory is removed.
+	t.Cleanup(m.Shutdown)
 	useInProcessDispatch(t, &Deps{Projects: m})
 	return NewDispatcher("https://localhost:16677", ""), m
 }

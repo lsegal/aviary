@@ -80,6 +80,10 @@ type jobStore struct {
 	path string
 	now  func() time.Time
 
+	// writeMu is held while flush writes the file, so close waits for a
+	// write already under way. It is taken before mu.
+	writeMu sync.Mutex
+
 	// revision changes whenever the store's contents do.
 	revision atomic.Uint64
 
@@ -334,6 +338,8 @@ func (s *jobStore) scheduleWriteLocked() {
 
 // flush writes the store when it has changed.
 func (s *jobStore) flush() {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	s.mu.Lock()
 	if s.timer != nil {
 		s.timer.Stop()

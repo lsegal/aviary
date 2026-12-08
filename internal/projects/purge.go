@@ -55,11 +55,11 @@ func (m *Manager) TargetData(target string) (TargetData, error) {
 // unused clones once the engine has stopped target's jobs. The caller has
 // already removed target from the watched projects.
 func (m *Manager) PurgeTargetInBackground(target string) {
-	go func() {
+	m.goBackground(func() {
 		if err := m.purgeTarget(target); err != nil {
 			m.logf("could not delete %s's data: %v", target, err)
 		}
-	}()
+	})
 }
 
 // purgeTarget waits for the restart that drops target, since the engine

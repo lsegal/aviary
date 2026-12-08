@@ -104,7 +104,8 @@ func (m *Manager) sweepJobsInBackground() {
 	if now-last < int64(jobSweepInterval) || !m.lastSweep.CompareAndSwap(last, now) {
 		return
 	}
-	go m.jobs.sweep(m.finishedTTL())
+	ttl := m.finishedTTL()
+	m.goBackground(func() { m.jobs.sweep(ttl) })
 }
 
 // display is the state the read APIs show: the live snapshot, with the job
