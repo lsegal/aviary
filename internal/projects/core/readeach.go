@@ -1,8 +1,6 @@
 package core
 
-import (
-	"sync"
-)
+import "sync"
 
 // readConcurrency is how many issues ReadEach reads at once. Each read can be
 // several gh processes, one after another, so it is kept modest.
