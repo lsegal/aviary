@@ -181,8 +181,8 @@ func unifiedDiff(path, before, after string) string {
 }
 
 // fileReadTracker remembers which files each session has read, and their
-// modification time then, so file_write can refuse to clobber a file the
-// model has not seen.
+// modification time then, so file_write, file_copy and file_move can refuse to
+// clobber a file the model has not seen.
 type fileReadTracker struct {
 	mu    sync.Mutex
 	reads map[string]map[string]time.Time
