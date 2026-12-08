@@ -73,19 +73,32 @@ func TestGHCLIStacksEnabled(t *testing.T) {
 	}
 }
 
+// runBlockedIssuePoll runs one poll over source and returns the issue it
+// dispatched, or 0 when it dispatched none.
 func runBlockedIssuePoll(t *testing.T, source IssueSource) (int, string) {
 	t.Helper()
 	runner := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 1)}
 	logs := &syncBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: source, Runner: runner, Out: logs,
+		Issues: source, Runner: runner, Out: logs, UI: &snapshotReporter{},
 	}
 	stop := startEngine(t, w)
+	var polled *EngineSnapshot
+	waitFor(t, "the poll to complete", func() bool {
+		polled = w.published.Load()
+		return polled != nil && !polled.LastPoll.IsZero()
+	})
+	// The poll counts an issue as running before it completes, but starts its
+	// runner in the background. The runner holds the issue until it is
+	// released, so a completed poll with nothing running dispatched nothing.
 	got := 0
-	select {
-	case got = <-runner.dispatched:
-	case <-time.After(200 * time.Millisecond):
+	if polled.Running > 0 {
+		select {
+		case got = <-runner.dispatched:
+		case <-time.After(runLoopWait):
+			t.Fatalf("the dispatched issue never reached its runner:\n%s", logs)
+		}
 	}
 	close(runner.release)
 	if err := stop(); err != nil {
