@@ -274,7 +274,7 @@ Copy a file. Both paths must be within the agent's allowlist. Creates parent dir
 
 ## file_move
 
-Move or rename a file. Both paths must be within the agent's allowlist.
+Move or rename a file. Both paths must be within the agent's allowlist. A directory source is refused, so files a deny rule covers cannot be moved out from under it.
 
 **Arguments:**
 
