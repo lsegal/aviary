@@ -288,11 +288,60 @@ func TestCFPCovFileToolsReportFilesystemErrors(t *testing.T) {
 	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "../escape.txt"}), "move destination refused by Aviary")
 	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/plain.txt/m.txt"}), "creating destination directories")
 	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/missing.txt", "destination": "./sandbox/m.txt"}), "moving file")
+	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/dir", "destination": "./sandbox/m"}), "source is a directory")
+	assert.Contains(t, call("file_move", map[string]any{"source": "./sandbox/plain.txt", "destination": "./sandbox/dir"}), "destination is a directory")
 
 	// None of the failed calls changed the existing file.
 	data, err := os.ReadFile(filepath.Join(sandbox, "plain.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "plain", string(data))
+}
+
+func TestFileToolsDenyRulesCannotBeBypassed(t *testing.T) {
+	d, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./**", "!./secrets/**", "!./.env"})
+	writeTestFile(t, filepath.Join(workspace, ".env"), "TOKEN=1")
+	writeTestFile(t, filepath.Join(workspace, "secrets", "key.txt"), "key")
+	writeTestFile(t, filepath.Join(workspace, "readme.md"), "readme")
+
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "secrets", "destination": "pub"}), "source is a directory")
+	assert.FileExists(t, filepath.Join(workspace, "secrets", "key.txt"))
+	assert.NoDirExists(t, filepath.Join(workspace, "pub"))
+
+	if _, err := os.Stat(filepath.Join(workspace, ".ENV")); err != nil {
+		t.Skip("case-sensitive filesystem")
+	}
+	assert.Contains(t, toolText(ctx, t, d, "file_read", map[string]any{"path": ".ENV"}), "read refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_read", map[string]any{"path": "Secrets/key.txt"}), "read refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_edit", map[string]any{"path": ".ENV", "old_string": "1", "new_string": "2"}), "refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": ".ENV", "destination": "pub.txt"}), "move source refused by Aviary")
+
+	// Renaming a file to another letter case still works.
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "readme.md", "destination": "README.md"}), "file moved")
+	entries, err := os.ReadDir(workspace)
+	require.NoError(t, err)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.Contains(t, names, "README.md")
+	assert.NotContains(t, names, "readme.md")
+}
+
+func TestFileToolsKeepLinksThatDenyRulesGoThrough(t *testing.T) {
+	d, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./**", "!./link/**", "!./link2/**"})
+	writeTestFile(t, filepath.Join(workspace, "real", "key.txt"), "key")
+	writeTestFile(t, filepath.Join(workspace, "[real]", "key.txt"), "key")
+	writeTestFile(t, filepath.Join(workspace, "open", "a.txt"), "a")
+	for link, target := range map[string]string{"link": "real", "link2": "[real]", "free": "open"} {
+		if err := os.Symlink(filepath.Join(workspace, target), filepath.Join(workspace, link)); err != nil {
+			t.Skipf("symlink setup unavailable: %v", err)
+		}
+	}
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "link", "destination": "pub"}), `move source refused by Aviary: the agent's Filesystem Allowed Paths deny it with rule "!./link/**"`)
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "link2", "destination": "pub"}), "move source refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_delete", map[string]any{"path": "link"}), "delete refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_read", map[string]any{"path": "real/key.txt"}), "read refused by Aviary")
+	assert.Contains(t, toolText(ctx, t, d, "file_move", map[string]any{"source": "free", "destination": "moved"}), "file moved")
 }
 
 func TestCFPCovFileToolsEncodingsAndLongLines(t *testing.T) {

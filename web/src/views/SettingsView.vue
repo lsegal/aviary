@@ -391,6 +391,7 @@ import {
 } from "../lib/trigger";
 import {
 	agentFilePath,
+	isNotTextError,
 	isProtectedAgentFile,
 	useAgentFilesStore,
 } from "../stores/agentFiles";
@@ -1286,7 +1287,7 @@ const agentFileSelected = computed(
 		]?.selectedFile ?? "",
 );
 const AGENT_FILE_HINT =
-	"Root-level .md only. AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md are built in and cannot be renamed or deleted.";
+	"Files at the agent's root. AGENTS.md, SYSTEM.md, MEMORY.md, and RULES.md are built in and cannot be renamed or deleted.";
 
 const selectedAgentAsSingletonList = computed(() =>
 	selectedAgentIdx.value < draft.value.agents.length
@@ -1808,6 +1809,8 @@ interface AgentFileEditorState {
 	content: string;
 	/** The open file's content as last read from or saved to disk. */
 	savedContent: string;
+	/** The open file is not UTF-8 text, so it is neither shown nor saved. */
+	notText: boolean;
 	loaded: boolean;
 	loading: boolean;
 	saving: boolean;
@@ -1853,6 +1856,7 @@ function getAgentFileState(agentName: string): AgentFileEditorState {
 			opening: "",
 			content: "",
 			savedContent: "",
+			notText: false,
 			loaded: false,
 			loading: false,
 			saving: false,
@@ -1881,6 +1885,7 @@ function closeAgentFile(state: AgentFileEditorState) {
 	state.opening = "";
 	state.content = "";
 	state.savedContent = "";
+	state.notText = false;
 }
 
 /**
@@ -1901,12 +1906,15 @@ async function readAgentFile(agentName: string, file: string) {
 		if (state.opening !== file) return;
 		state.content = content;
 		state.savedContent = content;
+		state.notText = false;
 		state.selectedFile = file;
 		state.opening = "";
 	} catch (e) {
 		if (state.opening !== file) return;
 		closeAgentFile(state);
-		throw e;
+		if (!isNotTextError(e)) throw e;
+		state.selectedFile = file;
+		state.notText = true;
 	}
 }
 
@@ -2080,7 +2088,7 @@ async function selectAgentFile(agentName: string, file: string) {
 async function saveAgentFile(agentName: string) {
 	if (!agentName) return;
 	const state = getAgentFileState(agentName);
-	if (!state.selectedFile || state.saving) return;
+	if (!state.selectedFile || state.notText || state.saving) return;
 	const file = state.selectedFile;
 	state.error = "";
 	try {

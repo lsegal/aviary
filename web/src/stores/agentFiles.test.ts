@@ -7,8 +7,10 @@ vi.mock("../composables/useMCP", () => ({ useMCP: () => ({ callTool }) }));
 
 import {
 	agentFilePath,
+	isNotTextError,
 	isProtectedAgentFile,
 	normalizeAgentFileName,
+	normalizeRenamedAgentFile,
 	useAgentFilesStore,
 } from "./agentFiles";
 
@@ -66,6 +68,33 @@ describe("normalizeAgentFileName", () => {
 
 	it("returns an empty string for blank names", () => {
 		expect(normalizeAgentFileName("   ")).toBe("");
+	});
+});
+
+describe("normalizeRenamedAgentFile", () => {
+	it.each([
+		["draft.md", "final", "final.md"],
+		["draft.md", "final.txt", "final.txt.md"],
+		["data.json", "data2.json", "data2.json"],
+		["data.json", " data2 ", "data2.json"],
+		["data.json", "data.yaml", "data.yaml"],
+		["Makefile", "Justfile", "Justfile"],
+		[".env", ".env2", ".env2"],
+		["data.json", "  ", ""],
+	])("renames %s to %j as %j", (from, name, want) => {
+		expect(normalizeRenamedAgentFile(from, name)).toBe(want);
+	});
+});
+
+describe("isNotTextError", () => {
+	it("matches only the server's not-text error", () => {
+		expect(
+			isNotTextError(
+				new Error("reading agent file: pic.png: file is not UTF-8 text"),
+			),
+		).toBe(true);
+		expect(isNotTextError(new Error("no such file"))).toBe(false);
+		expect(isNotTextError("file is not UTF-8 text")).toBe(false);
 	});
 });
 
@@ -193,6 +222,17 @@ describe("useAgentFilesStore", () => {
 				to: "final.md",
 			});
 			expect(store.files("a")).toEqual(["AGENTS.md", "final.md"]);
+		});
+
+		it("keeps a file's own extension", async () => {
+			fakeServer({ a: ["data.json"] });
+			const store = useAgentFilesStore();
+			await store.load("a");
+
+			await expect(store.rename("a", "data.json", "data2.json")).resolves.toBe(
+				"data2.json",
+			);
+			expect(store.files("a")).toEqual(["data2.json"]);
 		});
 
 		it("returns the same name without calling a tool when unchanged", async () => {

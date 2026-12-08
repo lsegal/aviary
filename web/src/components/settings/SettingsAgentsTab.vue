@@ -63,7 +63,11 @@
 								class="border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700 sm:px-6 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
 								{{ missingAgentFile }} does not exist at the agent's root.
 							</p>
-							<FilePreviewSplit :file-name="getAgentFileState(agent.name).selectedFile || getAgentFileState(agent.name).opening"
+							<p v-if="getAgentFileState(agent.name).notText" data-testid="agent-file-not-text" role="status"
+								class="px-4 py-4 text-sm text-gray-600 sm:px-6 dark:text-gray-300">
+								This file is not UTF-8 text, so it can't be shown or edited here. You can still rename or delete it.
+							</p>
+							<FilePreviewSplit v-else :file-name="getAgentFileState(agent.name).selectedFile || getAgentFileState(agent.name).opening"
 								:content="getAgentFileState(agent.name).content">
 								<textarea data-testid="agent-file-editor" :value="getAgentFileState(agent.name).content"
 									@input="getAgentFileState(agent.name).content = ($event.target as HTMLTextAreaElement).value"

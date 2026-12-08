@@ -1141,11 +1141,12 @@ func (r *AgentRunner) loadRulesFile(rules string) (string, bool) {
 // loadAgentsMD reads AGENTS.md from the agent's data directory, bypassing
 // filesystem permission checks. Returns an empty string if the file does not exist.
 func (r *AgentRunner) loadAgentsMD() string {
-	data, err := store.ReadAgentFile(r.agent.ID, "AGENTS.md")
+	// Read directly: a stray byte that is not UTF-8 must not drop the file.
+	data, err := os.ReadFile(filepath.Join(store.AgentDir(r.agent.ID), "AGENTS.md"))
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(data)
+	return strings.TrimSpace(store.StripMarkdownCommentLines(string(data)))
 }
 
 func (r *AgentRunner) buildRulesPreamble() string {

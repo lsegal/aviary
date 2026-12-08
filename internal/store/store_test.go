@@ -804,6 +804,24 @@ func TestRenameAgentFile(t *testing.T) {
 	assert.ErrorContains(t, RenameAgentFile("bot", "taken.txt", "../out.txt"), "stay within")
 }
 
+func TestReadAgentFileRejectsNonText(t *testing.T) {
+	SetDataDir(t.TempDir())
+	defer SetDataDir("")
+	assert.NoError(t, WriteAgentFile("bot", "pic.png", "\x89PNG\x00\xff\xfe"))
+	assert.NoError(t, WriteAgentFile("bot", "latin1.md", "<!-- caf\xe9 -->\nhi"))
+	assert.NoError(t, WriteAgentFile("bot", "utf8.txt", "café \U0001F600"))
+
+	for _, file := range []string{"pic.png", "latin1.md"} {
+		content, err := ReadAgentFile("bot", file)
+		assert.ErrorIs(t, err, ErrNotText)
+		assert.ErrorContains(t, err, file+": file is not UTF-8 text")
+		assert.Equal(t, "", content)
+	}
+	content, err := ReadAgentFile("bot", "utf8.txt")
+	assert.NoError(t, err)
+	assert.Equal(t, "café \U0001F600", content)
+}
+
 func TestListAgentFilesMissingAgent(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	files, err := ListAgentFiles("nobody")

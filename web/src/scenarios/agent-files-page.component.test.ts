@@ -33,6 +33,9 @@ function mockFiles(files: Record<string, string>) {
 			const content = store.get(file);
 			if (content === undefined)
 				throw new Error(`open ${file}: no such file or directory`);
+			// As the server refuses a file that is not UTF-8.
+			if (content.includes("\uFFFD"))
+				throw new Error(`reading agent file: ${file}: file is not UTF-8 text`);
 			return content;
 		},
 		agent_file_write: (args?: Record<string, unknown>) => {
@@ -621,4 +624,37 @@ test("Save asks before overwriting a file that changed on disk (#2585)", async (
 	await prompt.getByRole("button", { name: "Overwrite" }).click();
 	await expect.poll(() => store.get("NOTES.md")).toBe("mine wins");
 	await expect.poll(() => count(prompt)).toBe(0);
+});
+
+test("a file that is not text opens as a notice that cannot be saved (#2586)", async () => {
+	const { store } = mockFiles({
+		"NOTES.md": "# Notes",
+		"pic.png": "\uFFFDPNG",
+	});
+	await renderApp("/agents/assistant/files?file=pic.png");
+
+	const save = page.getByTestId("agent-file-save");
+	await expect
+		.element(page.getByTestId("agent-file-not-text"))
+		.toMatchTextContent("This file is not UTF-8 text");
+	expect(count(page.getByTestId("agent-file-editor"))).toBe(0);
+	await expect.element(save).toBeDisabled();
+
+	// It can still be renamed, keeping its extension.
+	await fileMenu("Rename");
+	await page.getByLabelText("File name").fill("photo.png");
+	await page
+		.getByTestId("file-dialog")
+		.getByRole("button", { name: "Save" })
+		.click();
+	await expect.poll(() => [...store.keys()]).toEqual(["NOTES.md", "photo.png"]);
+	await expect.element(page.getByTestId("agent-file-not-text")).toBeVisible();
+	expect(store.get("photo.png")).toBe("\uFFFDPNG");
+
+	// A text file still opens in the editor.
+	await goto("/agents/assistant/files?file=NOTES.md");
+	await expect
+		.element(page.getByTestId("agent-file-editor"))
+		.toHaveValue("# Notes");
+	await expect.element(save).toBeEnabled();
 });

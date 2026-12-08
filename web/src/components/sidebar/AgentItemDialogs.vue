@@ -79,7 +79,8 @@
 						</p>
 					</template>
 					<p v-else class="mt-1 text-xs text-gray-400 dark:text-gray-500">
-						Root-level <span class="font-mono">.md</span> only; <span class="font-mono">.md</span> is added when missing.
+						<template v-if="dialog?.mode === 'create'">Root-level <span class="font-mono">.md</span> only; <span class="font-mono">.md</span> is added when missing.</template>
+						<template v-else>The file stays at the agent's root; its extension is added when missing.</template>
 					</p>
 
 					<p v-if="error" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
