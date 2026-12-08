@@ -160,6 +160,8 @@ pnpm test:e2e:ui      # Playwright with interactive UI
 pnpm test             # lint + Go tests + e2e (full CI suite)
 ```
 
+Specs that import `web/e2e/helpers/aviaryServer.ts` run a real, isolated `aviary serve` from `./aviary` and are skipped when that binary is missing. Build it with `pnpm build:web && node scripts/build-go.mjs --output aviary`.
+
 ## Linting
 
 ```shell
