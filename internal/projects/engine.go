@@ -436,7 +436,7 @@ type Engine struct {
 	// re-evaluated on every poll, so the answer is cached rather than asked
 	// again each tick.
 	stacksMu sync.Mutex
-	stacks   map[string]stacksProbe
+	stacks   map[string]*stacksProbe
 	// forksMu guards forks, the last answer to where each repository's fixes are
 	// pushed, so permission is not read again for every dispatch.
 	forksMu       sync.Mutex
@@ -1823,16 +1823,20 @@ type IssueHydrator interface {
 // work. An issue that cannot be read is left out; the poll still
 // finishes it if its own state shows it closed or merged.
 func (w *Engine) unlistedPausedIssues(ctx context.Context, hydrator IssueHydrator, keys []string, targets []string) []Issue {
-	var issues []Issue
+	var unlisted []Issue
 	for _, key := range keys {
 		target, number, ok := parseIssueWorkKey(key)
 		if !ok || !slices.Contains(targets, target) || isDiscussionTarget(target) {
 			continue
 		}
-		issue := Issue{Number: number, Target: target, Repository: issueRepository(target, Issue{})}
-		if err := hydrator.HydrateIssue(ctx, issue.Repository, &issue); err != nil {
+		unlisted = append(unlisted, Issue{Number: number, Target: target, Repository: issueRepository(target, Issue{})})
+	}
+	var issues []Issue
+	for i, err := range hydrateIssues(ctx, hydrator, unlisted) {
+		issue := unlisted[i]
+		if err != nil {
 			if ctx.Err() == nil {
-				w.logChanged("paused-watch-"+key, err.Error(), "issue #%d paused watch could not read the issue: %v", number, err)
+				w.logChanged("paused-watch-"+issueKey(issue), err.Error(), "issue #%d paused watch could not read the issue: %v", issue.Number, err)
 			}
 			continue
 		}
@@ -2807,6 +2811,17 @@ func (w *Engine) Run(ctx context.Context) error {
 		for _, issue := range issues {
 			observedWork[issueKey(issue)] = true
 		}
+		// Paused issues are read from GitHub together, and the loop below
+		// applies what was decided in the order they are listed.
+		pausedWork := make(map[string]core.PausedWork)
+		workMu.Lock()
+		for key, state := range work {
+			if _, running := active[key]; state.Status == "paused" && !running {
+				pausedWork[key] = pausedRecord(state)
+			}
+		}
+		workMu.Unlock()
+		pausedDecisions := w.decidePausedIssues(ctx, closureChecker, pausedWork, issues)
 		newIssues := make([]pendingIssue, 0)
 		for _, issue := range issues {
 			key := issueKey(issue)
@@ -2822,12 +2837,15 @@ func (w *Engine) Run(ctx context.Context) error {
 			var pausedOwn *OriginatingWorkState
 			if wasPaused {
 				paused = pausedRecord(pausedState)
-				wake, wakeReason, wakeRejected, pausedOwn = w.pausedWake(ctx, closureChecker, paused, issue)
-				if wake == core.PausedStay && paused.Kind == core.PausedBlocked {
-					if pullRequest, ok := w.stackableOnDependency(ctx, closureChecker, issue); ok {
-						w.logChanged("stack-"+key, strconv.Itoa(pullRequest), "issue #%d %s; stacking it on pull request #%d", issue.Number, wakeReason, pullRequest)
-						wake, wakeReason = core.PausedResume, fmt.Sprintf("its blocker has pull request #%d to stack on", pullRequest)
-					}
+				decision, decided := pausedDecisions[key]
+				if !decided {
+					// Its run paused it after the reads above.
+					decision = w.decidePaused(ctx, closureChecker, paused, issue)
+				}
+				wake, wakeReason, wakeRejected, pausedOwn = decision.wake, decision.reason, decision.rejected, decision.own
+				if decision.stackOn > 0 {
+					w.logChanged("stack-"+key, strconv.Itoa(decision.stackOn), "issue #%d %s; stacking it on pull request #%d", issue.Number, wakeReason, decision.stackOn)
+					wake, wakeReason = core.PausedResume, fmt.Sprintf("its blocker has pull request #%d to stack on", decision.stackOn)
 				}
 				mentionKey := issue.Repository + "#" + strconv.Itoa(issue.Number)
 				mentioned := directMentions[mentionKey]
@@ -3023,18 +3041,22 @@ func (w *Engine) Run(ctx context.Context) error {
 				}
 			}
 			workMu.Unlock()
-			for key, paused := range unlisted {
+			var unlistedIssues []Issue
+			for _, key := range slices.Sorted(maps.Keys(unlisted)) {
 				target, number, ok := parseIssueWorkKey(key)
 				if !ok || !slices.Contains(targets, target) {
 					continue
 				}
-				issue := Issue{Number: number, Target: target, Repository: issueRepository(target, Issue{})}
-				state, err := closureChecker.OriginatingWorkState(ctx, issue.Repository, number)
-				if err != nil {
+				unlistedIssues = append(unlistedIssues, Issue{Number: number, Target: target, Repository: issueRepository(target, Issue{})})
+			}
+			for i, state := range readWorkStates(ctx, closureChecker, unlistedIssues) {
+				if state == nil {
 					continue
 				}
-				if wake, reason := core.WakePaused(paused, core.PausedCheck{Issue: issue, Own: &state}); wake == core.PausedComplete {
-					finishPaused(issue, key, paused, reason)
+				issue := unlistedIssues[i]
+				key := issueKey(issue)
+				if wake, reason := core.WakePaused(unlisted[key], core.PausedCheck{Issue: issue, Own: state}); wake == core.PausedComplete {
+					finishPaused(issue, key, unlisted[key], reason)
 				}
 			}
 		}
@@ -3057,26 +3079,31 @@ func (w *Engine) Run(ctx context.Context) error {
 			if settleRetryingJobs(jobs, &jobMu, failedKeys) {
 				publish()
 			}
+			slices.Sort(failedKeys)
+			var failedIssues []Issue
 			for _, key := range failedKeys {
 				target, number, ok := parseIssueWorkKey(key)
 				if !ok || !slices.Contains(targets, target) || isDiscussionTarget(target) {
 					continue
 				}
-				issue := Issue{Number: number, Target: target, Repository: issueRepository(target, Issue{})}
-				state, err := closureChecker.OriginatingWorkState(ctx, issue.Repository, number)
-				if err != nil {
+				failedIssues = append(failedIssues, Issue{Number: number, Target: target, Repository: issueRepository(target, Issue{})})
+			}
+			for i, state := range readWorkStates(ctx, closureChecker, failedIssues) {
+				if state == nil {
 					continue
 				}
-				merged, ok := mergedWork(state)
+				issue := failedIssues[i]
+				key := issueKey(issue)
+				merged, ok := mergedWork(*state)
 				if !ok {
-					if failedWorkSettled(state) {
+					if failedWorkSettled(*state) {
 						workMu.Lock()
 						settledFailures[key] = true
 						workMu.Unlock()
 					}
 					continue
 				}
-				completeMergedFailure(issue, key, state, merged)
+				completeMergedFailure(issue, key, *state, merged)
 			}
 		}
 		// A job the owner paused whose issue the poll no longer lists still
@@ -5658,6 +5685,9 @@ func workKeyTarget(key string) string {
 const stacksProbeTTL = time.Hour
 
 type stacksProbe struct {
+	// mu is held while the setting is read, so callers asking about the
+	// repository at the same time share one read.
+	mu      sync.Mutex
 	enabled bool
 	at      time.Time
 }
@@ -5672,9 +5702,18 @@ func (w *Engine) stacksEnabled(ctx context.Context, repo string) bool {
 		return false
 	}
 	w.stacksMu.Lock()
-	probe, cached := w.stacks[repo]
+	probe := w.stacks[repo]
+	if probe == nil {
+		if w.stacks == nil {
+			w.stacks = make(map[string]*stacksProbe)
+		}
+		probe = &stacksProbe{}
+		w.stacks[repo] = probe
+	}
 	w.stacksMu.Unlock()
-	if cached && time.Since(probe.at) < stacksProbeTTL {
+	probe.mu.Lock()
+	defer probe.mu.Unlock()
+	if time.Since(probe.at) < stacksProbeTTL {
 		return probe.enabled
 	}
 	enabled, err := source.StacksEnabled(ctx, repo)
@@ -5682,12 +5721,7 @@ func (w *Engine) stacksEnabled(ctx context.Context, repo string) bool {
 		w.logChanged("stacks-"+repo, err.Error(), "could not read stacked pull request setting for %s: %v", repo, err)
 		return false
 	}
-	w.stacksMu.Lock()
-	if w.stacks == nil {
-		w.stacks = make(map[string]stacksProbe)
-	}
-	w.stacks[repo] = stacksProbe{enabled: enabled, at: time.Now()}
-	w.stacksMu.Unlock()
+	probe.enabled, probe.at = enabled, time.Now()
 	return enabled
 }
 
