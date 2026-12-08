@@ -55,6 +55,7 @@ Create or replace a file in the current agent's data directory. Supports both ro
 | --- | --- | --- | --- |
 | `file` | string | yes | Path relative to the agent's data directory |
 | `content` | string | yes | Text content to write |
+| `previous` | string | no | The file's content when it was last read. When set, the write fails if the file has changed or been deleted since |
 | `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
 **Returns:** Text confirmation.

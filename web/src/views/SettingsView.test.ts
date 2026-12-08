@@ -1440,6 +1440,7 @@ describe("agent files", () => {
 			agent: "alpha",
 			file: "notes.md",
 			content: "edited",
+			previous: "disk",
 		});
 		expect(state.savedContent).toBe("edited");
 		expect(state.saveFlash).toBe(true);
@@ -1473,6 +1474,45 @@ describe("agent files", () => {
 		await m.ctx.refreshAgentFiles("alpha");
 		await m.settle();
 		await (dialog(m, "discard-file-dialog").action as () => Promise<void>)();
+		m.wrapper.unmount();
+	});
+
+	it("keeps edits typed during a save unsaved", async () => {
+		fakes.agentFiles.lists = { alpha: ["notes.md"] };
+		fakes.tools.agent_file_read = () => "disk";
+		const m = await mountSettings(
+			"/agents/alpha/files?file=notes.md",
+			filesConfig(),
+		);
+		await m.settle();
+		const state = m.ctx.getAgentFileState("alpha");
+		state.content = "saved";
+		const save = m.ctx.saveAgentFile("alpha");
+		state.content = "saved and more";
+		await save;
+		expect(state.savedContent).toBe("saved");
+		expect(state.content).toBe("saved and more");
+		m.wrapper.unmount();
+	});
+
+	it("reports a conflict as an error once another file is open", async () => {
+		fakes.agentFiles.lists = { alpha: ["a.md", "b.md"] };
+		fakes.tools.agent_file_read = (args) => String(args?.file);
+		const m = await mountSettings(
+			"/agents/alpha/files?file=a.md",
+			filesConfig(),
+		);
+		await m.settle();
+		const state = m.ctx.getAgentFileState("alpha");
+		const conflict = "a.md: it changed since it was last read";
+		fakes.tools.agent_file_write = () => {
+			state.selectedFile = "b.md";
+			throw new Error(conflict);
+		};
+		await m.ctx.saveAgentFile("alpha");
+		await m.settle();
+		expect(dialog(m, "overwrite-file-dialog").open).toBe(false);
+		expect(state.error).toBe(conflict);
 		m.wrapper.unmount();
 	});
 

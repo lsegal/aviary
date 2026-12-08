@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode/utf8"
 
@@ -152,9 +153,41 @@ func normalizeAgentFile(file string) (string, error) {
 	return clean, nil
 }
 
+// agentFileWriteMu keeps another agent file write from landing between
+// ReplaceAgentFile's check and its write.
+var agentFileWriteMu sync.Mutex
+
 // WriteAgentFile creates or replaces a file under an agent directory. file may
 // be a relative path including subdirectories (e.g. notes/foo.txt).
 func WriteAgentFile(agentID, file, content string) error {
+	agentFileWriteMu.Lock()
+	defer agentFileWriteMu.Unlock()
+	return writeAgentFile(agentID, file, content)
+}
+
+// ReplaceAgentFile writes a file like WriteAgentFile, but only while it still
+// holds previous: the content ReadAgentFile returned or the caller last wrote.
+// A file that already holds content is not a conflict, so a retried write
+// succeeds.
+func ReplaceAgentFile(agentID, file, previous, content string) error {
+	clean, err := normalizeAgentFile(file)
+	if err != nil {
+		return err
+	}
+	agentFileWriteMu.Lock()
+	defer agentFileWriteMu.Unlock()
+	data, err := os.ReadFile(filepath.Join(AgentDir(agentID), clean))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	current := string(data)
+	if err != nil || (current != previous && current != content) {
+		return fmt.Errorf("refusing to overwrite %s: it changed since it was last read", clean)
+	}
+	return writeAgentFile(agentID, file, content)
+}
+
+func writeAgentFile(agentID, file, content string) error {
 	clean, err := normalizeAgentFile(file)
 	if err != nil {
 		return err

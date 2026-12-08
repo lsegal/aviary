@@ -99,3 +99,33 @@ test("a ?file that does not exist opens no other file and creates nothing", asyn
 	expect(await readFile(agents, "utf8")).toBe("# Agents\n");
 	expect(await readdir(aviary.agentDir)).not.toContain("missing.md");
 });
+
+test("saving a file that changed on disk asks before replacing it", async ({
+	page,
+	aviary,
+}) => {
+	const onDisk = path.join(aviary.agentDir, "NOTES.md");
+	await writeFile(onDisk, "v1");
+	const editor = await openFile(page, aviary, "NOTES.md");
+	await expect(editor).toHaveValue("v1");
+
+	await editor.fill("mine");
+	await writeFile(onDisk, "agent saved memory");
+	const saveButton = page.getByTestId("agent-file-save");
+	const prompt = page.getByTestId("overwrite-file-dialog");
+	await saveButton.click();
+	await expect(prompt).toBeVisible();
+	expect(await readFile(onDisk, "utf8")).toBe("agent saved memory");
+
+	await prompt.getByRole("button", { name: "Discard and reload" }).click();
+	await expect(prompt).toHaveCount(0);
+	await expect(editor).toHaveValue("agent saved memory");
+
+	// Overwriting is the user's choice.
+	await editor.fill("mine");
+	await writeFile(onDisk, "agent saved more");
+	await saveButton.click();
+	await prompt.getByRole("button", { name: "Overwrite" }).click();
+	await expect(prompt).toHaveCount(0);
+	expect(await readFile(onDisk, "utf8")).toBe("mine");
+});

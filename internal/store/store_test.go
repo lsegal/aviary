@@ -922,3 +922,41 @@ func TestFindJobPathLegacy(t *testing.T) {
 	assert.NoError(t, os.WriteFile(legacy, []byte("{}"), 0o600))
 	assert.Equal(t, legacy, FindJobPath("old"))
 }
+
+func TestReplaceAgentFile(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path := filepath.Join(AgentDir("bot"), "NOTES.md")
+	onDisk := func() string {
+		data, err := os.ReadFile(path)
+		assert.NoError(t, err)
+		return string(data)
+	}
+	assert.NoError(t, WriteAgentFile("bot", "NOTES.md", "v1"))
+	assert.NoError(t, ReplaceAgentFile("bot", "NOTES.md", "v1", "v2"))
+	assert.Equal(t, "v2", onDisk())
+
+	// Another writer changed the file since it was read.
+	assert.NoError(t, WriteAgentFile("bot", "NOTES.md", "agent saved memory"))
+	err := ReplaceAgentFile("bot", "NOTES.md", "v2", "mine")
+	assert.ErrorContains(t, err, "changed since it was last read")
+	assert.Equal(t, "agent saved memory", onDisk())
+
+	// A retried write finds its own content.
+	assert.NoError(t, ReplaceAgentFile("bot", "NOTES.md", "v2", "agent saved memory"))
+
+	// A change to only a comment counts too.
+	assert.NoError(t, WriteAgentFile("bot", "NOTES.md", "<!-- hint -->\nnotes"))
+	err = ReplaceAgentFile("bot", "NOTES.md", "notes", "mine")
+	assert.ErrorContains(t, err, "changed since it was last read")
+
+	// A deleted file is not recreated, even when it was empty.
+	assert.NoError(t, WriteAgentFile("bot", "NOTES.md", ""))
+	assert.NoError(t, os.Remove(path))
+	err = ReplaceAgentFile("bot", "NOTES.md", "", "mine")
+	assert.ErrorContains(t, err, "changed since it was last read")
+	assert.NoFileExists(t, path)
+
+	assert.ErrorContains(t, ReplaceAgentFile("bot", "../x.md", "", "x"), "stay within")
+	assert.NoError(t, os.Mkdir(path, 0o700))
+	assert.Error(t, ReplaceAgentFile("bot", "NOTES.md", "", "x"))
+}

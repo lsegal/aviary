@@ -39,7 +39,12 @@ function mockFiles(files: Record<string, string>) {
 			return content;
 		},
 		agent_file_write: (args?: Record<string, unknown>) => {
-			store.set(String(args?.file ?? ""), String(args?.content ?? ""));
+			const file = String(args?.file ?? "");
+			if (args?.previous !== undefined && args.previous !== store.get(file))
+				throw new Error(
+					`writing agent file: refusing to overwrite ${file}: it changed since it was last read`,
+				);
+			store.set(file, String(args?.content ?? ""));
 			return "ok";
 		},
 		agent_file_delete: (args?: Record<string, unknown>) => {
@@ -577,6 +582,48 @@ test("at mobile width the Preview is an Edit / Preview tab, never a squeezed spl
 	await goto("/agents/assistant/files?file=notes.txt");
 	await expect.element(editor).toHaveValue("plain");
 	await expect.poll(() => count(tabs)).toBe(0);
+});
+
+test("Save asks before overwriting a file that changed on disk (#2585)", async () => {
+	const { store } = mockFiles({ "NOTES.md": "v1" });
+	await renderApp("/agents/assistant/files?file=NOTES.md");
+	const editor = page.getByTestId("agent-file-editor");
+	await expect.element(editor).toHaveValue("v1");
+	const save = page
+		.getByTestId("agent-file-bar")
+		.getByRole("button", { name: "Save", exact: true });
+	const prompt = page.getByTestId("overwrite-file-dialog");
+
+	// The agent writes the file while it is being edited.
+	await editor.fill("mine");
+	store.set("NOTES.md", "agent saved memory");
+	await save.click();
+	await expect.element(prompt).toHaveAccessibleName("File changed on disk");
+	expect(store.get("NOTES.md")).toBe("agent saved memory");
+
+	// Keep editing changes neither side, so the next Save asks again.
+	await prompt.getByRole("button", { name: "Keep editing" }).click();
+	await expect.poll(() => count(prompt)).toBe(0);
+	await expect.element(editor).toHaveValue("mine");
+	expect(store.get("NOTES.md")).toBe("agent saved memory");
+
+	await save.click();
+	await prompt.getByRole("button", { name: "Discard and reload" }).click();
+	await expect.poll(() => count(prompt)).toBe(0);
+	await expect.element(editor).toHaveValue("agent saved memory");
+
+	// The reloaded version saves without asking.
+	await editor.fill("mine again");
+	await save.click();
+	await expect.poll(() => store.get("NOTES.md")).toBe("mine again");
+	expect(count(prompt)).toBe(0);
+
+	store.set("NOTES.md", "agent saved more");
+	await editor.fill("mine wins");
+	await save.click();
+	await prompt.getByRole("button", { name: "Overwrite" }).click();
+	await expect.poll(() => store.get("NOTES.md")).toBe("mine wins");
+	await expect.poll(() => count(prompt)).toBe(0);
 });
 
 test("a file that is not text opens as a notice that cannot be saved (#2586)", async () => {

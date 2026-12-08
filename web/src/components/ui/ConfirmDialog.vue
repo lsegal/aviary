@@ -20,10 +20,13 @@
 							{{ cancelLabel }}
 						</button>
 					</AlertDialogCancel>
+					<button v-if="alternateAction" type="button" :disabled="busy" :data-testid="testId && `${testId}-alternate`"
+						class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
+						@click="run(alternateAction)">{{ alternateLabel }}</button>
 					<button type="button" :disabled="busy" :aria-busy="busy" :data-testid="testId && `${testId}-confirm`"
 						class="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 						:class="danger ? 'bg-red-600 hover:bg-red-500' : 'bg-blue-600 hover:bg-blue-500'"
-						@click="confirm">{{ busy ? busyLabel : confirmLabel }}</button>
+						@click="run(action)">{{ busy ? busyLabel : confirmLabel }}</button>
 				</div>
 			</AlertDialogContent>
 		</AlertDialogPortal>
@@ -56,6 +59,9 @@ const props = withDefaults(
 		confirmLabel?: string;
 		busyLabel?: string;
 		cancelLabel?: string;
+		/** A second way to proceed, run like action, between the two buttons. */
+		alternateAction?: () => unknown;
+		alternateLabel?: string;
 		/** A red confirm button, for destructive actions. */
 		danger?: boolean;
 		testId?: string;
@@ -64,6 +70,8 @@ const props = withDefaults(
 		confirmLabel: "Confirm",
 		busyLabel: "Working…",
 		cancelLabel: "Cancel",
+		alternateAction: undefined,
+		alternateLabel: undefined,
 		danger: true,
 		testId: undefined,
 	},
@@ -86,11 +94,11 @@ function close() {
 	emit("cancel");
 }
 
-async function confirm() {
+async function run(action: () => unknown) {
 	busy.value = true;
 	error.value = "";
 	try {
-		await props.action();
+		await action();
 		emit("update:open", false);
 	} catch (e) {
 		error.value = e instanceof Error ? e.message : String(e);
