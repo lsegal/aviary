@@ -19,7 +19,7 @@ import (
 
 // End-to-end tests for `aviary config move-task-to-file` and
 // `aviary config convert-task-to-script`, run as separate processes against a
-// real `aviary serve` (see auth_token_e2e_test.go). Each test reads the
+// real `aviary serve` (see cli_env_test.go). Each test reads the
 // resulting aviary.yaml and tasks/*.md from disk.
 
 // taskConfigEnv is a cliEnv with a running server.

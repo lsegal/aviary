@@ -10,7 +10,7 @@ import (
 )
 
 // End-to-end tests for `aviary config <key> <value>`, run as a separate
-// process like the auth and token tests in auth_token_e2e_test.go.
+// process like the auth and token tests (see cli_env_test.go).
 
 // TestConfigE2E_SetRejectsInvalidValues covers #2046: a set that would make
 // `aviary serve` refuse to start exits non-zero and leaves aviary.yaml as it

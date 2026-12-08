@@ -1,14 +1,11 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -23,7 +20,7 @@ import (
 )
 
 // End-to-end tests for `aviary doctor`, run as a separate process like the
-// auth and token tests in auth_token_e2e_test.go. They cover what the section
+// auth and token tests (see cli_env_test.go). They cover what the section
 // writers' unit tests cannot: the exit code, the summary counts and how the
 // whole command behaves without a terminal.
 
@@ -37,14 +34,6 @@ var errorLine = regexp.MustCompile(`(?m)^\s*(\S+\s+)?\[ERROR\]`)
 // doctorSummary matches the doctor's closing summary line.
 var doctorSummary = regexp.MustCompile(`(?m)^(\d+) error\(s\), (\d+) warning\(s\)$`)
 
-// writeConfig replaces the env's aviary.yaml with its server block followed
-// by extra.
-func (e *cliEnv) writeConfig(t *testing.T, extra string) {
-	t.Helper()
-	cfg := fmt.Sprintf("server:\n  port: %d\n  no_tls: true\n  auto_update: false\n%s", e.port, extra)
-	require.NoError(t, os.WriteFile(filepath.Join(e.dataDir(), "aviary.yaml"), []byte(cfg), 0o600))
-}
-
 // runDoctor runs `aviary doctor` with args and env added to the process
 // environment. Its stdin and stdout are never a terminal. It fails the test
 // when the doctor is still running after doctorTimeout.
@@ -55,17 +44,10 @@ func (e *cliEnv) runDoctor(t *testing.T, env []string, args ...string) cliResult
 	c := e.command(ctx, append([]string{"doctor"}, args...)...)
 	c.Env = append(c.Env, env...)
 	c.WaitDelay = 5 * time.Second
-	var stdout, stderr bytes.Buffer
-	c.Stdout, c.Stderr = &stdout, &stderr
-	err := c.Run()
-	res := cliResult{stdout: stdout.String(), stderr: stderr.String()}
+	finish := captureOutput(c)
+	res, err := finish(c.Run())
 	require.NoError(t, ctx.Err(), "aviary doctor %v did not finish within %s\n%s", args, doctorTimeout, res)
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		res.code = exitErr.ExitCode()
-	} else {
-		require.NoError(t, err, "running aviary doctor %v", args)
-	}
+	require.NoError(t, err, "running aviary doctor %v", args)
 	return res
 }
 

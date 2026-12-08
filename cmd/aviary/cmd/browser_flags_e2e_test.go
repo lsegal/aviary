@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -11,17 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeBrowserConfig adds a browser section naming binary to the env's
-// aviary.yaml.
-func (e *cliEnv) writeBrowserConfig(t *testing.T, binary string) {
-	t.Helper()
-	path := filepath.Join(e.dataDir(), "aviary.yaml")
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	data = fmt.Appendf(data, "browser:\n  binary: %s\n", binary)
-	require.NoError(t, os.WriteFile(path, data, 0o600))
-}
-
 // With no server running, the browser setting flags override the config's
 // browser section.
 func TestBrowserFlagsE2E_OverrideConfigWithoutServer(t *testing.T) {
@@ -29,7 +17,7 @@ func TestBrowserFlagsE2E_OverrideConfigWithoutServer(t *testing.T) {
 	dir := t.TempDir()
 	configBinary := filepath.Join(dir, "config-chrome")
 	cliBinary := filepath.Join(dir, "cli-chrome")
-	e.writeBrowserConfig(t, configBinary)
+	e.writeConfig(t, fmt.Sprintf("browser:\n  binary: %s\n", configBinary))
 	port := strconv.Itoa(freePort(t))
 
 	res := e.run(t, "browser", "open", "https://example.com", "--browser-binary", cliBinary, "--cdp-port", port, "--profile-directory", "Work")
