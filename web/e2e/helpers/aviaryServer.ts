@@ -20,16 +20,27 @@ export interface AviaryServer {
 	agentDir: string;
 }
 
-function freePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
+function isFree(port: number): Promise<boolean> {
+	return new Promise((resolve) => {
 		const probe = createServer();
-		probe.once("error", reject);
-		probe.listen(0, () => {
-			const address = probe.address();
-			const port = address && typeof address === "object" ? address.port : 0;
-			probe.close(() => resolve(port));
-		});
+		probe.once("error", () => resolve(false));
+		probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
 	});
+}
+
+/**
+ * A free port for a worker's server. It is below the range the OS hands to
+ * outgoing connections, and each worker has its own block, so nothing is
+ * likely to take it before the server listens.
+ */
+async function freePort(worker: number): Promise<number> {
+	const block = 20_000 + (worker % 100) * 100;
+	const start = Math.floor(Math.random() * 100);
+	for (let i = 0; i < 100; i += 1) {
+		const port = block + ((start + i) % 100);
+		if (await isFree(port)) return port;
+	}
+	throw new Error(`no free port from ${block} to ${block + 99}`);
 }
 
 /** This process's environment without anything that names the real config. */
@@ -69,7 +80,7 @@ async function stop(server: ChildProcess) {
 /** `test` with a running server, and the page signed in to it. */
 export const test = base.extend<{ aviary: AviaryServer }>({
 	aviary: [
-		async ({ page }, use) => {
+		async ({ page }, use, testInfo) => {
 			base.skip(
 				!process.env.CI && !existsSync(BINARY),
 				"needs ./aviary: pnpm build:web && node scripts/build-go.mjs --output aviary",
@@ -77,7 +88,7 @@ export const test = base.extend<{ aviary: AviaryServer }>({
 			const home = await mkdtemp(path.join(tmpdir(), "aviary-e2e-"));
 			const dataDir = path.join(home, "config", "aviary");
 			const agentDir = path.join(dataDir, "agents", "bot");
-			const port = await freePort();
+			const port = await freePort(testInfo.parallelIndex);
 			const url = `http://localhost:${port}`;
 			await mkdir(agentDir, { recursive: true });
 			await writeFile(
