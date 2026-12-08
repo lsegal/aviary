@@ -1632,11 +1632,10 @@ func TestAgentFileWriteTool(t *testing.T) {
 	assert.Equal(t, `{"enabled":true}`, string(data))
 
 	// With previous, a file that changed since it was read is left alone.
-	out, err = d.CallTool(ctx, "agent_file_write", map[string]any{
+	_, err = d.CallTool(ctx, "agent_file_write", map[string]any{
 		"file": "state/settings.json", "content": "mine", "previous": "",
 	})
-	assert.NoError(t, err)
-	assert.Contains(t, out, "changed since it was last read")
+	assert.ErrorContains(t, err, "changed since it was last read")
 	out, err = d.CallTool(ctx, "agent_file_write", map[string]any{
 		"file": "state/settings.json", "content": "mine", "previous": `{"enabled":true}`,
 	})
