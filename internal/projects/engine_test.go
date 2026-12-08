@@ -2728,32 +2728,22 @@ func TestEnginePersistsSessionIDAfterCompletion(t *testing.T) {
 
 	stop := startEngine(t, w)
 
-	var active workState
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		state, err := loadWorkState(statePath)
-		if err == nil && state[7].Status == "active" {
-			active = state[7]
-			break
-		}
-		time.Sleep(time.Millisecond)
+	waitForStatus := func(status string) workState {
+		t.Helper()
+		var saved workState
+		waitFor(t, "the "+status+" state to be saved", func() bool {
+			state, err := loadWorkState(statePath)
+			saved = state[7]
+			return err == nil && saved.Status == status
+		})
+		return saved
 	}
+	active := waitForStatus("active")
 	if active.SessionID == "" {
-		_ = stop()
 		t.Fatal("active session ID was not persisted")
 	}
 	close(r.release)
-
-	var completed workState
-	deadline = time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		state, err := loadWorkState(statePath)
-		if err == nil && state[7].Status == "completed" {
-			completed = state[7]
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
+	completed := waitForStatus("completed")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
