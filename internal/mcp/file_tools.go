@@ -318,7 +318,8 @@ func resolveAgentPath(ctx context.Context, rawPath, operation string) (string, *
 	access := &agentPathAccess{}
 	baseDir := workspaceDir
 	if grantRoot, ok := agent.FilesystemGrantFromContext(ctx); ok {
-		grant, err := filesystem.NewPolicy([]string{grantRoot, filepath.Join(grantRoot, "**")}, grantRoot)
+		root := filesystem.EscapeGlob(grantRoot)
+		grant, err := filesystem.NewPolicy([]string{root, filepath.Join(root, "**")}, grantRoot)
 		if err != nil {
 			return "", nil, err
 		}

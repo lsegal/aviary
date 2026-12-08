@@ -138,6 +138,8 @@ permissions:
 | `~/` | User home directory |
 | Absolute path | Used as-is |
 
+**Globs** in `allowed_paths`: `*` and `?` stay within one path segment, `**` spans directories, and `[abc]` matches one of the characters. To name a directory that has one of these characters in its name, put the character in brackets: `./app/[[]slug]/**` matches files under `app/[slug]`, while `./app/[slug]/**` matches `app/s`, `app/l` and so on. `[*]` and `[?]` work the same way. Only rules are patterns: the paths passed to the `file_*` tools, and the agent's `working_dir`, are always literal.
+
 ### agents[].channels
 
 A list of messaging channel connections for this agent.

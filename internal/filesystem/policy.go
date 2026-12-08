@@ -66,7 +66,9 @@ func (p *Policy) Decide(resolvedPath string) (bool, string) {
 }
 
 // ExpandedRule is an allowlist rule with its pattern expanded to an absolute
-// path, and Dir the directory its globs sit under.
+// path, and Dir the directory its globs sit under. Pattern has the glob
+// characters of the directories it was expanded with escaped, as EscapeGlob
+// does; Dir is a plain path.
 type ExpandedRule struct {
 	Pattern string
 	Dir     string
@@ -98,16 +100,55 @@ func ExpandRules(patterns []string, baseDir string) ([]ExpandedRule, error) {
 // globDir is the deepest directory in pattern with no glob in it: pattern
 // itself when it names an existing directory, or else its parent.
 func globDir(pattern string) string {
-	parts := splitPathParts(pattern)
-	for i, part := range parts {
-		if strings.ContainsAny(part, "*?[") {
-			return joinPathParts(parts[:i])
+	dir, globs := splitLiteralPrefix(splitPathParts(pattern))
+	if len(globs) > 0 {
+		return dir
+	}
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		return dir
+	}
+	return filepath.Dir(dir)
+}
+
+// EscapeGlob returns a rule pattern that matches path literally. Each glob
+// character becomes a one-character class, such as "[[]", because a backslash
+// is a path separator on Windows.
+func EscapeGlob(path string) string {
+	return globEscaper.Replace(path)
+}
+
+var globEscaper = strings.NewReplacer("*", "[*]", "?", "[?]", "[", "[[]")
+
+// unescapeGlob undoes EscapeGlob. It reports false when pattern has a glob in
+// it that is not escaped.
+func unescapeGlob(pattern string) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(pattern); i++ {
+		switch rest := pattern[i:]; {
+		case strings.HasPrefix(rest, "[*]"), strings.HasPrefix(rest, "[?]"), strings.HasPrefix(rest, "[[]"):
+			b.WriteByte(rest[1])
+			i += 2
+		case strings.ContainsRune("*?[", rune(rest[0])):
+			return "", false
+		default:
+			b.WriteByte(rest[0])
 		}
 	}
-	if info, err := os.Stat(pattern); err == nil && info.IsDir() {
-		return pattern
+	return b.String(), true
+}
+
+// splitLiteralPrefix splits a pattern's parts at the first one with a glob in
+// it, returning the plain path before it and the pattern parts from there on.
+func splitLiteralPrefix(parts []string) (string, []string) {
+	literal := make([]string, 0, len(parts))
+	for i, part := range parts {
+		name, ok := unescapeGlob(part)
+		if !ok {
+			return joinPathParts(literal), parts[i:]
+		}
+		literal = append(literal, name)
 	}
-	return filepath.Dir(pattern)
+	return joinPathParts(literal), nil
 }
 
 // MayAllowWithin reports whether the policy could allow dir itself or any path
@@ -117,11 +158,12 @@ func (p *Policy) MayAllowWithin(resolvedDir string) bool {
 		return false
 	}
 	dir := strings.TrimSuffix(normalizePath(resolvedDir), "/")
+	prefix := EscapeGlob(dir) + "/"
 	for _, rule := range p.rules {
 		if rule.negated {
 			continue
 		}
-		if strings.HasPrefix(rule.pattern, dir+"/") || rule.matcher.MatchString(dir) || rule.matcher.MatchString(dir+"/x") {
+		if strings.HasPrefix(rule.pattern, prefix) || rule.matcher.MatchString(dir) || rule.matcher.MatchString(dir+"/x") {
 			return true
 		}
 	}
@@ -130,6 +172,7 @@ func (p *Policy) MayAllowWithin(resolvedDir string) bool {
 
 // ResolvePath resolves a user-supplied path against baseDir (for relative
 // paths), expands special prefixes, and resolves any existing symlink ancestors.
+// Glob characters in the path are literal.
 func ResolvePath(raw, baseDir string) (string, error) {
 	expanded, err := expandPath(raw, false, baseDir)
 	if err != nil {
@@ -180,7 +223,9 @@ func compileRule(raw, baseDir string) (compiledRule, error) {
 	}, nil
 }
 
-func expandPath(raw string, allowGlob bool, baseDir string) (string, error) {
+// expandPath makes raw absolute. When raw is a rule pattern, the directory it
+// is expanded with is escaped, so only raw's own globs count.
+func expandPath(raw string, isPattern bool, baseDir string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", fmt.Errorf("path is required")
@@ -189,29 +234,30 @@ func expandPath(raw string, allowGlob bool, baseDir string) (string, error) {
 		return "", fmt.Errorf("drive-relative paths are not allowed: %s", raw)
 	}
 
-	var expanded string
+	join := func(base, rest string) string {
+		if isPattern {
+			base = EscapeGlob(base)
+		}
+		return joinBasePreservingGlob(base, rest)
+	}
 	switch {
 	case strings.HasPrefix(raw, "~"):
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("resolving home dir: %w", err)
 		}
-		expanded = joinBasePreservingGlob(home, strings.TrimPrefix(raw, "~"))
+		return join(home, strings.TrimPrefix(raw, "~")), nil
 	case strings.HasPrefix(raw, "@"):
-		expanded = joinBasePreservingGlob(config.BaseDir(), strings.TrimPrefix(raw, "@"))
+		return join(config.BaseDir(), strings.TrimPrefix(raw, "@")), nil
 	case filepath.IsAbs(raw):
-		expanded = raw
+		return raw, nil
 	default:
 		base := baseDir
 		if base == "" {
 			base = store.WorkspaceDir()
 		}
-		expanded = joinBasePreservingGlob(base, raw)
+		return join(base, raw), nil
 	}
-	if !allowGlob && strings.ContainsAny(expanded, "*?[") {
-		return "", fmt.Errorf("glob characters are not allowed in file paths")
-	}
-	return expanded, nil
 }
 
 func canonicalizePattern(expanded string) (string, error) {
@@ -221,31 +267,12 @@ func canonicalizePattern(expanded string) (string, error) {
 		return normalizePath(cleaned), nil
 	}
 
-	globIndex := -1
-	for i, part := range parts {
-		if strings.ContainsAny(part, "*?[") {
-			globIndex = i
-			break
-		}
-	}
-
-	if globIndex == -1 {
-		resolved, err := resolveExistingAncestor(cleaned)
-		if err != nil {
-			return "", err
-		}
-		return normalizePath(resolved), nil
-	}
-
-	prefix := joinPathParts(parts[:globIndex])
-	resolvedPrefix, err := resolveExistingAncestor(prefix)
+	prefix, globs := splitLiteralPrefix(parts)
+	resolved, err := resolveExistingAncestor(prefix)
 	if err != nil {
 		return "", err
 	}
-	if globIndex == len(parts) {
-		return normalizePath(resolvedPrefix), nil
-	}
-	return normalizePath(filepath.Join(append([]string{resolvedPrefix}, parts[globIndex:]...)...)), nil
+	return normalizePath(filepath.Join(append([]string{EscapeGlob(resolved)}, globs...)...)), nil
 }
 
 func splitPathParts(path string) []string {
