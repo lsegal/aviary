@@ -26,7 +26,7 @@
 			<ArrowDownTrayIcon aria-hidden="true" class="h-4 w-4" />
 			{{ state.saving ? "Saving…" : "Save" }}
 		</button>
-		<FilePreviewToggle v-if="!state.notText" :file-name="state.selectedFile" />
+		<FilePreviewToggle v-if="!state.notText" :file-name="state.selectedFile || state.opening" />
 		<DropdownMenuRoot>
 			<DropdownMenuTrigger asChild>
 				<button type="button" data-testid="agent-file-menu" aria-label="More file actions" title="More file actions"

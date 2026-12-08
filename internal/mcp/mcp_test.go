@@ -1746,6 +1746,56 @@ func TestFileToolsLifecycleAndAllowlist(t *testing.T) {
 	assert.Contains(t, out, `"created": true`)
 }
 
+func TestFileToolsTakeBracketedPathsLiterally(t *testing.T) {
+	d, ctx, _ := setupMCPWithFilesystemAgent(t, []string{"./**"})
+	prev := GetDeps()
+	t.Cleanup(func() { SetDeps(prev) })
+
+	check := func(t *testing.T, ctx context.Context, root string) {
+		t.Helper()
+		page := filepath.Join(root, "app", "[slug]", "page.tsx")
+		require.NoError(t, os.MkdirAll(filepath.Dir(page), 0o700))
+		require.NoError(t, os.WriteFile(page, []byte("my page"), 0o600))
+
+		out, err := d.CallTool(ctx, "file_read", map[string]any{"path": "app/[slug]/page.tsx"})
+		require.NoError(t, err)
+		assert.Contains(t, out, "my page")
+
+		_, err = d.CallTool(ctx, "file_edit", map[string]any{"path": "app/[slug]/page.tsx", "old_string": "page", "new_string": "route"})
+		require.NoError(t, err)
+		data, err := os.ReadFile(page)
+		require.NoError(t, err)
+		assert.Equal(t, "my route", string(data))
+
+		_, err = d.CallTool(ctx, "file_write", map[string]any{"path": "app/[id].tsx", "content": "new"})
+		require.NoError(t, err)
+		data, err = os.ReadFile(filepath.Join(root, "app", "[id].tsx"))
+		require.NoError(t, err)
+		assert.Equal(t, "new", string(data))
+
+		out, err = d.CallTool(ctx, "file_glob", map[string]any{"pattern": "*.tsx", "path": "app/[slug]"})
+		require.NoError(t, err)
+		assert.Contains(t, out, "page.tsx")
+	}
+
+	workDir := filepath.Join(t.TempDir(), "[site]")
+	require.NoError(t, os.Mkdir(workDir, 0o700))
+	mgr := agent.NewManager(nil)
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{
+		Name:        "bot",
+		Model:       "test/x",
+		WorkingDir:  workDir,
+		Permissions: &config.PermissionsConfig{Filesystem: &config.FilesystemPermissionsConfig{AllowedPaths: []string{"./**"}}},
+	}}})
+	SetDeps(&Deps{Agents: mgr})
+	t.Run("working directory", func(t *testing.T) { check(t, ctx, workDir) })
+	t.Run("granted directory", func(t *testing.T) {
+		grant := filepath.Join(t.TempDir(), "[clone]")
+		require.NoError(t, os.Mkdir(grant, 0o700))
+		check(t, agent.WithFilesystemGrant(ctx, grant), grant)
+	})
+}
+
 func TestFileToolsRejectTraversalAndSymlinkEscape(t *testing.T) {
 	d, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./sandbox/**"})
 

@@ -826,7 +826,21 @@ func TestListAgentFilesMissingAgent(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	files, err := ListAgentFiles("nobody")
 	assert.NoError(t, err)
-	assert.Nil(t, files)
+	assert.Equal(t, []string{}, files)
+}
+
+func TestAgentFileRenameAndDeleteRefuseDirectories(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	assert.NoError(t, WriteAgentFile("bot", "sessions/main.jsonl", "{}"))
+	empty := filepath.Join(AgentDir("bot"), "memory")
+	assert.NoError(t, os.MkdirAll(empty, 0o700))
+
+	assert.ErrorContains(t, RenameAgentFile("bot", "sessions", "s2"), "is a directory")
+	assert.ErrorContains(t, DeleteAgentFile("bot", "memory"), "is a directory")
+
+	assert.DirExists(t, empty)
+	assert.FileExists(t, filepath.Join(AgentDir("bot"), "sessions", "main.jsonl"))
+	assert.NoDirExists(t, filepath.Join(AgentDir("bot"), "s2"))
 }
 
 func TestReadAgentFileStripsMarkdownComments(t *testing.T) {

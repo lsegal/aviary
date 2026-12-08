@@ -59,18 +59,22 @@
 								class="border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700 sm:px-6 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
 								{{ getAgentFileState(agent.name).error }}
 							</p>
+							<p v-else-if="missingAgentFile" data-testid="agent-file-missing" role="alert"
+								class="border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700 sm:px-6 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+								{{ missingAgentFile }} does not exist at the agent's root.
+							</p>
 							<p v-if="getAgentFileState(agent.name).notText" data-testid="agent-file-not-text" role="status"
 								class="px-4 py-4 text-sm text-gray-600 sm:px-6 dark:text-gray-300">
 								This file is not UTF-8 text, so it can't be shown or edited here. You can still rename or delete it.
 							</p>
-							<FilePreviewSplit v-else :file-name="getAgentFileState(agent.name).selectedFile"
+							<FilePreviewSplit v-else :file-name="getAgentFileState(agent.name).selectedFile || getAgentFileState(agent.name).opening"
 								:content="getAgentFileState(agent.name).content">
 								<textarea data-testid="agent-file-editor" :value="getAgentFileState(agent.name).content"
 									@input="getAgentFileState(agent.name).content = ($event.target as HTMLTextAreaElement).value"
 									@keydown="(e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); void saveAgentFile(agent.name); } }"
 									class="min-h-0 w-full flex-1 resize-none overflow-y-auto border-0 bg-white px-4 py-4 font-mono text-sm leading-6 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-0 disabled:opacity-60 sm:px-6 dark:bg-gray-950 dark:text-gray-100 dark:placeholder-gray-500"
 									:disabled="!agent.name || !getAgentFileState(agent.name).selectedFile"
-									:placeholder="agent.name ? 'Pick a file in the sidebar, or add one with its +.' : 'Name the agent first to manage files.'" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+									:placeholder="getAgentFileState(agent.name).opening ? 'Loading…' : agent.name ? 'Pick a file in the sidebar, or add one with its +.' : 'Name the agent first to manage files.'" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 							</FilePreviewSplit>
 						</div>
 
