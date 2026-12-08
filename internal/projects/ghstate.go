@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,7 +63,9 @@ func sharedWorkStateRead(ctx context.Context) workStateRead {
 }
 
 // stateFeed holds the batched state of the issues a repository's watches ask
-// about.
+// about. Its lock is held for the listing every watch shares, never while an
+// issue is read, so the watches read their own issues at the same time
+// (issue #2569).
 type stateFeed struct {
 	mu     sync.Mutex
 	issues map[int]*feedState
@@ -75,15 +76,26 @@ type stateFeed struct {
 	listed time.Time
 }
 
+// feedState is one issue of a stateFeed. The feed's lock guards its fields.
 type feedState struct {
-	state OriginatingWorkState
-	err   error
+	// reading is held while the issue is read, so callers asking for it at
+	// the same time share one read. It is taken before the feed's lock.
+	reading sync.Mutex
+	state   OriginatingWorkState
+	err     error
+	// stale is set when the issue must be read again whatever its age.
+	stale bool
 	// read is when the issue was last read in full; zero until then.
 	read time.Time
 	// checked is when the issue was last confirmed current, by a full read
 	// or by a listing that showed nothing changed for it.
 	checked time.Time
 	used    time.Time
+}
+
+// due reports whether the issue must be read in full.
+func (s *feedState) due(now time.Time) bool {
+	return s.stale || s.read.IsZero() || now.Sub(s.read) >= stateFeedFullRefresh
 }
 
 func (r *ghREST) stateFeed(repo string) *stateFeed {
@@ -101,69 +113,93 @@ func (r *ghREST) stateFeed(repo string) *stateFeed {
 // sharedWorkState answers repo#number's state from the repository's batched
 // read. Once the last check is older than stateFeedRefresh, one listing of
 // the repository's recently updated issues and pull requests decides which
-// watched issues changed, and only those are read again; fresh rereads
-// number at once.
+// watched issues changed, and each of those is read again when its own watch
+// asks for it; fresh rereads number at once.
 func (r *ghREST) sharedWorkState(ctx context.Context, g GHCLI, repo string, number int, fresh bool) (OriginatingWorkState, error) {
 	feed := r.stateFeed(repo)
+	issue, due, err := r.checkWorkState(ctx, g, repo, feed, number, fresh)
+	if err != nil {
+		return OriginatingWorkState{}, err
+	}
+	if due {
+		return r.readWorkState(ctx, g, repo, feed, issue, number)
+	}
+	feed.mu.Lock()
+	defer feed.mu.Unlock()
+	return issue.state, issue.err
+}
+
+// checkWorkState finds number in feed, rereading the repository's listing
+// when it is old, and reports whether the issue must be read in full.
+func (r *ghREST) checkWorkState(ctx context.Context, g GHCLI, repo string, feed *stateFeed, number int, fresh bool) (issue *feedState, due bool, err error) {
 	feed.mu.Lock()
 	defer feed.mu.Unlock()
 	now := r.now()
-	issue := feed.issues[number]
+	issue = feed.issues[number]
 	if issue == nil {
 		issue = &feedState{}
 		feed.issues[number] = issue
 	}
 	issue.used = now
-	if !fresh && !issue.checked.IsZero() && now.Sub(issue.checked) < stateFeedRefresh {
-		return issue.state, issue.err
+	issue.stale = issue.stale || fresh
+	if !issue.stale && !issue.checked.IsZero() && now.Sub(issue.checked) < stateFeedRefresh {
+		return issue, false, nil
 	}
 	for key, other := range feed.issues {
 		if now.Sub(other.used) > stateFeedIdle {
 			delete(feed.issues, key)
 		}
 	}
-	stale := map[int]bool{}
-	if fresh || issue.read.IsZero() {
-		stale[number] = true
-	}
-	listed := false
 	if now.Sub(feed.listed) >= stateFeedRefresh {
 		changed, err := g.changedWorkStates(ctx, repo, feed)
 		switch {
 		case restRateLimited(err):
-			return OriginatingWorkState{}, err
+			return nil, false, err
 		case err != nil:
 			// Without a listing, only the issue asked about is read.
-			stale[number] = true
+			issue.stale = true
 		default:
-			feed.listed, listed = now, true
-			for key := range changed {
-				stale[key] = true
+			feed.listed = now
+			for key, other := range feed.issues {
+				if changed[key] {
+					other.stale = true
+				} else if !other.due(now) {
+					// The listing showed nothing that changes this issue.
+					other.checked = now
+				}
 			}
 		}
 	}
-	numbers := make([]int, 0, len(feed.issues))
-	for key, other := range feed.issues {
-		if stale[key] || other.read.IsZero() || now.Sub(other.read) >= stateFeedFullRefresh {
-			numbers = append(numbers, key)
-		} else if listed {
-			// The listing showed nothing that changes this issue.
-			other.checked = now
-		}
+	return issue, issue.due(now), nil
+}
+
+// readWorkState reads issue in full, unless another caller did while this one
+// waited for it.
+func (r *ghREST) readWorkState(ctx context.Context, g GHCLI, repo string, feed *stateFeed, issue *feedState, number int) (OriginatingWorkState, error) {
+	issue.reading.Lock()
+	defer issue.reading.Unlock()
+	feed.mu.Lock()
+	now := r.now()
+	if !issue.due(now) {
+		defer feed.mu.Unlock()
+		return issue.state, issue.err
 	}
-	slices.Sort(numbers)
-	for _, key := range numbers {
-		state, err := g.restWorkState(ctx, repo, key)
-		if restRateLimited(err) {
-			if key == number {
-				return OriginatingWorkState{}, err
-			}
-			continue
-		}
-		other := feed.issues[key]
-		other.state, other.err, other.read, other.checked = state, err, now, now
+	// Cleared before the read, so a change listed while it runs asks for
+	// another.
+	issue.stale = false
+	feed.mu.Unlock()
+
+	state, err := g.restWorkState(ctx, repo, number)
+
+	feed.mu.Lock()
+	defer feed.mu.Unlock()
+	if restRateLimited(err) || ctx.Err() != nil {
+		// Not an answer about the issue, so the next caller reads it.
+		issue.stale = true
+		return state, err
 	}
-	return issue.state, issue.err
+	issue.state, issue.err, issue.read, issue.checked = state, err, now, now
+	return state, err
 }
 
 // changedWorkStates reads repo's most recently updated issues and pull

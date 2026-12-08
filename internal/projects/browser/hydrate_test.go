@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 // so the tests below can assert the request budget browser mode promises:
 // O(new candidate issues), never O(list) and never O(ticks).
 type fakeIssueHydrator struct {
+	mu           sync.Mutex
 	calls        []string
 	err          error
 	body         string
@@ -23,7 +27,11 @@ type fakeIssueHydrator struct {
 }
 
 func (h *fakeIssueHydrator) HydrateIssue(_ context.Context, repo string, issue *core.Issue) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.calls = append(h.calls, fmt.Sprintf("%s#%d", repo, issue.Number))
+	// Issues are read at the same time, in no fixed order.
+	slices.Sort(h.calls)
 	if h.err != nil {
 		return h.err
 	}
@@ -252,7 +260,7 @@ func TestBoardHydratesOnlyNewItems(t *testing.T) {
 	for tick := 0; tick < 2; tick++ {
 		issues = boardIssues(t, board, boardTestTarget)
 	}
-	want := []string{"lsegal/aviary#1", "lsegal/zvidlib#2", "lsegal/aviary#3"}
+	want := []string{"lsegal/aviary#1", "lsegal/aviary#3", "lsegal/zvidlib#2"}
 	if strings.Join(hydrate.calls, ",") != strings.Join(want, ",") {
 		t.Fatalf("hydrations = %v, want %v", hydrate.calls, want)
 	}
@@ -356,5 +364,41 @@ func TestIssueSourceRefreshesBlockedIssues(t *testing.T) {
 	list(3)
 	if len(hydrate.calls) != 2 {
 		t.Fatalf("hydrations = %v, want a refresh while blocked and none once unblocked", hydrate.calls)
+	}
+}
+
+// meetingHydrator answers no read until want of them are under way.
+type meetingHydrator struct {
+	want, arrived atomic.Int32
+	met           chan struct{}
+}
+
+func (h *meetingHydrator) HydrateIssue(_ context.Context, _ string, issue *core.Issue) error {
+	if h.arrived.Add(1) == h.want.Load() {
+		close(h.met)
+	}
+	select {
+	case <-h.met:
+		issue.Body = fmt.Sprintf("body %d", issue.Number)
+		return nil
+	case <-time.After(10 * time.Second):
+		return errors.New("issues were read one at a time")
+	}
+}
+
+// TestIssueSourceHydratesIssuesTogether: a project's listed issues are read
+// from GitHub at the same time, not one after another (issue #2569).
+func TestIssueSourceHydratesIssuesTogether(t *testing.T) {
+	hydrate := &meetingHydrator{met: make(chan struct{})}
+	hydrate.want.Store(4)
+	source := hydratingTestSource(&fakePage{results: repeatResult(rowsResult(1, 2, 3, 4), 1)}, hydrate, nil)
+	issues, err := source.ListIssues(context.Background(), "lsegal/aviary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, issue := range issues {
+		if want := fmt.Sprintf("body %d", i+1); issue.Number != i+1 || issue.Body != want {
+			t.Fatalf("issue %d = #%d with body %q, want %q", i, issue.Number, issue.Body, want)
+		}
 	}
 }

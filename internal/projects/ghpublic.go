@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lsegal/aviary/internal/projects/core"
@@ -68,12 +69,10 @@ func (g GHCLI) isPublicRepo(ctx context.Context, repo string) bool {
 	if repo == "" || g.publicRepoCache == nil {
 		return false
 	}
-	if cached, ok := g.publicRepoCache.Load(repo); ok {
-		return cached.(bool)
-	}
-	public := g.probePublicRepo(ctx, repo)
-	g.publicRepoCache.Store(repo, public)
-	return public
+	// Issues read at the same time share one probe of their repository: the
+	// unauthenticated API allows only 60 requests an hour.
+	probe, _ := g.publicRepoCache.LoadOrStore(repo, sync.OnceValue(func() bool { return g.probePublicRepo(ctx, repo) }))
+	return probe.(func() bool)()
 }
 
 func (g GHCLI) probePublicRepo(ctx context.Context, repo string) bool {

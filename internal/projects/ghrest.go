@@ -459,7 +459,9 @@ func parseIncludedResponse(output []byte) (int, map[string]string, []byte) {
 // repository's jobs watch from one repository-wide listing of the comments
 // updated since its cursor, so a poll costs one request per repository
 // rather than one per job. Each issue is read in full once, the first time
-// it is asked about; later changes reach it through the listing.
+// it is asked about; later changes reach it through the listing. Its lock is
+// held for the listing, never for an issue's first read, so a repository's
+// jobs make theirs at the same time (issue #2569).
 type commentFeed struct {
 	mu      sync.Mutex
 	since   time.Time
@@ -467,7 +469,12 @@ type commentFeed struct {
 	issues  map[int]*feedIssue
 }
 
+// feedIssue is one issue of a commentFeed. The feed's lock guards its fields.
 type feedIssue struct {
+	// reading is held for the issue's first full read, so callers asking for
+	// it at the same time share that read. It is taken before the feed's lock.
+	reading  sync.Mutex
+	loaded   bool
 	comments map[int64]Comment
 	used     time.Time
 }
@@ -532,6 +539,31 @@ func (r *ghREST) feed(repo string, kind commentFeedKind) *commentFeed {
 // repository's shared feed.
 func (r *ghREST) feedComments(ctx context.Context, g GHCLI, repo string, number int, kind commentFeedKind) ([]Comment, error) {
 	feed := r.feed(repo, kind)
+	issue, err := r.checkFeed(ctx, g, repo, number, kind, feed)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.loadFeedIssue(ctx, g, repo, number, kind, feed, issue); err != nil {
+		return nil, err
+	}
+	feed.mu.Lock()
+	comments := make([]Comment, 0, len(issue.comments))
+	for _, comment := range issue.comments {
+		comments = append(comments, comment)
+	}
+	feed.mu.Unlock()
+	slices.SortStableFunc(comments, func(a, b Comment) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return int(a.ID - b.ID)
+	})
+	return comments, nil
+}
+
+// checkFeed finds number in feed, adding it when it is new, and rereads the
+// repository's listing when an issue already read in full needs a newer one.
+func (r *ghREST) checkFeed(ctx context.Context, g GHCLI, repo string, number int, kind commentFeedKind, feed *commentFeed) (*feedIssue, error) {
 	feed.mu.Lock()
 	defer feed.mu.Unlock()
 	now := r.now()
@@ -542,20 +574,12 @@ func (r *ghREST) feedComments(ctx context.Context, g GHCLI, repo string, number 
 			// posted while it runs falls between the two.
 			feed.since, feed.fetched = now.Add(-commentFeedSkew), now
 		}
-		var raw []feedComment
-		output, err := g.run(ctx, "api", fmt.Sprintf("repos/%s/"+kind.item, repo, number), "--paginate")
-		if err != nil {
-			return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
-		}
-		if err := json.Unmarshal(output, &raw); err != nil {
-			return nil, fmt.Errorf("decode: %w", err)
-		}
+		// Added before its full read, so a listing that moves the cursor
+		// while that read runs still reaches it.
 		issue = &feedIssue{comments: map[int64]Comment{}}
-		for _, comment := range raw {
-			issue.comments[comment.ID] = comment.comment()
-		}
 		feed.issues[number] = issue
-	} else if now.Sub(feed.fetched) >= commentFeedRefresh {
+	}
+	if issue.loaded && now.Sub(feed.fetched) >= commentFeedRefresh {
 		if err := r.refreshFeed(ctx, g, repo, kind, feed); err != nil {
 			return nil, err
 		}
@@ -567,17 +591,38 @@ func (r *ghREST) feedComments(ctx context.Context, g GHCLI, repo string, number 
 			delete(feed.issues, key)
 		}
 	}
-	comments := make([]Comment, 0, len(issue.comments))
-	for _, comment := range issue.comments {
-		comments = append(comments, comment)
+	return issue, nil
+}
+
+// loadFeedIssue reads all of an issue's comments the first time it is asked
+// about.
+func (r *ghREST) loadFeedIssue(ctx context.Context, g GHCLI, repo string, number int, kind commentFeedKind, feed *commentFeed, issue *feedIssue) error {
+	issue.reading.Lock()
+	defer issue.reading.Unlock()
+	feed.mu.Lock()
+	loaded := issue.loaded
+	feed.mu.Unlock()
+	if loaded {
+		return nil
 	}
-	slices.SortStableFunc(comments, func(a, b Comment) int {
-		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
-			return c
+	var raw []feedComment
+	output, err := g.run(ctx, "api", fmt.Sprintf("repos/%s/"+kind.item, repo, number), "--paginate")
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+	}
+	if err := json.Unmarshal(output, &raw); err != nil {
+		return fmt.Errorf("decode: %w", err)
+	}
+	feed.mu.Lock()
+	defer feed.mu.Unlock()
+	for _, comment := range raw {
+		// A listing read meanwhile holds the newer copy.
+		if _, listed := issue.comments[comment.ID]; !listed {
+			issue.comments[comment.ID] = comment.comment()
 		}
-		return int(a.ID - b.ID)
-	})
-	return comments, nil
+	}
+	issue.loaded = true
+	return nil
 }
 
 // refreshFeed reads the comments updated since the feed's cursor into the
