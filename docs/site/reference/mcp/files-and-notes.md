@@ -4,7 +4,15 @@ These tools provide agents with access to the filesystem and their own workspace
 
 **File tools** (`file_*`) operate on the host filesystem, constrained to paths permitted by the agent's `permissions.filesystem.allowed_paths` rules. They require either the `full` permissions preset or explicit allowlist inclusion.
 
-**Agent file tools** (`agent_file_*`) provide full read/write/delete access to the agent's own data directory. They operate on the calling agent's session context; an explicit `agent` argument is also accepted for callers without session context, such as the web UI. Available under the `standard` preset.
+The `file_*` tools work only inside an agent session, because the session's agent decides which paths are allowed. Called directly from a terminal, as in `aviary tool file_read --path ...`, they always fail with `file tools require an agent session context`. To try one from a terminal, run it in an agent's session with [`agent_run_script`](./agents#agent-run-script):
+
+```bash
+aviary tool agent_run_script --agent <name> --script 'print(tool.file_read({ path = "README.md" }).content)'
+```
+
+The agent's permissions and `allowed_paths` still apply. A tool that returns a JSON object returns a Lua table to the script, so print one of its fields, such as `content`.
+
+**Agent file tools** (`agent_file_*`) provide full read/write/delete access to the calling agent's own data directory. Callers without an agent session, such as the web UI and `aviary tool` on the command line, must name the agent with the `agent` argument; inside a session `agent` is ignored. Available under the `standard` preset.
 
 ---
 
@@ -12,7 +20,11 @@ These tools provide agents with access to the filesystem and their own workspace
 
 List all files in the current agent's data directory, including subdirectories and built-in files such as `AGENTS.md`, `RULES.md`, and `MEMORY.md`.
 
-**Arguments:** none when called from an agent session; accepts optional `agent` for callers without session context.
+**Arguments:**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
 **Returns:** JSON array of relative file paths.
 
@@ -27,6 +39,7 @@ Read a file from the current agent's data directory. Use `agent_file_list` first
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `file` | string | yes | Path relative to the agent's data directory (e.g. `"MEMORY.md"`, `"notes/foo.json"`) |
+| `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
 **Returns:** Text content of the file.
 
@@ -42,6 +55,7 @@ Create or replace a file in the current agent's data directory. Supports both ro
 | --- | --- | --- | --- |
 | `file` | string | yes | Path relative to the agent's data directory |
 | `content` | string | yes | Text content to write |
+| `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
 **Returns:** Text confirmation.
 
@@ -56,6 +70,7 @@ Delete a file from the current agent's data directory. Protected built-in files 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `file` | string | yes | Path relative to the agent's data directory |
+| `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
 **Returns:** Text confirmation.
 
@@ -71,6 +86,7 @@ Rename or move a file within the current agent's data directory. Fails when the 
 | --- | --- | --- | --- |
 | `file` | string | yes | Current path relative to the agent's data directory |
 | `to` | string | yes | New path relative to the agent's data directory |
+| `agent` | string | outside a session | Agent name. Required from the CLI; ignored inside an agent session |
 
 **Returns:** Text confirmation.
 
@@ -191,7 +207,7 @@ List files matching a glob pattern under a directory. `*` and `?` stay within on
 
 ## file_grep
 
-Search file contents with a regular expression (Go RE2 syntax). `.gitignore` files are respected, and binary files are skipped.
+Search file contents with a regular expression (Go RE2 syntax). `.gitignore` files are respected, and binary files are skipped. Files over 10 MB are also skipped, even when `path` names the file: the search returns no matches for them, and neither an error nor `truncated` reports the skip.
 
 **Arguments:**
 
@@ -230,7 +246,7 @@ Append data to a file. Creates the file if it does not exist.
 
 ## file_truncate
 
-Truncate or extend a file to a specific byte size.
+Truncate or extend a file to a specific byte size. Extending pads the file with NUL bytes. If the file does not exist, it is created, along with any missing parent directories, and filled with NUL bytes to the requested size.
 
 **Arguments:**
 
