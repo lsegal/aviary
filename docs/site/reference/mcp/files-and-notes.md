@@ -245,7 +245,7 @@ Truncate or extend a file to a specific byte size.
 
 ## file_delete
 
-Delete a file within the current agent's filesystem allowlist.
+Delete a file within the current agent's filesystem allowlist. Directories are refused. Deleting a symlink removes the link and leaves its target alone.
 
 **Arguments:**
 
@@ -259,7 +259,7 @@ Delete a file within the current agent's filesystem allowlist.
 
 ## file_copy
 
-Copy a file. Both paths must be within the agent's allowlist. Creates parent directories for the destination as needed.
+Copy a file. Both paths must be within the agent's allowlist. Creates parent directories for the destination as needed and writes atomically. During an agent run, replacing an existing destination follows the same read-first rule as [`file_write`](#file-write).
 
 **Arguments:**
 
@@ -268,13 +268,13 @@ Copy a file. Both paths must be within the agent's allowlist. Creates parent dir
 | `source` | string | yes | Source file path |
 | `destination` | string | yes | Destination file path |
 
-**Returns:** Text confirmation with both paths.
+**Returns:** Text confirmation with both paths, which says when an existing file was replaced.
 
 ---
 
 ## file_move
 
-Move or rename a file. Both paths must be within the agent's allowlist.
+Move or rename a file. Both paths must be within the agent's allowlist. Creates parent directories for the destination as needed. Moving a symlink moves the link and leaves its target alone. During an agent run, replacing an existing destination follows the same read-first rule as [`file_write`](#file-write).
 
 **Arguments:**
 
@@ -283,7 +283,7 @@ Move or rename a file. Both paths must be within the agent's allowlist.
 | `source` | string | yes | Source file path |
 | `destination` | string | yes | Destination file path |
 
-**Returns:** Text confirmation with both paths.
+**Returns:** Text confirmation with both paths, which says when an existing file was replaced.
 
 ---
 

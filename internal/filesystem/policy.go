@@ -131,6 +131,32 @@ func (p *Policy) MayAllowWithin(resolvedDir string) bool {
 // ResolvePath resolves a user-supplied path against baseDir (for relative
 // paths), expands special prefixes, and resolves any existing symlink ancestors.
 func ResolvePath(raw, baseDir string) (string, error) {
+	abs, err := absolutePath(raw, baseDir)
+	if err != nil {
+		return "", err
+	}
+	return resolveExistingAncestor(abs)
+}
+
+// ResolveLinkPath resolves a path as ResolvePath does, except that a path
+// naming a symlink resolves to the link itself rather than its target. Use it
+// for operations on the directory entry, such as a rename or a delete.
+func ResolveLinkPath(raw, baseDir string) (string, error) {
+	abs, err := absolutePath(raw, baseDir)
+	if err != nil {
+		return "", err
+	}
+	if info, err := os.Lstat(abs); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return resolveExistingAncestor(abs)
+	}
+	parent, err := resolveExistingAncestor(filepath.Dir(abs))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, filepath.Base(abs)), nil
+}
+
+func absolutePath(raw, baseDir string) (string, error) {
 	expanded, err := expandPath(raw, false, baseDir)
 	if err != nil {
 		return "", err
@@ -139,7 +165,7 @@ func ResolvePath(raw, baseDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolving absolute path: %w", err)
 	}
-	return resolveExistingAncestor(filepath.Clean(abs))
+	return filepath.Clean(abs), nil
 }
 
 // PolicyFromAgent creates a path policy from an agent config. Relative paths

@@ -191,11 +191,18 @@ func registerFileTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "file_delete",
-		Description: "Delete a file within the current agent's filesystem allowlist. Arguments: path.",
+		Description: "Delete a file within the current agent's filesystem allowlist. Deleting a symlink removes the link, not its target. Arguments: path.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args filePathArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		path, _, err := resolveAllowedAgentPath(ctx, args.Path, "delete")
+		path, _, err := resolveAllowedAgentLink(ctx, args.Path, "delete")
 		if err != nil {
 			return nil, struct{}{}, err
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, struct{}{}, fmt.Errorf("deleting file: %w", err)
+		}
+		if info.IsDir() {
+			return nil, struct{}{}, fmt.Errorf("path is a directory: %s", path)
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, struct{}{}, fmt.Errorf("deleting file: %w", err)
@@ -205,7 +212,7 @@ func registerFileTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "file_copy",
-		Description: "Copy a file within the current agent's filesystem allowlist. Arguments: source, destination.",
+		Description: "Copy a file within the current agent's filesystem allowlist. Arguments: source, destination. An agent must file_read an existing destination before replacing it.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args fileCopyArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		source, _, err := resolveAllowedAgentPath(ctx, args.Source, "copy source")
 		if err != nil {
@@ -226,20 +233,29 @@ func registerFileTools(s *sdkmcp.Server) {
 		if err != nil {
 			return nil, struct{}{}, fmt.Errorf("reading source file: %w", err)
 		}
-		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
-			return nil, struct{}{}, fmt.Errorf("creating destination directories: %w", err)
+		perm := info.Mode().Perm()
+		existing, err := os.Stat(destination)
+		replaced := err == nil
+		if replaced {
+			if os.SameFile(info, existing) {
+				return nil, struct{}{}, fmt.Errorf("source and destination are the same file: %s", destination)
+			}
+			if err := checkReplace(ctx, destination, existing); err != nil {
+				return nil, struct{}{}, err
+			}
+			perm = existing.Mode().Perm()
 		}
-		if err := os.WriteFile(destination, data, info.Mode().Perm()); err != nil {
-			return nil, struct{}{}, fmt.Errorf("writing destination file: %w", err)
+		if err := writeFileAtomic(destination, data, perm); err != nil {
+			return nil, struct{}{}, err
 		}
-		return text(fmt.Sprintf("file copied: %s -> %s", source, destination))
+		return text(transferResult("copied", source, destination, replaced))
 	})
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "file_move",
-		Description: "Move or rename a file within the current agent's filesystem allowlist. Arguments: source, destination.",
+		Description: "Move or rename a file within the current agent's filesystem allowlist. Moving a symlink moves the link, not its target. Arguments: source, destination. An agent must file_read an existing destination before replacing it.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args fileCopyArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		source, _, err := resolveAllowedAgentPath(ctx, args.Source, "move source")
+		source, _, err := resolveAllowedAgentLink(ctx, args.Source, "move source")
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -247,14 +263,52 @@ func registerFileTools(s *sdkmcp.Server) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
+		info, err := os.Lstat(source)
+		if err != nil {
+			return nil, struct{}{}, fmt.Errorf("moving file: %w", err)
+		}
+		replaced := false
+		if existing, err := os.Stat(destination); err == nil {
+			// Renaming a link onto its own target would destroy the target.
+			target, targetErr := os.Stat(source)
+			isLink := info.Mode()&os.ModeSymlink != 0
+			if source == destination || (isLink && targetErr == nil && os.SameFile(target, existing)) {
+				return nil, struct{}{}, fmt.Errorf("source and destination are the same file: %s", destination)
+			}
+			// A rename that only changes letter case finds the source itself at
+			// the destination on a case-insensitive filesystem.
+			if !os.SameFile(info, existing) {
+				if err := checkReplace(ctx, destination, existing); err != nil {
+					return nil, struct{}{}, err
+				}
+				replaced = true
+			}
+		}
 		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 			return nil, struct{}{}, fmt.Errorf("creating destination directories: %w", err)
 		}
 		if err := os.Rename(source, destination); err != nil {
 			return nil, struct{}{}, fmt.Errorf("moving file: %w", err)
 		}
-		return text(fmt.Sprintf("file moved: %s -> %s", source, destination))
+		return text(transferResult("moved", source, destination, replaced))
 	})
+}
+
+// checkReplace returns an error when a copy or move may not replace the
+// existing destination: it is a directory, or the write guard refuses it.
+func checkReplace(ctx context.Context, destination string, existing os.FileInfo) error {
+	if existing.IsDir() {
+		return fmt.Errorf("destination is a directory: %s", destination)
+	}
+	return fileReads.checkOverwrite(ctx, destination)
+}
+
+func transferResult(verb, source, destination string, replaced bool) string {
+	result := fmt.Sprintf("file %s: %s -> %s", verb, source, destination)
+	if replaced {
+		result += " (replaced the existing file)"
+	}
+	return result
 }
 
 // agentPathAccess is the set of paths the current agent's file tools may
@@ -279,19 +333,53 @@ func resolveAllowedAgentPath(ctx context.Context, rawPath, operation string) (st
 	if err != nil {
 		return "", nil, err
 	}
-	if !access.Allows(resolved) {
-		if access.static == nil {
-			return "", nil, fmt.Errorf("%s path is outside the job's granted directory: %s", operation, resolved)
-		}
-		_, rule := access.static.Decide(resolved)
-		return "", nil, fmt.Errorf("%s refused by Aviary: the agent's Filesystem Allowed Paths %s: %s", operation, refusingRule(rule), resolved)
+	if err := access.check(resolved, operation); err != nil {
+		return "", nil, err
 	}
 	return resolved, access, nil
+}
+
+// resolveAllowedAgentLink is resolveAllowedAgentPath for an operation on the
+// directory entry itself: a symlink resolves to the link, not its target.
+func resolveAllowedAgentLink(ctx context.Context, rawPath, operation string) (string, *agentPathAccess, error) {
+	resolved, access, err := resolveAgentPathWith(ctx, rawPath, operation, filesystem.ResolveLinkPath)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := access.check(resolved, operation); err != nil {
+		return "", nil, err
+	}
+	// The target may lie outside the allowlist, but not under a deny rule: a
+	// rule written as the link's path matches only the target, and would stop
+	// covering it once the link is gone.
+	if target, err := filepath.EvalSymlinks(resolved); err == nil && !access.Allows(target) && access.static != nil {
+		if _, rule := access.static.Decide(target); rule != "" {
+			return "", nil, access.check(target, operation)
+		}
+	}
+	return resolved, access, nil
+}
+
+// check returns an error naming the refusing rule when resolved is not
+// accessible.
+func (a *agentPathAccess) check(resolved, operation string) error {
+	if a.Allows(resolved) {
+		return nil
+	}
+	if a.static == nil {
+		return fmt.Errorf("%s path is outside the job's granted directory: %s", operation, resolved)
+	}
+	_, rule := a.static.Decide(resolved)
+	return fmt.Errorf("%s refused by Aviary: the agent's Filesystem Allowed Paths %s: %s", operation, refusingRule(rule), resolved)
 }
 
 // resolveAgentPath resolves rawPath for the current agent and returns the
 // access rules to check it against, without checking it.
 func resolveAgentPath(ctx context.Context, rawPath, operation string) (string, *agentPathAccess, error) {
+	return resolveAgentPathWith(ctx, rawPath, operation, filesystem.ResolvePath)
+}
+
+func resolveAgentPathWith(ctx context.Context, rawPath, operation string, resolve func(raw, baseDir string) (string, error)) (string, *agentPathAccess, error) {
 	if strings.TrimSpace(rawPath) == "" {
 		return "", nil, fmt.Errorf("path is required")
 	}
@@ -334,7 +422,7 @@ func resolveAgentPath(ctx context.Context, rawPath, operation string) (string, *
 	} else if access.grant == nil {
 		return "", nil, fmt.Errorf("agent %q has no filesystem allowedPaths configured", runner.Agent().Name)
 	}
-	resolved, err := filesystem.ResolvePath(rawPath, baseDir)
+	resolved, err := resolve(rawPath, baseDir)
 	if err != nil {
 		return "", nil, err
 	}
