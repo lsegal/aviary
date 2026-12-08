@@ -270,7 +270,7 @@ func (r *AgentRunner) loadMemoryContext(query string) string {
 	if err != nil {
 		return ""
 	}
-	notes := store.StripMarkdownCommentLines(strings.TrimSpace(string(data)))
+	notes := strings.TrimSpace(store.StripMarkdownCommentLines(string(data)))
 	if notes == "" {
 		return ""
 	}
