@@ -1525,6 +1525,80 @@ describe("agent files", () => {
 		m.wrapper.unmount();
 	});
 
+	it("opens nothing for a routed file that does not exist (#2584)", async () => {
+		fakes.agentFiles.lists = { alpha: ["AGENTS.md"], beta: ["notes.md"] };
+		fakes.tools.agent_file_read = (args) => `# ${args?.file}`;
+		const m = await mountSettings(
+			"/agents/alpha/files?file=missing.md",
+			filesConfig(),
+		);
+		await m.settle();
+		const state = m.ctx.getAgentFileState("alpha");
+		expect(m.ctx.missingAgentFile).toBe("missing.md");
+		expect(state).toMatchObject({ selectedFile: "", content: "" });
+		await m.ctx.saveAgentFile("alpha");
+		expect(fakes.callTool).not.toHaveBeenCalledWith(
+			"agent_file_write",
+			expect.anything(),
+		);
+		// The route names alpha's file, so beta still opens its first one.
+		const beta = m.ctx.getAgentFileState("beta");
+		expect(beta.selectedFile).toBe("notes.md");
+
+		// The same ?file on the other agent closes the file it had open.
+		await m.router.push("/agents/beta/files?file=missing.md");
+		await m.settle();
+		expect(m.ctx.missingAgentFile).toBe("missing.md");
+		expect(beta).toMatchObject({ selectedFile: "", content: "" });
+
+		// A file that is new on disk opens once the list reloads.
+		fakes.agentFiles.load.mockResolvedValueOnce(["new.md", "notes.md"]);
+		await m.router.push("/agents/beta/files?file=new.md");
+		await m.settle();
+		expect(beta).toMatchObject({
+			selectedFile: "new.md",
+			content: "# new.md",
+		});
+		m.wrapper.unmount();
+	});
+
+	it("drops a read that another file replaced (#2584)", async () => {
+		fakes.agentFiles.lists = { alpha: ["a.md", "b.md", "c.md"] };
+		const pending: Record<string, (fail?: boolean) => void> = {};
+		fakes.tools.agent_file_read = (args) => {
+			const file = String(args?.file);
+			if (file === "c.md") return file;
+			return new Promise<string>((resolve, reject) => {
+				pending[file] = (fail) =>
+					fail ? reject(new Error("read failed")) : resolve(file);
+			});
+		};
+		const m = await mountSettings(
+			"/agents/alpha/files?file=c.md",
+			filesConfig(),
+		);
+		await m.settle();
+		const state = m.ctx.getAgentFileState("alpha");
+		for (const fail of [false, true]) {
+			await m.router.push("/agents/alpha/files?file=a.md");
+			await m.settle();
+			// Nothing to save until the read finishes.
+			expect(state).toMatchObject({ selectedFile: "", content: "" });
+			await m.router.push("/agents/alpha/files?file=b.md");
+			await m.settle();
+			pending["b.md"]();
+			await m.settle();
+			pending["a.md"](fail);
+			await m.settle();
+			expect(state).toMatchObject({
+				selectedFile: "b.md",
+				content: "b.md",
+				error: "",
+			});
+		}
+		m.wrapper.unmount();
+	});
+
 	it("moves a renamed agent's editor state and preloads files", async () => {
 		fakes.agentFiles.lists = { alpha: ["a.md"], beta: ["b.md"] };
 		const m = await mountSettings("/agents/alpha/settings", filesConfig());
