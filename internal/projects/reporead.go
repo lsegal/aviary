@@ -37,6 +37,15 @@ var readMediaTypes = map[string]string{
 	"raw":   "application/vnd.github.raw",
 }
 
+// allowEscapesFlag makes gh api print a body with terminal escape sequences.
+const allowEscapesFlag = "--allow-escape-sequences"
+
+// terminalEscapes matches terminal escape sequences: CSI such as colors,
+// control strings such as hyperlinks and titles, shorter escapes, and a stray
+// ESC. A control string ends on its own line, so an unterminated one never
+// takes the rest of a log with it.
+var terminalEscapes = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]PX^_][^\x07\x1b\n]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]|\x1b`)
+
 // siteHostCache holds the hosts project_site_fetch may read.
 type siteHostCache struct {
 	mu    sync.Mutex
@@ -139,6 +148,12 @@ func (m *Manager) GitHubRead(ctx context.Context, repository, path, link, media 
 	}
 	m.logf("Code Loop agent read GitHub %s", endpoint)
 	output, err := m.readGH().Run(ctx, args...)
+	if err != nil && strings.Contains(err.Error(), allowEscapesFlag) {
+		// gh refuses to print a body with escape sequences, as job logs have,
+		// unless told to. Only a gh that knows the flag asks for it, so an
+		// older one is never passed it.
+		output, err = m.readGH().Run(ctx, append(args, allowEscapesFlag)...)
+	}
 	if err != nil {
 		if rateLimited(err) {
 			m.logf("Code Loop agent read GitHub %s: rate limited", endpoint)
@@ -146,7 +161,7 @@ func (m *Manager) GitHubRead(ctx context.Context, repository, path, link, media 
 		}
 		return nil, fmt.Errorf("read %s: %w", endpoint, err)
 	}
-	body, truncated := limitBody(string(output), strings.HasSuffix(path, "/logs"))
+	body, truncated := limitBody(terminalEscapes.ReplaceAllString(string(output), ""), strings.HasSuffix(path, "/logs"))
 	result := map[string]any{"repository": repository, "path": path, "truncated": truncated}
 	var decoded any
 	if !truncated && json.Unmarshal(output, &decoded) == nil {
