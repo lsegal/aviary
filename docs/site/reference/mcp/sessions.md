@@ -138,7 +138,10 @@ Alias for `session_messages` with the same arguments and return shape. Prefer `o
 
 ## session_stop
 
-Stop all in-progress work for a specific session. Without `session_id` or `session`, it stops the agent's `"main"` session. It never creates a session: an unknown `session` name is an error.
+Stop all in-progress work for a specific session. Without `session_id`, which session it stops depends on where it is called:
+
+- **Within an agent run**, it stops the current session. `session` is ignored, so pass `agent` and `session_id` to stop another one.
+- **Outside an agent run**, it stops the agent's session named `session`, or `main` when that is left out too. It never creates a session: an unknown name is an error.
 
 **Arguments:**
 
@@ -146,11 +149,9 @@ Stop all in-progress work for a specific session. Without `session_id` or `sessi
 | --- | --- | --- | --- |
 | `agent` | string | yes* | Agent name |
 | `session_id` | string | | Session ID |
-| `session` | string | | Session name (alternative to `session_id`) |
+| `session` | string | | Session name (alternative to `session_id` outside an agent run) |
 
-\* Required outside an agent run. Within a run, leaving out both `agent` and `session_id` stops the current session.
-
-Outside an agent run, leaving out both `session_id` and `session` stops the `main` session.
+\* Optional only within an agent run when `session_id` is left out.
 
 **Returns:** Text message with the count of runs stopped (e.g. `stopped 1 active run(s) in session "main"`), or `session "main" has no active work` when nothing is running.
 
@@ -288,7 +289,9 @@ Enable or disable a channel. Disabled channels are not started and do not receiv
 
 ### channel_remove
 
-Remove a channel. Task and report targets that pick it by name are cleared.
+Remove a channel and delete its [workflows](/guide/workflows). Task and report targets that pick it by name are cleared.
+
+If a workflow's file can't be deleted, the tool returns an error and the channel stays configured, so you can retry the removal. Its sessions may already have been released as regular chats, or deleted with `delete_data`, by then.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |

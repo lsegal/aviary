@@ -172,7 +172,7 @@ Return the next fires across enabled tasks, soonest first. The Code Loop board's
 
 ## task_stop
 
-Stop scheduled task jobs. Stops all matching pending and running jobs.
+Stop scheduled task jobs. Stops all matching pending and running jobs. A stopped run is recorded as `canceled`, keeps its logs, and delivers no partial reply to its target.
 
 **Arguments:**
 
