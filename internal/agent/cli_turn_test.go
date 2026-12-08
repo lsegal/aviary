@@ -20,6 +20,7 @@ import (
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/filesystem"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -963,4 +964,15 @@ func TestCLIPriorConversation_ReattachesEarlierImages(t *testing.T) {
 	assert.Contains(t, prior, "[prior image attached]")
 	assert.Contains(t, prior, "first attached image was sent earlier in this chat")
 	assert.Equal(t, []string{img}, images)
+}
+
+func TestAllowsAviaryDirWithBracketsInItsPath(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "[aviary]")
+	t.Setenv("AVIARY_CONFIG_BASE_DIR", base)
+	for pattern, want := range map[string]bool{"@/**": true, "@/agents/**": false} {
+		expanded, err := filesystem.ExpandRules([]string{pattern}, base)
+		require.NoError(t, err)
+		rule := clidefs.PathRule{Rule: clidefs.Rule{Pattern: expanded[0].Pattern}, Dir: expanded[0].Dir}
+		assert.Equal(t, want, allowsAviaryDir([]clidefs.PathRule{rule}), pattern)
+	}
 }

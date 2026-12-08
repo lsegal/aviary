@@ -215,9 +215,85 @@ func TestResolvePathErrors(t *testing.T) {
 
 	_, err := ResolvePath("   ", workspace)
 	require.ErrorContains(t, err, "path is required")
+}
 
-	_, err = ResolvePath("./src/*.go", workspace)
-	require.ErrorContains(t, err, "glob characters are not allowed")
+func TestResolvePathTakesGlobCharactersLiterally(t *testing.T) {
+	workspace := t.TempDir()
+	realWorkspace, err := filepath.EvalSymlinks(workspace)
+	require.NoError(t, err)
+	policy, err := NewPolicy([]string{"./app/**", "!./app/s/**"}, workspace)
+	require.NoError(t, err)
+	for _, name := range []string{"[slug]", "[...rest]", "[unclosed", "*", "what?"} {
+		got, err := ResolvePath("app/"+name+"/page.tsx", workspace)
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(realWorkspace, "app", name, "page.tsx"), got)
+		assert.True(t, policy.Allows(got), name)
+	}
+}
+
+func TestPolicyEscapedRuleNamesBracketedDirectory(t *testing.T) {
+	workspace := t.TempDir()
+	policy, err := NewPolicy([]string{"./app/[[]slug]/**", "!./app/[[]slug]/secret.txt"}, workspace)
+	require.NoError(t, err)
+	for path, want := range map[string]bool{
+		"app/[slug]/page.tsx":   true,
+		"app/[slug]/secret.txt": false,
+		"app/s/page.tsx":        false,
+		"app/[id]/page.tsx":     false,
+	} {
+		resolved, err := ResolvePath(path, workspace)
+		require.NoError(t, err)
+		assert.Equal(t, want, policy.Allows(resolved), path)
+	}
+	for path, want := range map[string]bool{"app": true, "app/[slug]": true, "app/s": false} {
+		resolved, err := ResolvePath(path, workspace)
+		require.NoError(t, err)
+		assert.Equal(t, want, policy.MayAllowWithin(resolved), path)
+	}
+}
+
+func TestPolicyBaseDirWithBracketsIsLiteral(t *testing.T) {
+	parent := t.TempDir()
+	workspace := filepath.Join(parent, "[site]")
+	docs := filepath.Join(workspace, "docs")
+	require.NoError(t, os.MkdirAll(docs, 0o700))
+	policy, err := NewPolicy([]string{"./**", "!./secret.txt"}, workspace)
+	require.NoError(t, err)
+
+	inside, err := ResolvePath("docs/a.md", workspace)
+	require.NoError(t, err)
+	assert.True(t, policy.Allows(inside))
+	assert.True(t, policy.MayAllowWithin(filepath.Dir(inside)))
+	secret, err := ResolvePath("secret.txt", workspace)
+	require.NoError(t, err)
+	assert.False(t, policy.Allows(secret))
+	sibling, err := ResolvePath("s/a.md", parent)
+	require.NoError(t, err)
+	assert.False(t, policy.Allows(sibling), "the base directory is not a character class")
+
+	rules, err := ExpandRules([]string{"./docs/**", "./docs"}, workspace)
+	require.NoError(t, err)
+	assert.Equal(t, []ExpandedRule{
+		{Pattern: filepath.Join(EscapeGlob(docs), "**"), Dir: docs},
+		{Pattern: EscapeGlob(docs), Dir: docs},
+	}, rules)
+}
+
+func TestPolicyResolvesSymlinksInBracketedDirectories(t *testing.T) {
+	workspace := t.TempDir()
+	target := filepath.Join(workspace, "[real]")
+	require.NoError(t, os.MkdirAll(target, 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(workspace, "[app]"), 0o700))
+	if err := os.Symlink(target, filepath.Join(workspace, "[app]", "link")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	policy, err := NewPolicy([]string{"./**", "!./[[]app]/link/**"}, workspace)
+	require.NoError(t, err)
+	for _, path := range []string{"[app]/link/key", "[real]/key"} {
+		resolved, err := ResolvePath(path, workspace)
+		require.NoError(t, err)
+		assert.False(t, policy.Allows(resolved), path)
+	}
 }
 
 func TestResolvePathRelativeAndNonexistent(t *testing.T) {
