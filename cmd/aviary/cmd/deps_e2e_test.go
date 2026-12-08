@@ -211,7 +211,6 @@ func TestDepsE2EStatusModelEnv(t *testing.T) {
 }
 
 func TestDepsE2EInvalidConfigIsReported(t *testing.T) {
-	skipUntilFixed(t, 2448)
 	cases := []struct {
 		name   string
 		config string
@@ -283,7 +282,6 @@ func TestDepsE2EInstallDownloadsModelOnce(t *testing.T) {
 }
 
 func TestDepsE2EInterruptedInstallLeavesNoTempFile(t *testing.T) {
-	skipUntilFixed(t, 2449)
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows cannot send an interrupt to a child process")
 	}
