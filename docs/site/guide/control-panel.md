@@ -93,7 +93,14 @@ Clicking a task opens its editor (`/agents/<agent>/tasks?task=<name>`), which ha
 
 ### Files (`/agents/<agent>/files`)
 
-Browse and edit the files at the root of the agent's data directory, such as `RULES.md` and `MEMORY.md`. Text files of any type can be edited. A file that is not UTF-8 text, such as an image, is listed but opens as a notice: it can be renamed or deleted, not edited.
+Browse and edit the files at the root of the agent's data directory, such as `RULES.md` and `MEMORY.md`. Files in subdirectories, such as `notes/`, are not listed. Text files of any type can be edited. A file that is not UTF-8 text, such as an image, opens as a notice instead of in the editor; it can be renamed or deleted, but not saved. The sidebar lists the files under **Files**; click one to open it in the editor.
+
+- **Create** — the **+** on the sidebar's **Files** row asks for a file name, then creates an empty Markdown file and opens it. `.md` is added when the name lacks it, and the name cannot contain a `/`.
+- **Save** — **Save**, or `Cmd+S` / `Ctrl+S` in the editor, writes the open file. With unsaved edits, opening another of the agent's files, or a page outside the settings pages, asks first; switching to **Agent Settings** and back keeps them.
+- **Preview** — for Markdown files, **Preview** shows or hides a rendered panel beside the editor that follows your typing. Drag its divider to resize it, or double-click the divider to reset it. On narrow screens, **Edit** and **Preview** tabs replace the panel.
+- **Refresh** — reloads the file list and the open file from disk. With unsaved edits it asks first; keeping them reloads only the list.
+- **Sync Templates** — restores any missing or empty template files, such as `AGENTS.md`, `MEMORY.md`, `RULES.md` and `TOOLS.md`, and updates the parts Aviary maintains: the `Synced by Aviary` section of a file that has one, and the whole of `AGENTS.md` while it keeps its "This file is synced by Aviary" comment. Put your own instructions in `RULES.md`, or remove that comment to keep edits to `AGENTS.md`. Other content is left alone.
+- **Rename** and **Delete** — in the header's **…** menu for the open file, or in a file's **…** menu in the sidebar, where renaming is called **Edit**. A renamed Markdown file always keeps `.md`; any other file keeps its extension unless the new name has one. The built-in files `AGENTS.md`, `SYSTEM.md`, `MEMORY.md` and `RULES.md` are locked: they can be edited, but not renamed or deleted.
 
 ### Channels (`/agents/<agent>/channels`)
 
