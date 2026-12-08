@@ -93,7 +93,7 @@ Clicking a task opens its editor (`/agents/<agent>/tasks?task=<name>`), which ha
 
 ### Files (`/agents/<agent>/files`)
 
-Browse and edit root-level markdown files in the agent's data directory (RULES.md, MEMORY.md, etc.).
+Browse and edit root-level markdown files in the agent's data directory (RULES.md, MEMORY.md, etc.). If a file changed on disk since you opened it, for example because the agent wrote to it, **Save** asks whether to overwrite it or discard your edits and reload it.
 
 ### Channels (`/agents/<agent>/channels`)
 

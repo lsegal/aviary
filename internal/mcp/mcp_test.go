@@ -1630,6 +1630,18 @@ func TestAgentFileWriteTool(t *testing.T) {
 	data, err = os.ReadFile(filepath.Join(store.AgentDir("bot"), "state", "settings.json"))
 	assert.NoError(t, err)
 	assert.Equal(t, `{"enabled":true}`, string(data))
+
+	// With previous, a file that changed since it was read is left alone.
+	out, err = d.CallTool(ctx, "agent_file_write", map[string]any{
+		"file": "state/settings.json", "content": "mine", "previous": "",
+	})
+	assert.NoError(t, err)
+	assert.Contains(t, out, "changed since it was last read")
+	out, err = d.CallTool(ctx, "agent_file_write", map[string]any{
+		"file": "state/settings.json", "content": "mine", "previous": `{"enabled":true}`,
+	})
+	assert.NoError(t, err)
+	assert.Contains(t, out, "state/settings.json written")
 }
 
 func setupMCPWithFilesystemAgent(t *testing.T, allowedPaths []string) (*Dispatcher, context.Context, string) {

@@ -284,6 +284,17 @@
 			and reload it from disk?
 		</p>
 	</ConfirmDialog>
+
+	<ConfirmDialog :open="!!overwritePrompt" title="File changed on disk" confirm-label="Overwrite"
+		busy-label="Saving…" cancel-label="Keep editing" test-id="overwrite-file-dialog" :action="overwriteAgentFile"
+		alternate-label="Discard and reload" :alternate-action="reloadChangedFile"
+		@update:open="(v) => { if (!v) overwritePrompt = null }">
+		<p>
+			<b class="font-mono font-medium text-gray-900 dark:text-white">{{ overwritePrompt?.file }}</b>
+			was changed or deleted since you opened it. Overwrite it with your version, or discard your edits and reload it
+			from disk?
+		</p>
+	</ConfirmDialog>
 </template>
 
 <script setup lang="ts">
@@ -2019,22 +2030,50 @@ async function selectAgentFile(agentName: string, file: string) {
 async function saveAgentFile(agentName: string) {
 	if (!agentName) return;
 	const state = getAgentFileState(agentName);
-	if (!state.selectedFile) return;
-	state.saving = true;
+	if (!state.selectedFile || state.saving) return;
+	const file = state.selectedFile;
 	state.error = "";
+	try {
+		await writeOpenAgentFile(agentName, state.savedContent);
+	} catch (e) {
+		const message = e instanceof Error ? e.message : String(e);
+		if (message.includes("changed since it was last read"))
+			overwritePrompt.value = { agent: agentName, file };
+		else state.error = message;
+	}
+}
+
+/** Writes the open file; with `previous`, only if the file still holds it. */
+async function writeOpenAgentFile(agentName: string, previous?: string) {
+	const state = getAgentFileState(agentName);
+	const { selectedFile: file, content } = state;
+	state.saving = true;
 	try {
 		await callTool("agent_file_write", {
 			agent: agentName,
-			file: state.selectedFile,
-			content: state.content,
+			file,
+			content,
+			...(previous === undefined ? {} : { previous }),
 		});
-		state.savedContent = state.content;
+		// Edits typed, or another file opened, during the save are not saved.
+		if (state.selectedFile === file) state.savedContent = content;
 		flashAgentFileSave(agentName);
-	} catch (e) {
-		state.error = e instanceof Error ? e.message : String(e);
 	} finally {
 		state.saving = false;
 	}
+}
+
+/** Save's question when the open file changed on disk since it was loaded. */
+const overwritePrompt = ref<{ agent: string; file: string } | null>(null);
+
+async function overwriteAgentFile() {
+	if (overwritePrompt.value)
+		await writeOpenAgentFile(overwritePrompt.value.agent);
+}
+
+async function reloadChangedFile() {
+	if (overwritePrompt.value)
+		await loadAgentFiles(overwritePrompt.value.agent, true);
 }
 
 async function syncAgentTemplates(agentName: string) {

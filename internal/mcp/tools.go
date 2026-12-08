@@ -827,9 +827,10 @@ type agentFileRenameArgs struct {
 }
 
 type agentFileWriteArgs struct {
-	Agent   string `json:"agent,omitempty"`
-	File    string `json:"file"`
-	Content string `json:"content"`
+	Agent    string  `json:"agent,omitempty"`
+	File     string  `json:"file"`
+	Content  string  `json:"content"`
+	Previous *string `json:"previous,omitempty" jsonschema:"The file's content when it was last read. When set, the write fails if the file has changed or been deleted since"`
 }
 
 // resolveAgentID returns the agent ID from session context, falling back to the
@@ -883,7 +884,13 @@ func registerAgentContextTools(s *sdkmcp.Server) {
 		if !ok {
 			return nil, struct{}{}, fmt.Errorf("agent_file_write requires an agent session context")
 		}
-		if err := store.WriteAgentFile(agentID, args.File, args.Content); err != nil {
+		write := store.WriteAgentFile
+		if args.Previous != nil {
+			write = func(agentID, file, content string) error {
+				return store.ReplaceAgentFile(agentID, file, *args.Previous, content)
+			}
+		}
+		if err := write(agentID, args.File, args.Content); err != nil {
 			return nil, struct{}{}, fmt.Errorf("writing agent file: %w", err)
 		}
 		return text(fmt.Sprintf("%s written", strings.TrimSpace(args.File)))

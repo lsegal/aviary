@@ -27,7 +27,8 @@
 	"agent_file_write": [
 		"agent",
 		"content",
-		"file"
+		"file",
+		"previous"
 	],
 	"agent_get": [
 		"name"
