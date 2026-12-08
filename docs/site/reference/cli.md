@@ -79,6 +79,14 @@ time=2026-11-30T17:31:15.667-08:00 level=INFO component=mcp tool=server_version_
 
 The Logs page in the web UI follows it too, showing `tool=` before the message and the other attributes after it.
 
+Console logging never blocks the server. When the terminal falls behind, for example because it is paused or scrolled back, further lines are dropped from the console only. Once it catches up, the console prints how many:
+
+```
+(12 log lines not shown: the console was not keeping up; see the log file)
+```
+
+The log file still has those lines, and `aviary logs` shows them.
+
 ---
 
 ## aviary token
@@ -194,6 +202,8 @@ aviary version v0.7.5
 ## aviary deps
 
 Show or install the external programs voice transcription uses. See [Voice Messages](../guide/voice.md).
+
+Both subcommands read the whisper model from the configuration. They exit with an error when `aviary.yaml` can't be loaded or the `--config` file doesn't exist, rather than falling back to the default `base.en` model.
 
 ### aviary deps status
 

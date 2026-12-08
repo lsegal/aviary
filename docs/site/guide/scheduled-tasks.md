@@ -495,7 +495,7 @@ The job queue shows all pending, running, completed, and failed jobs. You can in
 job_stop id=<job-id>
 ```
 
-The job transitions to `canceled` status. If the job is actively running, its context is interrupted and the agent session is stopped. If the job is pending, it is removed from the queue without executing.
+The job transitions to `canceled` status. If the job is actively running, its context is interrupted and the agent session is stopped; the run keeps its logs and delivers no partial reply to its target. Stopping a run from its chat session does the same. If the job is pending, it is removed from the queue without executing.
 
 **Running a pending job immediately** — bypass the scheduled time and concurrency limits:
 
