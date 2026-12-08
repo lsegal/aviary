@@ -328,6 +328,11 @@ func (s *Hydration) hydrateIssues(ctx context.Context, target string, issues []c
 		return nil
 	}
 	candidates := make(map[string]bool, len(issues))
+	type pendingRead struct {
+		issue     *core.Issue
+		repo, key string
+	}
+	var reads []pendingRead
 	for i := range issues {
 		issue := &issues[i]
 		// issueKey and the handled predicate both read Target, which the
@@ -343,13 +348,17 @@ func (s *Hydration) hydrateIssues(ctx context.Context, target string, issues []c
 			applyHydration(issue, cached)
 			continue
 		}
+		reads = append(reads, pendingRead{issue: issue, repo: repo, key: key})
+	}
+	err := core.ReadEach(len(reads), func(i int) error {
+		issue := reads[i].issue
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.hydrate.HydrateIssue(ctx, repo, issue); err != nil {
+		if err := s.hydrate.HydrateIssue(ctx, reads[i].repo, issue); err != nil {
 			return err
 		}
-		s.storeHydration(target, key, hydratedIssue{
+		s.storeHydration(target, reads[i].key, hydratedIssue{
 			Title:        issue.Title,
 			Body:         issue.Body,
 			State:        issue.State,
@@ -358,6 +367,10 @@ func (s *Hydration) hydrateIssues(ctx context.Context, target string, issues []c
 			HasSubIssues: issue.HasSubIssues,
 			Fetched:      s.clock(),
 		})
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	s.pruneHydration(target, candidates)
 	return nil

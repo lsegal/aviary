@@ -665,12 +665,7 @@ func (g GHCLI) ListIssues(ctx context.Context, repo string) ([]Issue, error) {
 			return nil, err
 		}
 		issues := issuesFromProjectItems(items)
-		for i := range issues {
-			if err := g.loadDependencies(ctx, target.Repo, &issues[i]); err != nil {
-				return nil, err
-			}
-		}
-		return issues, nil
+		return g.loadAllDependencies(ctx, target.Repo, issues)
 	}
 	if target.IsProject {
 		// A repository-scoped project board (owner/repo/projects/N) leaves
@@ -680,12 +675,7 @@ func (g GHCLI) ListIssues(ctx context.Context, repo string) ([]Issue, error) {
 		if err != nil {
 			return nil, err
 		}
-		for i := range issues {
-			if err := g.loadDependencies(ctx, target.Repo, &issues[i]); err != nil {
-				return nil, err
-			}
-		}
-		return issues, nil
+		return g.loadAllDependencies(ctx, target.Repo, issues)
 	}
 
 	var issues []Issue
@@ -702,12 +692,7 @@ func (g GHCLI) ListIssues(ctx context.Context, repo string) ([]Issue, error) {
 		}
 		issues = got
 	}
-	for i := range issues {
-		if err := g.loadDependencies(ctx, target.Repo, &issues[i]); err != nil {
-			return nil, err
-		}
-	}
-	return issues, nil
+	return g.loadAllDependencies(ctx, target.Repo, issues)
 }
 
 type discussionsGraphQLResponse struct {
@@ -1090,6 +1075,18 @@ func (g GHCLI) HydrateIssue(ctx context.Context, repo string, issue *Issue) erro
 }
 
 var dependencyPattern = regexp.MustCompile(`(?i)\bdepends\s+on\s+#(\d+)`)
+
+// loadAllDependencies returns issues with the dependency state of each one
+// filled in.
+func (g GHCLI) loadAllDependencies(ctx context.Context, repo string, issues []Issue) ([]Issue, error) {
+	err := core.ReadEach(len(issues), func(i int) error {
+		return g.loadDependencies(ctx, repo, &issues[i])
+	})
+	if err != nil {
+		return nil, err
+	}
+	return issues, nil
+}
 
 func (g GHCLI) loadDependencies(ctx context.Context, repo string, issue *Issue) error {
 	dependencies := make(map[string]IssueDependency)
