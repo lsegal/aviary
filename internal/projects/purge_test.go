@@ -161,6 +161,38 @@ func TestPurgeTargetInBackgroundDeletesTheProjectsData(t *testing.T) {
 	}
 }
 
+// TestShutdownWaitsForABackgroundPurge covers issue #2565: a purge still
+// writing to the state directory after Shutdown broke its removal on Windows.
+func TestShutdownWaitsForABackgroundPurge(t *testing.T) {
+	m := newTestManager(t)
+	seedTargetData(t, m)
+	// The purge cannot start until the refresh lock is released, which is
+	// after Shutdown has begun.
+	m.refreshMu.Lock()
+	m.PurgeTargetInBackground("o/r")
+	time.AfterFunc(100*time.Millisecond, m.refreshMu.Unlock)
+	m.Shutdown()
+
+	reg, err := loadCloneRegistry(clonesPathFor(m.statePath()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(reg.list()); got != 2 {
+		t.Fatalf("%d clones recorded after Shutdown, want the 2 of other projects", got)
+	}
+	if _, err := os.Stat(m.jobs.path); err != nil {
+		t.Fatalf("the purged job store was not saved by Shutdown: %v", err)
+	}
+
+	ran := make(chan struct{})
+	m.goBackground(func() { close(ran) })
+	select {
+	case <-ran:
+		t.Fatal("background work started after Shutdown")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 func TestPurgeTargetInBackgroundLogsAFailure(t *testing.T) {
 	m := newTestManager(t)
 	recorder := recordLogs(t, m)

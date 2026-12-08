@@ -77,6 +77,9 @@ type Manager struct {
 	lastKey   string
 	lastError string
 	stopped   bool
+	// background counts the work started by goBackground, which Shutdown
+	// waits for.
+	background sync.WaitGroup
 	// engineOff keeps the manager tracking settings without starting an
 	// engine; see SetEngineEnabled.
 	engineOff bool
@@ -291,7 +294,7 @@ func (m *Manager) Reconcile(cfg *config.Config) {
 // engine restarts onto it and polls it without holding up the caller.
 func (m *Manager) ReconcileInBackground(cfg *config.Config) {
 	m.applyConfig(cfg)
-	go m.refreshInBackground()
+	m.goBackground(m.refreshInBackground)
 }
 
 func (m *Manager) applyConfig(cfg *config.Config) {
@@ -323,7 +326,7 @@ func (m *Manager) AddWatchInBackground(watch Watch) error {
 	if err := m.addWatch(watch); err != nil {
 		return err
 	}
-	go m.refreshInBackground()
+	m.goBackground(m.refreshInBackground)
 	return nil
 }
 
@@ -365,7 +368,7 @@ func (m *Manager) RemoveWatch(target string) bool {
 func (m *Manager) RemoveWatchInBackground(target string) bool {
 	removed := m.removeWatch(target)
 	if removed {
-		go m.refreshInBackground()
+		m.goBackground(m.refreshInBackground)
 	}
 	return removed
 }
@@ -391,9 +394,37 @@ func (m *Manager) removeWatch(target string) bool {
 	return removed
 }
 
+// goBackground runs work on its own goroutine, which Shutdown waits for. It
+// does nothing once the manager is shut down.
+func (m *Manager) goBackground(work func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.stopped {
+		m.background.Go(work)
+	}
+}
+
+// backgroundStopBudget bounds how long Shutdown waits for background work,
+// such as a removed project's data being deleted.
+const backgroundStopBudget = 5 * time.Second
+
+func (m *Manager) waitBackground() {
+	done := make(chan struct{})
+	go func() {
+		m.background.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(backgroundStopBudget):
+		m.logf("projects background work was still running after %s; going ahead", backgroundStopBudget)
+	}
+}
+
 // Shutdown checkpoints every running job, committing and pushing its work,
-// then stops the engine and every subprocess it started. It is safe to call
-// more than once.
+// then stops the engine, waits for background work to finish writing to the
+// state directory, and stops every subprocess. It is safe to call more than
+// once.
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
 	m.stopped = true
@@ -402,6 +433,7 @@ func (m *Manager) Shutdown() {
 	m.running = nil
 	m.mu.Unlock()
 	m.stopRun(run, exitFinal)
+	m.waitBackground()
 	m.jobs.close()
 	process.ReapAll()
 }
