@@ -525,6 +525,13 @@ func TestAgentRunner_DefaultPromptIncludesSystemPreamble(t *testing.T) {
 	}
 }
 
+func TestLoadAgentsMDKeepsFileWithStrayByte(t *testing.T) {
+	setTestDataDir(t)
+	assert.NoError(t, store.WriteAgentFile("agent_stray", "AGENTS.md", "<!-- note -->\nMeet at the caf\xe9.\n"))
+	runner := &AgentRunner{agent: &domain.Agent{ID: "agent_stray"}}
+	assert.Equal(t, "Meet at the caf\xe9.", runner.loadAgentsMD())
+}
+
 func TestAgentRunner_NonInteractiveJobPrompt(t *testing.T) {
 	setTestDataDir(t)
 

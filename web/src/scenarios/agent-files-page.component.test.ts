@@ -529,7 +529,7 @@ test("a file that is not text opens as a notice that cannot be saved (#2586)", a
 	const save = page.getByTestId("agent-file-save");
 	await expect
 		.element(page.getByTestId("agent-file-not-text"))
-		.toHaveTextContent("This file is not UTF-8 text");
+		.toMatchTextContent("This file is not UTF-8 text");
 	expect(count(page.getByTestId("agent-file-editor"))).toBe(0);
 	await expect.element(save).toBeDisabled();
 

@@ -2598,9 +2598,8 @@ func TestAgentFileCRUD_WithTempDir(t *testing.T) {
 	// A file that is not UTF-8 is reported, not returned as lossy text.
 	assert.NoError(t, store.WriteAgentFile("bot", "pic.png", "\x89PNG\x00\xff\xfe"))
 	out, err = d.CallTool(ctx, "agent_file_read", map[string]any{"file": "pic.png"})
-	assert.NoError(t, err)
-	assert.Contains(t, out, "pic.png: file is not UTF-8 text")
-	assert.NotContains(t, out, "PNG")
+	assert.ErrorContains(t, err, "pic.png: file is not UTF-8 text")
+	assert.Equal(t, "", out)
 
 	// Write a new file (root level).
 	out, err = d.CallTool(ctx, "agent_file_write", map[string]any{"file": "PROFILE.txt", "content": "profile"})
