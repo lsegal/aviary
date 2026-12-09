@@ -83,18 +83,6 @@ func (l *jobList) get() []JobSnapshot {
 	return append([]JobSnapshot(nil), l.jobs...)
 }
 
-// awaitLog waits for the watchdog to log want, which it does after the call
-// a test synchronizes on has returned.
-func awaitLog(t *testing.T, logs *syncBuffer, want string) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		if strings.Contains(logs.String(), want) {
-			return
-		}
-	}
-	t.Fatalf("log never showed %q:\n%s", want, logs.String())
-}
-
 func watchdogEngine(calls *unblockCalls, logs *syncBuffer) *Engine {
 	w := &Engine{Identity: "ABCD1234", SelfLogin: "octo", Out: logs, Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, unblockRun: calls.run}
 	w.SetUnblockInterval(30 * time.Millisecond)
@@ -194,7 +182,7 @@ func TestWatchdogRunsOneCallForEveryStuckJobAndEscalates(t *testing.T) {
 	if !strings.Contains(second, "already tried in earlier rounds") || !strings.Contains(second, "comment: https://github.com/o/r/pull/11#issuecomment-5 blocker merged, rebase") {
 		t.Errorf("second round does not carry the comment already posted:\n%s", second)
 	}
-	awaitLog(t, logs, "o/r#1 got a local task: rebased the stack")
+	waitForLog(t, logs, "o/r#1 got a local task: rebased the stack")
 	cancel()
 	<-done
 	got := logs.String()
@@ -225,7 +213,7 @@ func TestWatchdogFindsAnActiveJobWhoseOutputStopped(t *testing.T) {
 	if !strings.Contains(prompt, "key: o/r#5") || !strings.Contains(prompt, "written no output") || !strings.Contains(prompt, "waiting forever") {
 		t.Errorf("prompt does not describe the silent job:\n%s", prompt)
 	}
-	awaitLog(t, logs, "the unblock agent reported no action for o/r#5")
+	waitForLog(t, logs, "the unblock agent reported no action for o/r#5")
 }
 
 func TestWatchdogLeavesHealthyJobsAlone(t *testing.T) {
@@ -455,7 +443,7 @@ func TestTriggerUnblockRunsRequestedRounds(t *testing.T) {
 	if !strings.Contains(prompt, "key: o/r#3") || !strings.Contains(prompt, "stuck because: named from the prompt area while active: waiting on CI") {
 		t.Fatalf("requested round prompt does not cover the named job:\n%s", prompt)
 	}
-	awaitLog(t, logs, "o/r#3 needed no action: its CI is still running")
+	waitForLog(t, logs, "o/r#3 needed no action: its CI is still running")
 
 	for _, tc := range []struct{ key, want string }{
 		{"https://github.com/o/r/discussions#4", "the unblock round requested for https://github.com/o/r/discussions#4 cannot run: it is a discussion"},
@@ -465,7 +453,7 @@ func TestTriggerUnblockRunsRequestedRounds(t *testing.T) {
 		if err := w.TriggerUnblock(tc.key); err != nil {
 			t.Fatal(err)
 		}
-		awaitLog(t, logs, tc.want)
+		waitForLog(t, logs, tc.want)
 	}
 	if calls.count() != 1 {
 		t.Fatalf("unblock calls = %d, want only the named job's", calls.count())

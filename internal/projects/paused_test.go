@@ -14,23 +14,6 @@ import (
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
-// waitForPaused waits until issue number is recorded as paused work of kind,
-// and returns its paused record.
-func waitForPaused(t *testing.T, statePath string, number int, kind string) core.PausedWork {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		state, err := loadWorkState(statePath)
-		if record := state[number]; err == nil && record.Status == "paused" && record.Paused != nil && record.Paused.Kind == kind {
-			return *record.Paused
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("issue #%d was not paused as %s, state=%v err=%v", number, kind, state, err)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 func TestEnginePausesADependencyBlockedIssueUntilItsBlockerCloses(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := pausingSource(blockedOn12("open"))
@@ -84,17 +67,10 @@ func TestEngineForgetsAPausedBlockedIssueThatClosed(t *testing.T) {
 	src.fakeSource.mu.Lock()
 	src.batches = [][]Issue{{}}
 	src.fakeSource.mu.Unlock()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		state, err := loadWorkState(statePath)
-		if _, ok := state[7]; err == nil && !ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("closed paused issue was not forgotten, state=%v err=%v", state, err)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForWorkState(t, statePath, "the closed paused issue forgotten", func(state map[int]workState) bool {
+		_, ok := state[7]
+		return !ok
+	})
 }
 
 // Woken paused work goes back through the claim protocol even though its
@@ -218,13 +194,7 @@ func TestEngineWebUIRetriesPausedWork(t *testing.T) {
 			}
 			runEngine(t, w)
 
-			deadline := time.Now().Add(5 * time.Second)
-			for !strings.Contains(logs.String(), "issue #7 paused: ") {
-				if time.Now().After(deadline) {
-					t.Fatalf("the restored work was not left paused:\n%s", logs)
-				}
-				time.Sleep(time.Millisecond)
-			}
+			waitForLog(t, logs, "issue #7 paused: ")
 			select {
 			case extra := <-runner.sessions:
 				t.Fatalf("paused work ran before it was retried: %+v", extra)
@@ -263,13 +233,7 @@ func TestEngineWebUIRetryKeepsPauseWhenNothingIsRequeued(t *testing.T) {
 	}
 	runEngine(t, w)
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(logs.String(), "issue #7 paused: ") {
-		if time.Now().After(deadline) {
-			t.Fatalf("the restored work was not left paused:\n%s", logs)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForLog(t, logs, "issue #7 paused: ")
 	// The retry's poll no longer lists the issue, so nothing can rerun it.
 	err := w.handleJobAction(t.Context(), jobAction{Action: "retry", Target: "o/r", Number: 7})
 	if err == nil || !strings.Contains(err.Error(), "stays paused") {

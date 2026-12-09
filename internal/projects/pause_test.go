@@ -45,17 +45,6 @@ func (g *recordingGit) run(_ context.Context, dir string, _ ...string) (string, 
 	return "", os.ErrNotExist
 }
 
-func waitForLog(t *testing.T, logs *syncBuffer, want string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(logs.String(), want) {
-		if time.Now().After(deadline) {
-			t.Fatalf("log never said %q:\n%s", want, logs)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 // listCalls reports how many times src listed issues.
 func listCalls(src *fakeSource) int {
 	src.mu.Lock()

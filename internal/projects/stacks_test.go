@@ -226,21 +226,6 @@ func blockedOn12(state string) []Issue {
 	return []Issue{{Number: 7, Repository: "o/r", DependsOn: []IssueDependency{{Number: 12, State: state}}}}
 }
 
-func waitForWorkStatus(t *testing.T, statePath string, number int, status string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		state, err := loadWorkState(statePath)
-		if err == nil && state[number].Status == status {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("issue #%d was not recorded as %s, state=%v err=%v", number, status, state, err)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 func TestEnginePausesAStackedPullRequestWaitingOnItsBlocker(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := pausingSource(blockedOn12("open"))
@@ -254,13 +239,7 @@ func TestEnginePausesAStackedPullRequestWaitingOnItsBlocker(t *testing.T) {
 
 	waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "paused")
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(logs.String(), "issue #7 paused: depends on #12 (open); its stacked pull request waits for that to merge") {
-		if time.Now().After(deadline) {
-			t.Fatalf("a later poll did not leave the paused issue waiting:\n%s", logs)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForLog(t, logs, "issue #7 paused: depends on #12 (open); its stacked pull request waits for that to merge")
 	select {
 	case extra := <-runner.sessions:
 		t.Fatalf("a paused stacked pull request relaunched its agent while its blocker is open: %+v", extra)

@@ -114,7 +114,7 @@ func TestEnginePausedJobKeepsKindAgentAndModel(t *testing.T) {
 		Issues: src, Runner: &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}, Out: logs, UI: &snapshotReporter{},
 	}
 	runEngine(t, w)
-	job := waitForJob(t, w, "o/r", 7, func(j JobSnapshot) bool { return j.Status == "paused" })
+	job := waitForJob(t, w, 7, func(j JobSnapshot) bool { return j.Target == "o/r" && j.Status == "paused" })
 	if job.Kind != core.JobKindIssue || job.Agent != "claude" || job.Model != "opus" || job.Effort != "high" {
 		t.Fatalf("paused job = %+v, want kind issue, agent claude, model opus, effort high", job)
 	}

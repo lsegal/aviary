@@ -39,17 +39,6 @@ func (r *relayRunner) RunSessionWithOutput(ctx context.Context, _ Issue, session
 	return ctx.Err()
 }
 
-func nextSession(t *testing.T, sessions chan AgentSession) AgentSession {
-	t.Helper()
-	select {
-	case session := <-sessions:
-		return session
-	case <-time.After(5 * time.Second):
-		t.Fatal("the agent did not run")
-		return AgentSession{}
-	}
-}
-
 // startRelayEngine runs an engine on targets with runner and discussions.
 func startRelayEngine(t *testing.T, runner *relayRunner, targets []string, discussions DiscussionSource) (*Engine, context.Context) {
 	t.Helper()
@@ -66,23 +55,6 @@ func startRelayEngine(t *testing.T, runner *relayRunner, targets []string, discu
 		}
 	})
 	return w, t.Context()
-}
-
-func waitForJob(t *testing.T, w *Engine, target string, number int, ok func(JobSnapshot) bool) JobSnapshot {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if snapshot := w.published.Load(); snapshot != nil {
-			for _, job := range snapshot.Jobs {
-				if job.Target == target && job.Number == number && ok(job) {
-					return job
-				}
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("job %s#%d never reached the expected state", target, number)
-	return JobSnapshot{}
 }
 
 func assertRelayed(t *testing.T, w *Engine, key string, resumed AgentSession, firstID string) {
@@ -107,11 +79,13 @@ func TestEngineRelaysOutputIntoARunningDiscussionJob(t *testing.T) {
 	runner := &relayRunner{sessions: make(chan AgentSession, 4), block: true}
 	w, _ := startRelayEngine(t, runner, []string{target}, &fakeDiscussionSource{batches: [][]Discussion{{{Number: 8, Title: "How do I deploy?"}}}})
 
-	first := nextSession(t, runner.sessions)
+	first := waitForSession(t, runner.sessions)
 	if first.Resume || first.ID == "" {
 		t.Fatalf("first session = %+v, want a fresh session with an ID", first)
 	}
-	job := waitForJob(t, w, target, 8, func(j JobSnapshot) bool { return j.Status == "active" && j.SessionID == "relay-session" })
+	job := waitForJob(t, w, 8, func(j JobSnapshot) bool {
+		return j.Target == target && j.Status == "active" && j.SessionID == "relay-session"
+	})
 	if job.Kind != core.JobKindDiscussion || job.Title != "How do I deploy?" {
 		t.Fatalf("discussion job = %+v", job)
 	}
@@ -124,8 +98,8 @@ func TestEngineRelaysOutputIntoARunningDiscussionJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.nudgeJob(key)
-	assertRelayed(t, w, key, nextSession(t, runner.sessions), "relay-session")
-	waitForJob(t, w, target, 8, func(j JobSnapshot) bool { return j.Status == "complete" })
+	assertRelayed(t, w, key, waitForSession(t, runner.sessions), "relay-session")
+	waitForJob(t, w, 8, func(j JobSnapshot) bool { return j.Target == target && j.Status == "complete" })
 }
 
 func TestEngineRelaysOutputIntoARunningScheduledRun(t *testing.T) {
@@ -137,17 +111,17 @@ func TestEngineRelaysOutputIntoARunningScheduledRun(t *testing.T) {
 		_, err := w.runProjectTask(ctx, scheduler.ProjectRun{TaskID: "bot/watch", Name: "watch", Project: "o/r", Prompt: "Watch CI", Fire: fire}, "o/r", AgentSession{})
 		errs <- err
 	}()
-	if first := nextSession(t, runner.sessions); first.Resume {
+	if first := waitForSession(t, runner.sessions); first.Resume {
 		t.Fatalf("first session = %+v, want a fresh session", first)
 	}
 	key := "o/r#" + strconv.Itoa(int(fire.Unix()))
-	waitForJob(t, w, "o/r", int(fire.Unix()), func(j JobSnapshot) bool { return j.SessionID == "relay-session" })
+	waitForJob(t, w, int(fire.Unix()), func(j JobSnapshot) bool { return j.Target == "o/r" && j.SessionID == "relay-session" })
 	if err := w.jobInbox().add(key, InboxMessage{Source: "workflow bot/triage", Text: "build is red", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	w.nudgeJob(key)
 	// The resumed session is the one the agent reported.
-	assertRelayed(t, w, key, nextSession(t, runner.sessions), "relay-session")
+	assertRelayed(t, w, key, waitForSession(t, runner.sessions), "relay-session")
 	if err := <-errs; err != nil {
 		t.Fatalf("run error = %v", err)
 	}
@@ -171,7 +145,7 @@ func TestEngineStartsTheNextScheduledRunWithOutputQueuedBetweenRuns(t *testing.T
 	if compiledRan {
 		t.Fatal("the precompiled script ran, so the queued output was never read")
 	}
-	first := nextSession(t, runner.sessions)
+	first := waitForSession(t, runner.sessions)
 	if first.Resume || !strings.Contains(first.Update, "build is red") || !strings.Contains(first.Update, "workflow bot/triage") {
 		t.Fatalf("first session = %+v, want a fresh run that starts with the queued output", first)
 	}
@@ -222,8 +196,8 @@ func TestEngineStopsADiscussionJobAndRefusesItsOtherActions(t *testing.T) {
 	target := "https://github.com/o/r/discussions"
 	runner := &relayRunner{sessions: make(chan AgentSession, 4), block: true}
 	w, ctx := startRelayEngine(t, runner, []string{target}, &fakeDiscussionSource{batches: [][]Discussion{{{Number: 4, Title: "Q"}}}})
-	nextSession(t, runner.sessions)
-	waitForJob(t, w, target, 4, func(j JobSnapshot) bool { return j.Status == "active" })
+	waitForSession(t, runner.sessions)
+	waitForJob(t, w, 4, func(j JobSnapshot) bool { return j.Target == target && j.Status == "active" })
 	for _, action := range []string{"retry", "pause"} {
 		if err := w.handleJobAction(ctx, jobAction{Action: action, Target: target, Number: 4}); err == nil || !strings.Contains(err.Error(), "can only be stopped") {
 			t.Fatalf("%s = %v, want it refused", action, err)
@@ -232,5 +206,5 @@ func TestEngineStopsADiscussionJobAndRefusesItsOtherActions(t *testing.T) {
 	if err := w.handleJobAction(ctx, jobAction{Action: "stop", Target: target, Number: 4}); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
-	waitForJob(t, w, target, 4, func(j JobSnapshot) bool { return j.Status == "failed" })
+	waitForJob(t, w, 4, func(j JobSnapshot) bool { return j.Target == target && j.Status == "failed" })
 }
