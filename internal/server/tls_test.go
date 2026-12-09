@@ -147,3 +147,16 @@ func slicesContainsIP(ips []net.IP, want string) bool {
 	}
 	return false
 }
+
+func TestSelfSignedSANs_NormalizesBracketedIPv6(t *testing.T) {
+	sans := SelfSignedSANs(config.TLSConfig{NoHostSANs: true, SANs: []string{"[fe80::1]", "NAS.lan"}})
+	assert.Equal(t, []string{"localhost", "127.0.0.1", "::1", "fe80::1", "nas.lan"}, sans)
+}
+
+func TestLoadOrGenerateTLS_RejectsInvalidSAN(t *testing.T) {
+	setupServerDataDir(t)
+
+	_, err := LoadOrGenerateTLS(config.TLSConfig{SANs: []string{"192.168.1.20:443"}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `server.tls.sans[0]: invalid entry "192.168.1.20:443"`)
+}

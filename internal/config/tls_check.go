@@ -31,6 +31,21 @@ func ServerTLSIssues(s ServerConfig) []Issue {
 				fmt.Sprintf("value %q is not a boolean (use true or false); it is ignored", raw)})
 		}
 	}
+	if s.TLS != nil {
+		for i, name := range s.TLS.SANs {
+			if _, err := NormalizeTLSSAN(name); err != nil {
+				issues = append(issues, Issue{LevelError, fmt.Sprintf("server.tls.sans[%d]", i),
+					fmt.Sprintf("invalid entry %q: %v", name, err)})
+			}
+		}
+	}
+	if sans, ok := envTLSSANs(); ok {
+		for _, name := range sans {
+			if _, err := NormalizeTLSSAN(name); err != nil {
+				issues = append(issues, Issue{LevelError, tlsSANsEnv, fmt.Sprintf("invalid entry %q: %v", name, err)})
+			}
+		}
+	}
 	if EffectiveServerNoTLS(s) {
 		return issues
 	}
