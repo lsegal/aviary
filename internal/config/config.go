@@ -701,13 +701,8 @@ func EffectiveServerTLS(s ServerConfig) TLSConfig {
 	if v := strings.TrimSpace(os.Getenv("AVIARY_CONFIG_SERVER_TLS_KEY")); v != "" {
 		t.Key = v
 	}
-	if raw := strings.TrimSpace(os.Getenv("AVIARY_CONFIG_SERVER_TLS_SANS")); raw != "" {
-		t.SANs = nil
-		for _, name := range strings.Split(raw, ",") {
-			if name = strings.TrimSpace(name); name != "" {
-				t.SANs = append(t.SANs, name)
-			}
-		}
+	if sans, ok := envTLSSANs(); ok {
+		t.SANs = sans
 	}
 	if raw := strings.TrimSpace(os.Getenv("AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS")); raw != "" {
 		if parsed, err := strconv.ParseBool(raw); err == nil {
