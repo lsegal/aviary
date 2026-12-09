@@ -204,7 +204,7 @@ func TestNewConfigureMenuModel(t *testing.T) {
 
 	want := []configureMenuSelection{
 		configureMenuGeneral, configureMenuProviders, configureMenuAgents, configureMenuSkills,
-		configureMenuProjects, configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuNotifications, configureMenuQuit,
+		configureMenuProjects, configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuNotifications, configureMenuChat, configureMenuQuit,
 	}
 	require.Len(t, m.items, len(want))
 	for i, sel := range want {
@@ -216,7 +216,8 @@ func TestNewConfigureMenuModel(t *testing.T) {
 	assert.Equal(t, "1 agent configured", m.items[2].summary)
 	assert.Equal(t, "0 projects · browser delivery · concurrency 3", m.items[4].summary)
 	assert.Equal(t, "On, in-app, system · 7/9 events", m.items[8].summary)
-	assert.Equal(t, "Exit configure", m.items[9].summary)
+	assert.Equal(t, "acknowledge with 👍", m.items[9].summary)
+	assert.Equal(t, "Exit configure", m.items[10].summary)
 }
 
 func TestConfigureMenuNavigation(t *testing.T) {
@@ -287,7 +288,7 @@ func TestConfigureMenuView(t *testing.T) {
 
 	view := m.View()
 	assert.Contains(t, view, "Configure Aviary")
-	assert.Contains(t, view, "10 available")
+	assert.Contains(t, view, "11 available")
 	assert.Contains(t, view, "0/6 connected")
 	for _, item := range m.items {
 		assert.Contains(t, view, item.title)
@@ -387,9 +388,9 @@ func stubConfigureWizard(t *testing.T, selections []configureMenuSelection, edit
 	prevMenu := configureMenuRunner
 	prevGeneral, prevProviders, prevAgents := configureGeneralForm, configureProviderMgr, configureAgentMgr
 	prevSkills, prevServer, prevBrowser, prevScheduler := configureSkillMgr, configureServerForm, configureBrowserForm, configureSchedulerForm
-	prevProjects, prevNotifications := configureProjectsForm, configureNotificationsForm
+	prevProjects, prevNotifications, prevChat := configureProjectsForm, configureNotificationsForm, configureChatForm
 	t.Cleanup(func() {
-		configureProjectsForm, configureNotificationsForm = prevProjects, prevNotifications
+		configureProjectsForm, configureNotificationsForm, configureChatForm = prevProjects, prevNotifications, prevChat
 		configureMenuRunner = prevMenu
 		configureGeneralForm, configureProviderMgr, configureAgentMgr = prevGeneral, prevProviders, prevAgents
 		configureSkillMgr, configureServerForm, configureBrowserForm, configureSchedulerForm = prevSkills, prevServer, prevBrowser, prevScheduler
@@ -416,6 +417,7 @@ func stubConfigureWizard(t *testing.T, selections []configureMenuSelection, edit
 	configureBrowserForm = editor("browser")
 	configureSchedulerForm = editor("scheduler")
 	configureProjectsForm = editor("projects")
+	configureChatForm = editor("chat")
 	configureNotificationsForm = func() error {
 		calls = append(calls, "notifications")
 		return editorErr
@@ -432,21 +434,21 @@ func TestRunWizardOpensEachSectionUntilQuit(t *testing.T) {
 	cfg := config.Default()
 	calls := stubConfigureWizard(t, []configureMenuSelection{
 		configureMenuGeneral, configureMenuProviders, configureMenuAgents, configureMenuSkills,
-		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuProjects, configureMenuNotifications, configureMenuSelection(99),
+		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuProjects, configureMenuNotifications, configureMenuChat, configureMenuSelection(99),
 		configureMenuQuit,
 	}, nil)
 
 	require.NoError(t, runWizard(&cfg, cfgPath, st))
 	assert.Equal(t, []string{
 		"general:" + cfgPath, "providers", "agents:" + cfgPath, "skills:" + cfgPath,
-		"server:" + cfgPath, "browser:" + cfgPath, "scheduler:" + cfgPath, "projects:" + cfgPath, "notifications",
+		"server:" + cfgPath, "browser:" + cfgPath, "scheduler:" + cfgPath, "projects:" + cfgPath, "notifications", "chat:" + cfgPath,
 	}, *calls)
 }
 
 func TestRunWizardReturnsEditorErrors(t *testing.T) {
 	for _, sel := range []configureMenuSelection{
 		configureMenuGeneral, configureMenuProviders, configureMenuAgents, configureMenuSkills,
-		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuProjects, configureMenuNotifications,
+		configureMenuServer, configureMenuBrowser, configureMenuScheduler, configureMenuProjects, configureMenuNotifications, configureMenuChat,
 	} {
 		st, cfgPath := newConfigureTestStore(t)
 		cfg := config.Default()
@@ -470,4 +472,29 @@ func TestRunWizardReturnsMenuError(t *testing.T) {
 
 	assert.ErrorIs(t, runWizard(&cfg, cfgPath, st), wantErr)
 	assert.Empty(t, *calls)
+}
+
+func TestConfigureChatSummary(t *testing.T) {
+	cfg := config.Default()
+	assert.Equal(t, "acknowledge with 👍", configureChatSummary(&cfg))
+	off := false
+	cfg.Chat = config.ChatConfig{AckReactions: &off, ShowReactions: &off, ShowReplyQuotes: &off}
+	assert.Equal(t, "no acknowledgement reactions · reactions and reply quotes hidden", configureChatSummary(&cfg))
+	cfg.Chat = config.ChatConfig{AckEmoji: "✅", ShowReplyQuotes: &off}
+	assert.Equal(t, "acknowledge with ✅ · reply quotes hidden", configureChatSummary(&cfg))
+}
+
+// The Chat form edits the four chat settings, and saving writes them to
+// aviary.yaml.
+func TestChatSettingsForm(t *testing.T) {
+	cfg := config.Default()
+	m := newSectionFormModel("Chat Settings", "chat", &cfg, "")
+	paths := make([]string, 0, len(m.fields))
+	for _, f := range m.fields {
+		paths = append(paths, f.path)
+	}
+	require.Equal(t, []string{"chat.ack_reactions", "chat.ack_emoji", "chat.show_reactions", "chat.show_reply_quotes"}, paths)
+	assert.True(t, m.fields[0].isBool && m.fields[0].value, "ack_reactions defaults on")
+	assert.Equal(t, "👍", m.fields[1].input.Value())
+	assert.True(t, m.fields[2].value && m.fields[3].value)
 }

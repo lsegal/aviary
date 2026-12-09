@@ -87,7 +87,97 @@ type Message struct {
 	// Workflows lists the workflows that handled this channel message in
 	// place of the agent's chat reply.
 	Workflows []MessageWorkflow `json:"workflows,omitempty"`
-	Timestamp time.Time         `json:"timestamp"`
+	// ReplyTo is the earlier message this one replies to (quotes).
+	ReplyTo *MessageReply `json:"reply_to,omitempty"`
+	// Reactions are the emoji reactions on this message. They are stored as
+	// reaction records (see Reaction) and folded in when the session is read.
+	Reactions []MessageReaction `json:"reactions,omitempty"`
+	// Reaction marks a reaction record: a record with no Role whose ID is
+	// the message reacted to, adding or removing one reaction.
+	Reaction *ReactionChange `json:"reaction,omitempty"`
+	// Event names what produced a user message other than the user typing
+	// it, such as EventReaction for a reaction delivered to the agent.
+	Event string `json:"event,omitempty"`
+	// ChannelMessageID is the message's ID on its channel (a Slack ts, a
+	// Discord message ID, a Signal timestamp), used to map native replies
+	// and reactions.
+	ChannelMessageID string    `json:"channel_message_id,omitempty"`
+	Timestamp        time.Time `json:"timestamp"`
+}
+
+// EventReaction marks the user message that delivers a reaction to the agent.
+const EventReaction = "reaction"
+
+// Reactor values: who placed a reaction.
+const (
+	ReactorUser  = "user"
+	ReactorAgent = "agent"
+)
+
+// MessageReply is the message a reply quotes: its ID, who sent it, and the
+// start of its text.
+type MessageReply struct {
+	ID      string      `json:"id"`
+	Role    MessageRole `json:"role,omitempty"`
+	Sender  string      `json:"sender,omitempty"`
+	Content string      `json:"content,omitempty"`
+}
+
+// MessageReaction is one emoji reaction on a message.
+type MessageReaction struct {
+	Emoji string `json:"emoji"`
+	// By is ReactorUser or ReactorAgent.
+	By string `json:"by"`
+	// Name is the reacting user's name, when known.
+	Name      string    `json:"name,omitempty"`
+	Timestamp time.Time `json:"timestamp,omitzero"`
+}
+
+// ReactionChange adds or removes one reaction.
+type ReactionChange struct {
+	MessageReaction
+	Remove bool `json:"remove,omitempty"`
+}
+
+// ReplySnippetLength bounds how much of a quoted message a reply keeps.
+const ReplySnippetLength = 500
+
+// NewMessageReply returns the reply quote of msg.
+func NewMessageReply(msg Message) *MessageReply {
+	content := strings.TrimSpace(msg.Content)
+	if r := []rune(content); len(r) > ReplySnippetLength {
+		content = string(r[:ReplySnippetLength]) + "…"
+	}
+	sender := ""
+	switch {
+	case msg.Sender != nil && msg.Sender.Name != "":
+		sender = msg.Sender.Name
+	case msg.Role == MessageRoleAssistant:
+		sender = "assistant"
+	case msg.Role == MessageRoleUser:
+		sender = "user"
+	}
+	return &MessageReply{ID: msg.ID, Role: msg.Role, Sender: sender, Content: content}
+}
+
+// ApplyReaction applies change to reactions and returns the result. Adding
+// a reaction the same reactor already placed, or removing one that is not
+// there, changes nothing.
+func ApplyReaction(reactions []MessageReaction, change ReactionChange) []MessageReaction {
+	idx := -1
+	for i, r := range reactions {
+		if r.Emoji == change.Emoji && r.By == change.By && r.Name == change.Name {
+			idx = i
+			break
+		}
+	}
+	switch {
+	case change.Remove && idx >= 0:
+		return append(reactions[:idx:idx], reactions[idx+1:]...)
+	case !change.Remove && idx < 0:
+		return append(reactions, change.MessageReaction)
+	}
+	return reactions
 }
 
 // MessageWorkflow is a workflow that handled a channel message, and its run.

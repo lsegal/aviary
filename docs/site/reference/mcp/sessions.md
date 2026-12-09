@@ -125,8 +125,45 @@ Every message has `id`, `session_id`, `role`, `content`, and `timestamp`. These 
 | `model` | Model that wrote an assistant message |
 | `response_id` | On an answered user message, the ID of the reply |
 | `workflows` | Workflows that handled a channel message in place of the agent's reply, each with `task_id`, `name`, and `job_id` when it has a run |
+| `reply_to` | The message this one replies to: its `id`, `role`, `sender`, and the start of its `content` |
+| `reactions` | Emoji reactions on the message, each with `emoji`, `by` (`user` or `agent`), `name` when known, and `timestamp` |
+| `event` | `reaction` on a user message that delivered a reaction to the agent rather than text the user typed |
 
 Use `order=desc` with `limit=20` to quickly recover recent context in resumed sessions or group chats.
+
+---
+
+## message_react
+
+Add or remove the user's emoji reaction on a message. Reactions are stored with the message and listed in its `reactions`. A reaction added to one of the agent's messages is also delivered to the agent as an event that names the message and the emoji, so it can act on it, for example treating 👍 as approval and ❌ as rejection. The agent answers in the background, and an agent that has nothing to say answers `NO_REPLY`, which no chat shows.
+
+**Arguments:**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `agent` | string | yes | Agent name |
+| `session_id` | string | yes | Session ID |
+| `message_id` | string | yes | The message to react to |
+| `emoji` | string | yes | The emoji |
+| `remove` | bool | | Remove this reaction instead of adding it |
+
+**Returns:** `{"message_id": "...", "reactions": [...], "delivered": true}`, where `delivered` is present when the reaction was sent to the agent.
+
+---
+
+## session_react
+
+For agents: react to a message in the current chat, for example with 👍 to acknowledge an instruction instead of, or as well as, replying in text. The reaction shows under the message in the web UI and CLI, and as a native reaction on channels that support them. It fails when `chat.ack_reactions` is `false`.
+
+**Arguments:**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `message_id` | string | | The message to react to; defaults to the message the agent is answering |
+| `emoji` | string | | The emoji; defaults to `chat.ack_emoji` (👍) |
+| `remove` | bool | | Remove the agent's reaction instead of adding it |
+
+**Returns:** `{"message_id": "...", "reactions": [...]}`.
 
 ---
 

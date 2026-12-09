@@ -135,7 +135,7 @@ func TestSectionFieldsGeneralOrdersBySectionThenOrder(t *testing.T) {
 	all := SectionFields("general")
 
 	total := 0
-	for _, section := range []string{"server", "browser", "scheduler", "search", "models", "approval"} {
+	for _, section := range []string{"server", "browser", "scheduler", "search", "models", "approval", "chat"} {
 		total += len(SectionFields(section))
 	}
 	require.Len(t, all, total)
@@ -151,7 +151,7 @@ func TestSectionFieldsGeneralOrdersBySectionThenOrder(t *testing.T) {
 
 func TestSectionOrder(t *testing.T) {
 	for section, want := range map[string]int{
-		"server": 0, "browser": 1, "scheduler": 2, "search": 3, "models": 4, "approval": 5, "other": 99,
+		"server": 0, "browser": 1, "scheduler": 2, "search": 3, "models": 4, "approval": 5, "chat": 6, "other": 99,
 	} {
 		assert.Equal(t, want, sectionOrder(section), section)
 	}

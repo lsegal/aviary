@@ -1,0 +1,196 @@
+package server
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/agent"
+	"github.com/lsegal/aviary/internal/channels"
+	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/store"
+)
+
+// fakeReactionChannels reports a fixed sent message ID and records the
+// reactions sent through it.
+type fakeReactionChannels struct {
+	mu      sync.Mutex
+	lastID  string
+	reacted []string
+	targets []channels.ReactionTarget
+}
+
+func (f *fakeReactionChannels) LastSentMessageID(_, _, _, _ string) string { return f.lastID }
+
+func (f *fakeReactionChannels) SendReactionOnConfiguredChannel(agentName, channelType, configuredID, channelID string, target channels.ReactionTarget, emoji string, remove bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	op := "add"
+	if remove {
+		op = "remove"
+	}
+	f.reacted = append(f.reacted, agentName+"/"+channelType+"/"+configuredID+"/"+channelID+"/"+target.MessageID+"/"+emoji+"/"+op)
+	f.targets = append(f.targets, target)
+	return nil
+}
+
+func (f *fakeReactionChannels) sent() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.reacted...)
+}
+
+// reactionServer is a workflow-less server with a Slack channel whose
+// session slack:C1 holds one exchange: a user message and the agent's
+// reply, which has the channel ID ts-reply.
+func reactionServer(t *testing.T, chCfg config.ChannelConfig) (*Server, *fakeReactionChannels, string) {
+	t.Helper()
+	srv := newWorkflowServer(t)
+	if chCfg.Type != "" {
+		srv.cfg.Agents[0].Channels[0] = chCfg
+	}
+	fake := &fakeReactionChannels{lastID: "ts-reply"}
+	srv.reactionChannels = fake
+	agent.SetReactionObserver(srv.mirrorReaction)
+	t.Cleanup(func() { agent.SetReactionObserver(nil) })
+	sendSlack(t, srv, "U1", "hello")
+	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "slack:C1")
+	require.NoError(t, err)
+	return srv, fake, sess.ID
+}
+
+func latestAssistant(t *testing.T, sessionID string) domain.Message {
+	t.Helper()
+	msg, ok := agent.LatestSessionMessage("bot", sessionID, domain.MessageRoleAssistant)
+	require.True(t, ok)
+	return msg
+}
+
+func captureReactionEvents(t *testing.T) *[]string {
+	t.Helper()
+	var prompts []string
+	prev := runReactionEvent
+	runReactionEvent = func(_ *agent.AgentRunner, ctx context.Context, prompt string) {
+		sid, _ := agent.SessionIDFromContext(ctx)
+		replyTo, _ := agent.ReplyToFromContext(ctx)
+		chType, _, chID, _ := agent.ChannelSessionFromContext(ctx)
+		prompts = append(prompts, sid+"|"+replyTo+"|"+chType+":"+chID+"|"+agent.MessageEventFromContext(ctx)+"|"+prompt)
+	}
+	t.Cleanup(func() { runReactionEvent = prev })
+	return &prompts
+}
+
+func TestChannelReplyRecordsChannelIDs(t *testing.T) {
+	_, _, sessionID := reactionServer(t, config.ChannelConfig{})
+	reply := latestAssistant(t, sessionID)
+	assert.Equal(t, "ts-reply", reply.ChannelMessageID)
+}
+
+func TestIncomingNativeReplyBecomesQuotedReply(t *testing.T) {
+	srv, _, sessionID := reactionServer(t, config.ChannelConfig{})
+	reply := latestAssistant(t, sessionID)
+
+	srv.handleIncomingChannelMessage(context.Background(), "bot", "slack", "team", stubChannel{}, channels.IncomingMessage{
+		Type: "slack", Channel: "C1", From: "U1", SenderName: "Alice", Text: "yes, do it",
+		MessageID: "ts-user", ReplyToMessageID: "ts-reply", QuoteAuthor: "bot", QuoteText: "Shall I?", ReceivedAt: time.Now(),
+	})
+	if runner, ok := srv.agents.Get("bot"); ok {
+		runner.Wait()
+	}
+	msg, ok := agent.FindSessionMessageByChannelID("bot", sessionID, "ts-user")
+	require.True(t, ok)
+	assert.Equal(t, "yes, do it", msg.Content, "the quote is carried by reply_to, not the text")
+	require.NotNil(t, msg.ReplyTo)
+	assert.Equal(t, reply.ID, msg.ReplyTo.ID)
+}
+
+func TestIncomingNativeReplyToUnknownMessageKeepsQuoteText(t *testing.T) {
+	srv, _, sessionID := reactionServer(t, config.ChannelConfig{})
+	srv.handleIncomingChannelMessage(context.Background(), "bot", "slack", "team", stubChannel{}, channels.IncomingMessage{
+		Type: "slack", Channel: "C1", From: "U1", SenderName: "Alice", Text: "agreed",
+		MessageID: "ts-user2", ReplyToMessageID: "ts-unknown", QuoteAuthor: "Bob", QuoteText: "lunch?", ReceivedAt: time.Now(),
+	})
+	if runner, ok := srv.agents.Get("bot"); ok {
+		runner.Wait()
+	}
+	msg, ok := agent.FindSessionMessageByChannelID("bot", sessionID, "ts-user2")
+	require.True(t, ok)
+	assert.Equal(t, "Bob: lunch?\n\nagreed", msg.Content)
+	assert.Nil(t, msg.ReplyTo)
+}
+
+func TestIncomingReactionIsStoredAndDeliveredWithoutEcho(t *testing.T) {
+	srv, fake, sessionID := reactionServer(t, config.ChannelConfig{})
+	events := captureReactionEvents(t)
+	reply := latestAssistant(t, sessionID)
+
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "ts-reply", Emoji: "👍", Prompt: true,
+	})
+
+	got := latestAssistant(t, sessionID)
+	require.Len(t, got.Reactions, 1)
+	assert.Equal(t, domain.MessageReaction{Emoji: "👍", By: domain.ReactorUser, Name: "Alice"}, domain.MessageReaction{Emoji: got.Reactions[0].Emoji, By: got.Reactions[0].By, Name: got.Reactions[0].Name})
+	assert.Empty(t, fake.sent(), "a channel's reaction is not sent back to it")
+	require.Len(t, *events, 1)
+	assert.Contains(t, (*events)[0], sessionID+"|"+reply.ID+"|slack:C1|"+domain.EventReaction+"|[Reaction] Alice reacted 👍")
+
+	// Removing it updates the message and runs no turn.
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "ts-reply", Emoji: "👍", Remove: true, Prompt: true,
+	})
+	assert.Empty(t, latestAssistant(t, sessionID).Reactions)
+	assert.Len(t, *events, 1)
+	assert.Empty(t, fake.sent())
+}
+
+func TestIncomingReactionWithoutPromptIsOnlyStored(t *testing.T) {
+	off := false
+	srv, _, sessionID := reactionServer(t, config.ChannelConfig{Type: "slack", ID: "team", Name: "Team", ReactToEmoji: &off})
+	events := captureReactionEvents(t)
+
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "ts-reply", Emoji: "🎉", Prompt: true,
+	})
+	assert.Len(t, latestAssistant(t, sessionID).Reactions, 1)
+	assert.Empty(t, *events, "react_to_emoji off stores the reaction without a turn")
+
+	// Unknown targets and conversations without a session are ignored.
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{Type: "slack", From: "U1", Channel: "C1", TargetMessageID: "nope", Emoji: "🎉"})
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{Type: "slack", From: "U1", Channel: "C404", TargetMessageID: "ts-reply", Emoji: "🎉"})
+	assert.Empty(t, store.FindSessionPath("bot", "slack:C404"))
+}
+
+func TestLocalReactionsAreMirroredToTheChannel(t *testing.T) {
+	_, fake, sessionID := reactionServer(t, config.ChannelConfig{})
+	reply := latestAssistant(t, sessionID)
+
+	_, err := agent.ReactToMessage("bot", sessionID, reply.ID, domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorAgent}})
+	require.NoError(t, err)
+	_, err = agent.ReactToMessage("bot", sessionID, reply.ID, domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorUser}})
+	require.NoError(t, err)
+	// The web user removes theirs; the agent's 👍 keeps the channel's.
+	_, err = agent.ReactToMessage("bot", sessionID, reply.ID, domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorUser}, Remove: true})
+	require.NoError(t, err)
+	_, err = agent.ReactToMessage("bot", sessionID, reply.ID, domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorAgent}, Remove: true})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{
+		"bot/slack/team/C1/ts-reply/👍/add",
+		"bot/slack/team/C1/ts-reply/👍/add",
+		"bot/slack/team/C1/ts-reply/👍/remove",
+	}, fake.sent())
+	assert.True(t, fake.targets[0].FromAgent)
+
+	// A message with no channel copy has nothing to react to.
+	user, ok := agent.LatestSessionMessage("bot", sessionID, domain.MessageRoleUser)
+	require.True(t, ok)
+	_, err = agent.ReactToMessage("bot", sessionID, user.ID, domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👀", By: domain.ReactorAgent}})
+	require.NoError(t, err)
+	assert.Len(t, fake.sent(), 3)
+}

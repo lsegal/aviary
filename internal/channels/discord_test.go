@@ -255,7 +255,8 @@ func TestDiscordChannel_StartOpenFailure(t *testing.T) {
 	err := ch.Start(context.Background())
 	require.EqualError(t, err, "discord: opening session: gateway down")
 	require.NotNil(t, ch.session)
-	assert.Equal(t, discordgo.IntentsGuildMessages|discordgo.IntentsDirectMessages|discordgo.IntentsMessageContent, ch.session.Identify.Intents)
+	assert.Equal(t, discordgo.IntentsGuildMessages|discordgo.IntentsDirectMessages|discordgo.IntentsMessageContent|
+		discordgo.IntentsGuildMessageReactions|discordgo.IntentsDirectMessageReactions, ch.session.Identify.Intents)
 	assert.Contains(t, discordLogHistory(sink), "discord: opening session failed: gateway down")
 }
 

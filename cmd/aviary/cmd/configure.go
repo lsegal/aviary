@@ -63,6 +63,12 @@ var configureProjectsCmd = &cobra.Command{
 	RunE:    runConfigureProjects,
 }
 
+var configureChatCmd = &cobra.Command{
+	Use:   "chat",
+	Short: "Configure replies and reactions: acknowledgement reactions, showing reactions and reply quotes",
+	RunE:  runConfigureChat,
+}
+
 var configureNotificationsCmd = &cobra.Command{
 	Use:   "notifications",
 	Short: "Configure notification preferences shared with the web UI",
@@ -84,6 +90,7 @@ func init() {
 		configureSchedulerCmd,
 		configureProjectsCmd,
 		configureNotificationsCmd,
+		configureChatCmd,
 	)
 	rootCmd.AddCommand(configureCmd)
 }
@@ -156,6 +163,14 @@ func runConfigureProjects(_ *cobra.Command, _ []string) error {
 		return err
 	}
 	return configureProjectsForm(cfg, cfgFile)
+}
+
+func runConfigureChat(_ *cobra.Command, _ []string) error {
+	cfg, err := config.Load(cfgFile)
+	if err != nil {
+		return err
+	}
+	return configureChatForm(cfg, cfgFile)
 }
 
 func runConfigureNotifications(_ *cobra.Command, _ []string) error {

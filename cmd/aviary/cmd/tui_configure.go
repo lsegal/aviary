@@ -22,6 +22,7 @@ const (
 	configureMenuScheduler
 	configureMenuProjects
 	configureMenuNotifications
+	configureMenuChat
 	configureMenuQuit
 )
 
@@ -52,6 +53,7 @@ func newConfigureMenuModel(cfg *config.Config, st authpkg.Store) configureMenuMo
 			{configureMenuBrowser, "Browser", configureBrowserSummary(cfg), "Browser binary, CDP port, profile, headless mode, and tab reuse."},
 			{configureMenuScheduler, "Scheduler", configureSchedulerSummary(cfg), "Background task concurrency."},
 			{configureMenuNotifications, "Notifications", configureNotificationsSummary(), "Server-stored notification preferences shared with the web UI: delivery, events, repeats, sound, and quiet hours."},
+			{configureMenuChat, "Chat", configureChatSummary(cfg), "Replies and reactions: agent acknowledgement reactions and their emoji, and showing reactions and reply quotes."},
 			{configureMenuQuit, "Done", "Exit configure", "Return to the shell."},
 		},
 		selection: configureMenuQuit,
@@ -152,6 +154,7 @@ var (
 	configureSchedulerForm     = runSchedulerForm
 	configureNotificationsForm = runNotificationsForm
 	configureProjectsForm      = runProjectsForm
+	configureChatForm          = runChatForm
 )
 
 func runWizard(cfg *config.Config, cfgPath string, st authpkg.Store) error {
@@ -190,6 +193,8 @@ func runConfigureSection(selection configureMenuSelection, cfg *config.Config, c
 		return configureProjectsForm(cfg, cfgPath)
 	case configureMenuNotifications:
 		return configureNotificationsForm()
+	case configureMenuChat:
+		return configureChatForm(cfg, cfgPath)
 	}
 	return nil
 }
@@ -289,6 +294,25 @@ func configureBrowserSummary(cfg *config.Config) string {
 		return mode + ", " + reuse + ", custom binary"
 	}
 	return mode + ", " + reuse
+}
+
+// configureChatSummary describes the chat settings for the configure menu.
+func configureChatSummary(cfg *config.Config) string {
+	ack := "acknowledge with " + cfg.Chat.AckEmojiOrDefault()
+	if !cfg.Chat.AckReactionsEnabled() {
+		ack = "no acknowledgement reactions"
+	}
+	var hidden []string
+	if !cfg.Chat.ShowReactionsEnabled() {
+		hidden = append(hidden, "reactions")
+	}
+	if !cfg.Chat.ShowReplyQuotesEnabled() {
+		hidden = append(hidden, "reply quotes")
+	}
+	if len(hidden) > 0 {
+		return ack + " · " + strings.Join(hidden, " and ") + " hidden"
+	}
+	return ack
 }
 
 func configureSchedulerSummary(cfg *config.Config) string {

@@ -567,7 +567,7 @@ test("saving settings preserves default-on signal channel checkboxes", async () 
 	const boxes = [
 		"Show typing indicator",
 		"Reply to replies",
-		"React to emojis",
+		"Deliver reactions to agent",
 		"Send read receipts",
 	];
 

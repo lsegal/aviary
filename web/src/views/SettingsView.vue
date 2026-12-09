@@ -693,6 +693,18 @@ watch(
 	},
 );
 
+// Settings → Display's Chat card saves straight away too.
+watch(
+	() => store.config?.chat,
+	(chat) => {
+		draft.value.chat = chat;
+		if (!lastSavedSnapshot.value) return;
+		const saved = JSON.parse(lastSavedSnapshot.value) as AppConfig;
+		saved.chat = chat;
+		lastSavedSnapshot.value = JSON.stringify(saved);
+	},
+);
+
 // An agent's pages: its Agent Settings page's General and Permissions
 // sections, one channel's settings (opened from the Channels sidebar
 // section), then Files and Tasks. Code Loop is the agent's board, with its

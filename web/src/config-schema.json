@@ -4,6 +4,33 @@
 	"type": "object",
 	"additionalProperties": false,
 	"properties": {
+		"chat": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "Replies and reactions in chats.",
+			"properties": {
+				"ack_reactions": {
+					"type": "boolean",
+					"default": true,
+					"description": "Let agents react to a user's message (for example with 👍) to acknowledge it instead of, or as well as, replying in text."
+				},
+				"ack_emoji": {
+					"type": "string",
+					"default": "👍",
+					"description": "The emoji agents acknowledge with. Defaults to 👍."
+				},
+				"show_reactions": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show emoji reactions under messages."
+				},
+				"show_reply_quotes": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the quoted message above a reply."
+				}
+			}
+		},
 		"server": {
 			"type": "object",
 			"additionalProperties": false,

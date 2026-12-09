@@ -14,6 +14,8 @@ export interface StreamAgentRequest {
 	/** The session's name; "main" when unset. */
 	session?: string;
 	retry?: boolean;
+	/** The ID of the session message this message replies to. */
+	replyTo?: string;
 }
 
 export function useStream() {
@@ -33,6 +35,7 @@ export function useStream() {
 			project,
 			session = "main",
 			retry = false,
+			replyTo,
 		} = request;
 		streaming.value = true;
 		error.value = null;
@@ -49,6 +52,7 @@ export function useStream() {
 			if (mediaURLs.length) toolArgs.media_urls = mediaURLs;
 			if (project) toolArgs.project = project;
 			if (retry) toolArgs.retry = true;
+			if (replyTo) toolArgs.reply_to = replyTo;
 
 			const text = await callTool("agent_run", toolArgs, {
 				onProgress: (chunk) => {

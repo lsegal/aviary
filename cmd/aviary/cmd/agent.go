@@ -32,6 +32,8 @@ var agentRunBare bool
 var agentRunHistory bool
 var agentRunWorkdir string
 var agentRunOutputFormat string
+var agentRunSession string
+var agentRunReplyTo string
 
 var agentRunCmd = &cobra.Command{
 	Use:   "run [name] [message]",
@@ -71,6 +73,12 @@ the sole agent, and with --file every argument is optional.`,
 		if cmd.Flags().Changed("history") {
 			toolArgs["history"] = agentRunHistory
 		}
+		if agentRunSession != "" {
+			toolArgs["session"] = agentRunSession
+		}
+		if agentRunReplyTo != "" {
+			toolArgs["reply_to"] = agentRunReplyTo
+		}
 		if agentRunWorkdir != "" {
 			workdir, err := filepath.Abs(agentRunWorkdir)
 			if err != nil {
@@ -104,6 +112,38 @@ the sole agent, and with --file every argument is optional.`,
 	},
 }
 
+var agentReactRemove bool
+
+var agentReactCmd = &cobra.Command{
+	Use:   "react [name] <session-id> <message-id> <emoji>",
+	Short: "Add or remove your emoji reaction on a chat message",
+	Long: `Add your emoji reaction to a message in one of an agent's chats, or remove
+it with --remove. A reaction added to one of the agent's messages is
+delivered to the agent as an event naming the message and the emoji, so 👍 can
+approve a proposal and ❌ reject it. The name may be omitted when only one
+agent exists.
+
+Example:
+  aviary agent react bot sess_123 msg_456 👍`,
+	Args: cobra.RangeArgs(3, 4),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		name, rest, err := splitAgentArg(cmd.Context(), args, 4)
+		if err != nil {
+			return err
+		}
+		params := map[string]any{
+			"agent":      name,
+			"session_id": rest[0],
+			"message_id": rest[1],
+			"emoji":      rest[2],
+		}
+		if agentReactRemove {
+			params["remove"] = true
+		}
+		return printToolResult(cmd, "message_react", params)
+	},
+}
+
 var agentStopCmd = newAgentToolCmd(agentToolSpec{
 	use:      "stop [name]",
 	short:    "Immediately stop all work in progress for an agent",
@@ -126,6 +166,9 @@ func init() {
 	agentRunCmd.Flags().BoolVar(&agentRunHistory, "history", true, "include prior session history in the prompt")
 	agentRunCmd.Flags().StringVar(&agentRunWorkdir, "workdir", "", "grant the run's file tools and exec this directory for its duration, e.g. a job's clone")
 	agentRunCmd.Flags().StringVar(&agentRunOutputFormat, "output-format", "text", "text, or json for one JSON event per line: messages, tool calls and results, file changes")
-	agentCmd.AddCommand(agentListCmd, agentRunCmd, agentStopCmd, agentTemplateSyncCmd)
+	agentRunCmd.Flags().StringVar(&agentRunSession, "session", "", "the chat session to send to, by name (default main)")
+	agentRunCmd.Flags().StringVar(&agentRunReplyTo, "reply-to", "", "ID of the session message this message replies to (quotes)")
+	agentReactCmd.Flags().BoolVar(&agentReactRemove, "remove", false, "remove the reaction instead of adding it")
+	agentCmd.AddCommand(agentListCmd, agentRunCmd, agentReactCmd, agentStopCmd, agentTemplateSyncCmd)
 	rootCmd.AddCommand(agentCmd)
 }

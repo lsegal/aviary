@@ -35,6 +35,7 @@ type SlackChannel struct {
 	sm              *socketmode.Client
 	handler         func(IncomingMessage)
 	groupLogHandler func(IncomingMessage)
+	reactionHandler func(IncomingReaction)
 	handlerMu       sync.RWMutex
 	identityMu      sync.RWMutex
 	userAliases     map[string]string
@@ -454,7 +455,68 @@ func (c *SlackChannel) handleEventsAPI(req *socketmode.Request, eventsAPI slacke
 		c.handleAppMentionEvent(inner)
 	case *slackevents.AgentSessionStoppedEvent:
 		c.handleAgentSessionStopped(inner)
+	case *slackevents.ReactionAddedEvent:
+		c.handleReaction(inner.User, inner.Reaction, inner.ItemUser, inner.Item, false)
+	case *slackevents.ReactionRemovedEvent:
+		c.handleReaction(inner.User, inner.Reaction, inner.ItemUser, inner.Item, true)
 	}
+}
+
+// OnReaction registers a callback for reactions on messages.
+func (c *SlackChannel) OnReaction(fn func(IncomingReaction)) {
+	c.handlerMu.Lock()
+	defer c.handlerMu.Unlock()
+	c.reactionHandler = fn
+}
+
+// handleReaction reports a reaction on a message from an allowed user. The
+// bot's own reactions are ignored.
+func (c *SlackChannel) handleReaction(user, name, itemUser string, item slackevents.Item, remove bool) {
+	if item.Type != "message" || item.Channel == "" || item.Timestamp == "" || user == "" || name == "" {
+		return
+	}
+	if c.botUserID != "" && user == c.botUserID {
+		return
+	}
+	isGroup := !strings.HasPrefix(item.Channel, "D")
+	if !checkAllowedReplyContinuation(c.allowedEntries(), user, item.Channel, isGroup).allowed {
+		return
+	}
+	c.handlerMu.RLock()
+	fn := c.reactionHandler
+	c.handlerMu.RUnlock()
+	if fn == nil {
+		return
+	}
+	fn(IncomingReaction{
+		Type:            "slack",
+		From:            user,
+		SenderName:      c.displayNameForUser(user),
+		Channel:         item.Channel,
+		TargetMessageID: item.Timestamp,
+		TargetAuthor:    itemUser,
+		Emoji:           slackReactionEmoji(name),
+		Remove:          remove,
+		Prompt:          true,
+		ReceivedAt:      time.Now().UTC(),
+	})
+}
+
+// SendReaction adds or removes the bot's reaction on a Slack message.
+func (c *SlackChannel) SendReaction(channel string, target ReactionTarget, emoji string, remove bool) error {
+	name := slackReactionName(emoji)
+	if name == "" {
+		return fmt.Errorf("slack: no reaction name for %q", emoji)
+	}
+	resolvedChannel, err := c.resolveDeliveryTarget(context.Background(), channel)
+	if err != nil {
+		return err
+	}
+	ref := slack.NewRefToMessage(resolvedChannel, target.MessageID)
+	if remove {
+		return c.client.RemoveReaction(name, ref)
+	}
+	return c.client.AddReaction(name, ref)
 }
 
 func (c *SlackChannel) handleMessageEvent(event *slackevents.MessageEvent) {
@@ -519,6 +581,7 @@ func (c *SlackChannel) handleMessageEvent(event *slackevents.MessageEvent) {
 		Channel:       m.channelID,
 		ThreadTS:      m.threadTS,
 		IsThreadReply: isThreadReply,
+		MessageID:     m.rawTimestamp,
 		Text:          enrichedText,
 		Attachments:   c.slackAttachments(m.files),
 		ReceivedAt:    receivedAt,

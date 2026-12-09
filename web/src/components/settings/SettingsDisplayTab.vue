@@ -27,6 +27,8 @@
 			</div>
 		</div>
 
+		<SettingsChatCard />
+
 		<div id="sidebar" ref="sidebarSection" :class="card" data-testid="display-sidebar">
 			<h3 :class="heading">Sidebar</h3>
 			<p :class="hint">
@@ -58,6 +60,7 @@ import { useNavPrefs } from "../../composables/useNavPrefs";
 import { isDefaultDisplay, TEXT_SIZES, THEMES } from "../../lib/displayPrefs";
 import { isCustomized } from "../../lib/navPrefs";
 import NavEditor from "../nav/NavEditor.vue";
+import SettingsChatCard from "./SettingsChatCard.vue";
 
 const display = useDisplayPrefs();
 const nav = useNavPrefs();

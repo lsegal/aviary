@@ -4,6 +4,43 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "chat": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-label": "Chat",
+      "description": "Replies and reactions in chats.",
+      "properties": {
+        "ack_reactions": {
+          "type": "boolean",
+          "default": true,
+          "x-label": "Acknowledgement reactions",
+          "x-order": 1,
+          "description": "Let agents react to a user's message (for example with 👍) to acknowledge it instead of, or as well as, replying in text."
+        },
+        "ack_emoji": {
+          "type": "string",
+          "default": "👍",
+          "x-label": "Acknowledgement emoji",
+          "x-placeholder": "👍",
+          "x-order": 2,
+          "description": "The emoji agents acknowledge with. Defaults to 👍."
+        },
+        "show_reactions": {
+          "type": "boolean",
+          "default": true,
+          "x-label": "Show reactions",
+          "x-order": 3,
+          "description": "Show emoji reactions under messages."
+        },
+        "show_reply_quotes": {
+          "type": "boolean",
+          "default": true,
+          "x-label": "Show reply quotes",
+          "x-order": 4,
+          "description": "Show the quoted message above a reply."
+        }
+      }
+    },
     "server": {
       "type": "object",
       "additionalProperties": false,

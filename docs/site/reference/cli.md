@@ -344,6 +344,14 @@ Configure the Code Loop settings shared by every project of every agent (the top
 aviary configure projects
 ```
 
+### aviary configure chat
+
+Configure replies and reactions (the top-level [`chat:`](./config#chat) section): whether agents acknowledge messages with a reaction and with which emoji, and whether reactions and reply quotes are shown. Also available as **Chat** in the `aviary configure` menu.
+
+```
+aviary configure chat
+```
+
 ### aviary configure notifications
 
 Edit the notification preferences shared with the web UI's **System → Notifications** page: the master switch, delivery methods (in-app, system, and macOS Notification Center), each event type's on/off, style, and sound, repeated-failure handling, sound, and quiet hours. Changes are saved on the server, so the web page shows them the next time it loads, and changes made there show up here.
@@ -450,6 +458,16 @@ With a single agent, `aviary agent run "hello"` sends `hello` to it; with `--fil
 | `--history` | `true` | Include prior session history in the prompt |
 | `--output-format <format>` | `text` | `text` prints the reply; `json` prints one JSON event per line as the run goes: `message`, `tool_call`, `tool_result` (paired by `id`), `file_change`, `media`, and `error`. A failed run prints its `error` event on stdout, nothing on stderr, and exits with status 1 |
 | `--workdir <dir>` | | Grant the run's file tools and `exec` this directory for the run only, without a `permissions.filesystem.allowedPaths` entry |
+| `--session <name>` | `main` | The chat session to send to, by name |
+| `--reply-to <message-id>` | | Reply to (quote) this message of the session; the agent sees the quoted message with the new one |
+
+### aviary agent react
+
+Add your emoji reaction to a message in one of an agent's chats, or remove it with `--remove`. A reaction added to one of the agent's messages is delivered to the agent as an event naming the message and the emoji, so 👍 can approve a proposal and ❌ reject it.
+
+```
+aviary agent react [name] <session-id> <message-id> <emoji> [--remove]
+```
 
 ### aviary agent stop
 

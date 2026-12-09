@@ -54,8 +54,25 @@
 									:elapsed="toolElapsed(item.msg)" />
 							</div>
 							<!-- Regular user / assistant messages -->
-							<div v-else-if="item.type === 'message'" :id="messageAnchor(item.msg)" :class="item.msg.role === 'user' ? 'flex flex-col items-end' : 'text-left'"
-								:data-testid="item.msg.role === 'user' ? 'chat-user-message' : undefined">
+							<div v-else-if="item.type === 'message'" :id="messageAnchor(item.msg)"
+								class="flex flex-col rounded-xl transition-colors duration-700"
+								:class="[item.msg.role === 'user' ? 'items-end' : 'items-start', item.msg.id && item.msg.id === highlightedId ? 'bg-blue-50 dark:bg-blue-950/40' : '']"
+								:data-testid="item.msg.role === 'user' ? 'chat-user-message' : 'chat-assistant-message'"
+								:data-message-id="item.msg.id">
+								<ChatReplyQuote v-if="showReplyQuotes && item.msg.replyTo" :reply="item.msg.replyTo"
+									:label="replyLabel(item.msg)" :align="item.msg.role === 'user' ? 'end' : 'start'"
+									@jump="jumpToMessage" />
+								<div class="relative w-full">
+									<span v-if="gestures.offset(messageKey(item.msg, item.key)) > 0" data-testid="chat-swipe-reply-icon"
+										aria-hidden="true"
+										class="absolute left-0 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+										:style="{ opacity: Math.min(1, gestures.offset(messageKey(item.msg, item.key)) / SWIPE_REPLY_PX) }">
+										<ArrowUturnLeftIcon class="h-4 w-4" />
+									</span>
+									<div data-testid="chat-message-row" class="group/msg flex w-full items-center gap-1 [touch-action:pan-y]"
+										:class="[item.msg.role === 'user' ? 'flex-row-reverse' : '', gestures.offset(messageKey(item.msg, item.key)) > 0 ? '' : 'transition-transform']"
+										:style="gestures.offset(messageKey(item.msg, item.key)) > 0 ? { transform: `translateX(${gestures.offset(messageKey(item.msg, item.key))}px)` } : undefined"
+										v-bind="item.msg.id ? gestures.bind(messageKey(item.msg, item.key)) : {}">
 								<div data-testid="chat-message-bubble"
 									:class="item.msg.role === 'user'
 										? 'inline-flex max-w-[85%] flex-col items-start gap-1 rounded-xl bg-blue-600 px-4 py-2 text-base text-white'
@@ -90,6 +107,18 @@
 										{{ formatTime(item.msg.timestamp) }}{{ item.msg.model ? ' | ' + item.msg.model : '' }}
 									</span>
 								</div>
+										<ChatMessageActions v-if="item.msg.id" :can-react="showReactions"
+											:open="pickerKey === messageKey(item.msg, item.key)"
+											@toggle-picker="togglePicker(messageKey(item.msg, item.key))" @reply="startReply(item.msg)" />
+									</div>
+									<ChatReactionBar v-if="pickerKey === messageKey(item.msg, item.key)" class="absolute top-full mt-1"
+										:class="item.msg.role === 'user' ? 'right-0' : 'left-0'"
+										:selected="userReactions(item.msg)" :show-reply="pickerShowsReply"
+										@react="reactTo(item.msg, $event)" @reply="startReply(item.msg)" @close="pickerKey = ''" />
+								</div>
+								<ChatReactions v-if="showReactions" :reactions="item.msg.reactions" :agent-name="selectedAgent"
+									:align="item.msg.role === 'user' ? 'end' : 'start'"
+									@toggle="(emoji, mine) => reactTo(item.msg, emoji, mine)" />
 								<!-- A channel message a workflow handled: the agent did not
 									reply to it, and the workflow's run is one click away. -->
 								<p v-if="item.msg.workflows?.length" data-testid="chat-message-workflows"
@@ -139,9 +168,10 @@
 
 			<!-- Input -->
 			<div class="sticky bottom-0 z-10 bg-white px-6 pb-4 pt-2 dark:bg-gray-950">
-				<ChatComposer v-model="input" v-model:attachments="attachments"
+				<ChatComposer ref="composerRef" v-model="input" v-model:attachments="attachments"
 					:disabled="!selectedAgent || !selectedSessionId" :running="currentSessionProcessing"
-					:history="userMessageHistory" @submit="send" @stop="stopSession" />
+					:history="userMessageHistory" :reply="replyPreview" @submit="send" @stop="stopSession"
+					@cancel-reply="replyTarget = null" />
 			</div>
 		</div>
 		<ImageLightbox v-model:index="expandedImageIndex" :images="expandedImages" />
@@ -151,6 +181,7 @@
 
 <script setup lang="ts">
 import ArrowPathIcon from "@heroicons/vue/24/outline/ArrowPathIcon";
+import ArrowUturnLeftIcon from "@heroicons/vue/24/outline/ArrowUturnLeftIcon";
 import BoltIcon from "@heroicons/vue/24/outline/BoltIcon";
 import {
 	DropdownMenuContent,
@@ -167,6 +198,10 @@ import {
 } from "../components/chat/attachments";
 import ChatActivityIndicator from "../components/chat/ChatActivityIndicator.vue";
 import ChatComposer from "../components/chat/ChatComposer.vue";
+import ChatMessageActions from "../components/chat/ChatMessageActions.vue";
+import ChatReactionBar from "../components/chat/ChatReactionBar.vue";
+import ChatReactions from "../components/chat/ChatReactions.vue";
+import ChatReplyQuote from "../components/chat/ChatReplyQuote.vue";
 import ChatToolCall from "../components/chat/ChatToolCall.vue";
 import {
 	chatDraftKey,
@@ -178,7 +213,9 @@ import ImageLightbox, {
 	type LightboxImage,
 } from "../components/ui/ImageLightbox.vue";
 import { useAutoFollow } from "../composables/useAutoFollow";
+import { useChatSettings } from "../composables/useChatSettings";
 import { useMCP } from "../composables/useMCP";
+import { useMessageGestures } from "../composables/useMessageGestures";
 import { useStream } from "../composables/useStream";
 import {
 	dedupeToolMessages,
@@ -197,6 +234,14 @@ import {
 	type ToolData,
 	toolName,
 } from "../lib/chatMessages";
+import {
+	applyUserReaction,
+	firstLine,
+	hasUserReaction,
+	type MessageReaction,
+	type MessageReply,
+	SWIPE_REPLY_PX,
+} from "../lib/chatReactions";
 import {
 	renderLinkedText,
 	renderMarkdown,
@@ -241,6 +286,11 @@ interface PersistedMessage {
 	media_urls?: string[];
 	model?: string;
 	workflows?: MessageWorkflow[];
+	sender?: { id?: string; name?: string };
+	reply_to?: MessageReply;
+	reactions?: MessageReaction[];
+	/** "reaction" for the message that delivered a reaction to the agent. */
+	event?: string;
 	timestamp?: string;
 }
 
@@ -341,6 +391,153 @@ const hasInlineError = ref(false);
 const expandedImages = ref<LightboxImage[]>([]);
 const expandedImageIndex = ref<number | null>(null);
 const messagesEl = ref<HTMLElement | null>(null);
+const composerRef = ref<{ textarea: HTMLTextAreaElement | null } | null>(null);
+const { showReactions, showReplyQuotes } = useChatSettings();
+
+// ── Replies and reactions (#2639) ───────────────────────────────────────
+const NO_REPLY = "NO_REPLY";
+
+/** Messages kept out of the transcript: the prompt that delivered a
+ * reaction to the agent, which shows as the reaction itself, and an agent
+ * reply that chose not to answer. */
+function isHiddenMessage(m: PersistedMessage): boolean {
+	if (m.role === "user" && m.event === "reaction") return true;
+	return m.role === "assistant" && m.content.trim() === NO_REPLY;
+}
+
+/** The message the next send replies to. */
+const replyTarget = ref<Message | null>(null);
+watch(selectedSessionId, () => {
+	replyTarget.value = null;
+	pickerKey.value = "";
+});
+
+/** Who sent msg, as a reply names them. */
+function senderLabel(msg: Pick<Message, "role" | "senderName">): string {
+	if (msg.role === "assistant") return selectedAgent.value || "Agent";
+	return msg.senderName || "You";
+}
+
+const replyPreview = computed(() =>
+	replyTarget.value
+		? {
+				sender: senderLabel(replyTarget.value),
+				text: firstLine(replyTarget.value.text),
+			}
+		: null,
+);
+
+/** "You replied to <agent>", or whoever replied to whomever. */
+function replyLabel(msg: Message): string {
+	const reply = msg.replyTo;
+	const who = senderLabel(msg);
+	let whom = "you";
+	if (reply?.role === "assistant") {
+		whom = selectedAgent.value || "Agent";
+	} else if (reply?.sender && reply.sender !== "user") {
+		whom = reply.sender;
+	} else if (who === "You") {
+		whom = "yourself";
+	}
+	return `${who} replied to ${whom}`;
+}
+
+function startReply(msg: Message) {
+	if (!msg.id) return;
+	pickerKey.value = "";
+	replyTarget.value = msg;
+	void nextTick(() => composerRef.value?.textarea?.focus());
+}
+
+/** The message whose reaction bar is open, by its key. */
+const pickerKey = ref("");
+/** A bar opened by holding a message also offers Reply. */
+const pickerShowsReply = ref(false);
+
+function togglePicker(key: string) {
+	pickerShowsReply.value = false;
+	pickerKey.value = pickerKey.value === key ? "" : key;
+}
+
+function messageByKey(key: string): Message | undefined {
+	return displayItems.value.find(
+		(item): item is MessageItem =>
+			item.type === "message" && messageKey(item.msg, item.key) === key,
+	)?.msg;
+}
+
+const gestures = useMessageGestures({
+	onSwipeReply(key) {
+		const msg = messageByKey(key);
+		if (msg) startReply(msg);
+	},
+	onLongPress(key) {
+		if (!showReactions.value) {
+			const msg = messageByKey(key);
+			if (msg) startReply(msg);
+			return;
+		}
+		pickerShowsReply.value = true;
+		pickerKey.value = key;
+	},
+});
+
+function userReactions(msg: Message): string[] {
+	return (msg.reactions ?? [])
+		.filter((r) => r.by === "user")
+		.map((r) => r.emoji);
+}
+
+function replaceMessage(id: string, change: Partial<Message>) {
+	const index = messages.value.findIndex((m) => m.id === id);
+	if (index !== -1) {
+		messages.value.splice(index, 1, { ...messages.value[index], ...change });
+	}
+}
+
+/** Adds the user's emoji reaction to msg, or removes it when it is there. */
+async function reactTo(msg: Message, emoji: string, remove?: boolean) {
+	pickerKey.value = "";
+	const id = msg.id;
+	if (!id || !selectedAgent.value || !selectedSessionId.value) return;
+	const removing = remove ?? hasUserReaction(msg.reactions, emoji);
+	const before = msg.reactions;
+	replaceMessage(id, {
+		reactions: applyUserReaction(before, emoji, removing),
+	});
+	try {
+		const raw = await callTool("message_react", {
+			agent: selectedAgent.value,
+			session_id: selectedSessionId.value,
+			message_id: id,
+			emoji,
+			remove: removing || undefined,
+		});
+		const result = JSON.parse(raw) as { reactions?: MessageReaction[] };
+		if (Array.isArray(result?.reactions)) {
+			replaceMessage(id, { reactions: result.reactions });
+		}
+	} catch (e) {
+		console.error("Failed to react to message", e);
+		replaceMessage(id, { reactions: before });
+	}
+}
+
+/** The message briefly highlighted after its quote was clicked. */
+const highlightedId = ref("");
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+function jumpToMessage(id: string) {
+	const target = document.getElementById(`message-${id}`);
+	if (!target || !messagesEl.value?.contains(target)) return;
+	reveal(target);
+	highlightedId.value = id;
+	clearTimeout(highlightTimer);
+	highlightTimer = setTimeout(() => {
+		highlightedId.value = "";
+	}, 1600);
+}
+
 let ws: WebSocket | null = null;
 let wsReconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let unmounted = false;
@@ -375,7 +572,7 @@ const liveMessages = computed((): Message[] => {
 				text: "",
 				mediaURLs: [item.media_url],
 			});
-		} else if (item.text) {
+		} else if (item.text && item.text.trim() !== NO_REPLY) {
 			out.push({ localKey: `live-${i}`, role: "assistant", text: item.text });
 		}
 	});
@@ -856,6 +1053,7 @@ async function loadSessionMessages(force = false) {
 		const persisted = (JSON.parse(raw) as PersistedMessage[]) ?? [];
 		messages.value = dedupeToolMessages(
 			persisted
+				.filter((m) => !isHiddenMessage(m))
 				.filter(
 					(
 						m,
@@ -889,6 +1087,9 @@ async function loadSessionMessages(force = false) {
 						timestamp: m.timestamp,
 						model: m.model,
 						workflows: m.workflows,
+						senderName: m.sender?.name,
+						replyTo: m.reply_to,
+						reactions: m.reactions,
 						isError: m.role === "assistant" && isErrorMessage(m.content),
 					};
 				}),
@@ -962,15 +1163,26 @@ async function send() {
 
 	input.value = "";
 	attachments.value = [];
+	const target = replyTarget.value;
+	replyTarget.value = null;
+	const replyTo: MessageReply | undefined = target?.id
+		? {
+				id: target.id,
+				role: target.role,
+				sender: target.role === "assistant" ? "assistant" : target.senderName,
+				content: target.text,
+			}
+		: undefined;
 	const userKey = newMessageKey();
 	messages.value.push({
 		localKey: userKey,
 		role: "user",
 		text,
 		mediaURLs: mediaURLs.length ? mediaURLs : undefined,
+		replyTo,
 		timestamp: new Date().toISOString(),
 	});
-	await runTurn(userKey, text, mediaURLs, false);
+	await runTurn(userKey, text, mediaURLs, false, replyTo?.id);
 }
 
 // retryMessage runs a failed message's turn again. Its error leaves the
@@ -996,6 +1208,7 @@ async function runTurn(
 	text: string,
 	mediaURLs: string[],
 	retry: boolean,
+	replyTo?: string,
 ) {
 	const now = new Date().toISOString();
 	const agentModel = agentsStore.agents.find(
@@ -1110,6 +1323,7 @@ async function runTurn(
 				project: props.project,
 				session: props.session,
 				retry,
+				replyTo,
 			},
 			(chunk, type) => {
 				if (type === "media" && chunk) {

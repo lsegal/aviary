@@ -42,6 +42,8 @@ type Config struct {
 	// CodingSkills controls how Aviary keeps the skills it ships for
 	// providers (gh-fix, gh-discuss, gh-create, gh-safe-merge) installed and current.
 	CodingSkills *CodingSkillsConfig `yaml:"coding_skills,omitempty" json:"coding_skills,omitempty"`
+	// Chat controls replies and reactions in chats; see ChatConfig.
+	Chat ChatConfig `yaml:"chat,omitempty" json:"chat,omitzero"`
 
 	// unknownFields holds the keys Load found in the file that match no
 	// field, which Validate reports as warnings.
@@ -57,6 +59,42 @@ type CodingSkillsConfig struct {
 	// InstallNewCLIs installs the skills for any CLI provider found later.
 	InstallNewCLIs *bool `yaml:"install_new_clis,omitempty" json:"install_new_clis,omitempty"`
 }
+
+// DefaultAckEmoji is the emoji an agent acknowledges an instruction with
+// when chat.ack_emoji is unset.
+const DefaultAckEmoji = "👍"
+
+// ChatConfig controls replies and reactions in every chat surface (#2639).
+// Every setting is on when unset.
+type ChatConfig struct {
+	// AckReactions lets agents react to a user's message, such as with 👍,
+	// to acknowledge it instead of, or as well as, replying in text.
+	AckReactions *bool `yaml:"ack_reactions,omitempty" json:"ack_reactions,omitempty"`
+	// AckEmoji is the emoji agents acknowledge with; DefaultAckEmoji when
+	// unset.
+	AckEmoji string `yaml:"ack_emoji,omitempty" json:"ack_emoji,omitempty"`
+	// ShowReactions shows reactions under messages.
+	ShowReactions *bool `yaml:"show_reactions,omitempty" json:"show_reactions,omitempty"`
+	// ShowReplyQuotes shows the quoted message above a reply.
+	ShowReplyQuotes *bool `yaml:"show_reply_quotes,omitempty" json:"show_reply_quotes,omitempty"`
+}
+
+// AckReactionsEnabled reports whether agents may acknowledge with reactions.
+func (c ChatConfig) AckReactionsEnabled() bool { return BoolOr(c.AckReactions, true) }
+
+// AckEmojiOrDefault returns the acknowledgement emoji.
+func (c ChatConfig) AckEmojiOrDefault() string {
+	if e := strings.TrimSpace(c.AckEmoji); e != "" {
+		return e
+	}
+	return DefaultAckEmoji
+}
+
+// ShowReactionsEnabled reports whether reactions are shown.
+func (c ChatConfig) ShowReactionsEnabled() bool { return BoolOr(c.ShowReactions, true) }
+
+// ShowReplyQuotesEnabled reports whether reply quotes are shown.
+func (c ChatConfig) ShowReplyQuotesEnabled() bool { return BoolOr(c.ShowReplyQuotes, true) }
 
 // SkillConfig configures an installed skill runtime.
 type SkillConfig struct {
@@ -279,9 +317,9 @@ type ChannelConfig struct {
 	// every top-level Slack message gets its own session keyed by the Slack
 	// thread/root timestamp, so all replies in that Slack thread share a session.
 	SeparateTopLevelSessions *bool `yaml:"separate_top_level_sessions,omitempty" json:"separate_top_level_sessions,omitempty"`
-	// ReactToEmoji controls whether the agent reacts to emoji reactions placed
-	// on its own messages. On Signal, this treats the emoji as a prompt and
-	// mirrors the same reaction back. Defaults to true for supported channels.
+	// ReactToEmoji controls whether emoji reactions placed on the agent's own
+	// messages are delivered to the agent as reaction events it can act on.
+	// Reactions are stored on the message either way. Defaults to true.
 	ReactToEmoji *bool `yaml:"react_to_emoji,omitempty"   json:"react_to_emoji,omitempty"`
 	// ReplyToReplies controls whether the agent responds when someone replies
 	// to one of its own messages. Replies still have to match the entry's

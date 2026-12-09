@@ -39,6 +39,26 @@ type Manager struct {
 	specs      map[string]channelSpec
 	slack      map[string]*sharedSlackChannel
 	slackAlias map[string]string
+
+	// reactionFn receives native reactions from channels that report them;
+	// see SetReactionHandler.
+	reactionFn ReactionHandler
+	// lastSent holds the platform ID of the latest message sent on each
+	// configured channel and conversation, keyed by channelKey + "/" +
+	// channel ID, so the server can record a delivered reply's ID.
+	lastSent map[string]string
+}
+
+// ReactionHandler receives a native reaction reported by the channel of
+// agentName/channelType/configuredID.
+type ReactionHandler func(agentName, channelType, configuredID string, ch Channel, r IncomingReaction)
+
+// SetReactionHandler sets the receiver of native reactions. It applies to
+// channels started after the call, so set it before Reconcile.
+func (m *Manager) SetReactionHandler(fn ReactionHandler) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reactionFn = fn
 }
 
 type channelSpec struct {
@@ -71,6 +91,7 @@ func NewManager() *Manager {
 		specs:      make(map[string]channelSpec),
 		slack:      make(map[string]*sharedSlackChannel),
 		slackAlias: make(map[string]string),
+		lastSent:   make(map[string]string),
 	}
 }
 
@@ -312,6 +333,12 @@ func (m *Manager) startChannelLocked(ctx context.Context, key string, spec chann
 		}
 		msgFn(agentName, spec.channelConfig.Type, spec.channelConfig.ID, ch, msg)
 	})
+	if rr, ok := ch.(ReactionReceiver); ok && m.reactionFn != nil {
+		reactionFn := m.reactionFn
+		rr.OnReaction(func(r IncomingReaction) {
+			reactionFn(agentName, spec.channelConfig.Type, spec.channelConfig.ID, ch, r)
+		})
+	}
 
 	cctx, cancel := context.WithCancel(ctx)
 	m.channels[key] = ch
@@ -348,6 +375,11 @@ func (m *Manager) startSharedSlackLocked(ctx context.Context, connKey string, sp
 	ch.OnMessage(func(msg IncomingMessage) {
 		routeSharedSlackMessage(ch, resolvedSpecs, msg, msgFn)
 	})
+	if reactionFn := m.reactionFn; reactionFn != nil {
+		ch.OnReaction(func(r IncomingReaction) {
+			routeSharedSlackReaction(ch, resolvedSpecs, r, reactionFn)
+		})
+	}
 
 	cctx, cancel := context.WithCancel(ctx)
 	started := time.Now()
@@ -448,6 +480,19 @@ func routeSharedSlackMessage(ch *SlackChannel, specs []channelSpec, msg Incoming
 			continue
 		}
 		msgFn(spec.agentName, spec.channelConfig.Type, spec.channelConfig.ID, ch, routed)
+	}
+}
+
+// routeSharedSlackReaction delivers r once for every spec whose allowFrom
+// accepts the reacting user in that conversation.
+func routeSharedSlackReaction(ch *SlackChannel, specs []channelSpec, r IncomingReaction, fn ReactionHandler) {
+	isGroup := !strings.HasPrefix(r.Channel, "D")
+	for _, spec := range specs {
+		allowFrom := ch.resolvedEntriesForRouting(spec.channelConfig.AllowFrom)
+		if !checkAllowedReplyContinuation(allowFrom, r.From, r.Channel, isGroup).allowed {
+			continue
+		}
+		fn(spec.agentName, spec.channelConfig.Type, spec.channelConfig.ID, ch, r)
 	}
 }
 
@@ -639,7 +684,39 @@ func (m *Manager) SendOnConfiguredChannel(agentName, channelType, configuredID, 
 	if !ok {
 		return fmt.Errorf("configured channel %q not active", key)
 	}
+	if sender, ok := ch.(MessageSenderWithID); ok {
+		id, err := sender.SendAndGetID(channelID, text)
+		if err == nil && id != "" {
+			m.lastSent[key+"/"+channelID] = id
+		}
+		return err
+	}
 	return ch.Send(channelID, text)
+}
+
+// LastSentMessageID returns the platform ID of the latest message sent on
+// the configured channel to channelID, or "" when none is known.
+func (m *Manager) LastSentMessageID(agentName, channelType, configuredID, channelID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastSent[channelKey(agentName, channelType, configuredID)+"/"+channelID]
+}
+
+// SendReactionOnConfiguredChannel adds or removes the agent's reaction on a
+// message through a specific configured channel instance.
+func (m *Manager) SendReactionOnConfiguredChannel(agentName, channelType, configuredID, channelID string, target ReactionTarget, emoji string, remove bool) error {
+	m.mu.Lock()
+	key := channelKey(agentName, channelType, configuredID)
+	ch, ok := m.channels[key]
+	m.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("configured channel %q not active", key)
+	}
+	rs, ok := ch.(ReactionSender)
+	if !ok {
+		return fmt.Errorf("configured channel %q does not support reactions", key)
+	}
+	return rs.SendReaction(channelID, target, emoji, remove)
 }
 
 // SendThreadOnConfiguredChannel sends text into a platform thread using a
@@ -657,7 +734,10 @@ func (m *Manager) SendThreadOnConfiguredChannel(agentName, channelType, configur
 	if !ok {
 		return fmt.Errorf("configured channel %q does not support threaded delivery", key)
 	}
-	_, err := threadSender.SendThreadMessageAndGetID(channelID, threadTS, text)
+	id, err := threadSender.SendThreadMessageAndGetID(channelID, threadTS, text)
+	if err == nil && id != "" {
+		m.lastSent[key+"/"+channelID] = id
+	}
 	return err
 }
 

@@ -273,77 +273,83 @@ func TestSendTyping_RPCError(t *testing.T) {
 
 }
 
-// ── Signal.dispatchEnvelope: reaction-mirror path ────────────────────────────
+// ── Signal.dispatch: reactions ───────────────────────────────────────────────
 
-// TestDispatch_ReactionMirror verifies that an emoji reaction placed on the
-// bot's own message triggers the sendReaction RPC and is forwarded as a prompt.
-func TestDispatch_ReactionMirror(t *testing.T) {
-	fd := newFakeDaemon(t)
-	defer fd.Close()
-
+// TestDispatch_ReactionReported verifies that an emoji reaction on the bot's
+// own message is reported to the reaction handler naming the target message,
+// as a prompt when react_to_emoji is on, and is not mirrored back.
+func TestDispatch_ReactionReported(t *testing.T) {
 	const botPhone = "+12130000000"
 	const sender = "+15550001111"
-	ch := NewSignalChannel(botPhone, fd.Addr(),
+	ch := NewSignalChannel(botPhone, "",
 		[]config.AllowFromEntry{{From: "*"}},
 		false, true, // reactToEmoji=true
 		false, false, "m", nil)
+	reactions := make(chan IncomingReaction, 1)
+	ch.OnReaction(func(r IncomingReaction) { reactions <- r })
 	msgs := make(chan IncomingMessage, 1)
 	ch.OnMessage(func(m IncomingMessage) { msgs <- m })
 
-	cancel, _ := startChannel(ch)
-	defer cancel()
-	waitConnected(t, fd, 2*time.Second)
-
-	// Reaction message where targetAuthor == botPhone.
-	notif := map[string]interface{}{
-		"jsonrpc": "2.0",
-		"method":  "receive",
-		"params": map[string]interface{}{
-			"envelope": map[string]interface{}{
-				"source":    sender,
-				"timestamp": int64(999),
-				"reactionMessage": map[string]interface{}{
-					"emoji":               "👍",
-					"targetAuthor":        botPhone,
-					"targetSentTimestamp": int64(12345),
-					"isRemove":            false,
-				},
-			},
-		},
-	}
-	b, _ := json.Marshal(notif)
-	fd.Push(b)
-
-	// sendReaction is best-effort (uses a separate TCP connection from listen).
-	assert.NotNil(t, fd.waitRequest(t, "sendReaction", 500*time.Millisecond))
-
-	msg, ok := waitMsgTimeout(msgs, 200*time.Millisecond)
-	assert.True(t, ok)
-	assert.Equal(t, sender, msg.From)
-	assert.Equal(t, sender, msg.Channel)
-	assert.Equal(t, "👍", msg.Text)
-}
-
-// TestDispatch_ReactionBypassesReplySetting verifies that emoji reactions on
-// the bot's own messages are still treated as prompts when replyToReplies=false.
-func TestDispatch_ReactionBypassesReplySetting(t *testing.T) {
-	const botPhone = "+12130000000"
-	ch := NewSignalChannel(botPhone, "",
-		[]config.AllowFromEntry{{From: "+19999999999"}},
-		false, true,
-		false, // replyToReplies=false
-		false, "m", nil)
-
-	msgs := make(chan IncomingMessage, 1)
-	ch.OnMessage(func(m IncomingMessage) { msgs <- m })
-
-	line := `{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"source":"+18005551234","timestamp":999,"reactionMessage":{"emoji":"👎","targetAuthor":"` + botPhone + `","targetSentTimestamp":12345,"isRemove":false}}}}`
+	line := `{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"source":"` + sender + `","timestamp":999,"reactionMessage":{"emoji":"👍","targetAuthor":"` + botPhone + `","targetSentTimestamp":12345,"isRemove":false}}}}`
 	ch.dispatch([]byte(line))
 
-	msg, ok := waitMsgTimeout(msgs, 200*time.Millisecond)
+	r := <-reactions
+	assert.Equal(t, sender, r.From)
+	assert.Equal(t, sender, r.Channel)
+	assert.Equal(t, "12345", r.TargetMessageID)
+	assert.Equal(t, botPhone, r.TargetAuthor)
+	assert.Equal(t, "👍", r.Emoji)
+	assert.False(t, r.Remove)
+	assert.True(t, r.Prompt)
+	_, gotMsg := waitMsgTimeout(msgs, 50*time.Millisecond)
+	assert.False(t, gotMsg, "a reaction is not a text message")
+}
+
+// TestDispatch_ReactionPromptFollowsSettingAndTarget verifies that a removal,
+// a reaction on someone else's message, and a reaction with react_to_emoji
+// off are reported without asking for a prompt, and that a sender allowFrom
+// rejects is not reported at all.
+func TestDispatch_ReactionPromptFollowsSettingAndTarget(t *testing.T) {
+	const botPhone = "+12130000000"
+	line := func(source, author string, remove bool) []byte {
+		return []byte(fmt.Sprintf(`{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"source":%q,"timestamp":999,"reactionMessage":{"emoji":"👎","targetAuthor":%q,"targetSentTimestamp":12345,"isRemove":%t}}}}`, source, author, remove))
+	}
+	report := func(ch *SignalChannel, msg []byte) (IncomingReaction, bool) {
+		var got IncomingReaction
+		reported := false
+		ch.OnReaction(func(r IncomingReaction) { got, reported = r, true })
+		ch.dispatch(msg)
+		return got, reported
+	}
+	allowed := []config.AllowFromEntry{{From: "+18005551234"}}
+
+	on := NewSignalChannel(botPhone, "", allowed, false, true, false, false, "m", nil)
+	r, ok := report(on, line("+18005551234", botPhone, true))
 	assert.True(t, ok)
-	assert.Equal(t, "👎", msg.Text)
-	assert.Equal(t, "+18005551234", msg.From)
+	assert.True(t, r.Remove)
+	r, ok = report(on, line("+18005551234", "+17770000000", false))
+	assert.True(t, ok)
+	assert.False(t, r.Prompt)
+	_, ok = report(on, line("+19999999999", botPhone, false))
+	assert.False(t, ok, "senders allowFrom rejects are not reported")
+
+	off := NewSignalChannel(botPhone, "", allowed, false, false, false, false, "m", nil)
+	r, ok = report(off, line("+18005551234", botPhone, false))
+	assert.True(t, ok)
+	assert.False(t, r.Prompt)
+}
+
+// TestSignalMessageIDs verifies that an incoming message carries its own
+// timestamp and the timestamp of the message it quotes.
+func TestSignalMessageIDs(t *testing.T) {
+	ch := NewSignalChannel("+12130000000", "", []config.AllowFromEntry{{From: "*"}}, false, false, true, false, "m", nil)
+	msgs := make(chan IncomingMessage, 1)
+	ch.OnMessage(func(m IncomingMessage) { msgs <- m })
+	ch.dispatch([]byte(`{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"source":"+15550001111","timestamp":777,"dataMessage":{"message":"yes","quote":{"id":555,"author":"+12130000000","text":"ok?"}}}}}`))
+	msg := waitMsg(t, msgs, time.Second)
+	assert.Equal(t, "777", msg.MessageID)
+	assert.Equal(t, "555", msg.ReplyToMessageID)
+	assert.Equal(t, "ok?", msg.QuoteText)
 }
 
 // ── Signal.dispatchEnvelope: group message path ──────────────────────────────

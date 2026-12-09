@@ -236,6 +236,10 @@ type sessionMessage struct {
 	mediaURLs []string
 	model     string // recorded for assistant messages only
 	sender    *domain.MessageSender
+	// replyTo, event, and channelMessageID are recorded on user prompts.
+	replyTo          *domain.MessageReply
+	event            string
+	channelMessageID string
 }
 
 func (r *AgentRunner) appendSessionMessageWithSender(sessionID string, m sessionMessage) string {
@@ -246,12 +250,15 @@ func (r *AgentRunner) appendSessionMessageWithSender(sessionID string, m session
 		return ""
 	}
 	msg := domain.Message{
-		ID:        fmt.Sprintf("msg_%d", time.Now().UnixNano()),
-		Role:      m.role,
-		Sender:    m.sender,
-		Content:   m.content,
-		MediaURLs: m.mediaURLs,
-		Timestamp: time.Now(),
+		ID:               fmt.Sprintf("msg_%d", time.Now().UnixNano()),
+		Role:             m.role,
+		Sender:           m.sender,
+		Content:          m.content,
+		MediaURLs:        m.mediaURLs,
+		ReplyTo:          m.replyTo,
+		Event:            m.event,
+		ChannelMessageID: m.channelMessageID,
+		Timestamp:        time.Now(),
 	}
 	if m.role == domain.MessageRoleAssistant {
 		msg.Model = m.model
@@ -339,7 +346,7 @@ func (r *AgentRunner) loadSessionConversationWithinBudget(sessionID string, maxM
 	if err != nil || len(lines) == 0 {
 		return nil
 	}
-	msgs := conversationMessages(lines, maxMessages)
+	msgs := conversationMessages(FoldMessages(lines), maxMessages)
 	// Need at least one message to provide channel/sender context.
 	if len(msgs) == 0 {
 		return nil
@@ -524,6 +531,9 @@ func (f historyFormatter) isPrimary(sender *domain.MessageSender) bool {
 // priorLine formats a prior message, or returns "" when it has no content.
 func (f historyFormatter) priorLine(msg domain.Message) string {
 	content := strings.TrimSpace(annotateHistoricalMedia(msg.Content, msg.MediaURLs, msg.Role == domain.MessageRoleUser))
+	if content != "" {
+		content = withReplyContext(msg.ReplyTo, content) + reactionsNote(msg.Reactions)
+	}
 	if content == "" {
 		return ""
 	}
@@ -533,7 +543,7 @@ func (f historyFormatter) priorLine(msg domain.Message) string {
 // lastLine formats the current (last) user message, preserving sender
 // attribution. Its media is attached to the request rather than marked.
 func (f historyFormatter) lastLine(last domain.Message) string {
-	content := strings.TrimSpace(last.Content)
+	content := withReplyContext(last.ReplyTo, strings.TrimSpace(last.Content))
 	privacy := inferSessionPrivacy(f.channel, last.Sender)
 	if last.Sender == nil {
 		return formatHistoryLine(last.Timestamp, privacy, f.lastSource, false, ircSenderLabel(last), content)

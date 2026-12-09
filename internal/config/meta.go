@@ -35,7 +35,7 @@ type Choice struct {
 
 // SectionFields returns the ordered FieldMeta slice for a config section.
 // Use one of the top-level keys ("server", "browser", "scheduler", "search",
-// "models", "approval") to get section-specific fields, or "general" to get all fields
+// "models", "approval", "chat") to get section-specific fields, or "general" to get all fields
 // from every section in a stable section+order sequence.
 func SectionFields(section string) []FieldMeta {
 	ensureMeta()
@@ -71,6 +71,8 @@ func sectionOrder(section string) int {
 		return 4
 	case "approval":
 		return 5
+	case "chat":
+		return 6
 	}
 	return 99
 }
@@ -316,7 +318,7 @@ func parseSchemaFields(data []byte) map[string][]FieldMeta {
 	if err := json.Unmarshal(data, &root); err != nil {
 		return nil
 	}
-	sections := []string{"server", "browser", "scheduler", "search", "models", "approval"}
+	sections := []string{"server", "browser", "scheduler", "search", "models", "approval", "chat"}
 	result := make(map[string][]FieldMeta, len(sections))
 	for _, section := range sections {
 		node := root.Properties[section]

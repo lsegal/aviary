@@ -52,14 +52,40 @@ const watchChatMaxInputLines = 5
 // watchChatEntry is one block of the prompt chat: a user message, a reply, a
 // tool call or an error.
 type watchChatEntry struct {
+	// id is the message's session ID, once the session has it; only a
+	// message with one can be replied or reacted to.
+	id   string
 	role string
 	text string
 	tool *watchChatTool
+	// replyTo is the message this one quotes, and reactions are the emoji
+	// reactions on it (#2639).
+	replyTo   *watchChatReply
+	reactions []watchChatReaction
 	// status marks a user message this TUI sent that the session read has
 	// not returned yet: "sending" while its turn runs, then "sent", or
 	// "failed" when its delivery failed.
 	status string
 }
+
+// watchChatReply is the message a reply quotes, as session_messages'
+// reply_to carries it.
+type watchChatReply struct {
+	ID      string `json:"id"`
+	Role    string `json:"role,omitempty"`
+	Sender  string `json:"sender,omitempty"`
+	Content string `json:"content,omitempty"`
+}
+
+// watchChatReaction is one emoji reaction on a message.
+type watchChatReaction struct {
+	Emoji string `json:"emoji"`
+	By    string `json:"by"`
+	Name  string `json:"name,omitempty"`
+}
+
+// watchQuickReactions are the emoji the transcript's 1-5 keys react with.
+var watchQuickReactions = []string{"👍", "❤️", "😂", "✅", "❌"}
 
 // watchChatTool is a tool call of a reply, as agent_run's tool progress, the
 // session's persisted "[tool]" messages and session_turn carry it.
@@ -114,6 +140,16 @@ type watchChat struct {
 	// ref is the selected #123 reference, -1 for none.
 	ref     int
 	errText string
+
+	// selID is the ID of the message selected in the transcript to reply
+	// or react to, "" for none.
+	selID string
+	// replyTo is the message the next send replies to, nil for none.
+	replyTo *watchChatReply
+	// showReactions and showReplyQuotes follow chat.show_reactions and
+	// chat.show_reply_quotes.
+	showReactions   bool
+	showReplyQuotes bool
 }
 
 func newWatchChat() watchChat {
@@ -129,7 +165,7 @@ func newWatchChat() watchChat {
 	input.FocusedStyle.Placeholder = tuiDimStyle
 	input.BlurredStyle.Placeholder = tuiDimStyle
 	input.SetHeight(1)
-	return watchChat{pct: watchChatDefaultPct, input: input, follow: true, ref: -1}
+	return watchChat{pct: watchChatDefaultPct, input: input, follow: true, ref: -1, showReactions: true, showReplyQuotes: true}
 }
 
 // watchChatTurn is one send of this TUI: its message and the reply streamed
@@ -154,7 +190,14 @@ type watchChatDataMsg struct {
 	gen      int
 	entries  []watchChatEntry
 	replying bool
-	err      error
+	// chat is the server's chat settings, nil when they could not be read.
+	chat *config.ChatConfig
+	err  error
+}
+
+// watchChatReactedMsg ends a reaction this TUI sent.
+type watchChatReactedMsg struct {
+	err error
 }
 
 // watchChatChunkMsg is one progress message of this TUI's running turn.
@@ -234,6 +277,7 @@ func (m watchModel) chatFetchCmd() tea.Cmd {
 			msg.err = err
 			return msg
 		}
+		msg.chat = watchChatSettings(m.call(m.ctx, "config_get", nil))
 		raw, err = m.call(m.ctx, "session_turn", map[string]any{
 			"agent":      config.ProjectsAgentName,
 			"session_id": config.ProjectsChatSession,
@@ -245,12 +289,33 @@ func (m watchModel) chatFetchCmd() tea.Cmd {
 	}
 }
 
+// watchChatSettings reads the chat settings from a config_get result, or
+// returns nil when it could not be read.
+func watchChatSettings(raw string, err error) *config.ChatConfig {
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var cfg struct {
+		Chat config.ChatConfig `json:"chat"`
+	}
+	if json.Unmarshal([]byte(raw), &cfg) != nil {
+		return nil
+	}
+	return &cfg.Chat
+}
+
 // watchChatHistoryEntries turns a newest-first session_messages result into
-// transcript entries, oldest first.
+// transcript entries, oldest first. The messages that delivered a reaction
+// to the agent, and the agent's NO_REPLY answers, are left out: the reaction
+// shows under its message.
 func watchChatHistoryEntries(raw string) ([]watchChatEntry, error) {
 	var persisted []struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
+		ID        string              `json:"id"`
+		Role      string              `json:"role"`
+		Content   string              `json:"content"`
+		Event     string              `json:"event"`
+		ReplyTo   *watchChatReply     `json:"reply_to"`
+		Reactions []watchChatReaction `json:"reactions"`
 	}
 	if strings.TrimSpace(raw) != "" {
 		if err := json.Unmarshal([]byte(raw), &persisted); err != nil {
@@ -265,8 +330,9 @@ func watchChatHistoryEntries(raw string) ([]watchChatEntry, error) {
 			entries = watchAddTool(entries, watchParseTool(p.Content, true))
 		case p.Role == "assistant" && strings.HasPrefix(p.Content, "[tool] "):
 			entries = watchAddTool(entries, watchParseTool(strings.TrimPrefix(p.Content, "[tool] "), true))
+		case p.Event == "reaction" || (p.Role == "assistant" && strings.TrimSpace(p.Content) == "NO_REPLY"):
 		case p.Role == "user" || p.Role == "assistant":
-			entries = append(entries, watchChatEntry{role: p.Role, text: p.Content})
+			entries = append(entries, watchChatEntry{id: p.ID, role: p.Role, text: p.Content, replyTo: p.ReplyTo, reactions: p.Reactions})
 		}
 	}
 	return entries, nil
@@ -313,6 +379,10 @@ func (m watchModel) applyChatData(msg watchChatDataMsg) watchModel {
 	}
 	m.chat.failed = append(m.chat.failed, watchChatFailures(msg.entries, m.chat.turns)...)
 	slices.SortStableFunc(m.chat.failed, func(a, b watchChatFailure) int { return a.at - b.at })
+	if msg.chat != nil {
+		m.chat.showReactions = msg.chat.ShowReactionsEnabled()
+		m.chat.showReplyQuotes = msg.chat.ShowReplyQuotesEnabled()
+	}
 	m.chat.entries = msg.entries
 	m.chat.turns = nil
 	m.chat.replying = msg.replying
@@ -409,6 +479,9 @@ func (m watchModel) sendChat() (watchModel, tea.Cmd) {
 	if text == "" {
 		return m, nil
 	}
+	if next, cmd, ok := m.chatCommand(text); ok {
+		return next, cmd
+	}
 	if n := len(m.chat.history); n == 0 || m.chat.history[n-1] != text {
 		m.chat.history = append(m.chat.history, text)
 	}
@@ -426,10 +499,15 @@ func (m watchModel) sendChat() (watchModel, tea.Cmd) {
 	if project := m.chatProject(); project != "" {
 		args["project"] = project
 	}
+	replyTo := m.chat.replyTo
+	if replyTo != nil {
+		args["reply_to"] = replyTo.ID
+		m.chat.replyTo = nil
+	}
 	ch := make(chan tea.Msg, 256)
 	m.chat.turns = append(slices.Clone(m.chat.turns), watchChatTurn{
 		ch:      ch,
-		entries: []watchChatEntry{{role: "user", text: text, status: "sending"}},
+		entries: []watchChatEntry{{role: "user", text: text, status: "sending", replyTo: replyTo}},
 	})
 	ctx, call, stream := m.ctx, m.call, m.stream
 	send := func(msg tea.Msg) {
@@ -543,6 +621,10 @@ func (m watchModel) updateChatInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m watchModel) editChatInput(msg tea.KeyMsg) (watchModel, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
+		if m.chat.replyTo != nil {
+			m.chat.replyTo = nil
+			return m, nil
+		}
 		return m.focusChat(watchFocusBoard), nil
 	case "tab":
 		return m.focusChat(watchFocusTranscript), nil
@@ -609,10 +691,171 @@ func (m watchModel) updateChatTranscript(key string) (watchModel, tea.Cmd, bool)
 		return m2, cmd, true
 	case "e":
 		m.chat.expandTools = !m.chat.expandTools
+	case "[":
+		m.selectChatMessage(-1)
+	case "]":
+		m.selectChatMessage(1)
+	case "r":
+		m2 := m.replyToChatMessage(m.targetChatMessage())
+		return m2, nil, true
+	case "1", "2", "3", "4", "5":
+		m2, cmd := m.toggleChatReaction(m.targetChatMessage(), watchQuickReactions[key[0]-'1'])
+		return m2, cmd, true
 	default:
 		return m, nil, false
 	}
 	return m, nil, true
+}
+
+// chatMessages are the transcript's entries that can be replied or reacted
+// to, oldest first.
+func (m watchModel) chatMessages() []watchChatEntry {
+	var out []watchChatEntry
+	for _, e := range m.chatEntries() {
+		if e.id != "" && (e.role == "user" || e.role == "assistant") {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// targetChatMessage is the message a reply or reaction key acts on: the
+// selected one, else the agent's latest message.
+func (m watchModel) targetChatMessage() *watchChatEntry {
+	msgs := m.chatMessages()
+	for i := range msgs {
+		if msgs[i].id == m.chat.selID {
+			return &msgs[i]
+		}
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].role == "assistant" {
+			return &msgs[i]
+		}
+	}
+	return nil
+}
+
+// selectChatMessage moves the selected message by step, starting from the
+// newest, and scrolls it into view.
+func (m *watchModel) selectChatMessage(step int) {
+	msgs := m.chatMessages()
+	if len(msgs) == 0 {
+		m.chat.selID = ""
+		m.chat.errText = "no messages to select yet"
+		return
+	}
+	m.chat.errText = ""
+	i := slices.IndexFunc(msgs, func(e watchChatEntry) bool { return e.id == m.chat.selID })
+	switch {
+	case i < 0:
+		i = len(msgs) - 1
+	default:
+		i = max(0, min(len(msgs)-1, i+step))
+	}
+	m.chat.selID = msgs[i].id
+	view := m.chatLines(m.width)
+	line, ok := view.messages[m.chat.selID]
+	if !ok {
+		return
+	}
+	h := m.chatTranscriptHeight()
+	top := m.chat.top
+	if m.chat.follow {
+		top = max(0, len(view.lines)-h)
+	}
+	if line < top || line >= top+h {
+		m.scrollChat(line - h/2 - top)
+	}
+}
+
+// replyToChatMessage starts a reply to e in the input.
+func (m watchModel) replyToChatMessage(e *watchChatEntry) watchModel {
+	if e == nil {
+		m.chat.errText = "no message to reply to yet"
+		return m
+	}
+	m.chat.errText = ""
+	m.chat.replyTo = &watchChatReply{ID: e.id, Role: e.role, Content: e.text}
+	return m.focusChat(watchFocusInput)
+}
+
+// toggleChatReaction adds the user's emoji reaction to e, or removes it
+// when the user already reacted with it.
+func (m watchModel) toggleChatReaction(e *watchChatEntry, emoji string) (watchModel, tea.Cmd) {
+	if e == nil {
+		m.chat.errText = "no message to react to yet"
+		return m, nil
+	}
+	m.chat.errText = ""
+	args := map[string]any{
+		"agent":      config.ProjectsAgentName,
+		"session_id": config.ProjectsChatSession,
+		"message_id": e.id,
+		"emoji":      emoji,
+	}
+	if slices.ContainsFunc(e.reactions, func(r watchChatReaction) bool { return r.By == "user" && r.Emoji == emoji }) {
+		args["remove"] = true
+	}
+	ctx, call := m.ctx, m.call
+	return m, func() tea.Msg {
+		_, err := call(ctx, "message_react", args)
+		return watchChatReactedMsg{err: err}
+	}
+}
+
+// finishChatReaction reads the chat back once a reaction is stored.
+func (m watchModel) finishChatReaction(msg watchChatReactedMsg) (watchModel, tea.Cmd) {
+	if msg.err != nil {
+		m.chat.errText = "react: " + msg.err.Error()
+		return m, nil
+	}
+	return m.fetchChat()
+}
+
+// chatCommand runs the input's /reply [n] and /react <emoji> [n] commands,
+// where n counts messages from the newest (1, the default for /react, is
+// the newest; /reply defaults to the agent's latest message). It reports
+// whether text was one of them.
+func (m watchModel) chatCommand(text string) (watchModel, tea.Cmd, bool) {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || (fields[0] != "/reply" && fields[0] != "/react") {
+		return m, nil, false
+	}
+	pick := func(arg string) (*watchChatEntry, error) {
+		msgs := m.chatMessages()
+		n, err := strconv.Atoi(arg)
+		if err != nil || n < 1 || n > len(msgs) {
+			return nil, fmt.Errorf("no message %s: give 1 for the newest, up to %d", arg, len(msgs))
+		}
+		return &msgs[len(msgs)-n], nil
+	}
+	m.chat.input.Reset()
+	switch {
+	case fields[0] == "/reply" && len(fields) == 1:
+		return m.replyToChatMessage(m.targetChatMessage()), nil, true
+	case fields[0] == "/reply":
+		e, err := pick(fields[1])
+		if err != nil {
+			m.chat.errText = err.Error()
+			return m, nil, true
+		}
+		return m.replyToChatMessage(e), nil, true
+	case len(fields) < 2:
+		m.chat.errText = "usage: /react <emoji> [n]"
+		return m, nil, true
+	}
+	target := m.targetChatMessage()
+	if len(fields) > 2 {
+		e, err := pick(fields[2])
+		if err != nil {
+			m.chat.errText = err.Error()
+			return m, nil, true
+		}
+		target = e
+	}
+	next, cmd := m.toggleChatReaction(target, fields[1])
+	return next, cmd, true
 }
 
 // updateChatLayout handles the keys that resize the chat pane, from the
@@ -734,6 +977,8 @@ type watchChatRef struct {
 type watchChatView struct {
 	lines []string
 	refs  []watchChatRef
+	// messages maps each message's ID to its first line.
+	messages map[string]int
 }
 
 var (
@@ -746,7 +991,11 @@ var (
 
 // chatLines renders the transcript to width.
 func (m watchModel) chatLines(width int) watchChatView {
-	r := &watchChatRenderer{width: max(10, width), selected: m.chat.ref, expand: m.chat.expandTools}
+	r := &watchChatRenderer{
+		width: max(10, width), selected: m.chat.ref, expand: m.chat.expandTools,
+		selID: m.chat.selID, showReactions: m.chat.showReactions, showReplyQuotes: m.chat.showReplyQuotes,
+		messages: map[string]int{},
+	}
 	entries := m.chatEntries()
 	for i, entry := range entries {
 		if i > 0 {
@@ -758,7 +1007,7 @@ func (m watchModel) chatLines(width int) watchChatView {
 		}
 		r.entry(entry, i == 0, prev)
 	}
-	return watchChatView{lines: r.lines, refs: r.refs}
+	return watchChatView{lines: r.lines, refs: r.refs, messages: r.messages}
 }
 
 // watchChatSendStatus is the suffix a user message's header shows for its
@@ -778,17 +1027,25 @@ func watchChatSendStatus(status string) string {
 // entry renders one transcript entry; first marks the first entry and prev
 // is the previous entry's role.
 func (r *watchChatRenderer) entry(entry watchChatEntry, first bool, prev string) {
+	selected := entry.id != "" && entry.id == r.selID
+	if entry.id != "" {
+		r.messages[entry.id] = len(r.lines)
+	}
 	switch entry.role {
 	case "user":
-		r.lines = append(r.lines, watchChatUserStyle.Render("you")+watchChatSendStatus(entry.status))
+		r.lines = append(r.lines, r.header(watchChatUserStyle.Render("you"), selected)+watchChatSendStatus(entry.status))
+		r.quote(entry.replyTo)
 		r.markdown(entry.text, "  ")
+		r.reactionsLine(entry.reactions)
 	case "error":
 		r.wrapped("  "+tuiErrorStyle.Render("! "), "    ", tuiErrorStyle.Render(watchANSI.ReplaceAllString(entry.text, "")), false)
 	case "assistant":
-		if first || prev != "tool" {
-			r.lines = append(r.lines, watchChatAgentStyle.Render(config.ProjectsAgentName))
+		if first || prev != "tool" || selected {
+			r.lines = append(r.lines, r.header(watchChatAgentStyle.Render(config.ProjectsAgentName), selected))
 		}
+		r.quote(entry.replyTo)
 		r.markdown(entry.text, "  ")
+		r.reactionsLine(entry.reactions)
 	case "tool":
 		if !first && prev != "user" {
 			// Tool calls and reply text run together under one header.
@@ -809,6 +1066,96 @@ type watchChatRenderer struct {
 	expand   bool
 	lines    []string
 	refs     []watchChatRef
+
+	selID           string
+	showReactions   bool
+	showReplyQuotes bool
+	messages        map[string]int
+}
+
+// header is a message's sender line, marked while the message is selected.
+func (r *watchChatRenderer) header(sender string, selected bool) string {
+	if selected {
+		return tuiSectionStyle.Render("▶ ") + sender + tuiDimStyle.Render(" · selected (r reply · 1-5 react)")
+	}
+	return sender
+}
+
+// watchReplySender names the sender of a quoted message.
+func watchReplySender(reply *watchChatReply) string {
+	switch {
+	case reply.Role == "assistant":
+		return config.ProjectsAgentName
+	case reply.Role == "user" && (reply.Sender == "" || reply.Sender == "user"):
+		return "you"
+	case reply.Sender != "":
+		return reply.Sender
+	}
+	return "message"
+}
+
+// watchFirstLine is text's first non-blank line.
+func watchFirstLine(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// quote renders the compact line naming the message a reply quotes.
+func (r *watchChatRenderer) quote(reply *watchChatReply) {
+	if reply == nil || !r.showReplyQuotes {
+		return
+	}
+	line := "  " + tuiDimStyle.Render("↳ replying to "+watchReplySender(reply)+": "+watchANSI.ReplaceAllString(watchFirstLine(reply.Content), ""))
+	r.lines = append(r.lines, watchTruncate(line, r.width))
+}
+
+// watchReactionsSummary groups reactions by emoji in the order first
+// placed, as "👍 2 · ❤️ 1", marking the agent's: "✅ agent", "👍 2+agent".
+func watchReactionsSummary(reactions []watchChatReaction) string {
+	type group struct {
+		emoji string
+		users int
+		agent bool
+	}
+	var groups []*group
+	for _, re := range reactions {
+		i := slices.IndexFunc(groups, func(g *group) bool { return g.emoji == re.Emoji })
+		if i < 0 {
+			groups = append(groups, &group{emoji: re.Emoji})
+			i = len(groups) - 1
+		}
+		if re.By == "agent" {
+			groups[i].agent = true
+		} else {
+			groups[i].users++
+		}
+	}
+	parts := make([]string, 0, len(groups))
+	for _, g := range groups {
+		part := g.emoji
+		switch {
+		case g.users > 0 && g.agent:
+			part += fmt.Sprintf(" %d+agent", g.users)
+		case g.agent:
+			part += " agent"
+		default:
+			part += fmt.Sprintf(" %d", g.users)
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// reactionsLine renders a message's reactions under it.
+func (r *watchChatRenderer) reactionsLine(reactions []watchChatReaction) {
+	if len(reactions) == 0 || !r.showReactions {
+		return
+	}
+	r.lines = append(r.lines, watchTruncate("  "+tuiLabelStyle.Render(watchReactionsSummary(reactions)), r.width))
 }
 
 var (
@@ -1105,7 +1452,29 @@ func watchWrapRows(runes []rune, width int) int {
 
 // chatTranscriptHeight is the transcript's height in the chat pane.
 func (m watchModel) chatTranscriptHeight() int {
-	return max(1, m.chatPaneHeight()-1-m.chatInputHeight())
+	return max(1, m.chatPaneHeight()-1-m.chatInputHeight()-m.chatReplyBannerHeight())
+}
+
+// chatReplyBannerHeight is the height of the line above the input naming
+// the message the next send replies to.
+func (m watchModel) chatReplyBannerHeight() int {
+	if m.chat.replyTo != nil {
+		return 1
+	}
+	return 0
+}
+
+// chatReplyBanner is the line above the input naming the message the next
+// send replies to.
+func (m watchModel) chatReplyBanner() string {
+	reply := m.chat.replyTo
+	text := tuiSectionStyle.Render("↳ Replying to "+watchReplySender(reply)) +
+		tuiDimStyle.Render(": "+watchANSI.ReplaceAllString(watchFirstLine(reply.Content), ""))
+	hint := tuiDimStyle.Render(" · esc cancels")
+	if lipgloss.Width(text)+lipgloss.Width(hint) > m.width {
+		return watchTruncate(text, max(1, m.width-lipgloss.Width(hint))) + hint
+	}
+	return text + hint
 }
 
 // chatPane is the prompt chat: a titled rule, the transcript at its bottom
@@ -1126,7 +1495,7 @@ func (m watchModel) chatPane(height int) []string {
 	}
 	out := m.pane(title, nil, 1)
 	inputH := m.chatInputHeight()
-	h := max(1, height-1-inputH)
+	h := max(1, height-1-inputH-m.chatReplyBannerHeight())
 	view := m.chatLines(m.width)
 	lines := view.lines
 	if len(lines) == 0 {
@@ -1146,6 +1515,9 @@ func (m watchModel) chatPane(height int) []string {
 	}
 	if m.chat.errText != "" {
 		out[len(out)-1] = tuiErrorStyle.Render(watchTruncate("! "+m.chat.errText, m.width))
+	}
+	if m.chat.replyTo != nil {
+		out = append(out, m.chatReplyBanner())
 	}
 	input := m.chat.input
 	input.SetWidth(max(4, m.width))

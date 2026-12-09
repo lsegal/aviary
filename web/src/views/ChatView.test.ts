@@ -83,6 +83,7 @@ let server: {
 	messages: Record<string, unknown[]>;
 	turns: Record<string, unknown>;
 	fail: Set<string>;
+	chat?: Record<string, unknown>;
 };
 let router: Router;
 let wrapper: VueWrapper | undefined;
@@ -171,6 +172,27 @@ beforeEach(() => {
 				case "session_stop":
 				case "session_clear":
 					return "ok";
+				case "config_get":
+					return JSON.stringify({ chat: server.chat ?? {} });
+				case "message_react": {
+					const list = (server.messages[args.session_id] ?? []) as {
+						id: string;
+						reactions?: { emoji: string; by: string }[];
+					}[];
+					const msg = list.find((m) => m.id === args.message_id);
+					if (!msg) throw new Error("message not found");
+					const others = (msg.reactions ?? []).filter(
+						(r) => !(r.emoji === args.emoji && r.by === "user"),
+					);
+					msg.reactions = (args as Record<string, unknown>).remove
+						? others
+						: [...others, { emoji: args.emoji, by: "user" }];
+					return JSON.stringify({
+						message_id: msg.id,
+						reactions: msg.reactions,
+						delivered: true,
+					});
+				}
 				default:
 					throw new Error(`unexpected tool ${name}`);
 			}
@@ -949,5 +971,297 @@ describe("session socket", () => {
 			session_id: "x",
 		});
 		expect(calls("session_messages")).toHaveLength(0);
+	});
+});
+
+describe("replies and reactions", () => {
+	beforeEach(() => {
+		server.messages["s-main"] = [
+			{ id: "u1", role: "user", content: "Make a plan", timestamp: DAY1 },
+			{
+				id: "a1",
+				role: "assistant",
+				content: "Plan:\n1. Do it",
+				timestamp: DAY1,
+				reactions: [
+					{ emoji: "👍", by: "agent" },
+					{ emoji: "🎉", by: "user" },
+				],
+			},
+			{
+				id: "u2",
+				role: "user",
+				content: "Looks good",
+				timestamp: DAY1,
+				reply_to: {
+					id: "a1",
+					role: "assistant",
+					sender: "assistant",
+					content: "Plan:\n1. Do it",
+				},
+				reactions: [{ emoji: "👍", by: "agent" }],
+			},
+			{
+				id: "u3",
+				role: "user",
+				event: "reaction",
+				content: "[Reaction] The user reacted ❌ to your message",
+				timestamp: DAY1,
+			},
+			{ id: "a2", role: "assistant", content: "NO_REPLY", timestamp: DAY1 },
+		];
+	});
+
+	function message(w: VueWrapper, id: string) {
+		return w.get(`[data-message-id="${id}"]`);
+	}
+
+	it("hides the prompts that delivered reactions and replies the agent declined", async () => {
+		const w = await mountChat();
+		const ids = w
+			.findAll("[data-message-id]")
+			.map((el) => el.attributes("data-message-id"));
+		expect(ids).toEqual(["u1", "a1", "u2"]);
+		expect(w.text()).not.toContain("NO_REPLY");
+		expect(w.text()).not.toContain("[Reaction]");
+	});
+
+	it("offers react and reply on hover for every stored message", async () => {
+		const w = await mountChat();
+		for (const id of ["u1", "a1", "u2"]) {
+			const row = message(w, id);
+			expect(row.find('[data-testid="chat-message-react"]').exists()).toBe(
+				true,
+			);
+			expect(row.find('[data-testid="chat-message-reply"]').exists()).toBe(
+				true,
+			);
+		}
+	});
+
+	it("shows a reply's quote and scrolls to the original on click", async () => {
+		const w = await mountChat();
+		const quote = message(w, "u2").get('[data-testid="chat-reply-quote"]');
+		expect(quote.get('[data-testid="chat-reply-quote-label"]').text()).toBe(
+			"You replied to bot",
+		);
+		expect(quote.get('[data-testid="chat-reply-quote-jump"]').text()).toBe(
+			"Plan:",
+		);
+		vi.mocked(Element.prototype.scrollIntoView).mockClear();
+		await quote.get('[data-testid="chat-reply-quote-jump"]').trigger("click");
+		expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+		expect(message(w, "a1").classes()).toContain("bg-blue-50");
+	});
+
+	it("starts a reply from the hover action, previews it, and sends reply_to", async () => {
+		fake.streamAgent.mockResolvedValue(undefined);
+		const w = await mountChat();
+		expect(composer(w).props("reply")).toBeNull();
+		await message(w, "a1")
+			.get('[data-testid="chat-message-reply"]')
+			.trigger("click");
+		expect(composer(w).props("reply")).toEqual({
+			sender: "bot",
+			text: "Plan:",
+		});
+
+		composer(w).vm.$emit("update:modelValue", "Yes, go");
+		await settle();
+		composer(w).vm.$emit("submit");
+		await settle();
+		expect(fake.streamAgent.mock.calls[0][0]).toMatchObject({
+			message: "Yes, go",
+			replyTo: "a1",
+		});
+		expect(composer(w).props("reply")).toBeNull();
+	});
+
+	it("shows the quote on a just-sent reply before the reload", async () => {
+		let finish = () => {};
+		fake.streamAgent.mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					finish = resolve;
+				}),
+		);
+		const w = await mountChat();
+		await message(w, "u1")
+			.get('[data-testid="chat-message-reply"]')
+			.trigger("click");
+		composer(w).vm.$emit("update:modelValue", "About that");
+		await settle();
+		composer(w).vm.$emit("submit");
+		await settle();
+		const sent = w.findAll('[data-testid="chat-user-message"]').at(-1);
+		expect(sent?.get('[data-testid="chat-reply-quote-label"]').text()).toBe(
+			"You replied to yourself",
+		);
+		finish();
+		await settle();
+	});
+
+	it("cancels a pending reply", async () => {
+		fake.streamAgent.mockResolvedValue(undefined);
+		const w = await mountChat();
+		await message(w, "a1")
+			.get('[data-testid="chat-message-reply"]')
+			.trigger("click");
+		composer(w).vm.$emit("cancelReply");
+		await settle();
+		expect(composer(w).props("reply")).toBeNull();
+		composer(w).vm.$emit("update:modelValue", "plain");
+		await settle();
+		composer(w).vm.$emit("submit");
+		await settle();
+		expect(fake.streamAgent.mock.calls[0][0].replyTo).toBeUndefined();
+	});
+
+	it("renders reaction chips, marking the agent's and the user's own", async () => {
+		const w = await mountChat();
+		const chips = message(w, "a1").findAll(
+			'[data-testid="chat-reaction-chip"]',
+		);
+		expect(chips.map((c) => c.attributes("data-emoji"))).toEqual(["👍", "🎉"]);
+		expect(chips[0].attributes("data-agent")).toBe("true");
+		expect(chips[0].attributes("title")).toBe("Reacted by bot");
+		expect(chips[1].attributes("data-mine")).toBe("true");
+	});
+
+	it("adds a reaction from the picker through message_react", async () => {
+		const w = await mountChat();
+		await message(w, "a1")
+			.get('[data-testid="chat-message-react"]')
+			.trigger("click");
+		const bar = message(w, "a1").get('[data-testid="chat-reaction-bar"]');
+		expect(bar.find('[data-testid="chat-reaction-bar-reply"]').exists()).toBe(
+			false,
+		);
+		await bar.get('[data-emoji="❌"]').trigger("click");
+		await settle();
+		expect(calls("message_react").at(-1)?.[1]).toEqual({
+			agent: "bot",
+			session_id: "s-main",
+			message_id: "a1",
+			emoji: "❌",
+			remove: undefined,
+		});
+		expect(
+			message(w, "a1").find('[data-testid="chat-reaction-bar"]').exists(),
+		).toBe(false);
+		const emojis = message(w, "a1")
+			.findAll('[data-testid="chat-reaction-chip"]')
+			.map((c) => c.attributes("data-emoji"));
+		expect(emojis).toEqual(["👍", "🎉", "❌"]);
+	});
+
+	it("removes the user's own reaction when its chip is clicked", async () => {
+		const w = await mountChat();
+		await message(w, "a1")
+			.get('[data-emoji="🎉"][data-testid="chat-reaction-chip"]')
+			.trigger("click");
+		await settle();
+		expect(calls("message_react").at(-1)?.[1]).toMatchObject({
+			message_id: "a1",
+			emoji: "🎉",
+			remove: true,
+		});
+		expect(
+			message(w, "a1")
+				.find('[data-emoji="🎉"][data-testid="chat-reaction-chip"]')
+				.exists(),
+		).toBe(false);
+	});
+
+	it("puts a reaction back when message_react fails", async () => {
+		server.fail.add("message_react");
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const w = await mountChat();
+		await message(w, "a1")
+			.get('[data-emoji="🎉"][data-testid="chat-reaction-chip"]')
+			.trigger("click");
+		await settle();
+		expect(
+			message(w, "a1")
+				.find('[data-emoji="🎉"][data-testid="chat-reaction-chip"]')
+				.exists(),
+		).toBe(true);
+	});
+
+	it("hides reactions and reply quotes when the chat settings turn them off", async () => {
+		server.chat = { show_reactions: false, show_reply_quotes: false };
+		const w = await mountChat();
+		expect(w.find('[data-testid="chat-reaction-chip"]').exists()).toBe(false);
+		expect(w.find('[data-testid="chat-message-react"]').exists()).toBe(false);
+		expect(w.find('[data-testid="chat-reply-quote"]').exists()).toBe(false);
+		expect(
+			message(w, "a1").find('[data-testid="chat-message-reply"]').exists(),
+		).toBe(true);
+	});
+
+	describe("touch", () => {
+		function touch(x: number, y: number) {
+			return { touches: [{ clientX: x, clientY: y }] };
+		}
+
+		it("starts a reply when a message is swiped right", async () => {
+			const w = await mountChat();
+			const row = message(w, "a1").get('[data-testid="chat-message-row"]');
+			await row.trigger("touchstart", touch(10, 100));
+			await row.trigger("touchmove", touch(40, 102));
+			await row.trigger("touchmove", touch(90, 104));
+			expect(row.attributes("style")).toContain("translateX(80px)");
+			expect(
+				message(w, "a1").find('[data-testid="chat-swipe-reply-icon"]').exists(),
+			).toBe(true);
+			await row.trigger("touchend");
+			expect(composer(w).props("reply")).toEqual({
+				sender: "bot",
+				text: "Plan:",
+			});
+			expect(row.attributes("style") ?? "").not.toContain("translateX");
+		});
+
+		it("does not reply to a short swipe or a vertical scroll", async () => {
+			const w = await mountChat();
+			const row = message(w, "a1").get('[data-testid="chat-message-row"]');
+			await row.trigger("touchstart", touch(10, 100));
+			await row.trigger("touchmove", touch(50, 102));
+			await row.trigger("touchend");
+			await row.trigger("touchstart", touch(10, 100));
+			await row.trigger("touchmove", touch(14, 160));
+			await row.trigger("touchmove", touch(120, 170));
+			await row.trigger("touchend");
+			expect(composer(w).props("reply")).toBeNull();
+		});
+
+		it("opens the reaction bar, with Reply, when a message is held", async () => {
+			vi.useFakeTimers();
+			const w = await mountChat();
+			const row = message(w, "u1").get('[data-testid="chat-message-row"]');
+			await row.trigger("touchstart", touch(10, 100));
+			vi.advanceTimersByTime(520);
+			await flushPromises();
+			const bar = message(w, "u1").get('[data-testid="chat-reaction-bar"]');
+			await bar.get('[data-testid="chat-reaction-bar-reply"]').trigger("click");
+			expect(composer(w).props("reply")).toEqual({
+				sender: "You",
+				text: "Make a plan",
+			});
+			expect(
+				message(w, "u1").find('[data-testid="chat-reaction-bar"]').exists(),
+			).toBe(false);
+		});
+
+		it("does not open the reaction bar when the finger moves", async () => {
+			vi.useFakeTimers();
+			const w = await mountChat();
+			const row = message(w, "u1").get('[data-testid="chat-message-row"]');
+			await row.trigger("touchstart", touch(10, 100));
+			await row.trigger("touchmove", touch(10, 140));
+			vi.advanceTimersByTime(600);
+			await flushPromises();
+			expect(w.find('[data-testid="chat-reaction-bar"]').exists()).toBe(false);
+		});
 	});
 });

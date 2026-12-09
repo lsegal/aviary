@@ -77,6 +77,13 @@ var watchChatHelpLines = []string{
 	"n / N          next / previous #123 reference",
 	"enter          focus the reference's job on the board",
 	"e              expand / collapse tool calls",
+	"[ / ]          select the previous / next message",
+	"r              reply to the selected message (or the agent's latest)",
+	"1-5            react 👍 ❤️ 😂 ✅ ❌ to it; again removes yours",
+	"",
+	"in the input:",
+	"/reply [n]     reply to message n from the newest; esc cancels",
+	"/react <e> [n] react with emoji e to message n (default newest)",
 	"",
 	"z              full screen chat",
 	"+ / -          taller / shorter chat pane",
@@ -604,9 +611,9 @@ func (m watchModel) footerLine() string {
 	switch {
 	case m.chat.open && m.chat.focus == watchFocusInput && m.confirm == nil:
 		hint = tuiHelpStyle.Render("ctrl+c quit")
-		text = tuiHelpStyle.Render("enter send · shift+enter new line · ↑↓ history · tab transcript · esc board")
+		text = tuiHelpStyle.Render("enter send · shift+enter new line · ↑↓ history · /reply /react · tab transcript · esc board")
 	case m.chat.open && m.chat.focus == watchFocusTranscript && m.confirm == nil:
-		text = tuiHelpStyle.Render("↑↓ scroll · G follow · n/N reference · enter jump · e tools · z full · tab input · esc board")
+		text = tuiHelpStyle.Render("↑↓ scroll · G follow · [ ] message · r reply · 1-5 react · n/N reference · enter jump · e tools · tab input · esc board")
 	case m.queueInput != nil:
 		text = m.queueInput.View()
 	case m.confirm != nil:

@@ -620,10 +620,11 @@
 											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Reply to replies
 									</label>
-									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400"
+										title="Deliver emoji reactions on the agent's messages to the agent as events it can act on, such as 👍 to approve or ❌ to reject">
 										<input type="checkbox" v-model="ch.react_to_emoji"
 											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
-										React to emojis
+										Deliver reactions to agent
 									</label>
 									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input type="checkbox" v-model="ch.send_read_receipts"

@@ -60,7 +60,10 @@ async function mountTab(path = "/settings/display") {
 	await router.push(path);
 	await router.isReady();
 	wrapper = mount(SettingsDisplayTab, {
-		global: { plugins: [router], stubs: { NavEditor: true } },
+		global: {
+			plugins: [router],
+			stubs: { NavEditor: true, SettingsChatCard: true },
+		},
 		attachTo: document.body,
 	});
 	await flushPromises();

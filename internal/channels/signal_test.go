@@ -1131,7 +1131,7 @@ func TestSignalChannel_RPCMethods(t *testing.T) {
 			name:      "sendReaction",
 			rpcMethod: "sendReaction",
 			call: func(ch *SignalChannel, target string) error {
-				return ch.sendReaction(target, "👍", "+1", 12345)
+				return ch.sendReaction(target, "👍", "+1", 12345, false)
 			},
 			groups:     true,
 			wantParams: map[string]any{"emoji": "👍", "targetAuthor": "+1", "targetSentTimestamp": float64(12345)},

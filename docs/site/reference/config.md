@@ -16,6 +16,7 @@ skills:    { ... }
 approval:  { ... }
 projects:  { ... }
 coding_skills: { ... }
+chat:      { ... }
 ```
 
 ---
@@ -186,7 +187,7 @@ channels:
 | `fallbacks` | []string | | Override fallbacks for all messages on this channel |
 | `show_typing` | bool | `true` | Show a typing or progress indicator while processing on supported channels (Signal typing notifications and the Slack "is working" agent session indicator with its Stop control) |
 | `separate_top_level_sessions` | bool | `false` | For Slack, start a distinct session for each top-level message thread instead of sharing one channel session |
-| `react_to_emoji` | bool | `true` | Treat emoji reactions on the agent's own messages as prompts |
+| `react_to_emoji` | bool | `true` | Deliver emoji reactions on the agent's own messages to the agent as reaction events (Signal, Slack, Discord). Reactions are stored on the message either way |
 | `reply_to_replies` | bool | `true` | Respond when someone replies to one of the agent's messages |
 | `send_read_receipts` | bool | `true` | Send read receipts for messages the agent will act on |
 | `group_chat_history` | int | `50` | Number of recent group chat messages retained as context. Set to `-1` to disable. |
@@ -457,6 +458,27 @@ transcription:
 | `engine` | string | `"local"` | Transcription engine. `local` runs whisper.cpp's `whisper-cli`. |
 | `model` | string | `"base.en"` | whisper.cpp model name (`tiny`, `base`, `base.en`, `small`, `small.en`, `medium`, `large-v3`, …) or a path to a ggml model file. A value containing `/` or `\`, or ending in `.bin`, is a path: a leading `~` expands to your home directory, and a relative path is resolved against Aviary's data directory (`~/.config/aviary` by default), never the current working directory, so the CLI and the server always look at the same file. `aviary deps install` downloads named models. When unset, the `AVIARY_CONFIG_TRANSCRIPTION_MODEL` environment variable is used if set; the Docker image sets it to its bundled `base.en` model. |
 | `language` | string | `"auto"` | Spoken language: `auto` to detect it, or an ISO 639-1 code such as `en`. |
+
+---
+
+## chat
+
+Replies and reactions in every chat: the web chat, the Code Loop prompt chat, `aviary watch`'s prompt chat, and channels. Also editable in `aviary configure chat` and with [`aviary config`](./cli#aviary-config), such as `aviary config chat.ack_emoji ✅`.
+
+```yaml
+chat:
+  ack_reactions: true
+  ack_emoji: "👍"
+  show_reactions: true
+  show_reply_quotes: true
+```
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ack_reactions` | bool | `true` | Let agents react to a user's message to acknowledge it, instead of or as well as replying in text. When `false`, the agent's react tool refuses. |
+| `ack_emoji` | string | `"👍"` | The emoji agents acknowledge with when they don't pick one. |
+| `show_reactions` | bool | `true` | Show emoji reactions under messages. |
+| `show_reply_quotes` | bool | `true` | Show the quoted message above a reply. |
 
 ---
 

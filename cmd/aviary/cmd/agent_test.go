@@ -46,7 +46,7 @@ func startAgentToolServer(t *testing.T) *agentToolServer {
 	t.Helper()
 	fake := &agentToolServer{replies: map[string]string{}, errors: map[string]bool{}}
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "fake-aviary"}, nil)
-	for _, name := range []string{"agent_list", "agent_run", "agent_stop", "agent_template_sync"} {
+	for _, name := range []string{"agent_list", "agent_run", "agent_stop", "agent_template_sync", "message_react"} {
 		srv.AddTool(&sdkmcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 			args := map[string]any{}
 			if len(req.Params.Arguments) > 0 {
@@ -277,4 +277,32 @@ func TestAgentRunJSONFailsOnStreamedErrorEvent(t *testing.T) {
 	out, err := runAgentCmd(t, agentRunCmd, "bot", "hi", "--output-format", "json")
 	require.ErrorIs(t, err, errSilentExit)
 	assert.JSONEq(t, `{"type":"error","text":"openai stream: connection refused"}`, strings.TrimSpace(out))
+}
+
+func TestAgentRunSendsTheSessionAndReplyTo(t *testing.T) {
+	fake := startAgentToolServer(t)
+
+	_, err := runAgentCmd(t, agentRunCmd, "bot", "yes, do that", "--session", "work", "--reply-to", "msg_7")
+	require.NoError(t, err)
+
+	calls := fake.recorded()
+	require.Len(t, calls, 1)
+	assert.Equal(t, "work", calls[0].Args["session"])
+	assert.Equal(t, "msg_7", calls[0].Args["reply_to"])
+}
+
+func TestAgentReactSendsMessageReact(t *testing.T) {
+	fake := startAgentToolServer(t)
+	fake.replies["message_react"] = `{"message_id":"msg_7","reactions":[{"emoji":"👍","by":"user"}]}`
+
+	out, err := runAgentCmd(t, agentReactCmd, "bot", "sess_1", "msg_7", "👍")
+	require.NoError(t, err)
+	assert.Contains(t, out, `"emoji":"👍"`)
+	_, err = runAgentCmd(t, agentReactCmd, "bot", "sess_1", "msg_7", "👍", "--remove")
+	require.NoError(t, err)
+
+	assert.Equal(t, []agentToolCall{
+		{Name: "message_react", Args: map[string]any{"agent": "bot", "session_id": "sess_1", "message_id": "msg_7", "emoji": "👍"}},
+		{Name: "message_react", Args: map[string]any{"agent": "bot", "session_id": "sess_1", "message_id": "msg_7", "emoji": "👍", "remove": true}},
+	}, fake.recorded())
 }

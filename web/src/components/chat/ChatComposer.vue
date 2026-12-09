@@ -2,7 +2,22 @@
 	<form data-testid="chat-composer"
 		class="flex flex-col gap-2 rounded-2xl border border-gray-300 bg-white p-2 transition-colors focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/30 dark:border-gray-700 dark:bg-gray-900 dark:focus-within:border-blue-400 dark:focus-within:ring-blue-400/30"
 		:class="[disabled ? 'opacity-50' : '', dragging ? 'border-blue-500 dark:border-blue-400' : '']"
-		@submit.prevent="submit" @dragover.prevent="onDragOver" @dragleave="dragging = false" @drop.prevent="onDrop" autocomplete="off">
+		@submit.prevent="submit" @dragover.prevent="onDragOver" @dragleave="dragging = false" @drop.prevent="onDrop"
+		@keydown.esc="onEscape" autocomplete="off">
+		<div v-if="reply" data-testid="chat-reply-preview"
+			class="flex items-start gap-2 rounded-xl border-l-4 border-blue-500 bg-gray-50 px-3 py-1.5 dark:border-blue-400 dark:bg-gray-800">
+			<div class="min-w-0 flex-1">
+				<p data-testid="chat-reply-preview-sender" class="text-xs font-semibold text-blue-700 dark:text-blue-300">
+					Replying to {{ reply.sender }}
+				</p>
+				<p data-testid="chat-reply-preview-text" class="truncate text-sm text-gray-600 dark:text-gray-300">
+					{{ reply.text || "(attachment)" }}
+				</p>
+			</div>
+			<button type="button" data-testid="chat-reply-cancel" aria-label="Cancel reply" title="Cancel reply"
+				class="shrink-0 rounded-full px-1.5 text-sm text-gray-500 hover:bg-gray-200 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+				@click="emit('cancelReply')">✕</button>
+		</div>
 		<ul v-if="attachments.length" aria-label="Attachments" class="flex flex-wrap gap-2 px-1 pt-1">
 			<li v-for="att in attachments" :key="att.id" class="relative" :data-testid="`attachment-${att.kind}`">
 				<button v-if="att.kind === 'image'" type="button" :aria-label="`Preview ${att.name}`"
@@ -138,6 +153,8 @@ const props = withDefaults(
 		placeholder?: string;
 		/** Sent messages, oldest first, that Up and Down recall. */
 		history?: string[];
+		/** The message the next send replies to, previewed above the input. */
+		reply?: { sender: string; text: string } | null;
 	}>(),
 	{ placeholder: "Describe a task or ask a question" },
 );
@@ -147,7 +164,15 @@ const emit = defineEmits<{
 	"update:attachments": [value: ChatAttachment[]];
 	submit: [];
 	stop: [];
+	cancelReply: [];
 }>();
+
+// Escape drops a pending reply, keeping what was typed.
+function onEscape(e: KeyboardEvent) {
+	if (!props.reply) return;
+	e.preventDefault();
+	emit("cancelReply");
+}
 
 const inputRef = ref<{ textarea: HTMLTextAreaElement | null } | null>(null);
 const textarea = computed(() => inputRef.value?.textarea ?? null);
