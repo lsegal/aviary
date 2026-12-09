@@ -42,6 +42,7 @@ describe("useStream", () => {
 		expect(args).not.toHaveProperty("media_urls");
 		expect(args).not.toHaveProperty("project");
 		expect(args).not.toHaveProperty("retry");
+		expect(args).not.toHaveProperty("reply_to");
 		expect(typeof options?.onProgress).toBe("function");
 	});
 
@@ -58,6 +59,7 @@ describe("useStream", () => {
 				mediaURLs: ["https://example.test/a.png"],
 				project: "proj",
 				retry: true,
+				replyTo: "msg_1",
 			},
 			vi.fn(),
 		);
@@ -71,6 +73,7 @@ describe("useStream", () => {
 			media_urls: ["https://example.test/a.png"],
 			project: "proj",
 			retry: true,
+			reply_to: "msg_1",
 		});
 	});
 

@@ -317,9 +317,9 @@ type ChannelConfig struct {
 	// every top-level Slack message gets its own session keyed by the Slack
 	// thread/root timestamp, so all replies in that Slack thread share a session.
 	SeparateTopLevelSessions *bool `yaml:"separate_top_level_sessions,omitempty" json:"separate_top_level_sessions,omitempty"`
-	// ReactToEmoji controls whether the agent reacts to emoji reactions placed
-	// on its own messages. On Signal, this treats the emoji as a prompt and
-	// mirrors the same reaction back. Defaults to true for supported channels.
+	// ReactToEmoji controls whether emoji reactions placed on the agent's own
+	// messages are delivered to the agent as reaction events it can act on.
+	// Reactions are stored on the message either way. Defaults to true.
 	ReactToEmoji *bool `yaml:"react_to_emoji,omitempty"   json:"react_to_emoji,omitempty"`
 	// ReplyToReplies controls whether the agent responds when someone replies
 	// to one of its own messages. Replies still have to match the entry's

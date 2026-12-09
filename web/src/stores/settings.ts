@@ -199,6 +199,18 @@ export interface ApprovalConfig {
 	chat?: ApprovalMode | "";
 }
 
+/** Replies and reactions in chats (aviary.yaml's chat section, #2639).
+ * Every setting is on when unset. */
+export interface ChatConfig {
+	ack_reactions?: boolean;
+	ack_emoji?: string;
+	show_reactions?: boolean;
+	show_reply_quotes?: boolean;
+}
+
+/** The emoji agents acknowledge with when chat.ack_emoji is unset. */
+export const DEFAULT_ACK_EMOJI = "👍";
+
 export interface AppConfig {
 	server: ServerConfig;
 	agents: AgentEntry[];
@@ -208,6 +220,7 @@ export interface AppConfig {
 	scheduler: SchedulerConfig;
 	skills: Record<string, SkillConfig>;
 	coding_skills?: CodingSkillsConfig;
+	chat?: ChatConfig;
 	approval?: ApprovalConfig;
 	/** The shared projects settings of every agent's projects (non-default values only). */
 	projects?: ProjectsSection;
@@ -364,6 +377,7 @@ export const useSettingsStore = defineStore("settings", () => {
 				},
 				scheduler: { ...base.scheduler, ...parsed.scheduler },
 				skills: parsed.skills ?? {},
+				chat: parsed.chat,
 				approval: parsed.approval,
 				projects: parsed.projects,
 			};
@@ -413,6 +427,16 @@ export const useSettingsStore = defineStore("settings", () => {
 		await saveConfig(next, deleteData);
 	}
 
+	/** Saves a change to the chat settings straight away, leaving the rest
+	 * of the saved config as it is. */
+	async function saveChat(change: Partial<ChatConfig>): Promise<void> {
+		if (!config.value) await fetchConfig();
+		if (!config.value) throw new Error("Settings are not loaded.");
+		const next = JSON.parse(JSON.stringify(config.value)) as AppConfig;
+		next.chat = { ...(next.chat ?? {}), ...change };
+		await saveConfig(next);
+	}
+
 	/** Renames a task, moving its file when it has one. */
 	async function renameTask(
 		agent: string,
@@ -435,6 +459,7 @@ export const useSettingsStore = defineStore("settings", () => {
 		fetchConfig,
 		saveConfig,
 		saveAgentTasks,
+		saveChat,
 		renameTask,
 	};
 });

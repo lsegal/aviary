@@ -187,7 +187,7 @@ channels:
 | `fallbacks` | []string | | Override fallbacks for all messages on this channel |
 | `show_typing` | bool | `true` | Show a typing or progress indicator while processing on supported channels (Signal typing notifications and the Slack "is working" agent session indicator with its Stop control) |
 | `separate_top_level_sessions` | bool | `false` | For Slack, start a distinct session for each top-level message thread instead of sharing one channel session |
-| `react_to_emoji` | bool | `true` | Treat emoji reactions on the agent's own messages as prompts |
+| `react_to_emoji` | bool | `true` | Deliver emoji reactions on the agent's own messages to the agent as reaction events (Signal, Slack, Discord). Reactions are stored on the message either way |
 | `reply_to_replies` | bool | `true` | Respond when someone replies to one of the agent's messages |
 | `send_read_receipts` | bool | `true` | Send read receipts for messages the agent will act on |
 | `group_chat_history` | int | `50` | Number of recent group chat messages retained as context. Set to `-1` to disable. |

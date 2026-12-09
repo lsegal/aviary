@@ -273,6 +273,40 @@ describe("saveConfig", () => {
 	});
 });
 
+describe("saveChat", () => {
+	it("keeps the stored chat settings and saves the change into them", async () => {
+		callTool.mockImplementation(async (name: string) =>
+			name === "config_get"
+				? JSON.stringify({ chat: { ack_emoji: "✅" }, agents: [] })
+				: "",
+		);
+		const store = useSettingsStore();
+		await store.fetchConfig();
+		expect(store.config?.chat).toEqual({ ack_emoji: "✅" });
+		await store.saveChat({ show_reactions: false });
+		const saved = JSON.parse(
+			configCalls("config_save")[0][1].config,
+		) as AppConfig;
+		expect(saved.chat).toEqual({ ack_emoji: "✅", show_reactions: false });
+		expect(store.config?.chat).toEqual({
+			ack_emoji: "✅",
+			show_reactions: false,
+		});
+	});
+
+	it("fetches the config first when it is not loaded", async () => {
+		callTool.mockImplementation(async (name: string) =>
+			name === "config_get" ? "{}" : "",
+		);
+		const store = useSettingsStore();
+		await store.saveChat({ ack_reactions: false });
+		expect(configCalls("config_get")).toHaveLength(1);
+		expect(
+			(JSON.parse(configCalls("config_save")[0][1].config) as AppConfig).chat,
+		).toEqual({ ack_reactions: false });
+	});
+});
+
 describe("saveAgentTasks", () => {
 	const stored = JSON.stringify({
 		agents: [

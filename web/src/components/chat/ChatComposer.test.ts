@@ -116,6 +116,7 @@ type Props = {
 	running?: boolean;
 	placeholder?: string;
 	history?: string[];
+	reply?: { sender: string; text: string } | null;
 };
 
 function mountComposer(props: Props = {}) {
@@ -635,5 +636,43 @@ describe("ChatComposer voice input", () => {
 		expect(document.activeElement).toBe(el);
 		expect(el.selectionStart).toBe(el.selectionEnd);
 		expect(el.selectionStart).toBe("hello there".length);
+	});
+});
+
+describe("ChatComposer reply preview", () => {
+	it("shows no preview without a pending reply", () => {
+		const w = mountComposer();
+		expect(w.find('[data-testid="chat-reply-preview"]').exists()).toBe(false);
+	});
+
+	it("previews the replied-to sender and first line, and cancels on ✕", async () => {
+		const w = mountComposer({ reply: { sender: "bot", text: "Plan:" } });
+		expect(w.get('[data-testid="chat-reply-preview-sender"]').text()).toBe(
+			"Replying to bot",
+		);
+		expect(w.get('[data-testid="chat-reply-preview-text"]').text()).toBe(
+			"Plan:",
+		);
+		await w.get('[data-testid="chat-reply-cancel"]').trigger("click");
+		expect(w.emitted("cancelReply")).toHaveLength(1);
+	});
+
+	it("cancels the reply on Escape, keeping the typed text", async () => {
+		const w = mountComposer({
+			modelValue: "draft",
+			reply: { sender: "You", text: "" },
+		});
+		expect(w.get('[data-testid="chat-reply-preview-text"]').text()).toBe(
+			"(attachment)",
+		);
+		await w.find("textarea").trigger("keydown", { key: "Escape" });
+		expect(w.emitted("cancelReply")).toHaveLength(1);
+		expect(w.emitted("update:modelValue")).toBeUndefined();
+	});
+
+	it("ignores Escape without a pending reply", async () => {
+		const w = mountComposer();
+		await w.find("textarea").trigger("keydown", { key: "Escape" });
+		expect(w.emitted("cancelReply")).toBeUndefined();
 	});
 });

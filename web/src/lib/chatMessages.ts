@@ -1,6 +1,8 @@
 // Pure helpers for the chat view's messages (#1607): parsing stored and
 // streamed tool records, and classifying media URLs.
 
+import type { MessageReaction, MessageReply } from "./chatReactions";
+
 export interface ToolData {
 	/** Ties a streamed call to its result; the two share one block. */
 	id?: string;
@@ -31,6 +33,11 @@ export interface Message {
 	errorFor?: string;
 	/** The workflows that handled this channel message instead of the agent. */
 	workflows?: MessageWorkflow[];
+	/** Who sent a user message, when it is not this user (channel chats). */
+	senderName?: string;
+	/** The message this one replies to. */
+	replyTo?: MessageReply;
+	reactions?: MessageReaction[];
 }
 
 /** A workflow that handled a channel message, and its run. */
