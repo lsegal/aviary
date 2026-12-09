@@ -10,8 +10,11 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -119,9 +122,50 @@ func TestCertCommandMissingConfiguredTLSFiles(t *testing.T) {
 	out, err := runCertCmd(t, dataDir, "--json")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid TLS configuration")
-	assert.Contains(t, out, "[ERROR] server.tls.cert: cannot read certificate file")
+	assert.Contains(t, err.Error(), "server.tls.cert: cannot read certificate file")
 	assert.NotContains(t, out, `"cert"`)
 	assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts))
+}
+
+func TestCertCommandRejectsInvalidSANs(t *testing.T) {
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_SANS", "")
+	for _, san := range []string{"https://aviary.lan", "192.168.1.20:443", "fe80::1%en0", "bad name"} {
+		t.Run(san, func(t *testing.T) {
+			useConfigureCfgFile(t, "server:\n  port: 17171\n  tls:\n    sans: ["+strconv.Quote(san)+"]\n")
+			dataDir := t.TempDir()
+
+			_, err := runCertCmd(t, dataDir)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid entry "+strconv.Quote(san))
+			assert.NoFileExists(t, filepath.Join(dataDir, store.DirCerts, "cert.pem"))
+		})
+	}
+}
+
+func TestCertCommandRejectsInvalidEnvSANs(t *testing.T) {
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_SANS", "nas.lan,bad name")
+	useConfigureCfgFile(t, configureTestYAML)
+
+	_, err := runCertCmd(t, t.TempDir())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `invalid entry "bad name"`)
+}
+
+func TestCertCommandAcceptsBracketedIPv6SAN(t *testing.T) {
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_SANS", "")
+	useConfigureCfgFile(t, "server:\n  port: 17171\n  tls:\n    sans: [\"[fe80::1]\"]\n")
+	dataDir := t.TempDir()
+
+	_, err := runCertCmd(t, dataDir)
+	require.NoError(t, err)
+	pemBytes, err := os.ReadFile(filepath.Join(dataDir, store.DirCerts, "cert.pem"))
+	require.NoError(t, err)
+	block, _ := pem.Decode(pemBytes)
+	require.NotNil(t, block)
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+	assert.True(t, slices.ContainsFunc(leaf.IPAddresses, net.ParseIP("fe80::1").Equal), "cert IPs: %v", leaf.IPAddresses)
+	assert.NotContains(t, leaf.DNSNames, "[fe80::1]")
 }
 
 // writeExpiredCert writes a cert and key that expired on 2020-01-01 UTC, like
@@ -218,8 +262,8 @@ func TestCertCommandRejectsPartialTLSConfig(t *testing.T) {
 			out, err := runCertCmd(t, dataDir)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "invalid TLS configuration")
-			assert.Contains(t, out, "[ERROR] server.tls: tls.cert and tls.key must both be set")
-			assert.Contains(t, out, tc.wantMsg)
+			assert.Contains(t, err.Error(), "server.tls: tls.cert and tls.key must both be set")
+			assert.Contains(t, err.Error(), tc.wantMsg)
 			assert.NotRegexp(t, `(?m)^cert: `, out)
 			assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts), "fell back to a self-signed cert")
 		})

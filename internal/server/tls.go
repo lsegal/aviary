@@ -70,6 +70,9 @@ func checkTLSPair(t config.TLSConfig) error {
 
 func loadOrGenerate(t config.TLSConfig, regenerate bool) (tls.Certificate, error) {
 	certFile, keyFile := certPaths()
+	if err := config.CheckTLSSANs(t.SANs); err != nil {
+		return tls.Certificate{}, err
+	}
 	unlock, err := lockCerts(filepath.Dir(certFile))
 	if err != nil {
 		return tls.Certificate{}, err
@@ -142,7 +145,7 @@ func SelfSignedSANs(t config.TLSConfig) []string {
 		sans = append(sans, lanIPv4s()...)
 	}
 	for _, name := range t.SANs {
-		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
+		if name, err := config.NormalizeTLSSAN(name); err == nil && name != "" {
 			sans = append(sans, name)
 		}
 	}

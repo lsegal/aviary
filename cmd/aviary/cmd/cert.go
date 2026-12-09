@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -36,12 +37,16 @@ an error.`,
 		if err != nil {
 			return fmt.Errorf("loading config: %w", err)
 		}
-		issues := config.ServerTLSIssues(cfg.Server)
-		for _, issue := range issues {
+		var errs []string
+		for _, issue := range config.ServerTLSIssues(cfg.Server) {
+			if issue.Level == config.LevelError {
+				errs = append(errs, issue.Field+": "+issue.Message)
+				continue
+			}
 			_, _ = fmt.Fprintf(rootCmd.ErrOrStderr(), "[%s] %s: %s\n", issue.Level, issue.Field, issue.Message)
 		}
-		if config.HasErrors(issues) {
-			return fmt.Errorf("invalid TLS configuration; fix the errors above")
+		if len(errs) > 0 {
+			return fmt.Errorf("invalid TLS configuration: %s", strings.Join(errs, "; "))
 		}
 		tlsCfg := config.EffectiveServerTLS(cfg.Server)
 		if certRegenerateFlag && tlsCfg.Cert != "" && tlsCfg.Key != "" {
