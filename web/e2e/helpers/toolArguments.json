@@ -50,6 +50,7 @@
 		"message",
 		"name",
 		"project",
+		"reply_to",
 		"retry",
 		"session",
 		"session_id",
@@ -291,6 +292,13 @@
 	],
 	"job_stop": [
 		"id"
+	],
+	"message_react": [
+		"agent",
+		"emoji",
+		"message_id",
+		"remove",
+		"session_id"
 	],
 	"models_list": [
 		"auth",
@@ -605,6 +613,11 @@
 		"order",
 		"session_id",
 		"skip"
+	],
+	"session_react": [
+		"emoji",
+		"message_id",
+		"remove"
 	],
 	"session_remove": [
 		"agent",
