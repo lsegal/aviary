@@ -194,3 +194,61 @@ func TestLocalReactionsAreMirroredToTheChannel(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, fake.sent(), 3)
 }
+
+// threadSession creates the thread session slack:C1:<root> holding a user
+// root message and the agent's reply, with the given channel IDs.
+func threadSession(t *testing.T, root, reply string) string {
+	t.Helper()
+	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "slack:C1:"+root)
+	require.NoError(t, err)
+	require.NoError(t, agent.AppendMessageToSession("bot", sess.ID, domain.MessageRoleUser, "question "+root))
+	user, ok := agent.LatestSessionMessage("bot", sess.ID, domain.MessageRoleUser)
+	require.True(t, ok)
+	require.NoError(t, agent.SetMessageChannelID("bot", sess.ID, user.ID, root))
+	require.NoError(t, agent.AppendMessageToSession("bot", sess.ID, domain.MessageRoleAssistant, "answer "+root))
+	require.NoError(t, agent.SetMessageChannelID("bot", sess.ID, latestAssistant(t, sess.ID).ID, reply))
+	return sess.ID
+}
+
+func TestIncomingReactionOnNonRootThreadMessage(t *testing.T) {
+	on := true
+	srv, fake, mainID := reactionServer(t, config.ChannelConfig{Type: "slack", ID: "team", Name: "Team", SeparateTopLevelSessions: &on})
+	events := captureReactionEvents(t)
+	threadSession(t, "100.1", "100.2")
+	threadID := threadSession(t, "200.1", "200.2")
+	sessionsBefore, err := agent.NewSessionManager().List("bot")
+	require.NoError(t, err)
+
+	// A reaction on the agent's reply inside a thread, not the thread's root.
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "200.2", Emoji: "👍", Prompt: true,
+	})
+	reply := latestAssistant(t, threadID)
+	require.Len(t, reply.Reactions, 1)
+	assert.Equal(t, "👍", reply.Reactions[0].Emoji)
+	assert.Empty(t, latestAssistant(t, mainID).Reactions)
+	assert.Empty(t, fake.sent())
+	require.Len(t, *events, 1)
+	assert.Contains(t, (*events)[0], threadID+"|"+reply.ID+"|slack:C1|"+domain.EventReaction+"|[Reaction] Alice reacted 👍")
+
+	// The thread root and the main session's messages are still found.
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "200.1", Emoji: "👀",
+	})
+	root, ok := agent.FindSessionMessageByChannelID("bot", threadID, "200.1")
+	require.True(t, ok)
+	assert.Len(t, root.Reactions, 1)
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "ts-reply", Emoji: "🎉",
+	})
+	assert.Len(t, latestAssistant(t, mainID).Reactions, 1)
+
+	// Unknown messages create no session.
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", Channel: "C1", TargetMessageID: "300.1", Emoji: "🎉",
+	})
+	sessionsAfter, err := agent.NewSessionManager().List("bot")
+	require.NoError(t, err)
+	assert.Len(t, sessionsAfter, len(sessionsBefore))
+	assert.Empty(t, store.FindSessionPath("bot", "slack:C1:300.1"))
+}
