@@ -690,6 +690,7 @@ func ServerURL(s ServerConfig) string {
 // comma-separated list, overrides server.tls.sans.
 // AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS overrides server.tls.no_host_sans;
 // a non-boolean value is ignored here and reported by ServerTLSIssues.
+// A leading ~ in the cert and key paths stands for the user's home directory.
 func EffectiveServerTLS(s ServerConfig) TLSConfig {
 	var t TLSConfig
 	if s.TLS != nil {
@@ -710,7 +711,24 @@ func EffectiveServerTLS(s ServerConfig) TLSConfig {
 			t.NoHostSANs = parsed
 		}
 	}
+	t.Cert = ExpandHomePath(t.Cert)
+	t.Key = ExpandHomePath(t.Key)
 	return t
+}
+
+// ExpandHomePath replaces a leading ~ or ~/ in path with the user's home
+// directory. Other paths, and paths whose home directory cannot be found,
+// are returned unchanged.
+func ExpandHomePath(path string) string {
+	rest, ok := strings.CutPrefix(path, "~")
+	if !ok || (rest != "" && rest[0] != '/' && rest[0] != filepath.Separator) {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	return filepath.Join(home, filepath.FromSlash(rest))
 }
 
 // EffectiveAgentModel returns the runtime model for an agent, preferring the

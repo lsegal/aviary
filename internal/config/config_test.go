@@ -2044,6 +2044,53 @@ func TestValidate_ServerTLS(t *testing.T) {
 	})
 }
 
+// setTestHome points the user's home directory at a temp dir and returns it.
+func setTestHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	return home
+}
+
+func TestExpandHomePath(t *testing.T) {
+	home := setTestHome(t)
+	assert.Equal(t, home, ExpandHomePath("~"))
+	assert.Equal(t, filepath.Join(home, "certs", "mk.pem"), ExpandHomePath("~/certs/mk.pem"))
+	assert.Equal(t, "~other/mk.pem", ExpandHomePath("~other/mk.pem"))
+	assert.Equal(t, "certs/mk.pem", ExpandHomePath("certs/mk.pem"))
+	assert.Equal(t, "", ExpandHomePath(""))
+}
+
+func TestEffectiveServerTLSExpandsHome(t *testing.T) {
+	home := setTestHome(t)
+	for _, k := range []string{"AVIARY_CONFIG_SERVER_TLS_CERT", "AVIARY_CONFIG_SERVER_TLS_KEY"} {
+		t.Setenv(k, "")
+	}
+	got := EffectiveServerTLS(ServerConfig{TLS: &TLSConfig{Cert: "~/mk.pem", Key: "~/mk-key.pem"}})
+	assert.Equal(t, filepath.Join(home, "mk.pem"), got.Cert)
+	assert.Equal(t, filepath.Join(home, "mk-key.pem"), got.Key)
+
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_CERT", "~/env.pem")
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_KEY", "~/env-key.pem")
+	got = EffectiveServerTLS(ServerConfig{})
+	assert.Equal(t, filepath.Join(home, "env.pem"), got.Cert)
+	assert.Equal(t, filepath.Join(home, "env-key.pem"), got.Key)
+}
+
+func TestValidate_ServerTLSExpandsHome(t *testing.T) {
+	clearTLSEnv(t)
+	home := setTestHome(t)
+	cert, key := writeTestCert(t, time.Now().Add(-time.Hour), time.Now().Add(365*24*time.Hour))
+	require.NoError(t, os.Rename(cert, filepath.Join(home, "mk.pem")))
+	require.NoError(t, os.Rename(key, filepath.Join(home, "mk-key.pem")))
+
+	issues := Validate(&Config{Server: ServerConfig{TLS: &TLSConfig{Cert: "~/mk.pem", Key: "~/mk-key.pem"}}}, nil)
+	assert.Empty(t, issueMessages(issues, "server.tls"))
+	assert.Empty(t, issueMessages(issues, "server.tls.cert"))
+	assert.Empty(t, issueMessages(issues, "server.tls.key"))
+}
+
 func TestValidate_ServerDurations(t *testing.T) {
 	valid := Validate(&Config{Server: ServerConfig{RestartCallGrace: "10s", RestartCallMaxWait: "1m", FailedTaskTimeout: "2h"}}, nil)
 	for _, field := range []string{"server.restart_call_grace", "server.restart_call_max_wait", "server.failed_task_timeout"} {
