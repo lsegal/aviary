@@ -94,21 +94,6 @@ func waitStarted(t *testing.T, runner *queueRunner) Issue {
 	return Issue{}
 }
 
-func waitJob(t *testing.T, w *Engine, number int, ok func(JobSnapshot) bool) JobSnapshot {
-	t.Helper()
-	deadline := time.Now().Add(runLoopWait)
-	for {
-		job, found := scheduledJob(w, number)
-		if found && ok(job) {
-			return job
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("job #%d = %+v (found %v)", number, job, found)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 func queueAction(t *testing.T, w *Engine, action string, number int) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runLoopWait)
@@ -144,13 +129,13 @@ func TestQueuedMergesRunConcurrentlyUpToSlots(t *testing.T) {
 		t.Fatalf("started %v, want the first three merges", started)
 	}
 	for _, number := range []int{1201, 1202, 1203} {
-		waitJob(t, w, number, func(j JobSnapshot) bool { return j.Status == "active" && j.QueuePosition == 0 })
+		waitForJob(t, w, number, func(j JobSnapshot) bool { return j.Status == "active" && j.QueuePosition == 0 })
 	}
-	fourth := waitJob(t, w, 1204, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
+	fourth := waitForJob(t, w, 1204, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
 	if fourth.Kind != core.JobKindMerge || fourth.PullRequest != 1204 {
 		t.Fatalf("fourth merge = %+v", fourth)
 	}
-	waitJob(t, w, 1205, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 2 })
+	waitForJob(t, w, 1205, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 2 })
 	// The slots bound how many run at once.
 	select {
 	case issue := <-runner.started:
@@ -162,7 +147,7 @@ func TestQueuedMergesRunConcurrentlyUpToSlots(t *testing.T) {
 	if issue := waitStarted(t, runner); issue.Number != 1204 {
 		t.Fatalf("next run = #%d, want #1204", issue.Number)
 	}
-	waitJob(t, w, 1205, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
+	waitForJob(t, w, 1205, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
 	runner.finish <- nil
 	if issue := waitStarted(t, runner); issue.Number != 1205 {
 		t.Fatalf("next run = #%d, want #1205", issue.Number)
@@ -171,7 +156,7 @@ func TestQueuedMergesRunConcurrentlyUpToSlots(t *testing.T) {
 		runner.finish <- nil
 	}
 	for _, number := range []int{1201, 1202, 1203, 1204, 1205} {
-		done := waitJob(t, w, number, func(j JobSnapshot) bool { return j.Status == "complete" })
+		done := waitForJob(t, w, number, func(j JobSnapshot) bool { return j.Status == "complete" })
 		if done.Summary != "Merged the pull request" || done.QueuePosition != 0 {
 			t.Fatalf("finished merge = %+v", done)
 		}
@@ -184,7 +169,7 @@ func TestRaisingConcurrencyStartsMoreQueuedMerges(t *testing.T) {
 	w, _ := startQueueEngine(t, runner, t.TempDir(), 1)
 	queueJob(t, w, SkillSafeMerge, 1, 2)
 	waitStarted(t, runner)
-	waitJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
+	waitForJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
 	ctx, cancel := context.WithTimeout(context.Background(), runLoopWait)
 	defer cancel()
 	two := 2
@@ -206,7 +191,7 @@ func TestQueuedDiscussionsRunInParallel(t *testing.T) {
 	if !got[4] || !got[9] {
 		t.Fatalf("started %v, want both discussions", got)
 	}
-	job := waitJob(t, w, 4, func(j JobSnapshot) bool { return j.Status == "active" })
+	job := waitForJob(t, w, 4, func(j JobSnapshot) bool { return j.Status == "active" })
 	if job.Kind != core.JobKindDiscuss || job.IssueURL() != "https://github.com/o/r/discussions/4" {
 		t.Fatalf("discuss job = %+v, url %s", job, job.IssueURL())
 	}
@@ -288,7 +273,7 @@ func TestFailedMergeShowsItsReason(t *testing.T) {
 	queueJob(t, w, SkillSafeMerge, 8)
 	waitStarted(t, runner)
 	runner.finish <- errors.New("exit status 1")
-	job := waitJob(t, w, 8, func(j JobSnapshot) bool { return j.Status == "failed" })
+	job := waitForJob(t, w, 8, func(j JobSnapshot) bool { return j.Status == "failed" })
 	if job.Summary != "exit status 1" {
 		t.Fatalf("failed merge summary = %q", job.Summary)
 	}
@@ -304,7 +289,7 @@ func TestFailedMergeShowsItsReason(t *testing.T) {
 	}
 	waitStarted(t, runner)
 	runner.finish <- nil
-	waitJob(t, w, 8, func(j JobSnapshot) bool { return j.Status == "complete" })
+	waitForJob(t, w, 8, func(j JobSnapshot) bool { return j.Status == "complete" })
 }
 
 func TestPausedMergeKeepsItsPlaceAndStopRemovesQueued(t *testing.T) {
@@ -315,14 +300,14 @@ func TestPausedMergeKeepsItsPlaceAndStopRemovesQueued(t *testing.T) {
 	if err := queueAction(t, w, "pause", 2); err != nil {
 		t.Fatal(err)
 	}
-	waitJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "paused" && j.QueuePosition == 0 })
-	waitJob(t, w, 3, func(j JobSnapshot) bool { return j.QueuePosition == 1 })
+	waitForJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "paused" && j.QueuePosition == 0 })
+	waitForJob(t, w, 3, func(j JobSnapshot) bool { return j.QueuePosition == 1 })
 	// Resumed, it is back in front of #3, which was queued after it.
 	if err := queueAction(t, w, "retry", 2); err != nil {
 		t.Fatal(err)
 	}
-	waitJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
-	waitJob(t, w, 3, func(j JobSnapshot) bool { return j.QueuePosition == 2 })
+	waitForJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
+	waitForJob(t, w, 3, func(j JobSnapshot) bool { return j.QueuePosition == 2 })
 	runner.finish <- nil
 	if issue := waitStarted(t, runner); issue.Number != 2 {
 		t.Fatalf("#%d ran after #1, want #2", issue.Number)
@@ -338,7 +323,7 @@ func TestPausedMergeKeepsItsPlaceAndStopRemovesQueued(t *testing.T) {
 	if err := queueAction(t, w, "pause", 2); err != nil {
 		t.Fatal(err)
 	}
-	waitJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "paused" })
+	waitForJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "paused" })
 	if err := queueAction(t, w, "retry", 2); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +334,7 @@ func TestPausedMergeKeepsItsPlaceAndStopRemovesQueued(t *testing.T) {
 	if err := queueAction(t, w, "stop", 2); err != nil {
 		t.Fatal(err)
 	}
-	job := waitJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "failed" })
+	job := waitForJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "failed" })
 	if job.Summary != "stopped by the owner" {
 		t.Fatalf("stopped merge summary = %q", job.Summary)
 	}
@@ -371,11 +356,11 @@ func TestQueuedJobsSurviveARestart(t *testing.T) {
 	if issue := waitStarted(t, restarted); issue.Number != 10 || issue.Skill != SkillSafeMerge {
 		t.Fatalf("after the restart #%d (%s) ran first, want #10", issue.Number, issue.Skill)
 	}
-	waitJob(t, w, 11, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
+	waitForJob(t, w, 11, func(j JobSnapshot) bool { return j.Status == "queued" && j.QueuePosition == 1 })
 	restarted.finish <- nil
 	waitStarted(t, restarted)
 	restarted.finish <- nil
-	waitJob(t, w, 11, func(j JobSnapshot) bool { return j.Status == "complete" })
+	waitForJob(t, w, 11, func(j JobSnapshot) bool { return j.Status == "complete" })
 	deadline := time.Now().Add(runLoopWait)
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "queue.json")); errors.Is(err, os.ErrNotExist) {
@@ -546,7 +531,7 @@ func TestQueuedJobActionsRefuseTheirStatus(t *testing.T) {
 	w, _ := startQueueEngine(t, runner, t.TempDir(), 1)
 	queueJob(t, w, SkillSafeMerge, 1, 2)
 	waitStarted(t, runner)
-	waitJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "queued" })
+	waitForJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "queued" })
 	if err := queueAction(t, w, "retry", 2); err == nil || !strings.Contains(err.Error(), "Already queued") {
 		t.Fatalf("retrying a queued merge: %v", err)
 	}
@@ -554,7 +539,7 @@ func TestQueuedJobActionsRefuseTheirStatus(t *testing.T) {
 		t.Fatalf("unknown action: %v", err)
 	}
 	runner.finish <- nil
-	waitJob(t, w, 1, func(j JobSnapshot) bool { return j.Status == "complete" })
+	waitForJob(t, w, 1, func(j JobSnapshot) bool { return j.Status == "complete" })
 	for _, action := range []string{"pause", "stop"} {
 		if err := queueAction(t, w, action, 1); err == nil || !strings.Contains(err.Error(), "while complete") {
 			t.Fatalf("%s on a complete merge: %v", action, err)
@@ -578,7 +563,7 @@ func TestStoppingAPausedMergeTakesItOffTheBoard(t *testing.T) {
 	if err := queueAction(t, w, "pause", 2); err != nil {
 		t.Fatal(err)
 	}
-	waitJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "paused" })
+	waitForJob(t, w, 2, func(j JobSnapshot) bool { return j.Status == "paused" })
 	if err := queueAction(t, w, "stop", 2); err != nil {
 		t.Fatal(err)
 	}

@@ -453,14 +453,7 @@ func TestEngineRetriesPendingDirectMentionAfterIssueListLag(t *testing.T) {
 	}
 	close(runner.release)
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		state, err := loadWorkState(w.StatePath)
-		if err == nil && state[7].Status == "completed" {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForWorkStatus(t, w.StatePath, 7, "completed")
 	events <- WebhookEvent{Kind: "issue_comment", Action: "created", Repository: "o/r", IssueNumber: 7, CommentBody: "Please revisit this @/aviary:SELF"}
 	select {
 	case n := <-runner.dispatched:
@@ -627,22 +620,13 @@ func TestEngineStopsAgentWhenOriginatingWorkCloses(t *testing.T) {
 	src.state = OriginatingWorkState{IssueState: "CLOSED", PullRequests: []PullRequestWorkState{{Number: 9, State: "OPEN"}}}
 	src.mu.Unlock()
 
-	deadline = time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		state, err := loadWorkState(statePath)
-		if err == nil && state[7].Status == "failed" {
-			if err := stop(); err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(logs.String(), "stopping agent: issue #7 was closed without a merge") || !strings.Contains(logs.String(), "work closed by user") {
-				t.Fatalf("closure failure was not logged:\n%s", logs.String())
-			}
-			return
-		}
-		time.Sleep(time.Millisecond)
+	waitForWorkStatus(t, statePath, 7, "failed")
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
-	_ = stop()
-	t.Fatalf("closed originating work did not stop the agent:\n%s", logs.String())
+	if !strings.Contains(logs.String(), "stopping agent: issue #7 was closed without a merge") || !strings.Contains(logs.String(), "work closed by user") {
+		t.Fatalf("closure failure was not logged:\n%s", logs.String())
+	}
 }
 
 func TestEngineDoesNotCancelRunWithoutCompetingClaim(t *testing.T) {
@@ -709,6 +693,10 @@ func TestEngineWebUIStopWaitsForTheAgentToExitAndReservesTheIssue(t *testing.T) 
 			t.Error(err)
 		}
 	}()
+	// A failing wait must still let the agent exit so stopping the engine
+	// does not hang.
+	exitAgent := sync.OnceFunc(func() { close(runner.exit) })
+	defer exitAgent()
 	select {
 	case <-runner.sessions:
 	case <-time.After(2 * time.Second):
@@ -719,7 +707,7 @@ func TestEngineWebUIStopWaitsForTheAgentToExitAndReservesTheIssue(t *testing.T) 
 	go func() { stopped <- w.handleJobAction(t.Context(), jobAction{Action: "stop", Target: "o/r", Number: 7}) }()
 	select {
 	case err := <-stopped:
-		close(runner.exit)
+		exitAgent()
 		t.Fatalf("stop returned before the agent exited: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
@@ -727,22 +715,15 @@ func TestEngineWebUIStopWaitsForTheAgentToExitAndReservesTheIssue(t *testing.T) 
 	// A mention polled while the stopped run is still exiting must neither
 	// start a second run nor be relayed into the dying one.
 	events <- WebhookEvent{Kind: "issue_comment", Action: "created", Repository: "o/r", IssueNumber: 7, CommentBody: "Please revisit this @/aviary:SELF"}
-	deadline := time.Now().Add(2 * time.Second)
-	for !strings.Contains(logs.String(), "issue #7 not picked up: its stopped run is still exiting") {
-		if time.Now().After(deadline) {
-			close(runner.exit)
-			t.Fatalf("the stopping issue was not reserved:\n%s", logs.String())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitForLog(t, logs, "issue #7 not picked up: its stopped run is still exiting")
 	select {
 	case <-runner.sessions:
-		close(runner.exit)
+		exitAgent()
 		t.Fatal("a second run started while the stopped run was still exiting")
 	default:
 	}
 
-	close(runner.exit)
+	exitAgent()
 	select {
 	case err := <-stopped:
 		if err != nil {
@@ -821,25 +802,16 @@ func TestEngineCancelsRunAndRemovesCheckoutWhenAnotherInstanceClaimsIssue(t *tes
 
 	comments.inject("o/r", 7, Comment{Body: signComment(startingClaimBody, "OTHER"), CreatedAt: time.Now()})
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		state, err := loadWorkState(statePath)
-		if err == nil && state[7].Status == "failed" {
-			if err := stop(); err != nil {
-				t.Fatal(err)
-			}
-			if _, statErr := os.Stat(checkoutDir); !os.IsNotExist(statErr) {
-				t.Fatalf("expected checkout directory to be removed, stat err = %v", statErr)
-			}
-			if !strings.Contains(logs.String(), "claimed by another instance") {
-				t.Fatalf("competing claim was not logged:\n%s", logs.String())
-			}
-			return
-		}
-		time.Sleep(time.Millisecond)
+	waitForWorkStatus(t, statePath, 7, "failed")
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
-	_ = stop()
-	t.Fatalf("competing claim did not stop the agent:\n%s", logs.String())
+	if _, statErr := os.Stat(checkoutDir); !os.IsNotExist(statErr) {
+		t.Fatalf("expected checkout directory to be removed, stat err = %v", statErr)
+	}
+	if !strings.Contains(logs.String(), "claimed by another instance") {
+		t.Fatalf("competing claim was not logged:\n%s", logs.String())
+	}
 }
 
 func TestEngineIgnoresCompetingClaimFromSameIdentity(t *testing.T) {
@@ -1332,14 +1304,7 @@ func TestRepeatedPollFailureIsLoggedOnce(t *testing.T) {
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Millisecond, Concurrency: 1, Issues: src, Runner: &fakeRunner{release: make(chan struct{})}, Out: logs}
 	stop := startEngine(t, w)
-	deadline := time.Now().Add(2 * time.Second)
-	for !strings.Contains(logs.String(), "the failure reported above is resolved") {
-		if time.Now().After(deadline) {
-			_ = stop()
-			t.Fatalf("the poll never recovered: %q", logs.String())
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForLog(t, logs, "the failure reported above is resolved")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -2274,19 +2239,12 @@ func TestEnginePersistsSessionReportedByCodex(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("new Codex session was not started")
 	}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		state, err := loadWorkState(statePath)
-		if err == nil && state[7].SessionID == "codex-session" && state[7].Agent == "codex" && state[7].CheckoutDirectory == checkout {
-			if err := stop(); err != nil {
-				t.Fatal(err)
-			}
-			return
-		}
-		time.Sleep(time.Millisecond)
+	waitForWorkState(t, statePath, "the Codex session persisted", func(state map[int]workState) bool {
+		return state[7].SessionID == "codex-session" && state[7].Agent == "codex" && state[7].CheckoutDirectory == checkout
+	})
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
-	_ = stop()
-	t.Fatal("Codex session ID was not persisted")
 }
 
 func TestScopedWorkStateKeepsTargetsSeparate(t *testing.T) {
@@ -2730,13 +2688,9 @@ func TestEnginePersistsSessionIDAfterCompletion(t *testing.T) {
 
 	waitForStatus := func(status string) workState {
 		t.Helper()
-		var saved workState
-		waitFor(t, "the "+status+" state to be saved", func() bool {
-			state, err := loadWorkState(statePath)
-			saved = state[7]
-			return err == nil && saved.Status == status
-		})
-		return saved
+		return waitForWorkState(t, statePath, "issue #7 "+status, func(state map[int]workState) bool {
+			return state[7].Status == status
+		})[7]
 	}
 	active := waitForStatus("active")
 	if active.SessionID == "" {
@@ -3816,19 +3770,6 @@ func TestEngineDoesNotStarveAQuietTargetBehindABusyOne(t *testing.T) {
 	}
 }
 
-// waitForSession drains the next session the runner was launched with, so a
-// test can tell the run it dispatched from the one it was resumed with.
-func waitForSession(t *testing.T, sessions <-chan AgentSession) AgentSession {
-	t.Helper()
-	select {
-	case session := <-sessions:
-		return session
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for the agent to be launched")
-		return AgentSession{}
-	}
-}
-
 func TestEngineRelaysClosedWorkIntoTheSameSession(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}}
@@ -4180,17 +4121,7 @@ func TestEngineCompletesWhenTheIssueIsActuallyClosed(t *testing.T) {
 	runEngine(t, w)
 
 	waitForSession(t, runner.sessions)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		state, err := loadWorkState(statePath)
-		if err == nil && state[7].Status == "completed" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("closed issue was not recorded as completed, state=%v err=%v", state, err)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForWorkStatus(t, statePath, 7, "completed")
 	select {
 	case extra := <-runner.sessions:
 		t.Fatalf("a closed issue relaunched its agent: %+v", extra)

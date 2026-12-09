@@ -87,11 +87,11 @@ func TestManagerQueueJobsQueuesWithTitles(t *testing.T) {
 		t.Fatalf("results = %+v", result["results"])
 	}
 	waitStarted(t, runner)
-	if job := waitJob(t, w, 12, func(JobSnapshot) bool { return true }); job.Title != "Fix the parser" {
+	if job := waitForJob(t, w, 12, func(JobSnapshot) bool { return true }); job.Title != "Fix the parser" {
 		t.Fatalf("queued job title = %q", job.Title)
 	}
 	runner.finish <- nil
-	waitJob(t, w, 12, func(j JobSnapshot) bool { return j.Status == "complete" })
+	waitForJob(t, w, 12, func(j JobSnapshot) bool { return j.Status == "complete" })
 }
 
 func TestManagerQueueJobsReportsEngineErrors(t *testing.T) {

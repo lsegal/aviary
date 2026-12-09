@@ -54,17 +54,6 @@ func newManualSource() *manualSource {
 	return src
 }
 
-func waitFor(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(runLoopWait)
-	for !done() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 // A manual project (#1307) makes no issue searches, board reads or
 // Discussion listings, however often it polls, and dispatches nothing on its
 // own.
@@ -124,10 +113,7 @@ func TestManualProjectRunsRequestedFixToCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForSession(t, runner.sessions)
-	waitFor(t, "the requested fix to complete", func() bool {
-		state, err := loadWorkState(statePath)
-		return err == nil && state[7].Status == "completed"
-	})
+	waitForWorkStatus(t, statePath, 7, "completed")
 	// The issue is still open, so the completed job stays tracked until it
 	// closes (issue #1431).
 	time.Sleep(20 * time.Millisecond)

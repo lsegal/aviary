@@ -52,19 +52,6 @@ func startScheduledEngine(t *testing.T, runner *scheduledRunner) (*Engine, conte
 	return w, t.Context()
 }
 
-func scheduledJob(w *Engine, number int) (JobSnapshot, bool) {
-	snapshot := w.published.Load()
-	if snapshot == nil {
-		return JobSnapshot{}, false
-	}
-	for _, job := range snapshot.Jobs {
-		if job.Number == number {
-			return job, true
-		}
-	}
-	return JobSnapshot{}, false
-}
-
 func TestEngineRunsProjectTaskAsBoardJob(t *testing.T) {
 	runner := &scheduledRunner{started: make(chan Issue, 1)}
 	w, ctx := startScheduledEngine(t, runner)

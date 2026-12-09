@@ -140,17 +140,7 @@ func startWebhookMentionRun(t *testing.T) (*fakeRunner, *fakeCommentClient, chan
 		t.Fatal("initial issue was not dispatched")
 	}
 	close(runner.release)
-	deadline := time.Now().Add(runLoopWait)
-	for {
-		state, err := loadWorkState(w.StatePath)
-		if err == nil && state[7].Status == "completed" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("initial run of #7 did not complete")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForWorkState(t, w.StatePath, "issue #7 completed", func(state map[int]workState) bool { return state[7].Status == "completed" })
 	stop := func() {
 		if err := stopEngine(); err != nil {
 			t.Fatal(err)
@@ -217,13 +207,7 @@ func TestWebhookReviewMentionIsReverifiedOnGitHub(t *testing.T) {
 				comments.injectReview("o/r", 12, *test.review)
 			}
 			events <- WebhookEvent{Kind: "pull_request_review_comment", Action: "created", Repository: "o/r", IssueNumber: 12, CommentID: 63, CommentBody: "@/aviary:SELF go", CommentAuthor: test.author, OnPullRequest: true, ClosesIssues: []int{7}}
-			deadline := time.Now().Add(time.Second)
-			for !strings.Contains(logs.String(), skipped) {
-				if time.Now().After(deadline) {
-					t.Fatalf("logs do not say why the mention was skipped:\n%s", logs.String())
-				}
-				time.Sleep(time.Millisecond)
-			}
+			waitForLog(t, logs, skipped)
 			select {
 			case n := <-runner.dispatched:
 				t.Fatalf("%s dispatched #%d", test.name, n)

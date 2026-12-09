@@ -42,7 +42,7 @@ func TestMergeJobWhosePullRequestMergedCompletesDespiteUncleanExit(t *testing.T)
 	queueJob(t, w, SkillSafeMerge, 1700)
 	waitStarted(t, runner)
 	runner.finish <- errWaitDelayExit
-	job := waitJob(t, w, 1700, func(j JobSnapshot) bool { return j.Status == "complete" || j.Status == "failed" })
+	job := waitForJob(t, w, 1700, func(j JobSnapshot) bool { return j.Status == "complete" || j.Status == "failed" })
 	if job.Status != "complete" || job.BoardState() != core.BoardDone {
 		t.Fatalf("merged job status = %q (%s); want complete", job.Status, job.Summary)
 	}
@@ -63,7 +63,7 @@ func TestMergeJobWhosePullRequestDidNotMergeStillFails(t *testing.T) {
 	queueJob(t, w, SkillSafeMerge, 9)
 	waitStarted(t, runner)
 	runner.finish <- errWaitDelayExit
-	job := waitJob(t, w, 9, func(j JobSnapshot) bool { return j.Status == "complete" || j.Status == "failed" })
+	job := waitForJob(t, w, 9, func(j JobSnapshot) bool { return j.Status == "complete" || j.Status == "failed" })
 	if job.Status != "failed" || !strings.Contains(job.Summary, "WaitDelay") {
 		t.Fatalf("unmerged job = %q (%s); want failed", job.Status, job.Summary)
 	}
@@ -83,7 +83,7 @@ func TestMergeJobLeavingItsPullRequestOpenNeedsAttention(t *testing.T) {
 	queueJob(t, w, SkillSafeMerge, 12)
 	waitStarted(t, runner)
 	runner.finish <- nil
-	job := waitJob(t, w, 12, func(j JobSnapshot) bool { return j.Status == "complete" || j.Status == "failed" })
+	job := waitForJob(t, w, 12, func(j JobSnapshot) bool { return j.Status == "complete" || j.Status == "failed" })
 	if job.Status != "failed" || job.BoardState() != core.BoardFailed {
 		t.Fatalf("job = %q (%s); want failed", job.Status, job.Summary)
 	}

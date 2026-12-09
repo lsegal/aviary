@@ -112,17 +112,7 @@ func startPolledRunWith(t *testing.T, allowed []string, selfLogin string, config
 		t.Fatal("initial issue was not dispatched")
 	}
 	close(runner.release)
-	deadline := time.Now().Add(runLoopWait)
-	for {
-		state, err := loadWorkState(w.StatePath)
-		if err == nil && state[7].Status == "completed" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("initial run of #7 did not complete")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForWorkState(t, w.StatePath, "issue #7 completed", func(state map[int]workState) bool { return state[7].Status == "completed" })
 	stop := func() {
 		if err := stopEngine(); err != nil {
 			t.Fatal(err)
@@ -254,14 +244,7 @@ func TestWebhookDirectMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 		t.Fatal("initial issue was not dispatched")
 	}
 	close(runner.release)
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		state, err := loadWorkState(w.StatePath)
-		if err == nil && state[7].Status == "completed" {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForWorkStatus(t, w.StatePath, 7, "completed")
 
 	body := "Please revisit this @/aviary:SELF"
 	comments.inject("o/r", 12, Comment{Body: body, Author: "lsegal", CreatedAt: time.Now()})
@@ -661,17 +644,7 @@ func TestWebhookLoginMentionDispatchesWithoutInstanceMention(t *testing.T) {
 		t.Fatal("initial issue was not dispatched")
 	}
 	close(runner.release)
-	deadline := time.Now().Add(time.Second)
-	for {
-		state, err := loadWorkState(w.StatePath)
-		if err == nil && state[7].Status == "completed" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("initial run of #7 did not complete")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForWorkStatus(t, w.StatePath, 7, "completed")
 
 	deliver := func(id int64, body, author string) {
 		comments.inject("o/r", 7, Comment{Body: body, Author: author, CreatedAt: time.Now()})
