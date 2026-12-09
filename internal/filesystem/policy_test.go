@@ -446,3 +446,106 @@ func TestPolicyFromAgent(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestDeniesWithin(t *testing.T) {
+	var nilPolicy *Policy
+	assert.Empty(t, nilPolicy.DeniesWithin(t.TempDir()))
+
+	workspace := t.TempDir()
+	realWorkspace, err := filepath.EvalSymlinks(workspace)
+	require.NoError(t, err)
+
+	allowOnly, err := NewPolicy([]string{"./**", "./b/**"}, workspace)
+	require.NoError(t, err)
+	assert.Empty(t, allowOnly.DeniesWithin(realWorkspace), "allow rules never deny")
+
+	policy, err := NewPolicy([]string{
+		"./**",
+		"!./a/bc/**",
+		"  !./a/b/secret/**  ",
+		"!./a/b/keys/*.pem",
+	}, workspace)
+	require.NoError(t, err)
+
+	dirB := filepath.Join(realWorkspace, "a", "b")
+	assert.Equal(t, "!./a/b/keys/*.pem", policy.DeniesWithin(dirB), "last matching deny rule wins")
+	assert.Equal(t, "!./a/b/keys/*.pem", policy.DeniesWithin(dirB+string(filepath.Separator)), "trailing separator is ignored")
+	assert.Equal(t, "!./a/b/secret/**", policy.DeniesWithin(filepath.Join(dirB, "secret")), "returned as written, trimmed")
+	assert.Equal(t, "!./a/bc/**", policy.DeniesWithin(filepath.Join(realWorkspace, "a", "bc")))
+	assert.Equal(t, "!./a/b/keys/*.pem", policy.DeniesWithin(filepath.Join(realWorkspace, "a")))
+	assert.Empty(t, policy.DeniesWithin(filepath.Join(realWorkspace, "a", "b", "keys", "x")), "rule is not beneath the directory")
+	assert.Empty(t, policy.DeniesWithin(filepath.Join(realWorkspace, "other")))
+
+	sibling, err := NewPolicy([]string{"!./a/bc/**"}, workspace)
+	require.NoError(t, err)
+	assert.Empty(t, sibling.DeniesWithin(dirB), "a sibling sharing a name prefix is not beneath the directory")
+}
+
+func TestDeniesWithinEscapesGlobCharactersInDirectory(t *testing.T) {
+	workspace := t.TempDir()
+	realWorkspace, err := filepath.EvalSymlinks(workspace)
+	require.NoError(t, err)
+	bracketed := filepath.Join(realWorkspace, "[slug]")
+	require.NoError(t, os.MkdirAll(bracketed, 0o755))
+
+	policy, err := NewPolicy([]string{"./**", "!" + EscapeGlob(filepath.Join(bracketed, "private")) + "/**"}, workspace)
+	require.NoError(t, err)
+	assert.NotEmpty(t, policy.DeniesWithin(bracketed))
+	assert.Empty(t, policy.DeniesWithin(filepath.Join(realWorkspace, "s")), "the directory's brackets are literal, not a class")
+}
+
+func TestResolveLinkPath(t *testing.T) {
+	workspace := t.TempDir()
+	realWorkspace, err := filepath.EvalSymlinks(workspace)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(workspace, "file.txt"), []byte("x"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(workspace, "dir"), 0o755))
+
+	got, err := ResolveLinkPath("file.txt", workspace)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(realWorkspace, "file.txt"), got, "a regular file relative to baseDir")
+
+	got, err = ResolveLinkPath(filepath.Join(workspace, "missing", "x.txt"), "")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(realWorkspace, "missing", "x.txt"), got, "a missing path keeps its missing parts")
+
+	_, err = ResolveLinkPath("  ", workspace)
+	require.ErrorContains(t, err, "path is required")
+
+	if err := os.Symlink(filepath.Join(workspace, "file.txt"), filepath.Join(workspace, "file-link")); err != nil {
+		t.Skipf("symlink setup unavailable: %v", err)
+	}
+	require.NoError(t, os.Symlink(filepath.Join(workspace, "dir"), filepath.Join(workspace, "dir-link")))
+	require.NoError(t, os.Symlink(filepath.Join(workspace, "nowhere"), filepath.Join(workspace, "dangling")))
+
+	for _, name := range []string{"file-link", "dir-link", "dangling"} {
+		got, err := ResolveLinkPath("./"+name, workspace)
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(realWorkspace, name), got, "%s resolves to the link itself", name)
+
+		if name == "dangling" {
+			_, err := ResolvePath("./"+name, workspace)
+			require.Error(t, err, "ResolvePath cannot follow a dangling link")
+			continue
+		}
+		target, err := ResolvePath("./"+name, workspace)
+		require.NoError(t, err)
+		assert.NotEqual(t, got, target, "ResolvePath follows %s", name)
+	}
+
+	require.NoError(t, os.Symlink(filepath.Join(workspace, "dir", "inner"), filepath.Join(workspace, "dir", "inner-link")))
+	got, err = ResolveLinkPath(filepath.Join(workspace, "dir-link", "inner-link"), workspace)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(realWorkspace, "dir", "inner-link"), got, "a symlinked parent resolves to its target")
+}
+
+func TestResolveLinkPathThroughSymlinkLoopFails(t *testing.T) {
+	workspace := t.TempDir()
+	loop := filepath.Join(workspace, "loop")
+	if err := os.Symlink(loop, loop); err != nil {
+		t.Skipf("symlink setup unavailable: %v", err)
+	}
+	// child is not a link, so it resolves through its parent, which loops.
+	_, err := ResolveLinkPath(filepath.Join(loop, "child"), workspace)
+	require.ErrorContains(t, err, "resolving symlinks")
+}
