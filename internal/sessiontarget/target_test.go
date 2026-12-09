@@ -3,6 +3,7 @@ package sessiontarget
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/channels"
+	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -30,6 +32,11 @@ func (f *fakeSender) SendThreadOnConfiguredChannel(agentName, channelType, confi
 
 func (f *fakeSender) SendOnConfiguredChannel(agentName, channelType, configuredID, channelID, text string) error {
 	f.calls = append(f.calls, strings.Join([]string{"configured", agentName, channelType, configuredID, channelID, text}, "|"))
+	return f.err
+}
+
+func (f *fakeSender) SendReplyOnConfiguredChannel(agentName, channelType, configuredID, channelID string, target channels.ReplyTarget, text string) error {
+	f.calls = append(f.calls, strings.Join([]string{"reply", agentName, channelType, configuredID, channelID, target.MessageID, target.Author, fmt.Sprint(target.FromAgent), target.Text, text}, "|"))
 	return f.err
 }
 
@@ -112,6 +119,31 @@ func TestRegisterTextDeliveryRoutes(t *testing.T) {
 
 			assert.Equal(t, []string{tt.want}, fake.calls)
 			assert.NotContains(t, logs.String(), "failed to deliver")
+		})
+	}
+}
+
+func TestTextDeliveryNativeReplies(t *testing.T) {
+	user := &domain.Message{ID: "m1", Role: domain.MessageRoleUser, Content: "hi", ChannelMessageID: "171", Sender: &domain.MessageSender{ID: "+5"}}
+	agentMsg := &domain.Message{ID: "m2", Role: domain.MessageRoleAssistant, Content: "ready?", ChannelMessageID: "172"}
+	tests := []struct {
+		name    string
+		target  store.SessionChannel
+		replyTo *domain.Message
+		want    string
+	}{
+		{name: "user message", target: store.SessionChannel{Type: "signal", ConfiguredID: "+1", ID: "+5"}, replyTo: user, want: "reply|Bot|signal|+1|+5|171|+5|false|hi|hello"},
+		{name: "agent message", target: store.SessionChannel{Type: "discord", ConfiguredID: "srv", ID: "D1"}, replyTo: agentMsg, want: "reply|Bot|discord|srv|D1|172||true|ready?|hello"},
+		{name: "no channel message id", target: store.SessionChannel{Type: "signal", ConfiguredID: "+1", ID: "+5"}, replyTo: &domain.Message{ID: "m3", Role: domain.MessageRoleUser}, want: "configured|Bot|signal|+1|+5|hello"},
+		{name: "no reply target", target: store.SessionChannel{Type: "signal", ConfiguredID: "+1", ID: "+5"}, want: "configured|Bot|signal|+1|+5|hello"},
+		{name: "slack thread keeps thread delivery", target: store.SessionChannel{Type: "slack", ConfiguredID: "ws", ID: "C1", ThreadTS: "171.5"}, replyTo: user, want: "thread|Bot|slack|ws|C1|171.5|hello"},
+		{name: "unconfigured channel routes", target: store.SessionChannel{Type: "signal", ID: "+5"}, replyTo: user, want: "route|signal|+5|hello"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeSender{}
+			textDelivery("Bot", "s1", tt.target, fake)("hello", tt.replyTo)
+			assert.Equal(t, []string{tt.want}, fake.calls)
 		})
 	}
 }

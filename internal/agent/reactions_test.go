@@ -189,6 +189,77 @@ func TestPrompt_ChannelReplyResolvesNativeQuote(t *testing.T) {
 	assert.Equal(t, "m1", found.ReplyTo.ID)
 }
 
+// runReplyTurn runs a turn in sessionID with ctx and returns the reply
+// target its delivery received.
+func runReplyTurn(ctx context.Context, t *testing.T, agentID, sessionID string) (*domain.Message, bool) {
+	t.Helper()
+	var (
+		got       *domain.Message
+		delivered bool
+	)
+	RegisterSessionDelivery(agentID, sessionID, "signal", "+5", func(_ string, replyTo *domain.Message) {
+		got, delivered = replyTo, true
+	})
+	t.Cleanup(func() { ClearSessionDelivery(agentID, sessionID) })
+	provider := &sequenceProvider{responses: [][]llm.Event{{{Type: llm.EventTypeText, Text: "ok"}, {Type: llm.EventTypeDone}}}}
+	r := NewAgentRunner(&domain.Agent{ID: agentID, Model: "anthropic/test"}, &config.AgentConfig{Name: agentID}, provider, nil)
+	done := make(chan struct{})
+	r.PromptWithOverrides(WithSessionID(ctx, sessionID), "question", RunOverrides{}, func(e StreamEvent) {
+		if e.Type == StreamEventDone || e.Type == StreamEventError {
+			close(done)
+		}
+	})
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timeout")
+	}
+	return got, delivered
+}
+
+func TestPrompt_ReplyDeliveryTargetsChannelPrompt(t *testing.T) {
+	setTestDataDir(t)
+	sess, err := NewSessionManager().Create("reply-agent")
+	require.NoError(t, err)
+
+	got, delivered := runReplyTurn(WithChannelMessage(context.Background(), "333", ""), t, "reply-agent", sess.ID)
+	require.True(t, delivered)
+	require.NotNil(t, got, "a reply to a channel message is a native reply to it")
+	assert.Equal(t, "333", got.ChannelMessageID)
+	assert.Equal(t, "question", got.Content)
+}
+
+func TestPrompt_ReplyDeliveryTargetsAviaryReplyTo(t *testing.T) {
+	setTestDataDir(t)
+	sess, err := NewSessionManager().Create("reply-agent")
+	require.NoError(t, err)
+	path := store.SessionPath("reply-agent", sess.ID)
+	require.NoError(t, store.AppendJSONL(path, domain.Message{ID: "m1", Role: domain.MessageRoleUser, Content: "Deploy?", Timestamp: time.Now()}))
+	require.NoError(t, SetMessageChannelID("reply-agent", sess.ID, "m1", "111"))
+
+	got, delivered := runReplyTurn(WithReplyTo(context.Background(), "m1"), t, "reply-agent", sess.ID)
+	require.True(t, delivered)
+	require.NotNil(t, got, "reply_to names the native reply's target")
+	assert.Equal(t, "m1", got.ID)
+	assert.Equal(t, "111", got.ChannelMessageID)
+}
+
+func TestPrompt_ReplyDeliveryPlainWithoutChannelID(t *testing.T) {
+	setTestDataDir(t)
+	sess, err := NewSessionManager().Create("reply-agent")
+	require.NoError(t, err)
+	path := store.SessionPath("reply-agent", sess.ID)
+	require.NoError(t, store.AppendJSONL(path, domain.Message{ID: "m1", Role: domain.MessageRoleUser, Content: "web only", Timestamp: time.Now()}))
+
+	got, delivered := runReplyTurn(context.Background(), t, "reply-agent", sess.ID)
+	require.True(t, delivered)
+	assert.Nil(t, got, "a prompt typed in Aviary has no channel message to reply to")
+
+	got, delivered = runReplyTurn(WithReplyTo(context.Background(), "m1"), t, "reply-agent", sess.ID)
+	require.True(t, delivered)
+	assert.Nil(t, got, "a reply_to target with no channel message ID sends a plain message")
+}
+
 func TestPriorLine_IncludesReplyAndReactions(t *testing.T) {
 	f := historyFormatter{simpleSource: "web", lastSource: "web"}
 	line := f.priorLine(domain.Message{

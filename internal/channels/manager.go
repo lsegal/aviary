@@ -694,6 +694,30 @@ func (m *Manager) SendOnConfiguredChannel(agentName, channelType, configuredID, 
 	return ch.Send(channelID, text)
 }
 
+// SendReplyOnConfiguredChannel sends text as a native reply to target using
+// a specific configured channel instance. It sends a plain message when
+// target has no message ID or the channel has no native replies.
+func (m *Manager) SendReplyOnConfiguredChannel(agentName, channelType, configuredID, channelID string, target ReplyTarget, text string) error {
+	m.mu.Lock()
+	key := channelKey(agentName, channelType, configuredID)
+	ch, ok := m.channels[key]
+	rs, replies := ch.(ReplySender)
+	m.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("configured channel %q not active", key)
+	}
+	if !replies || target.MessageID == "" {
+		return m.SendOnConfiguredChannel(agentName, channelType, configuredID, channelID, text)
+	}
+	id, err := rs.SendReplyAndGetID(channelID, target, text)
+	if err == nil && id != "" {
+		m.mu.Lock()
+		m.lastSent[key+"/"+channelID] = id
+		m.mu.Unlock()
+	}
+	return err
+}
+
 // LastSentMessageID returns the platform ID of the latest message sent on
 // the configured channel to channelID, or "" when none is known.
 func (m *Manager) LastSentMessageID(agentName, channelType, configuredID, channelID string) string {

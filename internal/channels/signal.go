@@ -420,23 +420,73 @@ func (c *SignalChannel) OnGroupChatMessage(fn func(IncomingMessage)) {
 // channel must be a phone number in E.164 format (starts with "+") for direct
 // messages, or a base64-encoded group ID for group conversations.
 func (c *SignalChannel) Send(channel, text string) error {
-	_, err := c.sendMessage(channel, text)
+	_, err := c.sendMessage(channel, text, nil)
 	return err
 }
 
 // SendAndGetID sends a Signal message and returns its sent timestamp, which
 // is how Signal identifies the message for quotes and reactions.
 func (c *SignalChannel) SendAndGetID(channel, text string) (string, error) {
-	ts, err := c.sendMessage(channel, text)
+	ts, err := c.sendMessage(channel, text, nil)
 	if err != nil || ts == 0 {
 		return "", err
 	}
 	return strconv.FormatInt(ts, 10), nil
 }
 
-// sendMessage sends text and returns the sent message's timestamp, or 0
-// when the daemon does not report one.
-func (c *SignalChannel) sendMessage(channel, text string) (int64, error) {
+// signalQuote names the message a Signal message quotes: its author and sent
+// timestamp, plus its text for clients that no longer have it.
+type signalQuote struct {
+	Timestamp int64
+	Author    string
+	Message   string
+}
+
+// messageRef returns the sent timestamp and author that name a Signal
+// message, the agent's own phone number for the agent's messages.
+func (c *SignalChannel) messageRef(messageID, author string, fromAgent bool) (int64, string, error) {
+	ts, err := strconv.ParseInt(strings.TrimSpace(messageID), 10, 64)
+	if err != nil || ts <= 0 {
+		return 0, "", fmt.Errorf("signal: invalid message id %q", messageID)
+	}
+	if fromAgent {
+		author = c.phone
+	}
+	if author == "" {
+		return 0, "", fmt.Errorf("signal: message %s has no author", messageID)
+	}
+	return ts, author, nil
+}
+
+// quoteFor returns the quote of target, or an error when target does not
+// name a Signal message.
+func (c *SignalChannel) quoteFor(target ReplyTarget) (*signalQuote, error) {
+	ts, author, err := c.messageRef(target.MessageID, target.Author, target.FromAgent)
+	if err != nil {
+		return nil, err
+	}
+	return &signalQuote{Timestamp: ts, Author: author, Message: target.Text}, nil
+}
+
+// SendReplyAndGetID sends text quoting target, Signal's native reply, and
+// returns its sent timestamp. A target that does not name a Signal message
+// is not quoted.
+func (c *SignalChannel) SendReplyAndGetID(channel string, target ReplyTarget, text string) (string, error) {
+	quote, err := c.quoteFor(target)
+	if err != nil {
+		slog.Debug("signal: sending reply without quote", "err", err)
+		quote = nil
+	}
+	ts, err := c.sendMessage(channel, text, quote)
+	if err != nil || ts == 0 {
+		return "", err
+	}
+	return strconv.FormatInt(ts, 10), nil
+}
+
+// sendMessage sends text, quoting quote when it is not nil, and returns the
+// sent message's timestamp, or 0 when the daemon does not report one.
+func (c *SignalChannel) sendMessage(channel, text string, quote *signalQuote) (int64, error) {
 	c.outMu.Lock()
 	defer c.outMu.Unlock()
 	addr := c.getAddr()
@@ -454,6 +504,9 @@ func (c *SignalChannel) sendMessage(channel, text string) (int64, error) {
 		PreviewTitle       string   `json:"previewTitle,omitempty"`
 		PreviewDescription string   `json:"previewDescription,omitempty"`
 		PreviewImage       string   `json:"previewImage,omitempty"`
+		QuoteTimestamp     int64    `json:"quoteTimestamp,omitempty"`
+		QuoteAuthor        string   `json:"quoteAuthor,omitempty"`
+		QuoteMessage       string   `json:"quoteMessage,omitempty"`
 	}
 	formatted := formatSignalMessage(text)
 	previews, cleanupPreview := fetchLinkPreviews(formatted.Text)
@@ -473,6 +526,11 @@ func (c *SignalChannel) sendMessage(channel, text string) (int64, error) {
 		params.PreviewImage = p.Image
 		// Note: signal-cli handles previewImage as a separate attachment internally;
 		// it should not be included in the top-level Attachments array when sent as a preview.
+	}
+	if quote != nil {
+		params.QuoteTimestamp = quote.Timestamp
+		params.QuoteAuthor = quote.Author
+		params.QuoteMessage = quote.Message
 	}
 	if strings.HasPrefix(channel, "+") {
 		params.Recipient = []string{channel}
@@ -640,16 +698,9 @@ func (c *SignalChannel) sendReaction(channel, emoji, targetAuthor string, target
 // SendReaction adds or removes the agent's reaction on a Signal message.
 // Signal names a message by its author and sent timestamp.
 func (c *SignalChannel) SendReaction(channel string, target ReactionTarget, emoji string, remove bool) error {
-	ts, err := strconv.ParseInt(strings.TrimSpace(target.MessageID), 10, 64)
-	if err != nil || ts <= 0 {
-		return fmt.Errorf("signal: invalid message id %q", target.MessageID)
-	}
-	author := target.Author
-	if target.FromAgent {
-		author = c.phone
-	}
-	if author == "" {
-		return fmt.Errorf("signal: reaction target has no author")
+	ts, author, err := c.messageRef(target.MessageID, target.Author, target.FromAgent)
+	if err != nil {
+		return err
 	}
 	return c.sendReaction(channel, emoji, author, ts, remove)
 }

@@ -125,6 +125,21 @@ type MessageEditor interface {
 	EditMessage(channel, msgID, text string) error
 }
 
+// ReplyTarget names the message a native reply quotes: its platform ID, its
+// author's platform ID, whether the agent sent it, and its text.
+type ReplyTarget struct {
+	MessageID string
+	Author    string
+	FromAgent bool
+	Text      string
+}
+
+// ReplySender is implemented by channels that can send a message as a native
+// reply to (or quote of) an earlier message, returning the sent message's ID.
+type ReplySender interface {
+	SendReplyAndGetID(channel string, target ReplyTarget, text string) (msgID string, err error)
+}
+
 // ThreadMessageSender posts a message into an existing platform thread and
 // returns an opaque message ID that can later be edited.
 type ThreadMessageSender interface {

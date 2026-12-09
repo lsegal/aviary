@@ -43,6 +43,63 @@ func TestSignalSendReaction(t *testing.T) {
 	assert.Error(t, ch.SendReaction("+1", ReactionTarget{MessageID: "5"}, "👍", false), "a user message needs its author")
 }
 
+func TestSignalSendReplyQuotesTarget(t *testing.T) {
+	fd := newFakeDaemon(t)
+	defer fd.Close()
+	fd.SetResult("send", map[string]any{"timestamp": 1712345678999})
+	ch := NewSignalChannel("+12130000000", fd.Addr(), nil, false, false, false, false, "m", nil)
+
+	id, err := ch.SendReplyAndGetID("+15550001111", ReplyTarget{MessageID: "555", Author: "+15550001111", Text: "Ready?"}, "yes")
+	require.NoError(t, err)
+	assert.Equal(t, "1712345678999", id)
+	params := fd.waitRequest(t, "send", 0)["params"].(map[string]any)
+	assert.Equal(t, float64(555), params["quoteTimestamp"])
+	assert.Equal(t, "+15550001111", params["quoteAuthor"])
+	assert.Equal(t, "Ready?", params["quoteMessage"])
+	assert.Equal(t, "yes", params["message"])
+
+	_, err = ch.SendReplyAndGetID("+15550001111", ReplyTarget{MessageID: "556", FromAgent: true}, "again")
+	require.NoError(t, err)
+	reqs := fd.SentRequests()
+	params = reqs[len(reqs)-1]["params"].(map[string]any)
+	assert.Equal(t, "+12130000000", params["quoteAuthor"], "the agent's own message is authored by its phone")
+}
+
+func TestSignalSendReplyWithoutValidTargetIsPlain(t *testing.T) {
+	fd := newFakeDaemon(t)
+	defer fd.Close()
+	ch := NewSignalChannel("+12130000000", fd.Addr(), nil, false, false, false, false, "m", nil)
+
+	for _, target := range []ReplyTarget{{MessageID: "not-a-timestamp", FromAgent: true}, {MessageID: "555"}} {
+		_, err := ch.SendReplyAndGetID("+15550001111", target, "hi")
+		require.NoError(t, err)
+		reqs := fd.SentRequests()
+		params := reqs[len(reqs)-1]["params"].(map[string]any)
+		assert.NotContains(t, params, "quoteTimestamp")
+		assert.NotContains(t, params, "quoteAuthor")
+	}
+
+	_, err := ch.SendAndGetID("+15550001111", "plain")
+	require.NoError(t, err)
+	reqs := fd.SentRequests()
+	assert.NotContains(t, reqs[len(reqs)-1]["params"].(map[string]any), "quoteTimestamp")
+}
+
+func TestDiscordReplyReferencesTarget(t *testing.T) {
+	msg := discordReply("D1", ReplyTarget{MessageID: "999", Text: "Ready?"}, "yes")
+	assert.Equal(t, "yes", msg.Content)
+	require.NotNil(t, msg.Reference)
+	assert.Equal(t, "999", msg.Reference.MessageID)
+	assert.Equal(t, "D1", msg.Reference.ChannelID)
+	require.NotNil(t, msg.Reference.FailIfNotExists)
+	assert.False(t, *msg.Reference.FailIfNotExists, "a deleted target still gets the reply")
+}
+
+func TestDiscordSendReplyNotConnected(t *testing.T) {
+	_, err := (&DiscordChannel{}).SendReplyAndGetID("D1", ReplyTarget{MessageID: "1"}, "x")
+	assert.Error(t, err)
+}
+
 func TestSlackReactionNames(t *testing.T) {
 	assert.Equal(t, "👍", slackReactionEmoji("+1"))
 	assert.Equal(t, "👍", slackReactionEmoji("thumbsup::skin-tone-3"))
@@ -123,6 +180,39 @@ func (c *reactionChannel) SendReaction(channel string, target ReactionTarget, em
 	}
 	c.reaction = append(c.reaction, channel+"/"+target.MessageID+"/"+emoji+"/"+op)
 	return nil
+}
+
+// replyChannel is a reactionChannel with native replies.
+type replyChannel struct {
+	reactionChannel
+	replies []string
+}
+
+func (c *replyChannel) SendReplyAndGetID(channel string, target ReplyTarget, text string) (string, error) {
+	c.replies = append(c.replies, channel+"/"+target.MessageID+"/"+text)
+	return c.nextID, nil
+}
+
+func TestManagerSendReplyOnConfiguredChannel(t *testing.T) {
+	mgr := NewManager()
+	replies := &replyChannel{reactionChannel: reactionChannel{nextID: "r-1"}}
+	plain := &reactionChannel{nextID: "p-1"}
+	mgr.channels[channelKey("bot", "discord", "srv")] = replies
+	mgr.channels[channelKey("bot", "slack", "ws")] = plain
+
+	require.NoError(t, mgr.SendReplyOnConfiguredChannel("bot", "discord", "srv", "D1", ReplyTarget{MessageID: "m-9"}, "hi"))
+	assert.Equal(t, []string{"D1/m-9/hi"}, replies.replies)
+	assert.Empty(t, replies.sent)
+	assert.Equal(t, "r-1", mgr.LastSentMessageID("bot", "discord", "srv", "D1"), "the reply's ID is recorded for reactions")
+
+	require.NoError(t, mgr.SendReplyOnConfiguredChannel("bot", "discord", "srv", "D1", ReplyTarget{}, "plain"))
+	assert.Equal(t, []string{"plain"}, replies.sent, "no target message sends a plain message")
+
+	require.NoError(t, mgr.SendReplyOnConfiguredChannel("bot", "slack", "ws", "C1", ReplyTarget{MessageID: "ts"}, "hello"))
+	assert.Equal(t, []string{"hello"}, plain.sent, "a channel without native replies sends a plain message")
+	assert.Equal(t, "p-1", mgr.LastSentMessageID("bot", "slack", "ws", "C1"))
+
+	assert.Error(t, mgr.SendReplyOnConfiguredChannel("bot", "discord", "missing", "D1", ReplyTarget{MessageID: "x"}, "hi"))
 }
 
 func TestManagerRecordsSentIDsAndSendsReactions(t *testing.T) {

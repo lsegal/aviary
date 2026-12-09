@@ -588,7 +588,7 @@ func TestTaskCompileCovSessionSendUsesSessionContext(t *testing.T) {
 	require.NoError(t, err)
 	var delivered []string
 	var mu sync.Mutex
-	agent.RegisterSessionDelivery("bot", sess.ID, "signal", "+15550001111", func(text string) {
+	agent.RegisterSessionDelivery("bot", sess.ID, "signal", "+15550001111", func(text string, _ *domain.Message) {
 		mu.Lock()
 		defer mu.Unlock()
 		delivered = append(delivered, text)

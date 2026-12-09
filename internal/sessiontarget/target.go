@@ -6,6 +6,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/channels"
+	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -13,6 +14,7 @@ import (
 type sender interface {
 	SendThreadOnConfiguredChannel(agentName, channelType, configuredID, channelID, threadTS, text string) error
 	SendOnConfiguredChannel(agentName, channelType, configuredID, channelID, text string) error
+	SendReplyOnConfiguredChannel(agentName, channelType, configuredID, channelID string, target channels.ReplyTarget, text string) error
 	RouteDelivery(channelType, channelID, text string) error
 	SendMediaOnConfiguredChannel(agentName, channelType, configuredID, channelID, caption, filePath string) error
 	RouteMediaDelivery(channelType, channelID, caption, filePath string) error
@@ -32,19 +34,7 @@ func register(agentID, agentName, sessionID string, target store.SessionChannel,
 		return
 	}
 
-	agent.RegisterSessionDelivery(agentID, sessionID, target.Type, target.ID, func(text string) {
-		var err error
-		if target.Type == "slack" && target.ThreadTS != "" && target.ConfiguredID != "" {
-			err = mgr.SendThreadOnConfiguredChannel(agentName, target.Type, target.ConfiguredID, target.ID, target.ThreadTS, text)
-		} else if target.ConfiguredID != "" {
-			err = mgr.SendOnConfiguredChannel(agentName, target.Type, target.ConfiguredID, target.ID, text)
-		} else {
-			err = mgr.RouteDelivery(target.Type, target.ID, text)
-		}
-		if err != nil {
-			slog.Warn("session target: failed to deliver text", "agent", agentName, "session", sessionID, "type", target.Type, "configured_id", target.ConfiguredID, "target", target.ID, "err", err)
-		}
-	})
+	agent.RegisterSessionDelivery(agentID, sessionID, target.Type, target.ID, textDelivery(agentName, sessionID, target, mgr))
 
 	agent.RegisterSessionMediaDelivery(agentID, sessionID, target.Type, target.ID, func(caption, path string) {
 		deliverPath := path
@@ -64,6 +54,39 @@ func register(agentID, agentName, sessionID string, target store.SessionChannel,
 			slog.Warn("session target: failed to deliver media", "agent", agentName, "session", sessionID, "type", target.Type, "configured_id", target.ConfiguredID, "target", target.ID, "err", err)
 		}
 	})
+}
+
+// textDelivery sends a session's text to target, as a native reply when it
+// answers a message with a channel message ID.
+func textDelivery(agentName, sessionID string, target store.SessionChannel, mgr sender) agent.SessionDelivery {
+	return func(text string, replyTo *domain.Message) {
+		var err error
+		if target.Type == "slack" && target.ThreadTS != "" && target.ConfiguredID != "" {
+			err = mgr.SendThreadOnConfiguredChannel(agentName, target.Type, target.ConfiguredID, target.ID, target.ThreadTS, text)
+		} else if target.ConfiguredID != "" && replyTo != nil && replyTo.ChannelMessageID != "" {
+			err = mgr.SendReplyOnConfiguredChannel(agentName, target.Type, target.ConfiguredID, target.ID, replyTarget(*replyTo), text)
+		} else if target.ConfiguredID != "" {
+			err = mgr.SendOnConfiguredChannel(agentName, target.Type, target.ConfiguredID, target.ID, text)
+		} else {
+			err = mgr.RouteDelivery(target.Type, target.ID, text)
+		}
+		if err != nil {
+			slog.Warn("session target: failed to deliver text", "agent", agentName, "session", sessionID, "type", target.Type, "configured_id", target.ConfiguredID, "target", target.ID, "err", err)
+		}
+	}
+}
+
+// replyTarget names msg's channel copy for a native reply.
+func replyTarget(msg domain.Message) channels.ReplyTarget {
+	rt := channels.ReplyTarget{
+		MessageID: msg.ChannelMessageID,
+		FromAgent: msg.Role == domain.MessageRoleAssistant,
+		Text:      msg.Content,
+	}
+	if msg.Sender != nil {
+		rt.Author = msg.Sender.ID
+	}
+	return rt
 }
 
 // Set persists a single target in the session sidecar and registers it with
