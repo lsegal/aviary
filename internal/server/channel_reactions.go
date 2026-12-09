@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"log/slog"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -71,25 +73,53 @@ func (s *Server) replyChannelID(agentName, channelType, configuredID, channelID 
 	return s.reactionChannels.LastSentMessageID(agentName, channelType, configuredID, channelID)
 }
 
-// incomingReactionSessionID returns the existing session a channel
-// reaction belongs to, or "" when there is none. A reaction never creates a
-// session.
-func incomingReactionSessionID(agentID string, cc config.ChannelConfig, r channels.IncomingReaction) string {
+// incomingReactionTarget returns the existing session a channel reaction
+// belongs to and the session message it targets. A reaction never creates a
+// session. Slack's reaction events do not say which thread the message is
+// in, so with separate_top_level_sessions the channel's thread sessions are
+// searched for the message: the session of the thread it is the root of
+// first, then the conversation's main session, then the other thread
+// sessions, most recently active first.
+func incomingReactionTarget(agentID string, cc config.ChannelConfig, r channels.IncomingReaction) (string, domain.Message, bool) {
 	base := r.Type + ":" + r.Channel
 	names := []string{base}
-	if r.Type == "slack" && config.BoolOr(cc.SeparateTopLevelSessions, false) {
-		// A reaction on a thread's root names the thread's own session.
+	threaded := r.Type == "slack" && config.BoolOr(cc.SeparateTopLevelSessions, false)
+	if threaded {
 		names = append([]string{base + ":" + r.TargetMessageID}, names...)
 	}
+	sm := agent.NewSessionManager()
 	for _, name := range names {
 		if store.FindSessionPath(agentID, name) == "" {
 			continue
 		}
-		if sess, err := agent.NewSessionManager().GetOrCreateNamed(agentID, name); err == nil && sess != nil {
-			return sess.ID
+		sess, err := sm.GetOrCreateNamed(agentID, name)
+		if err != nil || sess == nil {
+			continue
+		}
+		if msg, ok := agent.FindSessionMessageByChannelID(agentID, sess.ID, r.TargetMessageID); ok {
+			return sess.ID, msg, true
 		}
 	}
-	return ""
+	if !threaded {
+		return "", domain.Message{}, false
+	}
+	sessions, err := sm.List(agentID)
+	if err != nil {
+		return "", domain.Message{}, false
+	}
+	var threads []*domain.Session
+	for _, sess := range sessions {
+		if strings.HasPrefix(sess.Name, base+":") && !slices.Contains(names, sess.Name) {
+			threads = append(threads, sess)
+		}
+	}
+	sort.SliceStable(threads, func(i, j int) bool { return threads[i].UpdatedAt.After(threads[j].UpdatedAt) })
+	for _, sess := range threads {
+		if msg, ok := agent.FindSessionMessageByChannelID(agentID, sess.ID, r.TargetMessageID); ok {
+			return sess.ID, msg, true
+		}
+	}
+	return "", domain.Message{}, false
 }
 
 // handleIncomingReaction stores a native reaction on the session message it
@@ -99,11 +129,7 @@ func incomingReactionSessionID(agentID string, cc config.ChannelConfig, r channe
 func (s *Server) handleIncomingReaction(ctx context.Context, agentName, channelType, configuredID string, r channels.IncomingReaction) {
 	agentID := agentName
 	cc, _ := s.findChannelConfig(agentName, channelType, configuredID)
-	sessionID := incomingReactionSessionID(agentID, cc, r)
-	if sessionID == "" {
-		return
-	}
-	target, ok := agent.FindSessionMessageByChannelID(agentID, sessionID, r.TargetMessageID)
+	sessionID, target, ok := incomingReactionTarget(agentID, cc, r)
 	if !ok {
 		return
 	}
