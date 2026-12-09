@@ -684,7 +684,7 @@ describe("channel settings", () => {
 		const { w, ch } = await mountChannel({ type: "slack" });
 		await checkboxByLabel(w, "Show typing indicator").setValue(true);
 		await checkboxByLabel(w, "Reply to replies").setValue(true);
-		await checkboxByLabel(w, "React to emojis").setValue(true);
+		await checkboxByLabel(w, "Deliver reactions to agent").setValue(true);
 		await checkboxByLabel(w, "Send read receipts").setValue(true);
 		await inputByPlaceholder(w, "50").setValue("12");
 		expect(ch).toMatchObject({
