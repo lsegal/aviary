@@ -125,8 +125,8 @@ func TestOnDiskNameUnicodeSpellingAfterCaseOnlyPass(t *testing.T) {
 		listings: map[string][][]string{fakeRoot: {{"CAFÉ", nfd}}},
 		files: map[string]string{
 			fakePath("CAFÉ"): "upper",
-			fakePath(nfd):         "cafe",
-			fakePath(nfc):         "cafe",
+			fakePath(nfd):    "cafe",
+			fakePath(nfc):    "cafe",
 		},
 	})
 	assert.Equal(t, nfd, onDiskName(fakePath(nfc)))
