@@ -44,6 +44,9 @@ type promptRun struct {
 
 	conversation   []llm.Message
 	lastResponseID string
+	// replyTo is the message the prompt replies to, which the model sees
+	// quoted before the prompt.
+	replyTo *domain.MessageReply
 }
 
 // roundOutcome tells the tool loop what to do after a provider round.
@@ -83,7 +86,7 @@ func (p *promptRun) run(parent context.Context) {
 	p.initUsage()
 	defer p.recordUsage()
 	p.persistPromptMessage()
-	p.ctx = WithChatMedia(p.ctx, p.loadChatMedia)
+	p.ctx = WithPromptMessageID(WithChatMedia(p.ctx, p.loadChatMedia), p.promptMsgID)
 
 	slog.Info("agent: prompt started", "agent", p.r.agent.Name, "model", p.model)
 
@@ -223,7 +226,15 @@ func (p *promptRun) persistPromptMessage() {
 		if sender, ok := SessionSenderFromContext(p.ctx); ok {
 			userSender = sender
 		}
-		p.promptMsgID = p.r.appendSessionMessageWithSender(p.sessionID, sessionMessage{role: domain.MessageRoleUser, content: p.message, mediaURLs: p.mediaURLs, model: p.model, sender: userSender})
+		p.replyTo = resolveReplyTo(p.ctx, p.r.agent.ID, p.sessionID)
+		p.promptMsgID = p.r.appendSessionMessageWithSender(p.sessionID, sessionMessage{
+			role: domain.MessageRoleUser, content: p.message, mediaURLs: p.mediaURLs, model: p.model, sender: userSender,
+			replyTo: p.replyTo, event: MessageEventFromContext(p.ctx), channelMessageID: channelMessageFromContext(p.ctx).id,
+		})
+		return
+	}
+	if msg, err := FindSessionMessage(p.r.agent.ID, p.sessionID, p.promptMsgID); err == nil {
+		p.replyTo = msg.ReplyTo
 	}
 }
 
@@ -378,6 +389,7 @@ func (p *promptRun) dispatch() {
 	// as attachments.
 	modelMessage, modelMedia := llm.InlineTextAttachments(p.message, p.mediaURLs)
 	modelMessage, modelMedia = resolveFileAttachments(modelMessage, modelMedia, p.isCLI)
+	modelMessage = withReplyContext(p.replyTo, modelMessage)
 
 	if !p.isCLI {
 		p.runToolLoop(modelMessage, modelMedia, useHistory)
@@ -494,7 +506,7 @@ func (p *promptRun) initConversation(metaPath, modelMessage string, modelMedia [
 		// The last history message is this prompt, which still needs its
 		// attachments.
 		last := &history[len(history)-1]
-		last.Content += strings.TrimPrefix(modelMessage, p.message)
+		last.Content += strings.TrimPrefix(modelMessage, withReplyContext(p.replyTo, p.message))
 		last.MediaURLs = append(slices.Clip(last.MediaURLs), modelMedia...)
 		p.conversation = history
 	}

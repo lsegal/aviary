@@ -136,6 +136,7 @@ func Register(s *sdkmcp.Server) {
 	registerAgentTools(s)
 	registerRulesTools(s)
 	registerSessionTools(s)
+	registerReactionTools(s)
 	registerChannelTools(s)
 	registerWorkflowTools(s)
 	registerChannelActivityTool(s)
@@ -179,6 +180,7 @@ type agentRunArgs struct {
 	History             *bool    `json:"history,omitempty"`               // include prior session messages; defaults to true unless bare=true
 	Project             string   `json:"project,omitempty"`               // the Code Loop board the chat was opened from; read only for the Code Loop agent
 	Retry               bool     `json:"retry,omitempty"`                 // re-run the session's unanswered latest user message instead of appending it again
+	ReplyTo             string   `json:"reply_to,omitempty"`              // ID of the session message this message replies to (quotes)
 }
 
 type sessionRenameArgs struct {
@@ -379,6 +381,12 @@ func registerAgentTools(s *sdkmcp.Server) {
 			return text(fmt.Sprintf("stopped session %q", sess.ID))
 		}
 		ctx = agent.WithSessionID(ctx, sess.ID)
+		if replyTo := strings.TrimSpace(args.ReplyTo); replyTo != "" {
+			if _, err := agent.FindSessionMessage(sess.AgentID, sess.ID, replyTo); err != nil {
+				return nil, struct{}{}, fmt.Errorf("reply_to: %w", err)
+			}
+			ctx = agent.WithReplyTo(ctx, replyTo)
+		}
 		if args.Workdir != "" {
 			workdir, err := resolveAgentRunWorkdir(args.Workdir)
 			if err != nil {
@@ -991,27 +999,19 @@ func registerSessionTools(s *sdkmcp.Server) {
 			Model      string                   `json:"model,omitempty"`
 			ResponseID string                   `json:"response_id,omitempty"`
 			Workflows  []domain.MessageWorkflow `json:"workflows,omitempty"`
+			ReplyTo    *domain.MessageReply     `json:"reply_to,omitempty"`
+			Reactions  []domain.MessageReaction `json:"reactions,omitempty"`
+			Event      string                   `json:"event,omitempty"`
 			Timestamp  string                   `json:"timestamp"`
 		}
 
-		responseIDs := make(map[string]string)
-		for _, msg := range lines {
-			if msg.Role == "" && msg.ID != "" && msg.ResponseID != "" {
-				responseIDs[msg.ID] = msg.ResponseID
-			}
-		}
-
-		out := make([]messageDTO, 0, len(lines))
-		for _, msg := range lines {
-			if msg.Role == "" {
-				continue
-			}
+		folded := agent.FoldMessages(lines)
+		out := make([]messageDTO, 0, len(folded))
+		for _, msg := range folded {
 			ts := ""
 			if !msg.Timestamp.IsZero() {
 				ts = msg.Timestamp.Format(time.RFC3339Nano)
 			}
-			responseID := responseIDs[msg.ID]
-
 			out = append(out, messageDTO{
 				ID:         msg.ID,
 				SessionID:  args.SessionID,
@@ -1020,8 +1020,11 @@ func registerSessionTools(s *sdkmcp.Server) {
 				Content:    msg.Content,
 				MediaURLs:  msg.MediaURLs,
 				Model:      msg.Model,
-				ResponseID: responseID,
+				ResponseID: msg.ResponseID,
 				Workflows:  msg.Workflows,
+				ReplyTo:    msg.ReplyTo,
+				Reactions:  msg.Reactions,
+				Event:      msg.Event,
 				Timestamp:  ts,
 			})
 		}
