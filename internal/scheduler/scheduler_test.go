@@ -570,7 +570,7 @@ func TestWorkerPool_ExecuteJob_RepliesToSessionDelivery(t *testing.T) {
 	)
 
 	var delivered string
-	agent.RegisterSessionDelivery(replyAgentID, replySessionID, "signal", "+15551234567", func(text string) {
+	agent.RegisterSessionDelivery(replyAgentID, replySessionID, "signal", "+15551234567", func(text string, _ *domain.Message) {
 		delivered = text
 	})
 

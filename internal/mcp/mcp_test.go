@@ -2351,7 +2351,7 @@ func TestSessionSendTool_DeliversToRegisteredTargets(t *testing.T) {
 	require.NoError(t, err)
 
 	var delivered string
-	agent.RegisterSessionDelivery("bot", sess.ID, "signal", "+15551234567", func(text string) {
+	agent.RegisterSessionDelivery("bot", sess.ID, "signal", "+15551234567", func(text string, _ *domain.Message) {
 		delivered = text
 	})
 

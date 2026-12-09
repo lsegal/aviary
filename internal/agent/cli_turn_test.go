@@ -762,7 +762,7 @@ func TestCLITurn_FailuresEndTheTurn(t *testing.T) {
 			cli := useScriptedCLI(t, tc.cli)
 			runner := newCLITestRunner(t, "agent_clifail", nil)
 			var delivered string
-			RegisterSessionDelivery("agent_clifail", "fail-sess", "signal", "+1", func(text string) { delivered = text })
+			RegisterSessionDelivery("agent_clifail", "fail-sess", "signal", "+1", func(text string, _ *domain.Message) { delivered = text })
 			t.Cleanup(func() { ClearSessionDelivery("agent_clifail", "fail-sess") })
 			ctx, cancel := context.WithCancel(WithSessionID(context.Background(), "fail-sess"))
 			defer cancel()

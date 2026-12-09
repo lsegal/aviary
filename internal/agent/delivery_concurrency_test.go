@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+
+	"github.com/lsegal/aviary/internal/domain"
 )
 
 func TestSessionDeliveryConcurrentRegistrationAndDispatch(_ *testing.T) {
@@ -17,7 +19,7 @@ func TestSessionDeliveryConcurrentRegistrationAndDispatch(_ *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < iterations; i++ {
-				RegisterSessionDelivery("concurrent-agent", "concurrent-text", "signal", fmt.Sprintf("%d-%d", worker, i%16), func(string) { /* the race is the subject; deliveries are discarded */ })
+				RegisterSessionDelivery("concurrent-agent", "concurrent-text", "signal", fmt.Sprintf("%d-%d", worker, i%16), func(string, *domain.Message) { /* the race is the subject; deliveries are discarded */ })
 			}
 		}()
 		go func() {

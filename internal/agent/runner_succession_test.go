@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/store"
 
@@ -170,7 +171,7 @@ func TestRecoverCheckpoints_DeliversReplyOfStreamedPrompt(t *testing.T) {
 
 	var mu sync.Mutex
 	var delivered []string
-	RegisterSessionDelivery("bot", "sess_recover", "slack", "C123", func(text string) {
+	RegisterSessionDelivery("bot", "sess_recover", "slack", "C123", func(text string, _ *domain.Message) {
 		mu.Lock()
 		defer mu.Unlock()
 		delivered = append(delivered, text)

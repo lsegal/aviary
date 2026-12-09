@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/lsegal/aviary/internal/domain"
 )
 
 func TestHasSessionMediaDeliveryTracksRegistration(t *testing.T) {
@@ -12,7 +14,7 @@ func TestHasSessionMediaDeliveryTracksRegistration(t *testing.T) {
 
 	assert.False(t, HasSessionMediaDelivery(agentID, sessionID), "no media delivery before registration")
 
-	RegisterSessionDelivery(agentID, sessionID, "signal", "+1", func(string) { /* text only */ })
+	RegisterSessionDelivery(agentID, sessionID, "signal", "+1", func(string, *domain.Message) { /* text only */ })
 	assert.False(t, HasSessionMediaDelivery(agentID, sessionID), "text delivery does not count as media delivery")
 
 	RegisterSessionMediaDelivery(agentID, sessionID, "signal", "+1", func(string, string) { /* registered only */ })

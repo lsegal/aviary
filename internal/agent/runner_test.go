@@ -431,7 +431,7 @@ func TestAgentRunner_ToolClientFactoryErrorFailsTheTurn(t *testing.T) {
 	setTestDataDir(t)
 	useToolClient(t, nil, errors.New("mcp down"))
 	var delivered string
-	RegisterSessionDelivery("agent_mcp_err", "mcp-sess", "signal", "+1", func(text string) { delivered = text })
+	RegisterSessionDelivery("agent_mcp_err", "mcp-sess", "signal", "+1", func(text string, _ *domain.Message) { delivered = text })
 	t.Cleanup(func() { ClearSessionDelivery("agent_mcp_err", "mcp-sess") })
 	prov := &captureProvider{}
 	runner := NewAgentRunner(&domain.Agent{ID: "agent_mcp_err", Name: "mcp", Model: "test/model"}, &config.AgentConfig{Name: "mcp"}, prov, nil)
