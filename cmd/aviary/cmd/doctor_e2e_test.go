@@ -197,6 +197,22 @@ func TestDoctorE2E_TLSWarnings(t *testing.T) {
 	assert.GreaterOrEqual(t, nwarns, 2)
 }
 
+func TestDoctorE2E_PartialTLSEnvIsError(t *testing.T) {
+	certFile, _ := writeExpiredCert(t)
+	e := newCLIEnv(t)
+	e.writeConfig(t, validConfig(t))
+
+	res := e.runDoctor(t, []string{
+		"AVIARY_CONFIG_SERVER_NO_TLS=false",
+		"AVIARY_CONFIG_SERVER_TLS_CERT=" + certFile,
+		"AVIARY_CONFIG_SERVER_TLS_KEY=",
+	}, "--disable-version-check")
+	assert.Equal(t, 1, res.code, res.String())
+	assert.Regexp(t, `(?m)^.*\[ERROR\].*server\.tls.*tls\.cert and tls\.key must both be set.*set by AVIARY_CONFIG_SERVER_TLS_CERT`, res.stdout)
+	nerrs, _ := summaryCounts(t, res)
+	assert.NotZero(t, nerrs)
+}
+
 func TestDoctorE2E_VersionCheckDoesNotPromptWithoutTerminal(t *testing.T) {
 	e := newCLIEnv(t)
 	e.writeConfig(t, validConfig(t))

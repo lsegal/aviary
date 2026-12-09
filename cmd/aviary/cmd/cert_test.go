@@ -220,7 +220,7 @@ func TestCertCommandRejectsPartialTLSConfig(t *testing.T) {
 			assert.Contains(t, err.Error(), "invalid TLS configuration")
 			assert.Contains(t, out, "[ERROR] server.tls: tls.cert and tls.key must both be set")
 			assert.Contains(t, out, tc.wantMsg)
-			assert.NotContains(t, out, "cert: ")
+			assert.NotRegexp(t, `(?m)^cert: `, out)
 			assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts), "fell back to a self-signed cert")
 		})
 	}
@@ -237,7 +237,7 @@ func TestCertCommandRegenerateWithCustomCertFails(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--regenerate only replaces the self-signed cert")
 	assert.Contains(t, err.Error(), certFile)
-	assert.NotContains(t, out, "cert: ")
+	assert.NotRegexp(t, `(?m)^cert: `, out)
 	after, err := os.ReadFile(certFile)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
