@@ -154,30 +154,39 @@ func (f *Factory) WithTokenSetter(setter func(key, value string) error) *Factory
 // persisted via tokenSetter.
 // Returns (accessToken, true) if a usable token is found.
 func (f *Factory) resolveOAuthToken(providerKey string, forceRefresh bool) (string, bool) {
+	token, _, ok := f.resolveOAuthTokenState(providerKey, forceRefresh)
+	return token, ok
+}
+
+// resolveOAuthTokenState is resolveOAuthToken that also reports stale: the
+// stored token is expired (or a refresh was forced) and could not be
+// refreshed, so the API will most likely reject it.
+func (f *Factory) resolveOAuthTokenState(providerKey string, forceRefresh bool) (token string, stale, ok bool) {
 	raw, err := f.resolveAuth(providerKey)
 	if err != nil || raw == "" {
-		return "", false
+		return "", false, false
 	}
 
 	trimmed := strings.TrimSpace(raw)
 	if trimmed != "" && !strings.HasPrefix(trimmed, "{") {
-		return trimmed, true
+		return trimmed, false, true
 	}
 
 	var tok auth.OAuthToken
 	if err := json.Unmarshal([]byte(raw), &tok); err != nil || tok.AccessToken == "" {
-		return "", false
+		return "", false, false
 	}
 	// Auto-refresh when the token is within 30 s of expiry, or when forced.
-	if (tok.IsExpired() || forceRefresh) && tok.RefreshToken != "" {
+	needsRefresh := tok.IsExpired() || forceRefresh
+	if needsRefresh && tok.RefreshToken != "" {
 		if refreshed := f.refreshOAuthToken(providerKey, &tok); refreshed != nil {
 			slog.Info("llm: OAuth token refreshed", "provider", providerKey, "forced", forceRefresh)
-			return refreshed.AccessToken, true
+			return refreshed.AccessToken, false, true
 		}
 		// Refresh failed; fall through and try the stale token — the API
 		// will return a 401 anyway, which gives a clearer error message.
 	}
-	return tok.AccessToken, true
+	return tok.AccessToken, needsRefresh, true
 }
 
 // refreshOAuthToken performs the provider-specific token refresh, persists the
@@ -239,14 +248,7 @@ func (f *Factory) forModel(model string, forceRefresh bool) (Provider, error) {
 
 	switch provider {
 	case "anthropic":
-		if accessToken, ok := f.resolveOAuthToken("auth:anthropic:oauth", forceRefresh); ok {
-			return NewAnthropicOAuthProvider(accessToken, name), nil
-		}
-		apiKey, err := f.resolveAuth("auth:anthropic:default")
-		if err != nil {
-			return nil, fmt.Errorf("anthropic auth: %w", err)
-		}
-		return NewAnthropicProvider(apiKey, name), nil
+		return f.anthropicProvider(name, forceRefresh)
 
 	case "openai":
 		apiKey, err := f.resolveAuth("auth:openai:default")
@@ -364,6 +366,32 @@ func (f *Factory) PingModel(ctx context.Context, model string) error {
 		}
 	}
 	return nil
+}
+
+// anthropicProvider resolves Anthropic credentials only from Aviary's auth
+// store, never the process environment: a stored OAuth sign-in first, then
+// the configured API key. An expired OAuth token that cannot be refreshed
+// yields to a configured API key instead of failing every request with 401.
+func (f *Factory) anthropicProvider(model string, forceRefresh bool) (Provider, error) {
+	accessToken, stale, hasOAuth := f.resolveOAuthTokenState("auth:anthropic:oauth", forceRefresh)
+	if hasOAuth && !stale {
+		return NewAnthropicOAuthProvider(accessToken, model), nil
+	}
+	apiKey, err := f.resolveAuth("auth:anthropic:default")
+	apiKey = strings.TrimSpace(apiKey)
+	if hasOAuth && (err != nil || apiKey == "") {
+		return NewAnthropicOAuthProvider(accessToken, model), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("anthropic auth: %w", err)
+	}
+	if apiKey == "" {
+		return nil, fmt.Errorf("anthropic auth: no API key configured; store one as auth:anthropic:default or run 'aviary auth login anthropic'")
+	}
+	if hasOAuth {
+		slog.Warn("llm: Anthropic OAuth token is expired and could not be refreshed; using the configured API key")
+	}
+	return NewAnthropicProvider(apiKey, model), nil
 }
 
 func (f *Factory) resolveAuth(ref string) (string, error) {

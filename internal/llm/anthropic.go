@@ -3,7 +3,10 @@ package llm
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"net/http"
+	"os"
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go"
@@ -35,13 +38,43 @@ type AnthropicProvider struct {
 	oauth  bool // true when using Bearer token auth (Claude Pro/Max)
 }
 
-// NewAnthropicProvider creates a provider for the given Claude model using an API key.
-func NewAnthropicProvider(apiKey, model string) *AnthropicProvider {
-	opts := []option.RequestOption{}
-	if apiKey != "" {
-		opts = append(opts, option.WithAPIKey(apiKey))
+// anthropicOAuthTokenPrefix marks Claude OAuth access tokens, including the
+// long-lived ones `claude setup-token` prints. They authenticate with
+// Authorization: Bearer; sent as x-api-key they fail with "invalid x-api-key".
+const anthropicOAuthTokenPrefix = "sk-ant-oat"
+
+// IsAnthropicOAuthToken reports whether credential is a Claude OAuth access
+// token rather than an API key.
+func IsAnthropicOAuthToken(credential string) bool {
+	return strings.HasPrefix(strings.TrimSpace(credential), anthropicOAuthTokenPrefix)
+}
+
+// anthropicBaseOptions returns client options that ignore the SDK's
+// environment defaults. Without this, anthropic.NewClient reads
+// ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, profiles, and federation settings
+// from the process environment, so a stale or unrelated credential there
+// either replaces an empty configured one or adds a second auth header next
+// to it. Only ANTHROPIC_BASE_URL, which carries no credential, is honored.
+func anthropicBaseOptions() []option.RequestOption {
+	opts := []option.RequestOption{option.WithoutEnvironmentDefaults()}
+	if baseURL := strings.TrimSpace(os.Getenv("ANTHROPIC_BASE_URL")); baseURL != "" {
+		opts = append(opts, option.WithBaseURL(baseURL))
 	}
-	opts = append(opts, option.WithHTTPClient(newDebugClient(nil)))
+	return opts
+}
+
+// NewAnthropicProvider creates a provider for the given Claude model using an
+// API key, sent as x-api-key. A Claude OAuth token passed here is routed to
+// [NewAnthropicOAuthProvider] instead, since the API rejects it as x-api-key.
+func NewAnthropicProvider(apiKey, model string) *AnthropicProvider {
+	apiKey = strings.TrimSpace(apiKey)
+	if IsAnthropicOAuthToken(apiKey) {
+		return NewAnthropicOAuthProvider(apiKey, model)
+	}
+	opts := append(anthropicBaseOptions(),
+		option.WithAPIKey(apiKey),
+		option.WithHTTPClient(newDebugClient(nil)),
+	)
 	return &AnthropicProvider{
 		client: anthropic.NewClient(opts...),
 		model:  model,
@@ -51,8 +84,8 @@ func NewAnthropicProvider(apiKey, model string) *AnthropicProvider {
 // NewAnthropicOAuthProvider creates a provider using an OAuth Bearer token (Claude Pro/Max).
 func NewAnthropicOAuthProvider(accessToken, model string) *AnthropicProvider {
 	// WithAuthToken sets Authorization: Bearer without injecting x-api-key.
-	opts := []option.RequestOption{
-		option.WithAuthToken(accessToken),
+	opts := append(anthropicBaseOptions(),
+		option.WithAuthToken(strings.TrimSpace(accessToken)),
 		option.WithHTTPClient(newOAuthClient()),
 		option.WithQuery("beta", "true"),
 		option.WithHeader("anthropic-beta", claudeCLIBetas),
@@ -61,7 +94,7 @@ func NewAnthropicOAuthProvider(accessToken, model string) *AnthropicProvider {
 		option.WithHeader("user-agent", claudeCLIUserAgent),
 		option.WithHeader("x-app", "cli"),
 		option.WithHeader("x-claude-code-session-id", newSessionID()),
-	}
+	)
 	return &AnthropicProvider{
 		client: anthropic.NewClient(opts...),
 		model:  model,
@@ -75,7 +108,7 @@ func NewAnthropicOAuthProvider(accessToken, model string) *AnthropicProvider {
 func (p *AnthropicProvider) Ping(ctx context.Context) error {
 	if !p.oauth {
 		_, err := p.client.Models.List(ctx, anthropic.ModelListParams{})
-		return err
+		return p.describeError(err)
 	}
 	ch, err := p.Stream(ctx, Request{
 		Model:    p.model,
@@ -231,7 +264,7 @@ func (p *AnthropicProvider) Stream(ctx context.Context, req Request) (<-chan Eve
 			}
 		}
 		if err := stream.Err(); err != nil {
-			ch <- Event{Type: EventTypeError, Error: fmt.Errorf("anthropic stream: %w", err)}
+			ch <- Event{Type: EventTypeError, Error: fmt.Errorf("anthropic stream: %w", p.describeError(err))}
 			return
 		}
 		if !pendingCalls.emit(ch, "anthropic") {
@@ -333,4 +366,58 @@ func anthropicToolSchema(schema any) anthropic.ToolInputSchemaParam {
 		Required:    requiredStrings,
 		ExtraFields: extra,
 	}
+}
+
+// AnthropicAuthError explains a 401 or 403 from the Anthropic API. It wraps
+// the SDK error, so errors.As still finds the *anthropic.Error.
+type AnthropicAuthError struct {
+	Cause string
+	Err   *anthropic.Error
+}
+
+func (e *AnthropicAuthError) Error() string {
+	return fmt.Sprintf("anthropic auth failed: %s: %v", e.Cause, e.Err)
+}
+
+func (e *AnthropicAuthError) Unwrap() error { return e.Err }
+
+// describeError turns an authentication or permission failure into an
+// [AnthropicAuthError] naming the likely cause. Other errors pass through.
+func (p *AnthropicProvider) describeError(err error) error {
+	var apiErr *anthropic.Error
+	if err == nil || !errors.As(err, &apiErr) {
+		return err
+	}
+	cause := anthropicAuthCause(apiErr, p.model, p.oauth)
+	if cause == "" {
+		return err
+	}
+	return &AnthropicAuthError{Cause: cause, Err: apiErr}
+}
+
+func anthropicAuthCause(apiErr *anthropic.Error, model string, oauth bool) string {
+	msg := strings.ToLower(apiErr.RawJSON())
+	workspace := ""
+	if apiErr.WorkspaceID != "" {
+		workspace = " " + apiErr.WorkspaceID
+	}
+	switch apiErr.StatusCode {
+	case http.StatusUnauthorized:
+		switch {
+		case oauth && strings.Contains(msg, "oauth") && strings.Contains(msg, "not supported"):
+			return "OAuth token not accepted on this endpoint; configure an Anthropic API key (sk-ant-api...) instead"
+		case oauth:
+			return "the Claude OAuth token is invalid or expired; run 'aviary auth login anthropic' to sign in again"
+		case strings.Contains(msg, "x-api-key"):
+			return "the configured Anthropic API key was rejected; check that auth:anthropic:default holds a current key from console.anthropic.com that has not been revoked or rotated"
+		default:
+			return "the configured Anthropic API key was rejected"
+		}
+	case http.StatusForbidden:
+		if oauth {
+			return fmt.Sprintf("the Claude OAuth token does not grant access to model %q", model)
+		}
+		return fmt.Sprintf("the API key belongs to a workspace%s without access to model %q, or the key is disabled", workspace, model)
+	}
+	return ""
 }

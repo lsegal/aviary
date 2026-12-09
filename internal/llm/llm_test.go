@@ -163,8 +163,8 @@ func TestFactoryOpenAICodexRequiresOAuth(t *testing.T) {
 func TestFactoryNilResolver(t *testing.T) {
 	f := NewFactory(nil, nil)
 	_, err := f.ForModel("anthropic/claude-3-5-sonnet")
-	assert.NoError(t, err)
-
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no API key configured")
 }
 
 func TestFactoryGeminiRouting(t *testing.T) {
