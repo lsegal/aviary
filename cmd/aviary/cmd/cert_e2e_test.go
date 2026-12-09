@@ -30,15 +30,6 @@ import (
 // one checks the certificate a real `aviary serve` presents in a TLS
 // handshake, not just the files on disk.
 
-// skipUntilFixed skips a test that fails until issue is fixed, unless
-// AVIARY_RUN_KNOWN_BUGS is set. Remove the call once the fix merges.
-func skipUntilFixed(t *testing.T, issue int) {
-	t.Helper()
-	if os.Getenv("AVIARY_RUN_KNOWN_BUGS") == "" {
-		t.Skipf("fails until https://github.com/lsegal/aviary/issues/%d is fixed; set AVIARY_RUN_KNOWN_BUGS=1 to run", issue)
-	}
-}
-
 // newTLSEnv returns a CLI env whose server serves HTTPS with tlsBlock, the
 // YAML lines under server.tls (indented four spaces), or with the default
 // self-signed cert when tlsBlock is empty.
@@ -281,7 +272,6 @@ func TestCertE2E_EnvOverrides(t *testing.T) {
 
 // Scenario 6: ~ in server.tls.cert and key resolves against HOME.
 func TestCertE2E_TildePaths(t *testing.T) {
-	skipUntilFixed(t, 2623)
 	home := t.TempDir()
 	certFile, keyFile := validPair(t, filepath.Join(home, "certs"), "mk")
 	e := newTLSEnv(t, "    cert: ~/certs/mk.pem\n    key: ~/certs/mk-key.pem\n")
@@ -298,7 +288,6 @@ func TestCertE2E_TildePaths(t *testing.T) {
 // Scenario 7: SANs that are neither a host name nor an IP address are
 // rejected by `aviary cert` and serve.
 func TestCertE2E_InvalidSANs(t *testing.T) {
-	skipUntilFixed(t, 2625)
 	for _, san := range []string{"https://x", "host:443", "[::1]"} {
 		t.Run(san, func(t *testing.T) {
 			e := newTLSEnv(t, fmt.Sprintf("    sans: [%q]\n    no_host_sans: true\n", san))
