@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 // Unit tests for the chat tool-call chip (#2386).
+
+import PuzzlePieceIcon from "@heroicons/vue/16/solid/PuzzlePieceIcon";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import ChatToolCall from "./ChatToolCall.vue";
@@ -140,5 +142,56 @@ describe("ChatToolCall", () => {
 		const wrapper = render({ images: [], pending: false });
 		expect(wrapper.find("img").exists()).toBe(false);
 		expect(wrapper.text()).toContain("No output");
+	});
+
+	// Aviary's own MCP tools drop their prefix and get their own icon and
+	// success color (#2637).
+	it("shows an Aviary MCP call by its bare name with a violet check", () => {
+		const wrapper = render({
+			name: "mcp__aviary__project_pr_checks",
+			pending: false,
+		});
+		const name = wrapper.get('[data-testid="tool-call-name"]');
+		expect(name.text()).toBe("project_pr_checks");
+		expect(name.attributes("title")).toBe("mcp__aviary__project_pr_checks");
+		expect(wrapper.get('[data-testid="tool-call-full-name"]').text()).toBe(
+			"mcp__aviary__project_pr_checks",
+		);
+		expect(wrapper.findComponent(PuzzlePieceIcon).exists()).toBe(true);
+		const check = wrapper.get('[data-testid="tool-call-check"]');
+		expect(check.classes()).toContain("text-violet-600");
+		expect(check.classes()).not.toContain("text-green-600");
+	});
+
+	it("keeps the error style on a failed Aviary MCP call", () => {
+		const wrapper = render({
+			name: "mcp__aviary__project_pr_read",
+			error: "denied",
+			pending: false,
+		});
+		expect(wrapper.get("summary").attributes("data-state")).toBe("failed");
+		expect(wrapper.get("summary").classes()).toContain("text-red-600");
+		expect(wrapper.find('[data-testid="tool-call-warning"]').exists()).toBe(
+			true,
+		);
+		expect(wrapper.get('[data-testid="tool-call-name"]').text()).toBe(
+			"project_pr_read",
+		);
+	});
+
+	it("leaves other tools, including other MCP servers, unchanged", () => {
+		for (const toolName of ["file_read", "mcp__github__get_issue"]) {
+			const wrapper = render({ name: toolName, pending: false });
+			const name = wrapper.get('[data-testid="tool-call-name"]');
+			expect(name.text()).toBe(toolName);
+			expect(name.attributes("title")).toBeUndefined();
+			expect(wrapper.find('[data-testid="tool-call-full-name"]').exists()).toBe(
+				false,
+			);
+			expect(wrapper.findComponent(PuzzlePieceIcon).exists()).toBe(false);
+			expect(
+				wrapper.get('[data-testid="tool-call-check"]').classes(),
+			).toContain("text-green-600");
+		}
 	});
 });

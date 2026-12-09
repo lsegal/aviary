@@ -7,8 +7,9 @@ const AVIARY_TOOL_PREFIXES = ["mcp__aviary__", "aviary."];
 
 function aviaryPrefix(name: string): string {
 	return (
-		AVIARY_TOOL_PREFIXES.find((p) => name.startsWith(p) && name.length > p.length) ??
-		""
+		AVIARY_TOOL_PREFIXES.find(
+			(p) => name.startsWith(p) && name.length > p.length,
+		) ?? ""
 	);
 }
 

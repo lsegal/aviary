@@ -10,7 +10,6 @@
 				class="flex min-w-0 gap-2 rounded-md bg-slate-800/60 px-2 py-1"
 				:class="row.wrap ? 'items-start' : 'items-center'">
 				<component :is="row.icon" aria-hidden="true" class="h-3.5 w-3.5 shrink-0"
-					:data-testid="row.aviary ? 'aviary-tool-icon' : undefined"
 					:class="[row.wrap ? 'mt-0.5' : '', row.aviary ? 'text-violet-300' : 'text-slate-400']" />
 				<!-- Tool calls and commands stay on one line; a relayed comment is
 					prose, so it wraps, clamped to keep the card short (#1823). -->
