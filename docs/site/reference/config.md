@@ -34,6 +34,10 @@ server:
   tls:
     cert: /path/to/cert.pem
     key:  /path/to/key.pem
+    sans:
+      - aviary.lan
+      - 192.168.1.50
+    no_host_sans: false
 ```
 
 | Field | Type | Default | Description |
@@ -46,8 +50,12 @@ server:
 | `auto_update` | bool | `false` | Install new releases automatically as soon as they are available. Running jobs are checkpointed and resume after the restart. Dev builds in a git checkout fast-forward the checkout instead (see [Upgrades](/guide/operations#dev-checkouts)). |
 | `restart_call_grace` | string | `"1m"` | How long a pending restart keeps admitting new MCP tool calls while it waits for in-flight ones. Go duration string. |
 | `restart_call_max_wait` | string | `"5m"` | How long a restart waits for in-flight MCP tool calls before it proceeds anyway. Go duration string. |
-| `tls.cert` | string | | Path to TLS certificate file; a leading `~` is your home directory |
-| `tls.key` | string | | Path to TLS private key file; a leading `~` is your home directory |
+| `tls.cert` | string | | Path to a PEM certificate to serve instead of the self-signed one. A leading `~` stands for your home directory. Set together with `tls.key`. Env override: `AVIARY_CONFIG_SERVER_TLS_CERT`. |
+| `tls.key` | string | | Path to the PEM private key for `tls.cert`; a leading `~` stands for your home directory. Env override: `AVIARY_CONFIG_SERVER_TLS_KEY`. |
+| `tls.sans` | list of strings | `[]` | Extra hostnames and IP addresses the self-signed certificate covers, on top of `localhost`, `127.0.0.1`, `::1`, the hostname, and the LAN IPv4 addresses. Ignored when `tls.cert` and `tls.key` are set. Env override: `AVIARY_CONFIG_SERVER_TLS_SANS` (comma-separated). |
+| `tls.no_host_sans` | bool | `false` | Leave the hostname and LAN addresses out of the self-signed certificate, for hosts such as containers whose own names clients never use. Env override: `AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS`. |
+
+Environment variables override the config file, and TLS changes take effect after a server restart. `aviary cert` prints the certificate and key the server uses. See [TLS Certificates](/guide/operations#tls-certificates) for how the self-signed certificate is generated and trusted.
 
 ---
 
