@@ -9,15 +9,15 @@
 			<li v-else data-row="tool" :data-call-id="row.callID || undefined" :data-status="row.status"
 				class="flex min-w-0 gap-2 rounded-md bg-slate-800/60 px-2 py-1"
 				:class="row.wrap ? 'items-start' : 'items-center'">
-				<component :is="row.icon" aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-slate-400"
-					:class="row.wrap ? 'mt-0.5' : ''" />
+				<component :is="row.icon" aria-hidden="true" class="h-3.5 w-3.5 shrink-0"
+					:class="[row.wrap ? 'mt-0.5' : '', row.aviary ? 'text-violet-300' : 'text-slate-400']" />
 				<!-- Tool calls and commands stay on one line; a relayed comment is
 					prose, so it wraps, clamped to keep the card short (#1823). -->
 				<span v-if="row.wrap" data-testid="tool-text"
 					class="line-clamp-3 min-w-0 flex-1 whitespace-pre-line text-slate-200 [overflow-wrap:anywhere]"
 					:title="row.text">{{ row.text }}</span>
 				<span v-else data-testid="tool-text" class="min-w-0 flex-1 truncate font-mono text-slate-200"
-					:title="row.text">{{ row.text }}</span>
+					:title="row.title ?? row.text">{{ row.text }}</span>
 				<span v-if="row.status === 'running'" data-testid="tool-status"
 					class="flex shrink-0 items-center gap-1 rounded-full bg-amber-950/60 px-1.5 py-0.5 font-medium text-amber-300">
 					<ArrowPathIcon aria-hidden="true" class="h-3 w-3 animate-spin" />running
@@ -27,7 +27,8 @@
 					✕ {{ row.badge || "error" }}
 				</span>
 				<span v-else data-testid="tool-status"
-					class="shrink-0 rounded-full bg-green-950/60 px-1.5 py-0.5 font-medium text-green-300">
+					class="shrink-0 rounded-full px-1.5 py-0.5 font-medium"
+					:class="row.aviary ? 'bg-violet-950/60 text-violet-300' : 'bg-green-950/60 text-green-300'">
 					✓ {{ row.badge || "ok" }}
 				</span>
 			</li>
@@ -40,8 +41,10 @@ import ArrowPathIcon from "@heroicons/vue/24/outline/ArrowPathIcon";
 import ChatBubbleLeftEllipsisIcon from "@heroicons/vue/24/outline/ChatBubbleLeftEllipsisIcon";
 import CommandLineIcon from "@heroicons/vue/24/outline/CommandLineIcon";
 import PencilSquareIcon from "@heroicons/vue/24/outline/PencilSquareIcon";
+import PuzzlePieceIcon from "@heroicons/vue/24/outline/PuzzlePieceIcon";
 import WrenchScrewdriverIcon from "@heroicons/vue/24/outline/WrenchScrewdriverIcon";
 import { type Component, computed } from "vue";
+import { isAviaryTool, toolDisplayName } from "../../lib/aviaryTools";
 import { renderMarkdown } from "../../lib/markdown";
 import { diffStat, type JobEvent, toolCallSummary } from "../../lib/projects";
 
@@ -56,6 +59,10 @@ type Row =
 			callID: string;
 			icon: Component;
 			text: string;
+			/** Tooltip when it differs from text, such as an Aviary tool's full name. */
+			title?: string;
+			/** A call to Aviary's own MCP tools, drawn with its own icon and color (#2637). */
+			aviary?: boolean;
 			status: "running" | "ok" | "error";
 			badge?: string;
 			error?: string;
@@ -79,7 +86,9 @@ const rows = computed(() =>
 		switch (e.kind) {
 			case "message":
 				return e.text.trim() ? [{ kind: "message", key, text: e.text }] : [];
-			case "tool_call":
+			case "tool_call": {
+				const aviary = isAviaryTool(e.name);
+				const text = toolCallSummary(toolDisplayName(e.name), e.input);
 				return [
 					{
 						kind: "tool",
@@ -87,12 +96,15 @@ const rows = computed(() =>
 						// call keyed by its ID updates in place.
 						key: e.callID ? `call:${e.callID}` : key,
 						callID: e.callID,
-						icon: WrenchScrewdriverIcon,
-						text: toolCallSummary(e.name, e.input),
+						icon: aviary ? PuzzlePieceIcon : WrenchScrewdriverIcon,
+						text,
+						title: aviary ? toolCallSummary(e.name, e.input) : undefined,
+						aviary,
 						status: !e.result ? "running" : e.result.error ? "error" : "ok",
 						error: e.result?.error ? e.result.output : undefined,
 					},
 				];
+			}
 			case "command":
 				return [
 					{

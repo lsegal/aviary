@@ -197,3 +197,92 @@ describe("JobOutputRows row content", () => {
 		wrapper.unmount();
 	});
 });
+
+// Aviary's own MCP tools drop their prefix and get their own icon and
+// success color; other tools and commands keep theirs (#2637).
+describe("JobOutputRows Aviary MCP tool calls", () => {
+	const ok = { output: "{}", error: false, images: [] };
+	const wrapper = mount(JobOutputRows, {
+		props: {
+			events: [
+				{
+					kind: "tool_call",
+					time: T,
+					callID: "a1",
+					name: "mcp__aviary__project_pr_checks",
+					input: { number: 141 },
+					result: ok,
+				},
+				{
+					kind: "tool_call",
+					time: T,
+					callID: "a2",
+					name: "mcp__aviary__project_pr_read",
+					input: { number: 141 },
+					result: { output: "denied", error: true, images: [] },
+				},
+				{
+					kind: "tool_call",
+					time: T,
+					callID: "o1",
+					name: "mcp__github__get_issue",
+					input: { number: 1 },
+					result: ok,
+				},
+				{
+					kind: "command",
+					time: T,
+					callID: "",
+					command: "git status",
+					output: "",
+					exitCode: 0,
+					running: false,
+					failed: false,
+				},
+			],
+		},
+	});
+	const rows = wrapper.findAll('[data-row="tool"]');
+
+	it("shows a successful Aviary call by its bare name with a violet badge", () => {
+		const text = rows[0].get('[data-testid="tool-text"]');
+		expect(text.text()).toBe('project_pr_checks {"number":141}');
+		expect(text.attributes("title")).toBe(
+			'mcp__aviary__project_pr_checks {"number":141}',
+		);
+		expect(rows[0].get("svg").classes().includes("text-violet-300")).toBe(true);
+		// A different icon from the generic tool and terminal icons.
+		const icon = rows[0].get("svg").html();
+		expect(icon).not.toBe(rows[2].get("svg").html());
+		expect(icon).not.toBe(rows[3].get("svg").html());
+		const badge = rows[0].get('[data-testid="tool-status"]');
+		expect(badge.text()).toBe("✓ ok");
+		expect(badge.classes()).toContain("text-violet-300");
+		expect(badge.classes()).not.toContain("text-green-300");
+	});
+
+	it("keeps the error badge on a failed Aviary call", () => {
+		expect(rows[1].get('[data-testid="tool-text"]').text()).toBe(
+			'project_pr_read {"number":141}',
+		);
+		const badge = rows[1].get('[data-testid="tool-status"]');
+		expect(badge.text()).toBe("✕ error");
+		expect(badge.classes()).toContain("text-red-300");
+	});
+
+	it("leaves other MCP tools and commands as they were", () => {
+		for (const [i, text] of [
+			[2, 'mcp__github__get_issue {"number":1}'],
+			[3, "git status"],
+		] as const) {
+			const t = rows[i].get('[data-testid="tool-text"]');
+			expect(t.text()).toBe(text);
+			expect(t.attributes("title")).toBe(text);
+			expect(rows[i].get("svg").classes().includes("text-violet-300")).toBe(
+				false,
+			);
+			const badge = rows[i].get('[data-testid="tool-status"]');
+			expect(badge.classes()).toContain("text-green-300");
+		}
+	});
+});
