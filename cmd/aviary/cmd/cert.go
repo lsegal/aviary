@@ -31,6 +31,9 @@ serve a regenerated cert.`,
 		if err != nil {
 			return fmt.Errorf("loading config: %w", err)
 		}
+		for _, issue := range config.ServerTLSIssues(cfg.Server) {
+			_, _ = fmt.Fprintf(rootCmd.ErrOrStderr(), "[%s] %s: %s\n", issue.Level, issue.Field, issue.Message)
+		}
 		certFile, keyFile, err := server.TLSFiles(config.EffectiveServerTLS(cfg.Server), certRegenerateFlag)
 		if err != nil {
 			return fmt.Errorf("loading TLS cert: %w", err)

@@ -688,7 +688,8 @@ func ServerURL(s ServerConfig) string {
 // AVIARY_CONFIG_SERVER_TLS_CERT and AVIARY_CONFIG_SERVER_TLS_KEY override
 // server.tls.cert and server.tls.key, and AVIARY_CONFIG_SERVER_TLS_SANS, a
 // comma-separated list, overrides server.tls.sans.
-// AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS overrides server.tls.no_host_sans.
+// AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS overrides server.tls.no_host_sans;
+// a non-boolean value is ignored here and reported by ServerTLSIssues.
 func EffectiveServerTLS(s ServerConfig) TLSConfig {
 	var t TLSConfig
 	if s.TLS != nil {
