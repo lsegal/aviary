@@ -320,7 +320,6 @@ func TestCertE2E_InvalidSANs(t *testing.T) {
 // Scenario 8: an expired custom cert is reported instead of served
 // silently.
 func TestCertE2E_ExpiredCustomCert(t *testing.T) {
-	skipUntilFixed(t, 2627)
 	certFile, keyFile := certPair(t, t.TempDir(), "custom",
 		time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
 	e := newTLSEnv(t, tlsPathsBlock(certFile, keyFile))
