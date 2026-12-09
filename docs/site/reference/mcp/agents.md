@@ -53,7 +53,7 @@ Send a message to an agent and stream the response. This is the primary tool for
 | `history` | bool | | Include prior session messages (defaults to `true`, `false` when `bare=true`) |
 | `include_tool_progress` | bool | | Emit tool-call events in MCP progress notifications (for streaming UIs) |
 | `workdir` | string | | Absolute directory the run's file tools and `exec` may use for this call only, without a `permissions.filesystem.allowedPaths` entry; relative paths and `exec`'s default `cwd` resolve against it |
-| `reply_to` | string | | ID of a message in the session that this message replies to. The message is stored with a `reply_to` quote, and the agent sees the quoted message's ID and text before the prompt. An ID not in the session is an error |
+| `reply_to` | string | | ID of a message in the session that this message replies to. The message is stored with a `reply_to` quote, and the agent sees the quoted message's ID and text before the prompt. On a Discord or Signal session, the agent's answer is sent as a native reply to the quoted message when that message came from or was sent to the channel. An ID not in the session is an error |
 
 **Returns:** The agent's full text response. On error, returns an error result with `isError: true`. A run stopped before it finishes (by `agent_stop`, `session_stop`, or a stop message) also returns `isError: true`, with any partial reply followed by `agent run stopped`.
 
