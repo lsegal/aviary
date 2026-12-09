@@ -121,7 +121,8 @@ func TestCertCommandMissingConfiguredTLSFiles(t *testing.T) {
 
 	out, err := runCertCmd(t, dataDir, "--json")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "loading TLS cert")
+	assert.Contains(t, err.Error(), "invalid TLS configuration")
+	assert.Contains(t, err.Error(), "server.tls.cert: cannot read certificate file")
 	assert.NotContains(t, out, `"cert"`)
 	assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts))
 }
@@ -221,6 +222,70 @@ func TestCertCommandNoWarningsForValidSettings(t *testing.T) {
 	out, err := runCertCmd(t, t.TempDir())
 	require.NoError(t, err)
 	assert.NotContains(t, out, "[WARN]")
+}
+
+// useTLSCfg writes a config whose server.tls block is tlsCfg.
+func useTLSCfg(t *testing.T, tlsCfg map[string]string) {
+	t.Helper()
+	// JSON is valid YAML and quotes Windows paths safely.
+	contents, err := json.Marshal(map[string]any{"server": map[string]any{"tls": tlsCfg}})
+	require.NoError(t, err)
+	useConfigureCfgFile(t, string(contents))
+}
+
+func TestCertCommandRejectsPartialTLSConfig(t *testing.T) {
+	certFile, keyFile := writeExpiredCert(t)
+	for _, tc := range []struct {
+		name    string
+		yaml    map[string]string
+		env     map[string]string
+		wantMsg string
+	}{
+		{name: "env cert only", env: map[string]string{"AVIARY_CONFIG_SERVER_TLS_CERT": certFile}, wantMsg: "set by AVIARY_CONFIG_SERVER_TLS_CERT"},
+		{name: "env key only", env: map[string]string{"AVIARY_CONFIG_SERVER_TLS_KEY": keyFile}, wantMsg: "set by AVIARY_CONFIG_SERVER_TLS_KEY"},
+		{name: "yaml cert only", yaml: map[string]string{"cert": certFile}, wantMsg: "cert set: true, key set: false"},
+		{name: "yaml key only", yaml: map[string]string{"key": keyFile}, wantMsg: "cert set: false, key set: true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AVIARY_CONFIG_SERVER_TLS_CERT", "")
+			t.Setenv("AVIARY_CONFIG_SERVER_TLS_KEY", "")
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			if tc.yaml != nil {
+				useTLSCfg(t, tc.yaml)
+			} else {
+				useConfigureCfgFile(t, configureTestYAML)
+			}
+			dataDir := t.TempDir()
+
+			out, err := runCertCmd(t, dataDir)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid TLS configuration")
+			assert.Contains(t, err.Error(), "server.tls: tls.cert and tls.key must both be set")
+			assert.Contains(t, err.Error(), tc.wantMsg)
+			assert.NotRegexp(t, `(?m)^cert: `, out)
+			assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts), "fell back to a self-signed cert")
+		})
+	}
+}
+
+func TestCertCommandRegenerateWithCustomCertFails(t *testing.T) {
+	certFile, keyFile := writeExpiredCert(t)
+	useTLSCfg(t, map[string]string{"cert": certFile, "key": keyFile})
+	before, err := os.ReadFile(certFile)
+	require.NoError(t, err)
+	dataDir := t.TempDir()
+
+	out, err := runCertCmd(t, dataDir, "--regenerate")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--regenerate only replaces the self-signed cert")
+	assert.Contains(t, err.Error(), certFile)
+	assert.NotRegexp(t, `(?m)^cert: `, out)
+	after, err := os.ReadFile(certFile)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts))
 }
 
 func TestCertCommandExpandsHomeInConfiguredPaths(t *testing.T) {

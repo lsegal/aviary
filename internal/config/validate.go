@@ -121,24 +121,6 @@ func (v *validator) checkServer(s ServerConfig) {
 		v.errorf("server.port", "port %d is out of range; must be 1–65535", s.Port)
 	}
 
-	var certSet, keySet bool
-	if s.TLS != nil {
-		certSet = s.TLS.Cert != ""
-		keySet = s.TLS.Key != ""
-	}
-	if certSet != keySet {
-		v.errorf("server.tls", "tls.cert and tls.key must both be set or both be empty (cert set: %v, key set: %v)", certSet, keySet)
-	}
-	if certSet {
-		if _, err := os.Stat(ExpandHomePath(s.TLS.Cert)); err != nil {
-			v.errorf("server.tls.cert", "cannot read certificate file %q: %v", s.TLS.Cert, err)
-		}
-	}
-	if keySet {
-		if _, err := os.Stat(ExpandHomePath(s.TLS.Key)); err != nil {
-			v.errorf("server.tls.key", "cannot read key file %q: %v", s.TLS.Key, err)
-		}
-	}
 	v.issues = append(v.issues, ServerTLSIssues(s)...)
 	for _, f := range []struct{ field, value string }{
 		{"restart_call_grace", s.RestartCallGrace},

@@ -148,6 +148,21 @@ func slicesContainsIP(ips []net.IP, want string) bool {
 	return false
 }
 
+func TestTLSFiles_RejectsPartialPair(t *testing.T) {
+	setupServerDataDir(t)
+
+	for _, tc := range []config.TLSConfig{{Cert: "cert.pem"}, {Key: "key.pem"}} {
+		_, _, err := TLSFiles(tc, false)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "tls.cert and tls.key must both be set")
+		_, err = LoadOrGenerateTLS(tc)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "tls.cert and tls.key must both be set")
+	}
+	certFile, _ := certPaths()
+	assert.NoFileExists(t, certFile, "fell back to a self-signed cert")
+}
+
 func TestSelfSignedSANs_NormalizesBracketedIPv6(t *testing.T) {
 	sans := SelfSignedSANs(config.TLSConfig{NoHostSANs: true, SANs: []string{"[fe80::1]", "NAS.lan"}})
 	assert.Equal(t, []string{"localhost", "127.0.0.1", "::1", "fe80::1", "nas.lan"}, sans)

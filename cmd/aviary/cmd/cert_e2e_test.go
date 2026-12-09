@@ -239,6 +239,10 @@ func TestCertE2E_CustomCert(t *testing.T) {
 	assert.Equal(t, keyFile, got["key"])
 	assert.Equal(t, e.serverURL(), got["server_url"])
 
+	res := e.run(t, "cert", "--regenerate")
+	assert.Positive(t, res.code, "aviary cert --regenerate accepted a custom cert\n%s", res)
+	assert.Contains(t, res.String(), "--regenerate only replaces the self-signed cert")
+
 	e.startServer(t)
 	e.requireServes(t, certFile)
 }
@@ -263,7 +267,6 @@ func TestCertE2E_EnvOverrides(t *testing.T) {
 
 	for _, only := range []string{"CERT", "KEY"} {
 		t.Run("only "+only+" is rejected", func(t *testing.T) {
-			skipUntilFixed(t, 2624)
 			certFile, keyFile := validPair(t, t.TempDir(), "partial")
 			value := map[string]string{"CERT": certFile, "KEY": keyFile}[only]
 			e := newTLSEnv(t, "")

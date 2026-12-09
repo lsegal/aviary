@@ -32,6 +32,9 @@ func certPaths() (certFile, keyFile string) {
 // configured ones when set, otherwise the self-signed pair, which is
 // generated or regenerated first when it does not cover the host's names.
 func TLSFiles(t config.TLSConfig, regenerate bool) (certFile, keyFile string, err error) {
+	if err := checkTLSPair(t); err != nil {
+		return "", "", err
+	}
 	if t.Cert != "" && t.Key != "" {
 		if _, err := tls.LoadX509KeyPair(t.Cert, t.Key); err != nil {
 			return "", "", err
@@ -47,10 +50,22 @@ func TLSFiles(t config.TLSConfig, regenerate bool) (certFile, keyFile string, er
 // one, generating a new self-signed cert when none exists or the existing
 // one is expired or does not cover every name in SelfSignedSANs.
 func LoadOrGenerateTLS(t config.TLSConfig) (tls.Certificate, error) {
+	if err := checkTLSPair(t); err != nil {
+		return tls.Certificate{}, err
+	}
 	if t.Cert != "" && t.Key != "" {
 		return tls.LoadX509KeyPair(t.Cert, t.Key)
 	}
 	return loadOrGenerate(t, false)
+}
+
+// checkTLSPair rejects a cert configured without its key or a key without
+// its cert, rather than silently serving the self-signed cert instead.
+func checkTLSPair(t config.TLSConfig) error {
+	if (t.Cert == "") != (t.Key == "") {
+		return fmt.Errorf("tls.cert and tls.key must both be set or both be empty (cert set: %v, key set: %v)", t.Cert != "", t.Key != "")
+	}
+	return nil
 }
 
 func loadOrGenerate(t config.TLSConfig, regenerate bool) (tls.Certificate, error) {
