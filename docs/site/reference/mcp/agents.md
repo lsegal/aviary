@@ -186,7 +186,7 @@ Sync the embedded agent template files into an agent's data directory. Missing f
 
 ## agent_rules_get
 
-Read the `RULES.md` file for an agent.
+Read the `RULES.md` file for an agent. The name must be a configured agent, matched case-insensitively. An agent that isn't configured fails with `agent "x" not found`; a directory left behind by a removed agent does not count. A blank name fails with `agent name is required`.
 
 **Arguments:**
 
@@ -200,7 +200,7 @@ Read the `RULES.md` file for an agent.
 
 ## agent_rules_set
 
-Write (create or replace) the `RULES.md` file for an agent.
+Write (create or replace) the `RULES.md` file for an agent. The name must be a configured agent, matched case-insensitively. An agent that isn't configured fails with `agent "x" not found` and nothing is created; a directory left behind by a removed agent does not count. A blank name fails with `agent name is required`.
 
 **Arguments:**
 
@@ -211,7 +211,7 @@ Write (create or replace) the `RULES.md` file for an agent.
 
 **Returns:** Text confirmation.
 
-**Side effects:** Creates or overwrites `~/.config/aviary/agents/<name>/RULES.md`.
+**Side effects:** For a configured agent only, creates or overwrites `~/.config/aviary/agents/<name>/RULES.md`.
 
 ---
 
