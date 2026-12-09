@@ -299,6 +299,10 @@ func runBrowserForm(cfg *config.Config, cfgPath string) error {
 	return runFormProgram(newSectionFormModel("Browser Settings", "browser", cfg, cfgPath))
 }
 
+func runChatForm(cfg *config.Config, cfgPath string) error {
+	return runFormProgram(newSectionFormModel("Chat Settings", "chat", cfg, cfgPath))
+}
+
 func runSchedulerForm(cfg *config.Config, cfgPath string) error {
 	return runFormProgram(newSectionFormModel("Scheduler Settings", "scheduler", cfg, cfgPath))
 }

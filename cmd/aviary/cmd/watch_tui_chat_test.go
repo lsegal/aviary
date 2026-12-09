@@ -765,3 +765,181 @@ func TestWatchTUIChatShowsAFailedSendInPlace(t *testing.T) {
 	m = watchUpdate(t, m, cmd())
 	check("after another read")
 }
+
+// replyChatHistory is a chat with a reply, reactions, a reaction delivered
+// to the agent, and the agent's NO_REPLY answer to it (#2639).
+func replyChatHistory() []map[string]any {
+	return chatHistoryResponse(
+		map[string]any{"id": "m1", "role": "user", "content": "merge the docs fix?"},
+		map[string]any{"id": "m2", "role": "assistant", "content": "Shall I merge #12 now?\nIt passed CI.",
+			"reactions": []map[string]any{{"emoji": "👍", "by": "user"}, {"emoji": "👍", "by": "agent"}, {"emoji": "❤️", "by": "user"}}},
+		map[string]any{"id": "m3", "role": "user", "content": "yes please",
+			"reply_to":  map[string]any{"id": "m2", "role": "assistant", "sender": "assistant", "content": "Shall I merge #12 now?\nIt passed CI."},
+			"reactions": []map[string]any{{"emoji": "✅", "by": "agent"}}},
+		map[string]any{"id": "m4", "role": "user", "event": "reaction", "content": "[Reaction] The user reacted 👍 to your message"},
+		map[string]any{"id": "m5", "role": "assistant", "content": "NO_REPLY"},
+	)
+}
+
+// openReplyChat opens the prompt chat on replyChatHistory.
+func openReplyChat(t *testing.T, tools *fakeWatchTools) watchModel {
+	t.Helper()
+	tools.responses["session_messages"] = replyChatHistory()
+	m := loadedWatchModel(t, tools)
+	m, cmd := watchSpecialKey(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
+	return watchUpdate(t, m, cmd())
+}
+
+func TestWatchTUIChatShowsReplyQuotesAndReactions(t *testing.T) {
+	tools := newFakeWatchTools()
+	m := openReplyChat(t, tools)
+
+	got := watchStrip(strings.Join(m.chatLines(m.width).lines, "\n"))
+	for _, want := range []string{
+		"↳ replying to " + config.ProjectsAgentName + ": Shall I merge #12 now?",
+		"👍 1+agent · ❤️ 1",
+		"✅ agent",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("transcript is missing %q:\n%s", want, got)
+		}
+	}
+	// The reaction event and the NO_REPLY answer are not messages to show.
+	if strings.Contains(got, "[Reaction]") || strings.Contains(got, "NO_REPLY") {
+		t.Errorf("transcript shows the reaction event:\n%s", got)
+	}
+
+	// chat.show_reactions and chat.show_reply_quotes turned off hide them.
+	tools.responses["config_get"] = map[string]any{"chat": map[string]any{"show_reactions": false, "show_reply_quotes": false}}
+	m = watchUpdate(t, m, m.chatFetchCmd()())
+	got = watchStrip(strings.Join(m.chatLines(m.width).lines, "\n"))
+	if strings.Contains(got, "replying to") || strings.Contains(got, "👍") || !strings.Contains(got, "yes please") {
+		t.Errorf("hidden quotes and reactions still show:\n%s", got)
+	}
+}
+
+func TestWatchTUIChatRepliesToTheSelectedMessage(t *testing.T) {
+	tools := newFakeWatchTools()
+	stream := &fakeChatStream{chunks: []string{"Merging."}}
+	m := openReplyChat(t, tools)
+	m.stream = stream.stream
+
+	// [ selects the newest message, and again the one before it.
+	m = watchUpdate(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = watchKey(t, m, "[")
+	m, _ = watchKey(t, m, "[")
+	if m.chat.selID != "m2" {
+		t.Fatalf("selected %q, want m2", m.chat.selID)
+	}
+	if got := watchStrip(strings.Join(m.chatLines(m.width).lines, "\n")); !strings.Contains(got, "▶ "+config.ProjectsAgentName) {
+		t.Errorf("selected message is not marked:\n%s", got)
+	}
+	m, _ = watchKey(t, m, "r")
+	if m.chat.focus != watchFocusInput || m.chat.replyTo == nil || m.chat.replyTo.ID != "m2" {
+		t.Fatalf("r did not start a reply: focus %q reply %+v", m.chat.focus, m.chat.replyTo)
+	}
+	if got := watchStrip(strings.Join(m.chatPane(20), "\n")); !strings.Contains(got, "↳ Replying to "+config.ProjectsAgentName+": Shall I merge #12 now? · esc cancels") {
+		t.Errorf("composer shows no reply preview:\n%s", got)
+	}
+
+	// esc cancels the reply but keeps the input focused; r starts it again.
+	m = watchUpdate(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.chat.replyTo != nil || m.chat.focus != watchFocusInput {
+		t.Fatalf("esc did not cancel the reply: %+v focus %q", m.chat.replyTo, m.chat.focus)
+	}
+	m = watchUpdate(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = watchKey(t, m, "r")
+
+	m = watchType(t, m, "go ahead")
+	m, cmd := watchSpecialKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.chat.replyTo != nil {
+		t.Errorf("reply still pending after send")
+	}
+	if got := watchStrip(strings.Join(m.chatLines(m.width).lines, "\n")); !strings.Contains(got, "go ahead") {
+		t.Errorf("sent message missing:\n%s", got)
+	}
+	watchPump(t, m, cmd, nil)
+	if len(stream.args) != 1 || stream.args[0]["reply_to"] != "m2" || stream.args[0]["message"] != "go ahead" {
+		t.Errorf("agent_run args = %+v", stream.args)
+	}
+}
+
+func TestWatchTUIChatReactsAndTogglesOff(t *testing.T) {
+	tools := newFakeWatchTools()
+	m := openReplyChat(t, tools)
+	m = watchUpdate(t, m, tea.KeyMsg{Type: tea.KeyTab})
+
+	// With nothing selected, 1 reacts 👍 to the agent's latest message,
+	// which the user already reacted 👍 to: it removes that reaction.
+	m, msg := watchKey(t, m, "1")
+	if _, ok := msg.(watchChatReactedMsg); !ok {
+		t.Fatalf("1 returned %T", msg)
+	}
+	// 5 reacts ❌ to the selected message.
+	m, _ = watchKey(t, m, "[")
+	m, _ = watchKey(t, m, "5")
+	calls := tools.callsTo("message_react")
+	if len(calls) != 2 {
+		t.Fatalf("message_react calls = %+v", calls)
+	}
+	want := []map[string]any{
+		{"agent": config.ProjectsAgentName, "session_id": config.ProjectsChatSession, "message_id": "m2", "emoji": "👍", "remove": true},
+		{"agent": config.ProjectsAgentName, "session_id": config.ProjectsChatSession, "message_id": "m3", "emoji": "❌"},
+	}
+	for i, c := range calls {
+		if fmt.Sprint(c.args) != fmt.Sprint(want[i]) {
+			t.Errorf("call %d = %v, want %v", i, c.args, want[i])
+		}
+	}
+
+	// A failed reaction says so.
+	tools.errs = map[string]error{"message_react": fmt.Errorf("boom")}
+	m, msg = watchKey(t, m, "2")
+	m = watchUpdate(t, m, msg)
+	if !strings.Contains(m.chat.errText, "react: boom") {
+		t.Errorf("errText = %q", m.chat.errText)
+	}
+}
+
+func TestWatchTUIChatReplyAndReactCommands(t *testing.T) {
+	tools := newFakeWatchTools()
+	m := openReplyChat(t, tools)
+
+	// /react <emoji> <n> reacts to the nth message from the newest.
+	m = watchType(t, m, "/react 🎉 3")
+	m, cmd := watchSpecialKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil || m.chat.input.Value() != "" || len(m.chat.turns) != 0 {
+		t.Fatalf("/react was sent as a message: turns %d", len(m.chat.turns))
+	}
+	cmd()
+	calls := tools.callsTo("message_react")
+	if len(calls) != 1 || calls[0].args["message_id"] != "m1" || calls[0].args["emoji"] != "🎉" {
+		t.Fatalf("message_react calls = %+v", calls)
+	}
+
+	// /reply <n> starts a reply to the nth message from the newest.
+	m = watchType(t, m, "/reply 1")
+	m, _ = watchSpecialKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.chat.replyTo == nil || m.chat.replyTo.ID != "m3" {
+		t.Fatalf("/reply 1 reply = %+v", m.chat.replyTo)
+	}
+	m = watchUpdate(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+
+	// A bad index or a bare /react is reported, not sent.
+	for _, bad := range []string{"/reply 9", "/react", "/react 👍 x"} {
+		m = watchType(t, m, bad)
+		m, _ = watchSpecialKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+		if m.chat.errText == "" || len(m.chat.turns) != 0 {
+			t.Errorf("%q: errText %q turns %d", bad, m.chat.errText, len(m.chat.turns))
+		}
+	}
+}
+
+func TestWatchReactionsSummary(t *testing.T) {
+	got := watchReactionsSummary([]watchChatReaction{
+		{Emoji: "👍", By: "user"}, {Emoji: "❌", By: "agent"}, {Emoji: "👍", By: "user", Name: "Ann"},
+	})
+	if got != "👍 2 · ❌ agent" {
+		t.Errorf("summary = %q", got)
+	}
+}

@@ -16,6 +16,7 @@ skills:    { ... }
 approval:  { ... }
 projects:  { ... }
 coding_skills: { ... }
+chat:      { ... }
 ```
 
 ---
@@ -457,6 +458,27 @@ transcription:
 | `engine` | string | `"local"` | Transcription engine. `local` runs whisper.cpp's `whisper-cli`. |
 | `model` | string | `"base.en"` | whisper.cpp model name (`tiny`, `base`, `base.en`, `small`, `small.en`, `medium`, `large-v3`, …) or a path to a ggml model file. A value containing `/` or `\`, or ending in `.bin`, is a path: a leading `~` expands to your home directory, and a relative path is resolved against Aviary's data directory (`~/.config/aviary` by default), never the current working directory, so the CLI and the server always look at the same file. `aviary deps install` downloads named models. When unset, the `AVIARY_CONFIG_TRANSCRIPTION_MODEL` environment variable is used if set; the Docker image sets it to its bundled `base.en` model. |
 | `language` | string | `"auto"` | Spoken language: `auto` to detect it, or an ISO 639-1 code such as `en`. |
+
+---
+
+## chat
+
+Replies and reactions in every chat: the web chat, the Code Loop prompt chat, `aviary watch`'s prompt chat, and channels. Also editable in `aviary configure chat` and with [`aviary config`](./cli#aviary-config), such as `aviary config chat.ack_emoji ✅`.
+
+```yaml
+chat:
+  ack_reactions: true
+  ack_emoji: "👍"
+  show_reactions: true
+  show_reply_quotes: true
+```
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ack_reactions` | bool | `true` | Let agents react to a user's message to acknowledge it, instead of or as well as replying in text. When `false`, the agent's react tool refuses. |
+| `ack_emoji` | string | `"👍"` | The emoji agents acknowledge with when they don't pick one. |
+| `show_reactions` | bool | `true` | Show emoji reactions under messages. |
+| `show_reply_quotes` | bool | `true` | Show the quoted message above a reply. |
 
 ---
 

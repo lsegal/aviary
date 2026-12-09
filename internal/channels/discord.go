@@ -26,6 +26,7 @@ type DiscordChannel struct {
 	session         *discordgo.Session
 	handler         func(IncomingMessage)
 	groupLogHandler func(IncomingMessage)
+	reactionHandler func(IncomingReaction)
 	handlerMu       sync.RWMutex
 	stopOnce        sync.Once
 	done            chan struct{}
@@ -151,8 +152,11 @@ func (c *DiscordChannel) Start(ctx context.Context) error {
 
 	s.AddHandler(c.onMessageCreate)
 	s.AddHandler(c.onMessageUpdate)
+	s.AddHandler(c.onReactionAdd)
+	s.AddHandler(c.onReactionRemove)
 
-	s.Identify.Intents = discordgo.IntentsGuildMessages | discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
+	s.Identify.Intents = discordgo.IntentsGuildMessages | discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent |
+		discordgo.IntentsGuildMessageReactions | discordgo.IntentsDirectMessageReactions
 	open := c.openSession
 	if open == nil {
 		open = (*discordgo.Session).Open
@@ -280,12 +284,22 @@ func (c *DiscordChannel) handleMessage(msg *discordgo.Message, botUserID string)
 			From:          msg.Author.ID,
 			SenderName:    senderName,
 			Channel:       msg.ChannelID,
+			MessageID:     msg.ID,
 			Text:          msg.Content,
 			ReceivedAt:    receivedAt,
 			RestrictTools: result.restrictTools,
 			DisabledTools: c.disabledTools,
 			Model:         result.model,
 			Fallbacks:     result.fallbacks,
+		}
+		if ref := msg.MessageReference; ref != nil && ref.MessageID != "" && ref.Type == discordgo.MessageReferenceTypeDefault {
+			im.ReplyToMessageID = ref.MessageID
+		}
+		if quoted := msg.ReferencedMessage; quoted != nil {
+			if quoted.Author != nil {
+				im.QuoteAuthor = firstNonEmpty(quoted.Author.GlobalName, quoted.Author.Username)
+			}
+			im.QuoteText = quoted.Content
 		}
 		if im.Model == "" {
 			im.Model = c.model
@@ -341,4 +355,76 @@ func discordMentionsUser(mentions []*discordgo.User, userID string) bool {
 		}
 	}
 	return false
+}
+
+// OnReaction registers a callback for reactions on messages.
+func (c *DiscordChannel) OnReaction(fn func(IncomingReaction)) {
+	c.handlerMu.Lock()
+	defer c.handlerMu.Unlock()
+	c.reactionHandler = fn
+}
+
+func (c *DiscordChannel) onReactionAdd(_ *discordgo.Session, r *discordgo.MessageReactionAdd) {
+	if r == nil || r.MessageReaction == nil {
+		return
+	}
+	name := ""
+	if r.Member != nil && r.Member.User != nil {
+		name = firstNonEmpty(r.Member.Nick, r.Member.User.GlobalName, r.Member.User.Username)
+	}
+	c.handleReaction(r.MessageReaction, name, false)
+}
+
+func (c *DiscordChannel) onReactionRemove(_ *discordgo.Session, r *discordgo.MessageReactionRemove) {
+	if r == nil || r.MessageReaction == nil {
+		return
+	}
+	c.handleReaction(r.MessageReaction, "", true)
+}
+
+// handleReaction reports a reaction from an allowed user. The bot's own
+// reactions are ignored.
+func (c *DiscordChannel) handleReaction(r *discordgo.MessageReaction, senderName string, remove bool) {
+	if r.UserID == "" || r.MessageID == "" || r.ChannelID == "" || r.Emoji.Name == "" {
+		return
+	}
+	if bot := c.discordBotUserID(); bot != "" && r.UserID == bot {
+		return
+	}
+	if !checkAllowedReplyContinuation(c.allowFrom, r.UserID, r.ChannelID, r.GuildID != "").allowed {
+		return
+	}
+	c.handlerMu.RLock()
+	fn := c.reactionHandler
+	c.handlerMu.RUnlock()
+	if fn == nil {
+		return
+	}
+	emoji := r.Emoji.Name
+	if r.Emoji.ID != "" {
+		// A custom emoji has no Unicode form.
+		emoji = ":" + r.Emoji.Name + ":"
+	}
+	fn(IncomingReaction{
+		Type:            "discord",
+		From:            r.UserID,
+		SenderName:      firstNonEmpty(senderName, r.UserID),
+		Channel:         r.ChannelID,
+		TargetMessageID: r.MessageID,
+		Emoji:           emoji,
+		Remove:          remove,
+		Prompt:          true,
+		ReceivedAt:      time.Now().UTC(),
+	})
+}
+
+// SendReaction adds or removes the bot's reaction on a Discord message.
+func (c *DiscordChannel) SendReaction(channel string, target ReactionTarget, emoji string, remove bool) error {
+	if c.session == nil {
+		return fmt.Errorf("discord: not connected")
+	}
+	if remove {
+		return c.session.MessageReactionRemove(channel, target.MessageID, emoji, "@me")
+	}
+	return c.session.MessageReactionAdd(channel, target.MessageID, emoji)
 }

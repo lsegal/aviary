@@ -642,6 +642,8 @@ func (m watchModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, watchChatWait(msg.ch)
 	case watchChatDoneMsg:
 		return m.finishChat(msg)
+	case watchChatReactedMsg:
+		return m.finishChatReaction(msg)
 	case watchDataMsg:
 		m.fetching = false
 		m = m.applyData(msg)

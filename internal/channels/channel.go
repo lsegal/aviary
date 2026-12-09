@@ -25,6 +25,11 @@ type IncomingMessage struct {
 	// implementations when the incoming message quotes another message.
 	QuoteAuthor string
 	QuoteText   string
+	// MessageID is the message's own platform ID (a Signal timestamp, a
+	// Slack ts, a Discord message ID), and ReplyToMessageID the platform ID
+	// of the message it natively replies to, if any (#2639).
+	MessageID        string
+	ReplyToMessageID string
 }
 
 // Channel is the interface implemented by all messaging channel backends.

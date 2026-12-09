@@ -424,3 +424,39 @@ func TestRunConfigGetSet_SetPreservesComments(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "# my comment\nserver:\n  port: 17000 # inline\n  # before tls\nscheduler:\n  concurrency: 4\n", string(data))
 }
+
+// The chat settings (#2639) are set and read back through aviary config, and
+// a set saves them to aviary.yaml.
+func TestRunConfigGetSet_ChatSettings(t *testing.T) {
+	path := useConfigureCfgFile(t, "server:\n  port: 8123\n")
+
+	for _, kv := range [][2]string{
+		{"chat.ack_reactions", "false"},
+		{"chat.ack_emoji", "✅"},
+		{"chat.show_reactions", "false"},
+		{"chat.show_reply_quotes", "false"},
+	} {
+		_, err := runConfigCommand(t, kv[0], kv[1])
+		require.NoError(t, err, kv[0])
+		out, err := runConfigCommand(t, kv[0])
+		require.NoError(t, err, kv[0])
+		assert.Equal(t, kv[1]+"\n", out, kv[0])
+	}
+
+	cfg, err := config.Load(path)
+	require.NoError(t, err)
+	assert.False(t, cfg.Chat.AckReactionsEnabled())
+	assert.Equal(t, "✅", cfg.Chat.AckEmojiOrDefault())
+	assert.False(t, cfg.Chat.ShowReactionsEnabled())
+	assert.False(t, cfg.Chat.ShowReplyQuotesEnabled())
+
+	// null restores the default.
+	_, err = runConfigCommand(t, "chat.ack_reactions", "null")
+	require.NoError(t, err)
+	cfg, err = config.Load(path)
+	require.NoError(t, err)
+	assert.True(t, cfg.Chat.AckReactionsEnabled())
+
+	_, err = runConfigCommand(t, "chat.ack_reaction", "true")
+	assert.ErrorContains(t, err, "unknown config key")
+}

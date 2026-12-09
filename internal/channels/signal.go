@@ -308,6 +308,7 @@ type SignalChannel struct {
 
 	handler         func(IncomingMessage)
 	groupLogHandler func(IncomingMessage)
+	reactionHandler func(IncomingReaction)
 	handlerMu       sync.RWMutex
 	stopOnce        sync.Once
 	done            chan struct{}
@@ -419,11 +420,28 @@ func (c *SignalChannel) OnGroupChatMessage(fn func(IncomingMessage)) {
 // channel must be a phone number in E.164 format (starts with "+") for direct
 // messages, or a base64-encoded group ID for group conversations.
 func (c *SignalChannel) Send(channel, text string) error {
+	_, err := c.sendMessage(channel, text)
+	return err
+}
+
+// SendAndGetID sends a Signal message and returns its sent timestamp, which
+// is how Signal identifies the message for quotes and reactions.
+func (c *SignalChannel) SendAndGetID(channel, text string) (string, error) {
+	ts, err := c.sendMessage(channel, text)
+	if err != nil || ts == 0 {
+		return "", err
+	}
+	return strconv.FormatInt(ts, 10), nil
+}
+
+// sendMessage sends text and returns the sent message's timestamp, or 0
+// when the daemon does not report one.
+func (c *SignalChannel) sendMessage(channel, text string) (int64, error) {
 	c.outMu.Lock()
 	defer c.outMu.Unlock()
 	addr := c.getAddr()
 	if addr == "" {
-		return fmt.Errorf("signal: daemon not ready")
+		return 0, fmt.Errorf("signal: daemon not ready")
 	}
 
 	type sendParams struct {
@@ -470,31 +488,35 @@ func (c *SignalChannel) Send(channel, text string) error {
 
 	body, err := json.Marshal(req)
 	if err != nil {
-		return fmt.Errorf("signal: marshal request: %w", err)
+		return 0, fmt.Errorf("signal: marshal request: %w", err)
 	}
 	slog.Debug("signal: send request", "body", string(body))
 	body = append(body, '\n')
 
 	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
-		return fmt.Errorf("signal: dial: %w", err)
+		return 0, fmt.Errorf("signal: dial: %w", err)
 	}
 	defer conn.Close() //nolint:errcheck
 
 	if _, err := conn.Write(body); err != nil {
-		return fmt.Errorf("signal: write: %w", err)
+		return 0, fmt.Errorf("signal: write: %w", err)
 	}
 
 	// Read response line.
 	var resp jsonrpcResponse
 	if err := readRPCResponse(conn, req.ID, &resp); err != nil {
-		return fmt.Errorf("signal: read response: %w", err)
+		return 0, fmt.Errorf("signal: read response: %w", err)
 	}
 	slog.Debug("signal: send response", "result", string(resp.Result))
 	if resp.Error != nil {
-		return fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
+		return 0, fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
 	}
-	return nil
+	var result struct {
+		Timestamp int64 `json:"timestamp"`
+	}
+	_ = json.Unmarshal(resp.Result, &result)
+	return result.Timestamp, nil
 }
 
 // SendTyping sends a typing indicator to a recipient phone number or Signal group.
@@ -556,7 +578,7 @@ func (c *SignalChannel) SendTyping(channel string, stop bool) error {
 
 // sendReaction sends a sendReaction JSON-RPC request to signal-cli.
 // channel is a phone number (E.164) for 1-to-1 chats or a base64 group ID.
-func (c *SignalChannel) sendReaction(channel, emoji, targetAuthor string, targetSentTimestamp int64) error {
+func (c *SignalChannel) sendReaction(channel, emoji, targetAuthor string, targetSentTimestamp int64, remove bool) error {
 	addr := c.getAddr()
 	if addr == "" {
 		return fmt.Errorf("signal: daemon not ready")
@@ -568,11 +590,13 @@ func (c *SignalChannel) sendReaction(channel, emoji, targetAuthor string, target
 		Emoji               string   `json:"emoji"`
 		TargetAuthor        string   `json:"targetAuthor"`
 		TargetSentTimestamp int64    `json:"targetSentTimestamp"`
+		Remove              bool     `json:"remove,omitempty"`
 	}
 	params := reactionParams{
 		Emoji:               emoji,
 		TargetAuthor:        targetAuthor,
 		TargetSentTimestamp: targetSentTimestamp,
+		Remove:              remove,
 	}
 	if strings.HasPrefix(channel, "+") {
 		params.Recipient = []string{channel}
@@ -611,6 +635,31 @@ func (c *SignalChannel) sendReaction(channel, emoji, targetAuthor string, target
 		return fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
 	}
 	return nil
+}
+
+// SendReaction adds or removes the agent's reaction on a Signal message.
+// Signal names a message by its author and sent timestamp.
+func (c *SignalChannel) SendReaction(channel string, target ReactionTarget, emoji string, remove bool) error {
+	ts, err := strconv.ParseInt(strings.TrimSpace(target.MessageID), 10, 64)
+	if err != nil || ts <= 0 {
+		return fmt.Errorf("signal: invalid message id %q", target.MessageID)
+	}
+	author := target.Author
+	if target.FromAgent {
+		author = c.phone
+	}
+	if author == "" {
+		return fmt.Errorf("signal: reaction target has no author")
+	}
+	return c.sendReaction(channel, emoji, author, ts, remove)
+}
+
+// OnReaction registers a callback for reactions on messages in allowed
+// conversations.
+func (c *SignalChannel) OnReaction(fn func(IncomingReaction)) {
+	c.handlerMu.Lock()
+	defer c.handlerMu.Unlock()
+	c.reactionHandler = fn
 }
 
 // SendMedia sends a file attachment with an optional caption via signal-cli.
@@ -1056,12 +1105,8 @@ func (c *SignalChannel) dispatch(line []byte) {
 	env := p.Envelope
 	c.rememberName(env.Source, env.SourceName)
 
-	// Treat emoji reactions on the agent's own messages as direct prompts.
-	if r := env.ReactionMessage; c.isPromptReaction(r) {
-		if err := c.sendReaction(env.Source, r.Emoji, r.TargetAuthor, r.TargetSentTimestamp); err != nil {
-			slog.Warn("signal: failed to mirror reaction", "err", err)
-		}
-		c.dispatchReactionEnvelope(env.Source, env.Timestamp, r)
+	if r := env.ReactionMessage; r != nil {
+		c.dispatchReaction(env.Source, env.Timestamp, r)
 		return
 	}
 
@@ -1071,15 +1116,6 @@ func (c *SignalChannel) dispatch(line []byte) {
 	}
 
 	c.dispatchEnvelope(env.Source, env.Timestamp, c.isMentioned(dataMessage), c.isReplyToSelf(dataMessage), dataMessage)
-}
-
-// isPromptReaction reports whether r is a newly added emoji reaction on one of
-// the agent's own messages that should be treated as a direct prompt.
-func (c *SignalChannel) isPromptReaction(r *signalReactionMessage) bool {
-	if r == nil || r.IsRemove || !c.reactToEmoji {
-		return false
-	}
-	return c.isOwnAuthor(r.TargetAuthor)
 }
 
 // isReplyToSelf reports whether dataMessage quotes one of the agent's own
@@ -1210,9 +1246,15 @@ func (c *SignalChannel) dispatchEnvelope(source string, msgTimestamp int64, wasM
 		Model:         result.model,
 		Fallbacks:     result.fallbacks,
 	}
+	if msgTimestamp > 0 {
+		im.MessageID = strconv.FormatInt(msgTimestamp, 10)
+	}
 	if dataMessage.Quote != nil {
 		im.QuoteAuthor = dataMessage.Quote.Author
 		im.QuoteText = c.replaceObjectChars(dataMessage.Quote.Text)
+		if dataMessage.Quote.ID > 0 {
+			im.ReplyToMessageID = strconv.FormatInt(dataMessage.Quote.ID, 10)
+		}
 	}
 	c.handOff(fn, im, source, msgTimestamp)
 }
@@ -1275,38 +1317,37 @@ func (c *SignalChannel) handOff(fn func(IncomingMessage), im IncomingMessage, so
 	}
 }
 
-func (c *SignalChannel) dispatchReactionEnvelope(source string, msgTimestamp int64, reactionMessage *signalReactionMessage) {
-	if reactionMessage == nil || strings.TrimSpace(reactionMessage.Emoji) == "" {
+// dispatchReaction reports a reaction from an allowed sender to the
+// reaction handler. A reaction added to one of the agent's own messages is
+// delivered to the agent as an event when react_to_emoji is on.
+func (c *SignalChannel) dispatchReaction(source string, msgTimestamp int64, r *signalReactionMessage) {
+	if strings.TrimSpace(r.Emoji) == "" || r.TargetSentTimestamp <= 0 {
 		return
 	}
-
 	channelID := source
-	if reactionMessage.GroupInfo != nil && reactionMessage.GroupInfo.GroupID != "" {
-		channelID = reactionMessage.GroupInfo.GroupID
+	if r.GroupInfo != nil && r.GroupInfo.GroupID != "" {
+		channelID = r.GroupInfo.GroupID
 	}
-
-	result := allowResult{allowed: true}
-	if r := checkAllowed(c.allowFrom, source, channelID, reactionMessage.Emoji, channelID != source, "", false); r.allowed {
-		result.restrictTools = r.restrictTools
-		result.model = r.model
-		result.fallbacks = r.fallbacks
-	}
-
-	fn := c.currentHandler()
-	if fn == nil {
-		slog.Debug("signal: no handler registered", "from", source)
+	if !checkAllowedReplyContinuation(c.allowFrom, source, channelID, channelID != source).allowed {
 		return
 	}
-	c.handOff(fn, IncomingMessage{
-		Type:          "signal",
-		From:          source,
-		SenderName:    c.senderName(source),
-		Channel:       channelID,
-		Text:          reactionMessage.Emoji,
-		ReceivedAt:    signalReceivedAt(msgTimestamp),
-		RestrictTools: result.restrictTools,
-		DisabledTools: c.disabledTools,
-		Model:         result.model,
-		Fallbacks:     result.fallbacks,
-	}, source, msgTimestamp)
+	c.handlerMu.RLock()
+	fn := c.reactionHandler
+	c.handlerMu.RUnlock()
+	if fn == nil {
+		slog.Debug("signal: no reaction handler registered", "from", source)
+		return
+	}
+	fn(IncomingReaction{
+		Type:            "signal",
+		From:            source,
+		SenderName:      c.senderName(source),
+		Channel:         channelID,
+		TargetMessageID: strconv.FormatInt(r.TargetSentTimestamp, 10),
+		TargetAuthor:    r.TargetAuthor,
+		Emoji:           r.Emoji,
+		Remove:          r.IsRemove,
+		Prompt:          c.reactToEmoji && c.isOwnAuthor(r.TargetAuthor),
+		ReceivedAt:      signalReceivedAt(msgTimestamp),
+	})
 }

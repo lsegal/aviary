@@ -55,8 +55,9 @@ type Server struct {
 	agents            *agent.Manager
 	sched             *scheduler.Scheduler
 	channels          *channels.Manager
-	daemonChannels    daemonChannelSource // s.channels; replaced in tests
-	workflowChannels  workflowReplySender // s.channels; replaced in tests
+	daemonChannels    daemonChannelSource   // s.channels; replaced in tests
+	workflowChannels  workflowReplySender   // s.channels; replaced in tests
+	reactionChannels  reactionChannelSender // s.channels; replaced in tests
 	brw               *browser.Manager
 	sampler           *ProcSampler
 	watcher           *config.Watcher
@@ -127,6 +128,7 @@ func New(cfg *config.Config, token string) *Server {
 	s.channels = channels.NewManager()
 	s.daemonChannels = s.channels
 	s.workflowChannels = s.channels
+	s.reactionChannels = s.channels
 	if s.sched != nil {
 		s.sched.SetTaskOutputDelivery(s.deliverOutput)
 		s.sched.SetWorkflowHooks(s.replyToWorkflowTrigger, workflowMessagesAfter)
@@ -195,6 +197,7 @@ func New(cfg *config.Config, token string) *Server {
 	} else if len(restored) > 0 {
 		slog.Info("server: restored precompile on tasks changed after script failures", "tasks", restored)
 	}
+	agent.SetReactionObserver(s.mirrorReaction)
 	replies := newChatReplies(func(e notify.Event) { s.emit(e) })
 	agent.SetSessionMessageObserver(func(agentID, sessionID, role string) {
 		wsBroadcast(wsEvent{Type: "session_message", AgentID: agentID, SessionID: sessionID, Role: role})
@@ -493,6 +496,11 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	s.msgFn = func(agentName, channelType, configuredID string, ch channels.Channel, msg channels.IncomingMessage) {
 		s.handleIncomingChannelMessage(ctx, agentName, channelType, configuredID, ch, msg)
 	}
+	if s.channels != nil {
+		s.channels.SetReactionHandler(func(agentName, channelType, configuredID string, _ channels.Channel, r channels.IncomingReaction) {
+			s.handleIncomingReaction(ctx, agentName, channelType, configuredID, r)
+		})
+	}
 
 	// Everything slow starts once /mcp is serving; until then its subsystems
 	// report as pending.
@@ -703,6 +711,7 @@ func (s *Server) handleIncomingChannelMessage(ctx context.Context, agentName, ch
 			ID:           msg.Channel,
 			ThreadTS:     strings.TrimSpace(msg.ThreadTS),
 		}
+		msgCtx = agent.WithChannelMessage(msgCtx, msg.MessageID, msg.ReplyToMessageID)
 		sessiontarget.Register(agentID, agentName, sess.ID, target, s.channels)
 		if err := store.EnsureSessionChannelTarget(agentID, sess.ID, target); err != nil {
 			slog.Warn("server: failed to update session channels config", "session", sess.ID, "err", err)
@@ -765,7 +774,13 @@ func (s *Server) handleIncomingChannelMessage(ctx context.Context, agentName, ch
 
 	// If this message quotes another message, include the quoted author/text
 	// in the message text so it becomes part of the prompt/session history.
-	if strings.TrimSpace(msg.QuoteAuthor) != "" && strings.TrimSpace(msg.QuoteText) != "" {
+	// A native reply to a stored message carries it as the prompt's reply
+	// quote instead.
+	repliesToStored := false
+	if msg.ReplyToMessageID != "" && sessionID != "" {
+		_, repliesToStored = agent.FindSessionMessageByChannelID(agentID, sessionID, msg.ReplyToMessageID)
+	}
+	if !repliesToStored && strings.TrimSpace(msg.QuoteAuthor) != "" && strings.TrimSpace(msg.QuoteText) != "" {
 		// Prefix the incoming user text with the quoted line and author.
 		msg.Text = fmt.Sprintf("%s: %s\n\n%s", msg.QuoteAuthor, msg.QuoteText, msg.Text)
 	}
@@ -800,6 +815,7 @@ func (s *Server) handleIncomingChannelMessage(ctx context.Context, agentName, ch
 
 	msg.Attachments = s.transcribeAttachments(runCtx, msg.Attachments)
 	promptText, promptMedia := channels.PromptInput(msg.Text, msg.Attachments)
+	turnStarted := time.Now()
 	runner.PromptMediaWithOverrides(runCtx, promptText, promptMedia, rOpts, func(e agent.StreamEvent) {
 		switch e.Type {
 		case agent.StreamEventText:
@@ -827,9 +843,14 @@ func (s *Server) handleIncomingChannelMessage(ctx context.Context, agentName, ch
 			}
 			finish()
 		case agent.StreamEventDone:
+			replyID := ""
 			if slackStreamer != nil {
 				slackStreamer.Flush()
+				replyID = slackStreamer.answerID
+			} else {
+				replyID = s.replyChannelID(agentName, channelType, configuredID, msg.Channel)
 			}
+			recordReplyChannelID(agentID, sessionID, replyID, turnStarted)
 			finish()
 		}
 	})
@@ -901,6 +922,8 @@ type slackThreadStreamer struct {
 	pending   strings.Builder
 	toolMsgID string
 	tools     []slackToolDisclosure
+	// answerID is the ID of the latest answer message the streamer sent.
+	answerID string
 }
 
 type slackBlockMessageSender interface {
@@ -973,7 +996,10 @@ func (s *slackThreadStreamer) Flush() {
 		return
 	}
 	if answer := strings.TrimSpace(s.pending.String()); answer != "" {
-		_, err := s.thread.SendThreadMessageAndGetID(s.channel, s.threadTS, answer)
+		id, err := s.thread.SendThreadMessageAndGetID(s.channel, s.threadTS, answer)
+		if err == nil && id != "" {
+			s.answerID = id
+		}
 		if err != nil {
 			slog.Debug("server: failed to send Slack answer", "channel", s.channel, "thread", s.threadTS, "err", err)
 		}

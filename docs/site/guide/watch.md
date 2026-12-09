@@ -83,10 +83,14 @@ The TUI shows the watch's header (its targets and the web UI's URL), a stats lin
 | `Esc` | back to the board, which stays usable while the pane is open |
 | `n` / `N`, `Enter` | in the transcript, select a `#123` reference and focus its job on the board |
 | `e` | expand / collapse tool calls |
+| `[` / `]` | in the transcript, select the previous / next message |
+| `r` | reply to the selected message, or the agent's latest: the input shows **↳ Replying to …**, and `Esc` cancels |
+| `1`–`5` | react 👍 ❤️ 😂 ✅ ❌ to the selected message, or the agent's latest; the same key again removes your reaction |
+| `/reply [n]`, `/react <emoji> [n]` | in the input, reply or react to message `n` counted from the newest |
 | `z` | full screen chat |
 | `+` / `-` | taller / shorter chat pane |
 
-Replies stream in live, with each tool call on one collapsed line. You can keep sending while a reply streams, as in the web chat: the server queues or steers each message into the running turn, the transcript marks it **sending…** until the session saves it, and a message that could not be delivered shows its error under it. The chat works with `--no-webui` too.
+Replies stream in live, with each tool call on one collapsed line. You can keep sending while a reply streams, as in the web chat: the server queues or steers each message into the running turn, the transcript marks it **sending…** until the session saves it, and a message that could not be delivered shows its error under it. A reply shows a **↳ replying to …** line naming the message it quotes, and reactions show under their message, such as `👍 2 · ✅ agent`; [`chat.show_reply_quotes` and `chat.show_reactions`](/reference/config#chat) hide them. A reaction on one of the agent's messages reaches the agent as an event, so 👍 can approve what it proposed. The chat works with `--no-webui` too.
 
 ## How it differs from the full server
 
