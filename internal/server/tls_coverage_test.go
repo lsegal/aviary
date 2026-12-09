@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"math/big"
 	"net"
@@ -181,4 +182,28 @@ func TestGenerateSelfSigned_WriteFailures(t *testing.T) {
 		_, err := generateSelfSigned(filepath.Join(dir, "cert.pem"), keyFile, cfg)
 		assert.ErrorContains(t, err, "writing key")
 	})
+}
+
+func TestServerListen_WarnsExpiredCustomCert(t *testing.T) {
+	setupServerDataDir(t)
+	for _, k := range []string{"AVIARY_CONFIG_SERVER_TLS_CERT", "AVIARY_CONFIG_SERVER_TLS_KEY", "AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS", "AVIARY_CONFIG_SERVER_NO_TLS"} {
+		t.Setenv(k, "")
+	}
+	cert := testCert(t, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), []string{"localhost"}, nil)
+	keyDER, err := x509.MarshalECPrivateKey(cert.PrivateKey.(*ecdsa.PrivateKey))
+	require.NoError(t, err)
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "exp.pem"), filepath.Join(dir, "exp-key.pem")
+	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0o600))
+	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
+
+	logs := captureSlog(t)
+	srv := &Server{cfg: &config.Config{Server: config.ServerConfig{Port: freeTCPPort(t), TLS: &config.TLSConfig{Cert: certFile, Key: keyFile}}}}
+	ln, err := srv.listen()
+	require.NoError(t, err)
+	_ = ln.Close()
+	out := logs.String()
+	assert.Contains(t, out, "level=WARN")
+	assert.Contains(t, out, "field=server.tls.cert")
+	assert.Contains(t, out, "expired on 2020-01-01 00:00:00 UTC")
 }

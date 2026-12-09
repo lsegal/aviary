@@ -180,6 +180,23 @@ func TestDoctorE2E_UnknownKeysWarned(t *testing.T) {
 	}
 }
 
+func TestDoctorE2E_TLSWarnings(t *testing.T) {
+	certFile, keyFile := writeExpiredCert(t)
+	e := newCLIEnv(t)
+	e.writeConfig(t, validConfig(t))
+
+	res := e.runDoctor(t, []string{
+		"AVIARY_CONFIG_SERVER_NO_TLS=false",
+		"AVIARY_CONFIG_SERVER_TLS_CERT=" + certFile,
+		"AVIARY_CONFIG_SERVER_TLS_KEY=" + keyFile,
+		"AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS=yes",
+	}, "--disable-version-check")
+	assert.Regexp(t, `(?m)^.*\[WARN\].*server\.tls\.cert.*expired on 2020-01-01`, res.stdout)
+	assert.Regexp(t, `(?m)^.*\[WARN\].*AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS.*"yes"`, res.stdout)
+	_, nwarns := summaryCounts(t, res)
+	assert.GreaterOrEqual(t, nwarns, 2)
+}
+
 func TestDoctorE2E_VersionCheckDoesNotPromptWithoutTerminal(t *testing.T) {
 	e := newCLIEnv(t)
 	e.writeConfig(t, validConfig(t))
