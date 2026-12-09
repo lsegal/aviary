@@ -350,8 +350,30 @@ func (p *promptRun) emitCanceled() {
 
 func (p *promptRun) deliver(text string) {
 	if !p.overrides.SuppressDelivery {
-		deliverToSession(p.r.agent.ID, p.sessionID, text)
+		deliverReplyToSession(p.r.agent.ID, p.sessionID, text, p.channelReplyTarget())
 	}
+}
+
+// channelReplyTarget returns the session message the turn's reply natively
+// replies to on its channel: the message a reply made in Aviary names with
+// reply_to, else the channel message the turn answers. It returns nil when
+// that message has no channel message ID.
+func (p *promptRun) channelReplyTarget() *domain.Message {
+	if p.sessionID == "" {
+		return nil
+	}
+	id, ok := ReplyToFromContext(p.ctx)
+	if !ok {
+		id = p.promptMsgID
+	}
+	if id == "" {
+		return nil
+	}
+	msg, err := FindSessionMessage(p.r.agent.ID, p.sessionID, id)
+	if err != nil || msg.ChannelMessageID == "" {
+		return nil
+	}
+	return &msg
 }
 
 func (p *promptRun) deliverAssistantError(err error) {

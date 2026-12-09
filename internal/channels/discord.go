@@ -105,6 +105,33 @@ func (c *DiscordChannel) SendAndGetID(channelID, text string) (string, error) {
 	return msg.ID, nil
 }
 
+// SendReplyAndGetID posts text as a native reply to target, referencing it
+// so Discord shows the quoted message, and returns the new message's ID.
+// The reply is sent as a plain message if target no longer exists.
+func (c *DiscordChannel) SendReplyAndGetID(channelID string, target ReplyTarget, text string) (string, error) {
+	if c.session == nil {
+		return "", fmt.Errorf("discord: not connected")
+	}
+	msg, err := c.session.ChannelMessageSendComplex(channelID, discordReply(channelID, target, text))
+	if err != nil {
+		return "", err
+	}
+	return msg.ID, nil
+}
+
+// discordReply is the message that sends text as a reply to target.
+func discordReply(channelID string, target ReplyTarget, text string) *discordgo.MessageSend {
+	failIfNotExists := false
+	return &discordgo.MessageSend{
+		Content: text,
+		Reference: &discordgo.MessageReference{
+			MessageID:       target.MessageID,
+			ChannelID:       channelID,
+			FailIfNotExists: &failIfNotExists,
+		},
+	}
+}
+
 // EditMessage updates a previously posted Discord message in place.
 func (c *DiscordChannel) EditMessage(channelID, msgID, text string) error {
 	if c.session == nil {

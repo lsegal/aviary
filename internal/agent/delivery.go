@@ -3,6 +3,8 @@ package agent
 import (
 	"strings"
 	"sync"
+
+	"github.com/lsegal/aviary/internal/domain"
 )
 
 // deliveryRegistry maps agent-scoped session runtime keys → (channelKey → send fn) for per-session
@@ -11,23 +13,29 @@ import (
 // in place rather than accumulating duplicates.
 var deliveryRegistry = struct {
 	mu   sync.RWMutex
-	fns  map[string]map[string]func(string)               // sessionRuntimeKey → (chType:chID → text fn)
+	fns  map[string]map[string]SessionDelivery            // sessionRuntimeKey → (chType:chID → text fn)
 	mfns map[string]map[string]func(caption, path string) // sessionRuntimeKey → (chType:chID → media fn)
 }{
-	fns:  make(map[string]map[string]func(string)),
+	fns:  make(map[string]map[string]SessionDelivery),
 	mfns: make(map[string]map[string]func(string, string)),
 }
+
+// SessionDelivery sends text to a session's channel. replyTo is the session
+// message the text answers, which the channel shows as a native reply when
+// it has a channel message ID and the channel supports replies; it is nil
+// for text that answers no message.
+type SessionDelivery func(text string, replyTo *domain.Message)
 
 // RegisterSessionDelivery registers fn as the delivery function for
 // channelType/channelID on the given session. A second call with the same
 // session+channel overwrites the previous entry (idempotent).
-func RegisterSessionDelivery(agentID, sessionID, channelType, channelID string, fn func(string)) {
+func RegisterSessionDelivery(agentID, sessionID, channelType, channelID string, fn SessionDelivery) {
 	key := channelType + ":" + channelID
 	sessionKey := SessionRuntimeKey(agentID, sessionID)
 	deliveryRegistry.mu.Lock()
 	defer deliveryRegistry.mu.Unlock()
 	if deliveryRegistry.fns[sessionKey] == nil {
-		deliveryRegistry.fns[sessionKey] = make(map[string]func(string))
+		deliveryRegistry.fns[sessionKey] = make(map[string]SessionDelivery)
 	}
 	deliveryRegistry.fns[sessionKey][key] = fn
 }
@@ -66,18 +74,24 @@ func ShouldDeliverReply(text string) bool {
 // before emitting StreamEventDone so every code path (web UI, MCP, scheduled
 // tasks) routes completed responses back to any configured channels.
 func deliverToSession(agentID, sessionID, text string) {
+	deliverReplyToSession(agentID, sessionID, text, nil)
+}
+
+// deliverReplyToSession is deliverToSession for text that answers replyTo,
+// so channels can send it as a native reply to that message.
+func deliverReplyToSession(agentID, sessionID, text string, replyTo *domain.Message) {
 	if !ShouldDeliverReply(text) {
 		return
 	}
 	deliveryRegistry.mu.RLock()
 	registered := deliveryRegistry.fns[SessionRuntimeKey(agentID, sessionID)]
-	fns := make([]func(string), 0, len(registered))
+	fns := make([]SessionDelivery, 0, len(registered))
 	for _, fn := range registered {
 		fns = append(fns, fn)
 	}
 	deliveryRegistry.mu.RUnlock()
 	for _, fn := range fns {
-		fn(text)
+		fn(text, replyTo)
 	}
 }
 
