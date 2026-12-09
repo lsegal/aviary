@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,8 @@ const cliProcessEnv = "AVIARY_CMD_TEST_RUN_CLI"
 type cliEnv struct {
 	configHome string
 	port       int
+	// tls means the server serves HTTPS with a cert clients do not verify.
+	tls bool
 	// env is added last to every process's environment, so it overrides
 	// inherited values such as PATH.
 	env []string
@@ -42,7 +45,13 @@ type cliEnv struct {
 
 func (e *cliEnv) dataDir() string { return filepath.Join(e.configHome, "aviary") }
 
-func (e *cliEnv) serverURL() string { return "http://localhost:" + strconv.Itoa(e.port) }
+func (e *cliEnv) serverURL() string {
+	scheme := "http"
+	if e.tls {
+		scheme = "https"
+	}
+	return scheme + "://localhost:" + strconv.Itoa(e.port)
+}
 
 // newCLIEnv creates a config home with a plain-HTTP server config on a free
 // port. It is marked as past its first launch, or a server would run
@@ -262,6 +271,9 @@ func (e *cliEnv) mcpStatus(token string) (int, error) {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
+	if e.tls {
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // the test server's cert is self-signed
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
