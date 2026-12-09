@@ -18,12 +18,16 @@
 					clip-rule="evenodd" />
 			</svg>
 			<svg v-else data-testid="tool-call-check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"
-				fill="currentColor" class="h-3 w-3 shrink-0 text-green-600 dark:text-green-400" aria-hidden="true">
+				fill="currentColor" class="h-3 w-3 shrink-0" aria-hidden="true"
+				:class="aviary ? 'text-violet-600 dark:text-violet-400' : 'text-green-600 dark:text-green-400'">
 				<path fill-rule="evenodd"
 					d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z"
 					clip-rule="evenodd" />
 			</svg>
-			<span class="min-w-0 [overflow-wrap:anywhere]">{{ name }}</span>
+			<PuzzlePieceIcon v-if="aviary" data-testid="tool-call-aviary-icon" aria-hidden="true"
+				class="h-3 w-3 shrink-0 text-violet-600 dark:text-violet-400" />
+			<span data-testid="tool-call-name" class="min-w-0 [overflow-wrap:anywhere]"
+				:title="aviary ? name : undefined">{{ displayName }}</span>
 			<span v-if="elapsed !== undefined" data-testid="tool-call-elapsed"
 				class="tabular-nums">· {{ elapsed }}s</span>
 			<span class="sr-only">({{ state }})</span>
@@ -35,6 +39,9 @@
 			</svg>
 		</summary>
 		<div class="mt-1.5 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs dark:border-gray-700 dark:bg-gray-900">
+			<p v-if="aviary" data-testid="tool-call-full-name" class="mb-2 font-mono text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
+				{{ name }}
+			</p>
 			<div v-if="hasArgs">
 				<p class="mb-1 font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">Arguments</p>
 				<pre class="max-h-40 overflow-auto whitespace-pre-wrap break-all text-gray-700 dark:text-gray-300">{{ formattedArgs }}</pre>
@@ -58,7 +65,9 @@
 </template>
 
 <script setup lang="ts">
+import PuzzlePieceIcon from "@heroicons/vue/16/solid/PuzzlePieceIcon";
 import { computed } from "vue";
+import { isAviaryTool, toolDisplayName } from "../../lib/aviaryTools";
 
 const props = withDefaults(
 	defineProps<{
@@ -74,6 +83,11 @@ const props = withDefaults(
 	}>(),
 	{ pending: true },
 );
+
+// Aviary's own MCP tools drop their prefix and get their own icon and
+// success color (#2637).
+const aviary = computed(() => isAviaryTool(props.name));
+const displayName = computed(() => toolDisplayName(props.name));
 
 const state = computed(() =>
 	props.error ? "failed" : props.pending ? "running" : "succeeded",
