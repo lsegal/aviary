@@ -139,6 +139,7 @@ func (v *validator) checkServer(s ServerConfig) {
 			v.errorf("server.tls.key", "cannot read key file %q: %v", s.TLS.Key, err)
 		}
 	}
+	v.issues = append(v.issues, ServerTLSIssues(s)...)
 	for _, f := range []struct{ field, value string }{
 		{"restart_call_grace", s.RestartCallGrace},
 		{"restart_call_max_wait", s.RestartCallMaxWait},
