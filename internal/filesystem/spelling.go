@@ -9,6 +9,20 @@ import (
 	"unicode"
 )
 
+// dirLister is the part of *os.File that onDiskName reads a directory with.
+type dirLister interface {
+	Readdirnames(n int) ([]string, error)
+	Close() error
+}
+
+// Filesystem operations behind onDiskName and ignoresCase, replaceable in tests
+// to fake a case-insensitive filesystem on a case-sensitive host.
+var (
+	openDir  = func(name string) (dirLister, error) { return os.Open(name) }
+	lstat    = os.Lstat
+	sameFile = os.SameFile
+)
+
 // onDiskPath returns an existing, symlink-free path with each name spelled as
 // its directory lists it. A case-insensitive filesystem opens the same file
 // under other spellings, which filepath.EvalSymlinks keeps except on Windows.
@@ -24,7 +38,7 @@ func onDiskPath(path string) string {
 // given when the directory cannot be read.
 func onDiskName(path string) string {
 	dir, name := filepath.Dir(path), filepath.Base(path)
-	f, err := os.Open(dir)
+	f, err := openDir(dir)
 	if err != nil {
 		return name
 	}
@@ -40,7 +54,7 @@ func onDiskName(path string) string {
 			break
 		}
 	}
-	info, err := os.Lstat(path)
+	info, err := lstat(path)
 	if err != nil {
 		return name
 	}
@@ -51,7 +65,7 @@ func onDiskName(path string) string {
 			if strings.EqualFold(candidate, name) != caseOnly {
 				continue
 			}
-			if other, err := os.Lstat(filepath.Join(dir, candidate)); err == nil && os.SameFile(info, other) {
+			if other, err := lstat(filepath.Join(dir, candidate)); err == nil && sameFile(info, other) {
 				return candidate
 			}
 		}
@@ -68,9 +82,9 @@ func ignoresCase(path string) bool {
 			return false
 		}
 		if swapped := swapCase(name); swapped != name {
-			if info, err := os.Lstat(path); err == nil {
-				other, err := os.Lstat(filepath.Join(dir, swapped))
-				return err == nil && os.SameFile(info, other)
+			if info, err := lstat(path); err == nil {
+				other, err := lstat(filepath.Join(dir, swapped))
+				return err == nil && sameFile(info, other)
 			}
 		}
 		path = dir
