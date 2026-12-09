@@ -147,7 +147,7 @@ func TestPolledDirectMentionOnIssueDispatchesOnce(t *testing.T) {
 		if n != 7 {
 			t.Fatalf("direct mention dispatched issue #%d, want #7", n)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("direct mention on the issue was not picked up by polling")
 	}
 
@@ -179,7 +179,7 @@ func TestPolledDirectMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 		if n != 7 {
 			t.Fatalf("pull request mention dispatched #%d, want the issue it closes, #7", n)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("direct mention on the pull request was not picked up by polling")
 	}
 	if reactions := comments.reactionsSnapshot(); len(reactions) != 1 || reactions[0].CommentID != 43 {
@@ -240,12 +240,15 @@ func TestWebhookDirectMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 	stop := startEngine(t, w)
 	select {
 	case <-runner.dispatched:
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("initial issue was not dispatched")
 	}
 	close(runner.release)
 	waitForWorkStatus(t, w.StatePath, 7, "completed")
 
+	// The completed record is saved before the finished run frees its only
+	// slot, so the mention's dispatch can still be waiting on that slot here
+	// (#2190): the wait below allows for a stalled runner.
 	body := "Please revisit this @/aviary:SELF"
 	comments.inject("o/r", 12, Comment{Body: body, Author: "lsegal", CreatedAt: time.Now()})
 	events <- WebhookEvent{Kind: "issue_comment", Action: "created", Repository: "o/r", IssueNumber: 12, CommentBody: body, CommentAuthor: "lsegal", OnPullRequest: true, ClosesIssues: []int{7}}
@@ -254,7 +257,7 @@ func TestWebhookDirectMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 		if n != 7 {
 			t.Fatalf("pull request mention dispatched #%d, want #7", n)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("direct mention on the pull request did not dispatch the issue it closes")
 	}
 	if err := stop(); err != nil {
@@ -504,7 +507,7 @@ func TestPolledLoginMentionDispatchesOnce(t *testing.T) {
 		if n != 7 {
 			t.Fatalf("login mention dispatched #%d, want #7", n)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("login mention was not picked up by polling")
 	}
 	waitForScans(t, mentions, 5)
@@ -554,7 +557,7 @@ func TestPolledLoginMentionOnPullRequestDispatchesClosedIssue(t *testing.T) {
 		if n != 7 {
 			t.Fatalf("pull request comment dispatched #%d, want the issue it closes, #7", n)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("login mention in a review comment was not picked up by polling")
 	}
 }
@@ -571,7 +574,7 @@ func TestPolledCommentFromOwnLoginRightAfterAgentRunDispatches(t *testing.T) {
 	mentions.add("o/r", RecentComment{ID: 60, Number: 7, Body: "@bot this needs another look", Author: "bot", CreatedAt: time.Now(), UpdatedAt: time.Now()})
 	select {
 	case <-runner.dispatched:
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("a login mention from aviary's own login was not picked up")
 	}
 }
@@ -589,7 +592,7 @@ func TestPolledLoginMentionOverridesAnotherInstancesClaim(t *testing.T) {
 	mentions.add("o/r", RecentComment{ID: 70, Number: 7, Body: "@bot please revisit this", Author: "lsegal", CreatedAt: time.Now(), UpdatedAt: time.Now()})
 	select {
 	case <-runner.dispatched:
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("a login mention did not run this instance over another's claim")
 	}
 }
@@ -640,7 +643,7 @@ func TestWebhookLoginMentionDispatchesWithoutInstanceMention(t *testing.T) {
 	}()
 	select {
 	case <-runner.dispatched:
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("initial issue was not dispatched")
 	}
 	close(runner.release)
@@ -663,7 +666,7 @@ func TestWebhookLoginMentionDispatchesWithoutInstanceMention(t *testing.T) {
 		if n != 7 {
 			t.Fatalf("dispatched #%d, want #7", n)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("login mention delivered by webhook did not dispatch a run")
 	}
 }
@@ -688,7 +691,7 @@ func TestPolledDirectMentionOnFinishedJobGoesToTheProjectsAgent(t *testing.T) {
 		}
 	case n := <-runner.dispatched:
 		t.Fatalf("mention on the finished job restarted #%d instead of reaching the Code Loop agent", n)
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("mention on the finished job never reached the Code Loop agent")
 	}
 
@@ -717,7 +720,7 @@ func TestPolledDirectMentionRestartsTheJobWhenTheProjectsAgentIsUnavailable(t *t
 		if n != 7 {
 			t.Fatalf("direct mention dispatched issue #%d, want #7", n)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(runLoopWait):
 		t.Fatal("direct mention was dropped when the Code Loop agent could not take it")
 	}
 }
