@@ -45,6 +45,8 @@ The `pnpm dev` server uses the same certificate, so a device trusts one certific
 
 Environment variables override the config file. TLS changes take effect after a server restart.
 
+Aviary does not renew a certificate you configure yourself. `aviary cert`, `aviary doctor`, and server startup warn when it has expired, is not valid yet, or expires within 30 days. They also warn when `AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS` is not `true` or `false`, because the value is then ignored.
+
 ### Trusting the certificate
 
 Browsers warn about a self-signed certificate. You can accept the warning, or trust the certificate so the warning goes away.

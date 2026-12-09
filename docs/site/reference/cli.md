@@ -105,6 +105,34 @@ aviary token [flags]
 
 ---
 
+## aviary cert
+
+Show or regenerate the TLS certificate the server serves with. Prints the paths of the certificate and key:
+
+```
+aviary cert [flags]
+```
+
+```
+cert: /home/me/.config/aviary/certs/cert.pem
+key:  /home/me/.config/aviary/certs/key.pem
+```
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--regenerate` | `false` | Replace the self-signed certificate with a freshly generated one |
+| `--json` | `false` | Print the paths as JSON |
+
+With `--json`, the output is a single object with the fields `cert` (certificate path), `key` (key path), and `server_url` (the server's address, such as `https://localhost:16677`).
+
+When `server.tls.cert` and `server.tls.key` are both set, `aviary cert` checks that they load and prints those paths. Otherwise it prints the self-signed certificate in `~/.config/aviary/certs/`, generating it when it is missing, expired, or no longer covers the names listed in [TLS Certificates](/guide/operations#tls-certificates). It does this even with `server.no_tls: true`.
+
+`--regenerate` only applies to the self-signed certificate; it does nothing when `server.tls.cert` and `server.tls.key` are set. A running server keeps serving the old certificate until it restarts, and devices that trusted the old certificate have to trust the new one.
+
+The `pnpm dev` server gets its certificate from `aviary cert` (`pnpm dev:cert` runs it with `--regenerate`), so a device trusts one certificate for both. See [Development over HTTPS](/guide/operations#development-over-https).
+
+---
+
 ## aviary ui
 
 Open the Code Loop board in the server's web UI. With a project argument such as `owner/repo`, open that project's board. Uses the server address from `--server`.
