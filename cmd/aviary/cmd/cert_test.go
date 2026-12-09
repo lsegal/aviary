@@ -222,3 +222,22 @@ func TestCertCommandNoWarningsForValidSettings(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, out, "[WARN]")
 }
+
+func TestCertCommandExpandsHomeInConfiguredPaths(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_CERT", "")
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_KEY", "")
+	certFile, keyFile := writeExpiredCert(t)
+	require.NoError(t, os.Rename(certFile, filepath.Join(home, "mk.pem")))
+	require.NoError(t, os.Rename(keyFile, filepath.Join(home, "mk-key.pem")))
+	useConfigureCfgFile(t, "server:\n  tls:\n    cert: ~/mk.pem\n    key: ~/mk-key.pem\n")
+	dataDir := t.TempDir()
+
+	out, err := runCertCmd(t, dataDir)
+	require.NoError(t, err)
+	assert.Contains(t, out, "cert: "+filepath.Join(home, "mk.pem")+"\n")
+	assert.Contains(t, out, "key:  "+filepath.Join(home, "mk-key.pem")+"\n")
+	assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts))
+}

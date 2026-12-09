@@ -130,12 +130,12 @@ func (v *validator) checkServer(s ServerConfig) {
 		v.errorf("server.tls", "tls.cert and tls.key must both be set or both be empty (cert set: %v, key set: %v)", certSet, keySet)
 	}
 	if certSet {
-		if _, err := os.Stat(s.TLS.Cert); err != nil {
+		if _, err := os.Stat(ExpandHomePath(s.TLS.Cert)); err != nil {
 			v.errorf("server.tls.cert", "cannot read certificate file %q: %v", s.TLS.Cert, err)
 		}
 	}
 	if keySet {
-		if _, err := os.Stat(s.TLS.Key); err != nil {
+		if _, err := os.Stat(ExpandHomePath(s.TLS.Key)); err != nil {
 			v.errorf("server.tls.key", "cannot read key file %q: %v", s.TLS.Key, err)
 		}
 	}
