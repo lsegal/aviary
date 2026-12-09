@@ -321,15 +321,24 @@ func TestCertE2E_InvalidSANs(t *testing.T) {
 // silently.
 func TestCertE2E_ExpiredCustomCert(t *testing.T) {
 	skipUntilFixed(t, 2627)
-	certFile, keyFile := certPair(t, t.TempDir(), "expired",
+	certFile, keyFile := certPair(t, t.TempDir(), "custom",
 		time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
 	e := newTLSEnv(t, tlsPathsBlock(certFile, keyFile))
 
+	// The temp paths contain the test's name, so they are removed before
+	// looking for the word.
+	reportsExpiry := func(out string) bool {
+		for _, dir := range []string{filepath.Dir(certFile), e.configHome} {
+			out = strings.ReplaceAll(out, dir, "")
+		}
+		return strings.Contains(strings.ToLower(out), "expired")
+	}
+
 	res := e.run(t, "cert")
-	assert.Contains(t, strings.ToLower(res.stdout+res.stderr), "expired", "aviary cert did not report the expired cert\n%s", res)
+	assert.True(t, reportsExpiry(res.stdout+res.stderr), "aviary cert did not report the expired cert\n%s", res)
 
 	doctor := e.runDoctor(t, nil)
-	assert.Contains(t, strings.ToLower(doctor.stdout+doctor.stderr), "expired", "aviary doctor did not report the expired cert\n%s", doctor)
+	assert.True(t, reportsExpiry(doctor.stdout+doctor.stderr), "aviary doctor did not report the expired cert\n%s", doctor)
 
 	// Serve may refuse the cert or start with a warning; either way it
 	// must say why.
@@ -353,7 +362,7 @@ func TestCertE2E_ExpiredCustomCert(t *testing.T) {
 			}
 		}
 	}
-	assert.Contains(t, strings.ToLower(out), "expired", "aviary serve did not report the expired cert")
+	assert.True(t, reportsExpiry(out), "aviary serve did not report the expired cert\n%s", out)
 }
 
 // serverLogs returns the text of every log file in the env's data dir.
