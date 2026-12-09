@@ -139,20 +139,7 @@ func (v *validator) checkServer(s ServerConfig) {
 			v.errorf("server.tls.key", "cannot read key file %q: %v", s.TLS.Key, err)
 		}
 	}
-	if s.TLS != nil {
-		for i, name := range s.TLS.SANs {
-			if _, err := NormalizeTLSSAN(name); err != nil {
-				v.errorf(fmt.Sprintf("server.tls.sans[%d]", i), "invalid entry %q: %v", name, err)
-			}
-		}
-	}
-	if sans, ok := envTLSSANs(); ok {
-		for _, name := range sans {
-			if _, err := NormalizeTLSSAN(name); err != nil {
-				v.errorf(tlsSANsEnv, "invalid entry %q: %v", name, err)
-			}
-		}
-	}
+	v.issues = append(v.issues, ServerTLSIssues(s)...)
 	for _, f := range []struct{ field, value string }{
 		{"restart_call_grace", s.RestartCallGrace},
 		{"restart_call_max_wait", s.RestartCallMaxWait},

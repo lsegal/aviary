@@ -1155,6 +1155,9 @@ func (s *Server) listen() (net.Listener, error) {
 		return ln, nil
 	}
 
+	for _, issue := range config.ServerTLSIssues(s.cfg.Server) {
+		slog.Warn("server: TLS configuration problem", "field", issue.Field, "problem", issue.Message)
+	}
 	endPhase := startup.Current().Phase("TLS cert load")
 	cert, err := LoadOrGenerateTLS(config.EffectiveServerTLS(s.cfg.Server))
 	endPhase()

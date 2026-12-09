@@ -2,15 +2,21 @@ package cmd
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -159,4 +165,60 @@ func TestCertCommandAcceptsBracketedIPv6SAN(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, slices.ContainsFunc(leaf.IPAddresses, net.ParseIP("fe80::1").Equal), "cert IPs: %v", leaf.IPAddresses)
 	assert.NotContains(t, leaf.DNSNames, "[fe80::1]")
+}
+
+// writeExpiredCert writes a cert and key that expired on 2020-01-01 UTC, like
+// an old mkcert cert, and returns their paths.
+func writeExpiredCert(t *testing.T) (certFile, keyFile string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		DNSNames:     []string{"localhost"},
+		NotBefore:    time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC),
+		NotAfter:     time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	certFile, keyFile = filepath.Join(dir, "exp.pem"), filepath.Join(dir, "exp-key.pem")
+	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
+	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
+	return certFile, keyFile
+}
+
+func TestCertCommandWarnsExpiredConfiguredCert(t *testing.T) {
+	certFile, keyFile := writeExpiredCert(t)
+	cfg := map[string]any{"server": map[string]any{"tls": map[string]string{"cert": certFile, "key": keyFile}}}
+	contents, err := json.Marshal(cfg)
+	require.NoError(t, err)
+	useConfigureCfgFile(t, string(contents))
+
+	out, err := runCertCmd(t, t.TempDir())
+	require.NoError(t, err, "an expired cert is still printed so it can be found and renewed")
+	assert.Contains(t, out, "[WARN] server.tls.cert:")
+	assert.Contains(t, out, "expired on 2020-01-01 00:00:00 UTC")
+	assert.Contains(t, out, "cert: "+certFile+"\n")
+}
+
+func TestCertCommandWarnsInvalidNoHostSANs(t *testing.T) {
+	useConfigureCfgFile(t, configureTestYAML)
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS", "yes")
+
+	out, err := runCertCmd(t, t.TempDir())
+	require.NoError(t, err)
+	assert.Contains(t, out, `[WARN] AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS: value "yes" is not a boolean`)
+}
+
+func TestCertCommandNoWarningsForValidSettings(t *testing.T) {
+	useConfigureCfgFile(t, configureTestYAML)
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS", "true")
+
+	out, err := runCertCmd(t, t.TempDir())
+	require.NoError(t, err)
+	assert.NotContains(t, out, "[WARN]")
 }
