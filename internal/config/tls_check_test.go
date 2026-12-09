@@ -107,9 +107,55 @@ func TestServerTLSIssues_ExpiredCertSources(t *testing.T) {
 		assert.Empty(t, ServerTLSIssues(ServerConfig{TLS: &TLSConfig{Cert: bad, Key: key}}))
 	})
 
-	t.Run("missing cert is left to other checks", func(t *testing.T) {
+	t.Run("missing cert is an error without an expiry warning", func(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "missing.pem")
-		assert.Empty(t, ServerTLSIssues(ServerConfig{TLS: &TLSConfig{Cert: missing, Key: key}}))
+		issues := ServerTLSIssues(ServerConfig{TLS: &TLSConfig{Cert: missing, Key: key}})
+		require.Len(t, issues, 1)
+		assert.Equal(t, LevelError, issues[0].Level)
+		assert.Contains(t, issues[0].Message, "cannot read certificate file")
+	})
+}
+
+func TestServerTLSIssues_PartialPair(t *testing.T) {
+	cert, key := writeTestCert(t, time.Now().AddDate(-1, 0, 0), time.Now().AddDate(1, 0, 0))
+
+	for _, tc := range []struct {
+		name, certEnv, keyEnv string
+		yaml                  *TLSConfig
+		wantSource            string
+	}{
+		{name: "env cert only", certEnv: cert, wantSource: "set by AVIARY_CONFIG_SERVER_TLS_CERT"},
+		{name: "env key only", keyEnv: key, wantSource: "set by AVIARY_CONFIG_SERVER_TLS_KEY"},
+		{name: "yaml cert only", yaml: &TLSConfig{Cert: cert}},
+		{name: "yaml key only", yaml: &TLSConfig{Key: key}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearTLSEnv(t)
+			if tc.certEnv != "" {
+				t.Setenv("AVIARY_CONFIG_SERVER_TLS_CERT", tc.certEnv)
+			}
+			if tc.keyEnv != "" {
+				t.Setenv("AVIARY_CONFIG_SERVER_TLS_KEY", tc.keyEnv)
+			}
+			s := ServerConfig{TLS: tc.yaml}
+			issues := ServerTLSIssues(s)
+			assert.True(t, HasErrors(issues))
+			msgs := issueMessages(issues, "server.tls")
+			require.Len(t, msgs, 1)
+			assert.Contains(t, msgs[0], "tls.cert and tls.key must both be set")
+			if tc.wantSource != "" {
+				assert.Contains(t, msgs[0], tc.wantSource)
+			} else {
+				assert.NotContains(t, msgs[0], "set by")
+			}
+			assert.True(t, hasIssue(Validate(&Config{Server: s}, nil), "tls.cert and tls.key must both be set"))
+		})
+	}
+
+	t.Run("env completes the yaml pair", func(t *testing.T) {
+		clearTLSEnv(t)
+		t.Setenv("AVIARY_CONFIG_SERVER_TLS_KEY", key)
+		assert.False(t, HasErrors(ServerTLSIssues(ServerConfig{TLS: &TLSConfig{Cert: cert}})))
 	})
 }
 
