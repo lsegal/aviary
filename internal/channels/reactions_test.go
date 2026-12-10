@@ -129,6 +129,29 @@ func TestSlackReactionEventsReported(t *testing.T) {
 	assert.Equal(t, "❌", got[1].Emoji)
 }
 
+func TestSlackReactionEventsIgnoredForIncompleteTargets(t *testing.T) {
+	ch := NewSlackChannel("xapp", "xoxb", []config.AllowFromEntry{{From: "U1", AllowedGroups: "*"}}, "m", nil)
+	var got []IncomingReaction
+	ch.OnReaction(func(r IncomingReaction) { got = append(got, r) })
+	item := slackevents.Item{Type: "message", Channel: "C1", Timestamp: "171.5"}
+
+	for name, tc := range map[string]struct {
+		user, reaction string
+		item           slackevents.Item
+	}{
+		"non-message item": {"U1", "+1", slackevents.Item{Type: "file", Channel: "C1", Timestamp: "171.5"}},
+		"empty channel":    {"U1", "+1", slackevents.Item{Type: "message", Timestamp: "171.5"}},
+		"empty timestamp":  {"U1", "+1", slackevents.Item{Type: "message", Channel: "C1"}},
+		"empty user":       {"", "+1", item},
+		"empty reaction":   {"U1", "", item},
+	} {
+		ch.handleReaction(tc.user, tc.reaction, "", tc.item, false)
+		assert.Empty(t, got, name)
+	}
+	ch.handleReaction("U1", "+1", "", item, false)
+	assert.Len(t, got, 1, "a complete reaction is still reported")
+}
+
 func TestDiscordReactionsAndReplies(t *testing.T) {
 	ch := NewDiscordChannel("tok", []config.AllowFromEntry{{From: "u1", AllowedGroups: "*"}}, "m", nil)
 	var got []IncomingReaction
@@ -165,10 +188,14 @@ type reactionChannel struct {
 	nextID   string
 }
 
-func (c *reactionChannel) Start(context.Context) error     { return nil }
-func (c *reactionChannel) Stop()                           {}
-func (c *reactionChannel) Send(_, text string) error       { c.sent = append(c.sent, text); return nil }
-func (c *reactionChannel) OnMessage(func(IncomingMessage)) {}
+func (c *reactionChannel) Start(context.Context) error { return nil }
+func (c *reactionChannel) Stop() {
+	// No-op: the test double holds no connection to stop.
+}
+func (c *reactionChannel) Send(_, text string) error { c.sent = append(c.sent, text); return nil }
+func (c *reactionChannel) OnMessage(func(IncomingMessage)) {
+	// No-op: the test double never receives incoming messages.
+}
 func (c *reactionChannel) SendAndGetID(_, text string) (string, error) {
 	c.sent = append(c.sent, text)
 	return c.nextID, nil
