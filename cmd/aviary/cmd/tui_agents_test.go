@@ -545,6 +545,8 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 	view := m.View()
 	assert.Contains(t, view, "Channel")
 	assert.Contains(t, view, "Show typing")
+	assert.Contains(t, view, "Deliver reactions", "react_to_emoji is labelled for reaction delivery, matching the web")
+	assert.NotContains(t, view, "React emoji")
 
 	texts := []struct {
 		cursor  int
