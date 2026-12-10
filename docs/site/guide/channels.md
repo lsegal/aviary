@@ -74,6 +74,17 @@ Slack, Discord, and Signal handle files sent with a message the same way. Every 
 - Images from earlier messages stay visible to the model. When a turn's request is rebuilt from session history, the latest images (up to 4) from your earlier messages are attached again to the current message, oldest first, with a note telling the model they come from earlier in the chat. That happens on providers without a resumable server-side conversation, such as Anthropic, and in CLI sessions that start fresh after the first turn, an idle timeout, a restart, or a failed resume. Text files and documents are not sent again, images the agent sent are not replayed, and the current message's own images are not duplicated.
 - Voice notes and other audio are transcribed with a local whisper.cpp engine, and the transcript is added before the placeholder as `[voice message 0:12, transcribed]: …`. See [Voice Messages](./voice.md).
 
+### Replies and Reactions {#replies-and-reactions}
+
+Replies and reactions work across Aviary and the channel in both directions, on Slack, Discord, and Signal:
+
+- **Replies into Aviary:** a native reply in the channel to a message Aviary has stored arrives as a reply quote (`reply_to`), shown above the message in the [web chat](./sessions-conversations#replies-and-reactions).
+- **Agent answers:** the agent's answer to a channel message goes out as a native reply: a message reference on Discord and a quote on Signal. Slack answers in the message's thread, as before.
+- **Reactions into Aviary:** a reaction in the channel is stored on the message and shows as a chip in the web chat. A reaction on one of the agent's messages is also delivered to the agent, so 👍 or ❌ can approve or reject what it proposed, when the channel's **Deliver reactions to agent** setting (`react_to_emoji`) is on. It is on by default.
+- **Reactions out of Aviary:** a reaction you or the agent add in Aviary is sent to the channel as a native reaction. A reaction that came from the channel is never echoed back to it.
+
+**Deliver reactions to agent** was previously labelled **React to emojis** in the channel settings.
+
 ## Workflows
 
 A workflow is a channel automation that works like a [scheduled task](./scheduled-tasks.md), but runs when a message arrives on the channel instead of on a schedule. For example, a workflow can triage every message containing "crash" in a Slack channel and reply in the same conversation. When an active workflow matches a message, it handles the message instead of the agent's normal chat reply.
@@ -108,7 +119,7 @@ You usually need to be a workspace admin, app manager, or someone allowed to ins
 3. Choose **From scratch**.
 4. Give the app a name like `Aviary` and choose the Slack workspace where you want the bot to live.
 5. Open **OAuth & Permissions**.
-6. Under **Bot Token Scopes**, add the permissions Aviary needs. A practical starting set is `chat:write`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `users:read`, and `app_mentions:read`.
+6. Under **Bot Token Scopes**, add the permissions Aviary needs. A practical starting set is `chat:write`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `users:read`, `app_mentions:read`, `reactions:read`, and `reactions:write`. The two `reactions:` scopes let Aviary receive reactions and add its own; see [Replies and Reactions](#replies-and-reactions).
 7. Still on **OAuth & Permissions**, click **Install to Workspace** or **Reinstall to Workspace**.
 8. After installation, copy the **Bot User OAuth Token**. This is the value that starts with `xoxb-`. Put that into Aviary's `token` field.
 9. Open **Socket Mode** in the Slack app settings and turn on **Enable Socket Mode**.
@@ -124,7 +135,7 @@ At that point you have the two Slack secrets Aviary needs.
 Your Slack app should also have:
 
 - Socket Mode enabled
-- Event Subscriptions enabled, including channel and direct message events, the `app_mention` event, and the `agent_session_stopped` event
+- Event Subscriptions enabled, including channel and direct message events, the `app_mention` event, the `reaction_added` and `reaction_removed` events, and the `agent_session_stopped` event
 - The app installed to the workspace
 - The bot invited to any channels you want it to read or answer in
 
@@ -173,6 +184,7 @@ Slack-specific notes:
 - `allow_from[].from` accepts raw Slack user IDs or human-friendly names such as `alice` or `@alice`.
 - `allow_from[].allowed_groups` accepts raw Slack channel IDs or human-friendly names such as `alerts` or `#alerts`.
 - Slack apps connected through Events API and Socket Mode cannot emit classic typing notifications. When `show_typing` is enabled, Aviary marks the thread's Slack agent session as processing instead, which shows "is working" with a Stop control. See [Enable The Stop Control](#enable-the-stop-control).
+- Reactions need the `reactions:read` and `reactions:write` scopes and the `reaction_added` and `reaction_removed` event subscriptions. Reactions on any message Aviary stored are routed, including replies inside a thread, not just the thread's first message. Reinstall the app after adding scopes.
 - `users:read` is required if you want Aviary to resolve Slack user names and support name-based routing instead of raw user IDs only.
 - In the control panel, a Slack channel's settings include a **Browse Channels** action that validates the bot token and lists channels visible to the app.
 
@@ -194,14 +206,14 @@ To make Discord work end to end:
 4. Invite the bot to your server:
   - Open **OAuth2 > URL Generator** in the Discord Developer Portal.
   - Under **Scopes**, enable `bot`.
-  - Under **Bot Permissions**, enable `View Channels`, `Read Message History`, and `Send Messages`.
+  - Under **Bot Permissions**, enable `View Channels`, `Read Message History`, `Send Messages`, and `Add Reactions`.
   - Copy the generated URL, open it, choose the target server, and authorize the bot.
-  - If you prefer to build the URL yourself, use `https://discord.com/oauth2/authorize?client_id=<application-client-id>&scope=bot&permissions=68608`.
+  - If you prefer to build the URL yourself, use `https://discord.com/oauth2/authorize?client_id=<application-client-id>&scope=bot&permissions=68672`.
 5. Turn on Developer Mode in Discord so you can copy user IDs, server IDs, and channel IDs.
 
 To complete the invite successfully, your Discord user must be allowed to add bots to that server, which usually means having **Manage Server** or equivalent admin rights.
 
-After the bot is installed, make sure it can access the specific channels you want Aviary to read or answer in. On private or restricted channels, you may need to open the channel's permissions and explicitly grant the bot `View Channel`, `Read Message History`, and `Send Messages` there too.
+After the bot is installed, make sure it can access the specific channels you want Aviary to read or answer in. On private or restricted channels, you may need to open the channel's permissions and explicitly grant the bot `View Channel`, `Read Message History`, `Send Messages`, and `Add Reactions` there too.
 
 Example:
 
@@ -229,6 +241,8 @@ Discord-specific notes:
 - `from` uses a Discord user ID.
 - `allowed_groups` is a comma-separated list of Discord channel IDs, or `*` to allow any matched guild channel.
 - Direct messages do not need `allowed_groups`; server channels do.
+- Aviary asks Discord for the guild and direct-message reaction intents so it receives reactions. They are not privileged, so there is nothing to enable in the Developer Portal for them; only **Message Content Intent** needs turning on.
+- The agent's answer to a message is sent as a native reply that references it.
 
 ## Signal
 
@@ -271,6 +285,8 @@ Signal-specific notes:
 - `allowed_groups` restricts to specific group IDs. Without it, only direct messages match.
 - `mention_prefixes` filters group messages by text pattern.
 - `exclude_prefixes` silently drops matching messages before any other rule applies.
+- Reactions pass through `allow_from` the same as messages: a reaction from a sender or group the rules don't allow is dropped. Aviary no longer copies a user's reaction back onto the agent's message.
+- The agent's answer to a message is sent as a native reply that quotes it.
 - By default, group mention filtering applies only to group messages. Set `mention_prefix_group_only: false` if you also want direct messages to require a prefix match.
 
 A plain string in `allow_from` is shorthand for `{ from: "<string>" }`:

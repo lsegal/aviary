@@ -68,6 +68,7 @@ The primary conversational interface. Which agent you talk to is the agent you o
 - **Session switching** — select a previous session to resume it, or create a new one with the **+** button.
 - **Streaming responses** — the agent's reply streams token-by-token. Tool events appear inline as collapsible cards.
 - **Media attachments** — images sent or received are rendered inline. Images from your earlier messages stay visible to the model, up to the latest 4; see [Attachments](./channels.md#attachments).
+- **Replies and reactions** — click a message for **Reply** and **…**, hold it for the reaction bar and its menu, or swipe it right on a phone to reply. Replies show a quote of the original, and reactions show as chips on the message. See [Replies and Reactions](./sessions-conversations#replies-and-reactions).
 - **Stop** — click the stop button or send `/stop` to cancel an in-progress agent run immediately.
 - **Session controls** — rename, delete, or create sessions from the session panel.
 
@@ -160,6 +161,7 @@ Your own display preferences. Every change applies at once, with no Save button,
 - **Theme** — Light, Dark or System. System follows your device's light or dark setting and switches with it.
 - **Sidebar** — the [Edit sidebar](#edit-sidebar) lists.
 - **Reset to defaults** — restores the default text size, theme and sidebar.
+- **Chat** — acknowledgement reactions, the acknowledgement emoji, show reactions, and show reply quotes. Unlike the rest of this tab, these are server settings saved to the [`chat:` config section](/reference/config#chat), so they apply to everyone. See [Chat settings](./sessions-conversations#chat-settings).
 
 An `aviary watch` session's gear menu has only **Display**, **Notifications** and **Reload app**, and Settings shows only the Display and Notifications tabs.
 
