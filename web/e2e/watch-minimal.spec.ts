@@ -84,8 +84,9 @@ test("a watch session's Code Loop has the prompt chat (#1195)", async ({
 }) => {
 	const runs: Record<string, unknown>[] = [];
 	await mockWatchSession(page, {
-		session_messages: () =>
-			runs.flatMap((run, i) => [
+		// The prompt chat reads its latest page newest first.
+		session_messages: (args?: Record<string, unknown>) => {
+			const list = runs.flatMap((run, i) => [
 				{
 					id: `u${i}`,
 					session_id: "projects-chat",
@@ -100,7 +101,9 @@ test("a watch session's Code Loop has the prompt chat (#1195)", async ({
 					content: "Nothing is running yet.",
 					timestamp: new Date().toISOString(),
 				},
-			]),
+			]);
+			return args?.order === "desc" ? list.reverse() : list;
+		},
 		agent_run: (args?: Record<string, unknown>) => {
 			runs.push(args ?? {});
 			return { stream: ["Nothing is running yet."], result: "" };
@@ -128,7 +131,15 @@ test("a watch session's Code Loop has the prompt chat (#1195)", async ({
 	await expect(chat).toContainText("Nothing is running yet.");
 
 	await chat.getByRole("button", { name: "Close prompt chat" }).click();
-	await expect(page.getByTestId("project-chat")).toHaveCount(0);
+	await expect(chat).toBeHidden();
+	// Reopening shows the transcript already loaded, with no loading state.
+	await page.getByTestId("prompt-chat-toggle").click();
+	await expect(chat).toBeVisible();
+	await expect(chat.getByTestId("chat-messages-loading")).toHaveCount(0);
+	await expect(chat).toContainText("Nothing is running yet.");
+	await expect(chat.getByTestId("chat-user-message")).toContainText(
+		"What is running?",
+	);
 });
 
 test("a watch session redirects pages outside Code Loop and tasks", async ({
