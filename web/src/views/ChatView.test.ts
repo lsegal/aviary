@@ -1261,6 +1261,7 @@ describe("replies and reactions", () => {
 		await w
 			.get('[data-testid="chat-message-menu-backdrop"]')
 			.trigger("pointerdown");
+		await w.get('[data-testid="chat-message-menu-backdrop"]').trigger("click");
 		expect(w.find('[data-testid="chat-message-menu"]').exists()).toBe(false);
 	});
 

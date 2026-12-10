@@ -114,7 +114,15 @@ describe("ChatMessageMenu", () => {
 		expect(menu.style.top).toBe(`${window.innerHeight - 48}px`);
 	});
 
-	it("closes on Escape, a press on the backdrop, an outside scroll, or a resize", async () => {
+	it("ignores a click on the backdrop whose press began elsewhere", async () => {
+		const wrapper = await render();
+		await wrapper
+			.get('[data-testid="chat-message-menu-backdrop"]')
+			.trigger("click");
+		expect(wrapper.emitted("close")).toBeUndefined();
+	});
+
+	it("closes on Escape, a tap on the backdrop, an outside scroll, or a resize", async () => {
 		const wrapper = await render();
 		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
 		expect(wrapper.emitted("close")).toBeUndefined();
@@ -122,6 +130,9 @@ describe("ChatMessageMenu", () => {
 		await wrapper
 			.get('[data-testid="chat-message-menu-backdrop"]')
 			.trigger("pointerdown");
+		await wrapper
+			.get('[data-testid="chat-message-menu-backdrop"]')
+			.trigger("click");
 		document.body.dispatchEvent(new Event("scroll"));
 		window.dispatchEvent(new Event("resize"));
 		expect(wrapper.emitted("close")).toHaveLength(4);
