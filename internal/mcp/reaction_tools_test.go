@@ -3,7 +3,10 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -12,6 +15,7 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 type reactionEvent struct {
@@ -147,4 +151,121 @@ func TestSessionMessages_ListsReplyAndEvent(t *testing.T) {
 func TestAgentRun_RejectsUnknownReplyTo(t *testing.T) {
 	d := tcSetup(t, sessionToolsConfig())
 	assert.Contains(t, tcCall(t, d, "agent_run", map[string]any{"name": "alpha", "message": "hi", "reply_to": "msg_missing"}), "reply_to")
+}
+
+func TestChatConfig_LoadsChatSettings(t *testing.T) {
+	base := useTempStore(t)
+	path := filepath.Join(base, "aviary", "aviary.yaml")
+
+	assert.Equal(t, config.ChatConfig{}, chatConfig(), "a missing config file yields the zero chat settings")
+
+	require.NoError(t, os.WriteFile(path, []byte("chat:\n  ack_emoji: \"✅\"\n  ack_reactions: false\n"), 0o600))
+	chat := chatConfig()
+	assert.Equal(t, "✅", chat.AckEmoji)
+	assert.False(t, chat.AckReactionsEnabled())
+
+	require.NoError(t, os.WriteFile(path, []byte("chat: [not, a, map\n"), 0o600))
+	assert.Equal(t, config.ChatConfig{}, chatConfig(), "an unreadable config file yields the zero chat settings")
+}
+
+func TestDeliverReactionEvent_WithoutAgent(t *testing.T) {
+	target := domain.Message{ID: "a1", Role: domain.MessageRoleAssistant, Content: "OK?"}
+	change := domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorUser}}
+
+	useInProcessDispatch(t, &Deps{})
+	assert.False(t, deliverReactionEvent("bot", "s1", target, change), "no agent manager")
+
+	useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
+	assert.False(t, deliverReactionEvent("ghost", "s1", target, change), "unknown agent")
+}
+
+func TestDeliverReactionEvent_RunsAgentTurn(t *testing.T) {
+	_, model := setupScriptedAgent(t)
+	model.SetScript(fakemodel.Reply("NO_REPLY"))
+
+	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "main")
+	require.NoError(t, err)
+	target := domain.Message{ID: "a1", Role: domain.MessageRoleAssistant, Content: "Proposal: call it core. OK?"}
+	require.NoError(t, store.AppendJSONL(store.SessionPath("bot", sess.ID), target))
+	change := domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorUser}}
+
+	require.True(t, deliverReactionEvent("bot", sess.ID, target, change))
+	var event domain.Message
+	require.Eventually(t, func() bool {
+		msgs, err := store.ReadJSONL[domain.Message](store.SessionPath("bot", sess.ID))
+		if err != nil {
+			return false
+		}
+		for _, m := range msgs {
+			if m.Event == domain.EventReaction {
+				event = m
+				return true
+			}
+		}
+		return false
+	}, 10*time.Second, 20*time.Millisecond, "the reaction turn is recorded in the session it names")
+	assert.Contains(t, event.Content, "[Reaction] The user reacted 👍 to your message (id a1)")
+	require.Eventually(t, func() bool { return len(model.Requests()) > 0 }, 10*time.Second, 20*time.Millisecond)
+	assert.Contains(t, model.LastPrompt(), "reacted 👍", "the reaction prompt reaches the model")
+	require.NotNil(t, event.ReplyTo, "the turn replies to the reacted message")
+	assert.Equal(t, "a1", event.ReplyTo.ID)
+}
+
+func callToolError(ctx context.Context, t *testing.T, d *Dispatcher, tool string, args map[string]any) string {
+	t.Helper()
+	out, err := d.CallTool(ctx, tool, args)
+	require.Error(t, err, "%s returned %s", tool, out)
+	return err.Error()
+}
+
+func TestMessageReact_ArgumentAndLookupErrors(t *testing.T) {
+	d, sessionID, events := setupReactions(t, config.ChatConfig{})
+	ctx := context.Background()
+
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": "bot", "session_id": " ", "message_id": "a1", "emoji": "👍"}), "session_id is required")
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": "bot", "session_id": sessionID, "message_id": " ", "emoji": "👍"}), "message_id is required")
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": " ", "session_id": sessionID, "message_id": "a1", "emoji": "👍"}), "agent is required")
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": "bot", "session_id": "missing", "message_id": "a1", "emoji": "👍"}), "missing")
+	// The message exists, but storing a reaction without an emoji fails.
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": "bot", "session_id": sessionID, "message_id": "a1", "emoji": " "}), "emoji is required")
+
+	assert.Empty(t, *events, "a failed reaction is not delivered")
+	assert.Empty(t, reactionsOf(t, d, sessionID, "a1"))
+}
+
+func TestMessageReact_RemovingUnreactedReturnsEmptyList(t *testing.T) {
+	d, sessionID, events := setupReactions(t, config.ChatConfig{})
+	raw, err := d.CallTool(context.Background(), "message_react", map[string]any{"agent": "bot", "session_id": sessionID, "message_id": "a1", "emoji": "👍", "remove": true})
+	require.NoError(t, err)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &out), raw)
+	reactions, ok := out["reactions"].([]any)
+	require.True(t, ok, "a message without reactions encodes an empty list, not null: %s", raw)
+	assert.Empty(t, reactions)
+	assert.NotContains(t, out, "delivered")
+	assert.Empty(t, *events)
+}
+
+func TestSessionReact_ContextAndLookupErrors(t *testing.T) {
+	d, sessionID, _ := setupReactions(t, config.ChatConfig{})
+	withSession := agent.WithSessionID(context.Background(), sessionID)
+	withAgent := agent.WithSessionAgentID(withSession, "bot")
+
+	assert.Contains(t, callToolError(withSession, t, d, "session_react", map[string]any{"message_id": "u1"}), "no active session agent")
+	assert.Contains(t, callToolError(withAgent, t, d, "session_react", map[string]any{}), "message_id is required",
+		"without a message being answered, the agent has to name one")
+	assert.Contains(t, callToolError(withAgent, t, d, "session_react", map[string]any{"message_id": "nope"}), "nope")
+	assert.Empty(t, reactionsOf(t, d, sessionID, "u1"))
+}
+
+func TestNonNilReactions(t *testing.T) {
+	got := nonNilReactions(nil)
+	require.NotNil(t, got)
+	assert.Empty(t, got)
+	raw, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.Equal(t, "[]", string(raw))
+
+	in := []domain.MessageReaction{{Emoji: "👍", By: domain.ReactorUser}}
+	assert.Equal(t, in, nonNilReactions(in))
 }
