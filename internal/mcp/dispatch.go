@@ -55,7 +55,7 @@ func (d *Dispatcher) Resolve(ctx context.Context) (Client, error) {
 			var err error
 			tok, err = loadStoredToken()
 			if err != nil {
-				return nil, fmt.Errorf("loading token: %w", err)
+				return nil, fmt.Errorf("loading token for %s: %w", d.serverURL, err)
 			}
 		}
 		return NewRemoteClient(ctx, d.serverURL, tok)
