@@ -117,6 +117,39 @@ Instead, you can:
 
 This keeps conversation history cleaner and makes it easier to operate agents across everyday workflows like inbox triage, website research, reservation booking, reminders, and calendar follow-up.
 
+## Replies and Reactions {#replies-and-reactions}
+
+You can reply to a specific message or react to it with an emoji in the web chat, the Code Loop [prompt chat](./code-loop#prompt-chat), and [`aviary watch`](./watch). Replies and reactions are stored on the session's messages, so they show on every surface and travel to and from [channels](./channels#replies-and-reactions).
+
+### Message actions
+
+- **Desktop:** click a message to show its **Reply** button and a **…** button. **…** opens the message menu. Clicks on a link, a button, or media inside the message don't count, and neither does a click that ends a text selection, so you can still select and copy text.
+- **Long press:** hold a message, with a finger or the mouse button, to open a reaction bar above it and a menu below it with **Reply** and **Copy**. The bar has quick reactions and a **+** that opens the full emoji grid. When reactions are turned off, the menu opens without the bar.
+- **Phone:** swipe a message to the right to start a reply.
+
+The menu closes when you press elsewhere, press Escape, scroll, or pick an action.
+
+### Replies
+
+Starting a reply shows a preview above the composer with the sender and the first line of the message you are replying to. Click ✕ or press Escape to cancel it; what you typed stays. A sent reply shows **You replied to …** with a compact quote of the original. Click the quote to scroll to the original message and highlight it.
+
+### Reactions
+
+Reactions show as chips on the message, with a count when more than one person used the same emoji. Hover a chip to see who reacted; reactions added by the agent are labelled as the agent's. Click your own chip to remove your reaction, or another chip to add the same emoji.
+
+A reaction on one of the agent's messages is delivered to the agent, so a 👍 or ❌ can approve or reject what it proposed without typing a reply. The agent can also acknowledge your message with a reaction instead of, or as well as, a text reply, through [`session_react`](/reference/mcp/sessions#session_react).
+
+### Chat settings
+
+**Settings → Display → Chat** controls replies and reactions for every chat. Unlike the rest of the Display tab, these are server settings saved to the [`chat` section](/reference/config#chat) of `aviary.yaml`, so they apply to everyone using the Aviary instance:
+
+- **Acknowledgement reactions** (`chat.ack_reactions`): let agents react to your message to acknowledge it.
+- **Acknowledgement emoji** (`chat.ack_emoji`): the emoji agents acknowledge with, 👍 by default.
+- **Show reactions** (`chat.show_reactions`): show reaction chips under messages, and the reaction bar.
+- **Show reply quotes** (`chat.show_reply_quotes`): show the quoted message above a reply.
+
+Whether reactions from a channel reach the agent is a per-channel setting, **Deliver reactions to agent** in the channel's settings (`react_to_emoji`).
+
 ## Operational Patterns
 
 A few patterns tend to work well in practice:
@@ -133,7 +166,7 @@ If you are coming from a more traditional chat tool, the biggest adjustment is t
 
 You can work with sessions from several places:
 
-- **Chat** for everyday conversation flow, switching threads, and stopping active runs
+- **Chat** for everyday conversation flow, switching threads, replying to and reacting to messages, and stopping active runs
 - **System → Sessions** for per-agent session administration: create, stop, remove, or clear sessions
 - **MCP session tools** for programmatic control, listing, deletion, history reads, and explicit cancellation
 
