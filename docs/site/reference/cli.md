@@ -895,3 +895,56 @@ aviary models clis
 | `--provider <name>` | Filter results to a specific provider name |
 
 The model catalog is published at `https://aviary.bot/providers/catalog.json` with every docs deploy. `aviary serve` downloads it on startup, and `aviary models update` downloads it on demand, caching it at `~/.config/aviary/cache/catalog.json`. A valid cached catalog is used in place of the one built into the binary; when there is none, or it does not parse, the built-in catalog is used. A failed download never blocks startup or changes the catalog in use.
+
+---
+
+## aviary tool
+
+Run any [MCP tool](/reference/mcp/) by name from a terminal. Every tool the server exposes can be called this way, including the ones with no dedicated command; commands such as `aviary project` are shortcuts for the same calls.
+
+```
+aviary tool <name> [--field value ...] [--args '{...}']
+aviary tool list
+aviary tool <name> --help
+```
+
+`aviary tool list` prints every tool the server exposes with its description, sorted by name. `aviary tool <name> --help` (or `-h`) prints the tool's description, a usage line, and its flags, one per input field, with each field's type, whether it is required, and its description. `aviary tool` alone, or `aviary tool --help`, prints the command's help followed by the tool list.
+
+```
+aviary tool task_list
+aviary tool agent_run --name assistant --message "Summarize today's notes"
+aviary tool project_job_list --status running --limit 5
+aviary tool session_create --args '{"agent": "assistant"}'
+```
+
+### Flags and the tool's schema
+
+Each property of the tool's input schema becomes a `--<field>` flag, given as `--field value` or `--field=value`:
+
+| Schema type | Flag value |
+| --- | --- |
+| `string` | Passed as is |
+| `integer`, `number` | Parsed; a value that does not parse is an error such as `--limit must be an integer` |
+| `boolean` | `--flag` alone means `true`; `--flag=false` or `--flag false` sets it explicitly |
+| `array` | Comma-separated, such as `--numbers 12,15,18`; each item is trimmed, empty items are dropped, and items are parsed by the array's item type. Items cannot contain commas; use `--args` for those |
+| `object` | Not supported as a flag; set it through `--args` |
+
+A flag the schema does not declare fails with `unknown flag --<field> for tool "<name>"`, and an argument that is not a flag fails with `unexpected argument`. A required field missing from both the flags and `--args` fails with `--<field> is required` before the tool is called.
+
+### Merging `--args`
+
+`--args` takes a JSON object (`--args '{...}'` or `--args='{...}'`) and is the way to pass objects, arrays whose items contain commas, or any payload easier to write as JSON. Flags and `--args` can be combined and repeated: they are merged into one payload in the order given, and a later one wins for the same field, so `--limit 5 --args '{"limit": 10}'` sends `10` and `--args '{"limit": 10}' --limit 5` sends `5`. A repeated flag keeps only its last value; repeating an array flag does not append. Keys in `--args` are not checked against the tool's flags: a key the tool does not accept is rejected by the server's schema validation when the tool is called.
+
+### Global flags
+
+The [global flags](#global-flags) `--server`, `--token`, `--config` and `--data-dir` are accepted anywhere on the command line, before or after the tool name, in either the `--flag value` or `--flag=value` form. They configure the CLI's connection and are never passed to the tool, so a tool field with the same name, such as `config_save`'s `config`, cannot be set with that flag; use `--args` instead.
+
+### Errors and session-only tools
+
+When the tool fails, `aviary tool` prints only its error message on stderr and exits with status 1, as described under [Exit Status](#exit-status). On success it prints the tool's result on stdout.
+
+Some tools work only inside an agent session, such as the [`file_*` tools](/reference/mcp/files-and-notes), and always fail when called directly from a terminal. Run them in an agent's session with [`agent_run_script`](/reference/mcp/agents#agent-run-script):
+
+```
+aviary tool agent_run_script --agent <name> --script 'print(tool.file_read({ path = "README.md" }).content)'
+```
