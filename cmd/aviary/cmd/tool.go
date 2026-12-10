@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -22,23 +23,24 @@ var toolCmd = &cobra.Command{
 	Long:               "Run any MCP tool by name using schema-driven flags. Use --args for unsupported or complex payloads.",
 	DisableFlagParsing: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		args = applyGlobalFlags(args)
-		if len(args) == 0 || isHelpArg(args[0]) {
+		saved := saveGlobalFlags()
+		rest := applyGlobalFlags(args)
+		if len(rest) == 0 || isHelpArg(rest[0]) {
 			return writeToolHelp(cmd.Context(), cmd.OutOrStdout())
 		}
-		if args[0] == "list" {
+		if rest[0] == "list" {
 			return writeToolCatalog(cmd.Context(), cmd.OutOrStdout())
 		}
 
-		tool, err := lookupTool(cmd.Context(), args[0])
+		tool, err := lookupTool(cmd.Context(), rest[0])
 		if err != nil {
 			return err
 		}
-		if len(args) > 1 && containsHelpArg(args[1:]) {
+		rest = toolGlobalFlagArgs(tool, args, rest, saved)
+		payload, err := parseToolInvocationArgs(tool, rest[1:])
+		if errors.Is(err, errToolHelp) {
 			return writeSingleToolHelp(cmd.OutOrStdout(), tool)
 		}
-
-		payload, err := parseToolInvocationArgs(tool, args[1:])
 		if err != nil {
 			return err
 		}
@@ -93,6 +95,13 @@ func parseToolArgs(raw string) (map[string]any, error) {
 	return args, nil
 }
 
+// errToolHelp is what parseToolInvocationArgs returns when a help token
+// stands where a flag is expected: the caller shows the tool's help.
+var errToolHelp = errors.New("tool help requested")
+
+// parseToolInvocationArgs turns the flags in rawArgs into the tool's
+// arguments. A help token is only a help request where a flag is expected;
+// as the value of a field flag, as in --content help, it is sent to the tool.
 func parseToolInvocationArgs(tool internalmcp.ToolInfo, rawArgs []string) (map[string]any, error) {
 	fields := toolInputFields(tool)
 	payload := map[string]any{}
@@ -100,7 +109,7 @@ func parseToolInvocationArgs(tool internalmcp.ToolInfo, rawArgs []string) (map[s
 	for i := 0; i < len(rawArgs); i++ {
 		arg := rawArgs[i]
 		if isHelpArg(arg) {
-			continue
+			return nil, errToolHelp
 		}
 		if !strings.HasPrefix(arg, "--") {
 			return nil, fmt.Errorf("unexpected argument %q; use --<field> <value>", arg)
@@ -516,15 +525,6 @@ func writeToolCatalog(ctx context.Context, out io.Writer) error {
 		}
 	}
 	return nil
-}
-
-func containsHelpArg(args []string) bool {
-	for _, arg := range args {
-		if isHelpArg(arg) {
-			return true
-		}
-	}
-	return false
 }
 
 func isHelpArg(arg string) bool {

@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -91,14 +93,15 @@ var globalFlagTargets = map[string]*string{
 }
 
 // applyGlobalFlags takes the root flags out of args, as a command with
-// DisableFlagParsing receives them, applies them, and returns the rest.
-func applyGlobalFlags(args []string) []string {
+// DisableFlagParsing receives them, applies them, and returns the rest. Flags
+// named in keep are left in args for the command itself.
+func applyGlobalFlags(args []string, keep ...string) []string {
 	var rest []string
 	changed := false
 	for i := 0; i < len(args); i++ {
 		name, inline := splitFlagToken(args[i])
 		target, ok := globalFlagTargets[name]
-		if !strings.HasPrefix(args[i], "--") || !ok {
+		if !strings.HasPrefix(args[i], "--") || !ok || slices.Contains(keep, name) {
 			rest = append(rest, args[i])
 			continue
 		}
@@ -123,6 +126,50 @@ func applyGlobalFlags(args []string) []string {
 	return rest
 }
 
+// toolGlobalFlagArgs returns the arguments left for tool once the root flags
+// in args are applied. rest is what applyGlobalFlags(args) left after saved was
+// taken. A root flag named like one of the tool's own fields belongs to the
+// tool, as in aviary tool config_save --config '{...}', so the root flags are
+// applied again from saved without it.
+func toolGlobalFlagArgs(tool internalmcp.ToolInfo, args, rest []string, saved globalFlagState) []string {
+	fields := toolInputFields(tool)
+	var keep []string
+	for flag := range globalFlagTargets {
+		if _, ok := fields[flag]; ok {
+			keep = append(keep, flag)
+		}
+	}
+	if len(keep) == 0 {
+		return rest
+	}
+	saved.restore()
+	return applyGlobalFlags(args, keep...)
+}
+
+// globalFlagState is the state applyGlobalFlags changes.
+type globalFlagState struct {
+	values     map[string]string
+	dispatcher *internalmcp.Dispatcher
+}
+
+func saveGlobalFlags() globalFlagState {
+	state := globalFlagState{values: map[string]string{}, dispatcher: dispatcher}
+	for name, target := range globalFlagTargets {
+		state.values[name] = *target
+	}
+	return state
+}
+
+func (s globalFlagState) restore() {
+	if dataDir != s.values["data-dir"] {
+		store.SetDataDir(s.values["data-dir"])
+	}
+	for name, target := range globalFlagTargets {
+		*target = s.values[name]
+	}
+	dispatcher = s.dispatcher
+}
+
 func newProjectToolCommand(spec projectToolCommand) *cobra.Command {
 	use := spec.path[len(spec.path)-1]
 	if spec.positional != "" {
@@ -135,15 +182,20 @@ func newProjectToolCommand(spec projectToolCommand) *cobra.Command {
 		Long:               fmt.Sprintf("%s.\n\nCalls the %s tool; run 'aviary tool %s --help' for its fields.", spec.short, spec.tool, spec.tool),
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			args = applyGlobalFlags(args)
+			saved := saveGlobalFlags()
+			rest := applyGlobalFlags(args)
 			tool, err := lookupTool(cmd.Context(), spec.tool)
 			if err != nil {
 				return err
 			}
-			if containsHelpArg(args) {
+			args = toolGlobalFlagArgs(tool, args, rest, saved)
+			if len(args) > 0 && isHelpArg(args[0]) {
 				return writeSingleToolHelp(cmd.OutOrStdout(), tool)
 			}
 			payload, err := parseToolInvocationArgs(tool, projectToolArgs(spec.positional, args))
+			if errors.Is(err, errToolHelp) {
+				return writeSingleToolHelp(cmd.OutOrStdout(), tool)
+			}
 			if err != nil {
 				return err
 			}
