@@ -16,6 +16,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/llm"
+	"github.com/lsegal/aviary/internal/testcert"
 )
 
 func TestDefault(t *testing.T) {
@@ -2081,7 +2082,7 @@ func TestEffectiveServerTLSExpandsHome(t *testing.T) {
 func TestValidate_ServerTLSExpandsHome(t *testing.T) {
 	clearTLSEnv(t)
 	home := setTestHome(t)
-	cert, key := writeTestCert(t, time.Now().Add(-time.Hour), time.Now().Add(365*24*time.Hour))
+	cert, key := testcert.Write(t, t.TempDir(), "cert", testcert.Options{DNSNames: []string{"localhost"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(365 * 24 * time.Hour)})
 	require.NoError(t, os.Rename(cert, filepath.Join(home, "mk.pem")))
 	require.NoError(t, os.Rename(key, filepath.Join(home, "mk-key.pem")))
 

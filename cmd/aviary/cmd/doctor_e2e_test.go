@@ -17,6 +17,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testcert"
 )
 
 // End-to-end tests for `aviary doctor`, run as a separate process like the
@@ -181,7 +182,7 @@ func TestDoctorE2E_UnknownKeysWarned(t *testing.T) {
 }
 
 func TestDoctorE2E_TLSWarnings(t *testing.T) {
-	certFile, keyFile := writeExpiredCert(t)
+	certFile, keyFile := testcert.WriteExpired(t)
 	e := newCLIEnv(t)
 	e.writeConfig(t, validConfig(t))
 
@@ -198,7 +199,7 @@ func TestDoctorE2E_TLSWarnings(t *testing.T) {
 }
 
 func TestDoctorE2E_PartialTLSEnvIsError(t *testing.T) {
-	certFile, _ := writeExpiredCert(t)
+	certFile, _ := testcert.WriteExpired(t)
 	e := newCLIEnv(t)
 	e.writeConfig(t, validConfig(t))
 

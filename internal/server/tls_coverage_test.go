@@ -2,14 +2,10 @@ package server
 
 import (
 	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
-	"math/big"
 	"net"
 	"os"
 	"path/filepath"
@@ -21,24 +17,19 @@ import (
 
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testcert"
 )
 
 // testCert builds an in-memory cert valid until notAfter for dnsNames and ips.
 func testCert(t *testing.T, notAfter time.Time, dnsNames []string, ips []net.IP) tls.Certificate {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "test"},
-		NotBefore:    notAfter.Add(-48 * time.Hour),
-		NotAfter:     notAfter,
-		DNSNames:     dnsNames,
-		IPAddresses:  ips,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	require.NoError(t, err)
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	return testcert.New(t, testcert.Options{
+		CommonName: "test",
+		NotBefore:  notAfter.Add(-48 * time.Hour),
+		NotAfter:   notAfter,
+		DNSNames:   dnsNames,
+		IPs:        ips,
+	})
 }
 
 func TestCertCovers(t *testing.T) {

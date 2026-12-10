@@ -2,26 +2,21 @@ package cmd
 
 import (
 	"bytes"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
-	"math/big"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testcert"
 )
 
 // runCertCmd runs `aviary cert` with args against a fresh data directory and
@@ -168,32 +163,8 @@ func TestCertCommandAcceptsBracketedIPv6SAN(t *testing.T) {
 	assert.NotContains(t, leaf.DNSNames, "[fe80::1]")
 }
 
-// writeExpiredCert writes a cert and key that expired on 2020-01-01 UTC, like
-// an old mkcert cert, and returns their paths.
-func writeExpiredCert(t *testing.T) (certFile, keyFile string) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "localhost"},
-		DNSNames:     []string{"localhost"},
-		NotBefore:    time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC),
-		NotAfter:     time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	require.NoError(t, err)
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	require.NoError(t, err)
-	dir := t.TempDir()
-	certFile, keyFile = filepath.Join(dir, "exp.pem"), filepath.Join(dir, "exp-key.pem")
-	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
-	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
-	return certFile, keyFile
-}
-
 func TestCertCommandWarnsExpiredConfiguredCert(t *testing.T) {
-	certFile, keyFile := writeExpiredCert(t)
+	certFile, keyFile := testcert.WriteExpired(t)
 	cfg := map[string]any{"server": map[string]any{"tls": map[string]string{"cert": certFile, "key": keyFile}}}
 	contents, err := json.Marshal(cfg)
 	require.NoError(t, err)
@@ -234,7 +205,7 @@ func useTLSCfg(t *testing.T, tlsCfg map[string]string) {
 }
 
 func TestCertCommandRejectsPartialTLSConfig(t *testing.T) {
-	certFile, keyFile := writeExpiredCert(t)
+	certFile, keyFile := testcert.WriteExpired(t)
 	for _, tc := range []struct {
 		name    string
 		yaml    map[string]string
@@ -271,7 +242,7 @@ func TestCertCommandRejectsPartialTLSConfig(t *testing.T) {
 }
 
 func TestCertCommandRegenerateWithCustomCertFails(t *testing.T) {
-	certFile, keyFile := writeExpiredCert(t)
+	certFile, keyFile := testcert.WriteExpired(t)
 	useTLSCfg(t, map[string]string{"cert": certFile, "key": keyFile})
 	before, err := os.ReadFile(certFile)
 	require.NoError(t, err)
@@ -294,7 +265,7 @@ func TestCertCommandExpandsHomeInConfiguredPaths(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("AVIARY_CONFIG_SERVER_TLS_CERT", "")
 	t.Setenv("AVIARY_CONFIG_SERVER_TLS_KEY", "")
-	certFile, keyFile := writeExpiredCert(t)
+	certFile, keyFile := testcert.WriteExpired(t)
 	require.NoError(t, os.Rename(certFile, filepath.Join(home, "mk.pem")))
 	require.NoError(t, os.Rename(keyFile, filepath.Join(home, "mk-key.pem")))
 	useConfigureCfgFile(t, "server:\n  tls:\n    cert: ~/mk.pem\n    key: ~/mk-key.pem\n")
