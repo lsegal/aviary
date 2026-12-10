@@ -39,7 +39,7 @@ function isInteractive(target: EventTarget | null): boolean {
 }
 
 function clearSelection() {
-	window.getSelection()?.removeAllRanges();
+	globalThis.getSelection?.()?.removeAllRanges();
 }
 
 export function useMessageGestures(options: {
@@ -134,7 +134,7 @@ export function useMessageGestures(options: {
 				const t = e.touches[0];
 				startHold(
 					key,
-					e.currentTarget as HTMLElement | null,
+					(e.currentTarget as HTMLElement | null) ?? null,
 					t.clientX,
 					t.clientY,
 				);
@@ -178,7 +178,7 @@ export function useMessageGestures(options: {
 				if (isInteractive(e.target)) return;
 				startHold(
 					key,
-					e.currentTarget as HTMLElement | null,
+					(e.currentTarget as HTMLElement | null) ?? null,
 					e.clientX,
 					e.clientY,
 				);

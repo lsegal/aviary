@@ -210,6 +210,50 @@ describe("with a mouse", () => {
 			"Replying to assistant",
 		);
 	});
+
+	test("reactions sit in a pill on the bubble's bottom-right corner", async () => {
+		await openChat();
+		const bubble = await boundingBoxOf(
+			page
+				.getByTestId("chat-assistant-message")
+				.getByTestId("chat-message-bubble"),
+		);
+		const pillLoc = page
+			.getByTestId("chat-assistant-message")
+			.getByTestId("chat-message-reactions");
+		const pill = await boundingBoxOf(pillLoc);
+		// It overlaps the bubble's bottom edge...
+		expect(pill.top).toBeLessThan(bubble.bottom);
+		expect(pill.bottom).toBeGreaterThan(bubble.bottom);
+		// ...at its right-hand corner.
+		expect(Math.abs(pill.right - bubble.right)).toBeLessThanOrEqual(12);
+		expect(pill.left).toBeGreaterThan(bubble.left);
+		const style = getComputedStyle(pillLoc.element());
+		expect(style.position).toBe("absolute");
+		expect(style.borderTopWidth).not.toBe("0px");
+		// Reactions it loaded with do not pop in.
+		expect(style.animationName).toBe("none");
+	});
+
+	test("a new reaction pops in without shifting the layout", async () => {
+		await openChat();
+		const message = page.getByTestId("chat-assistant-message");
+		const before = await boundingBoxOf(message);
+		await proposalRow().click();
+		await message.getByTestId("chat-message-more").click();
+		await page.getByRole("menuitem", { name: "React with 🎉" }).click();
+		const chip = message.getByTestId("chat-reaction-chip").nth(1);
+		await expect.element(chip).toHaveAttribute("data-emoji", "🎉");
+		expect(getComputedStyle(chip.element()).animationName).not.toBe("none");
+		expect(
+			getComputedStyle(
+				message.getByTestId("chat-reaction-chip").first().element(),
+			).animationName,
+		).toBe("none");
+		const after = await boundingBoxOf(message);
+		expect(after.height).toBe(before.height);
+		expect(after.top).toBe(before.top);
+	});
 });
 
 describe("on a touch screen", () => {
