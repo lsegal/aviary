@@ -209,6 +209,9 @@ func TestProjectToolCommandRun(t *testing.T) {
 		{name: "argument parse error", spec: echo, args: []string{"hi", "stray"}, wantErr: `unexpected argument "stray"`},
 		{name: "positional without a positional field", spec: projectToolCommand{[]string{"echo"}, "echo", "", "Echo"}, args: []string{"hi"}, wantErr: `unexpected argument "hi"`},
 		{name: "failed call", spec: projectToolCommand{[]string{"fail"}, "fail", "", "Fail"}, wantErr: "tool exploded"},
+		{name: "help after a field shows help", spec: echo, args: []string{"hi", "-h"}, want: "aviary tool echo [--count <value>] --message <value>"},
+		{name: "help value is sent", spec: echo, args: []string{"--message", "help"}, wantJSON: map[string]any{"message": "help"}},
+		{name: "--help value is sent", spec: echo, args: []string{"--message", "--help"}, wantJSON: map[string]any{"message": "--help"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -259,6 +262,23 @@ func TestProjectToolCommandHonoursGlobalServerFlag(t *testing.T) {
 	}
 	if strings.TrimSpace(out) != `{"message":"hi"}` {
 		t.Fatalf("output = %q", out)
+	}
+}
+
+// TestProjectToolCommandFieldNamedLikeGlobalFlag checks a field named like a
+// root flag reaches the tool instead of setting the root flag.
+func TestProjectToolCommandFieldNamedLikeGlobalFlag(t *testing.T) {
+	url := startToolServer(t)
+	prevServer, prevToken, prevCfg := serverURL, token, cfgFile
+	t.Cleanup(func() { serverURL, token, cfgFile = prevServer, prevToken, prevCfg })
+	cfgFile = ""
+
+	out, err := runProjectToolCmd(t, projectToolCommand{[]string{"save"}, "config_save", "", "Save"}, "--config", "{}", "--server", url, "--token=test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != `{"config":"{}"}` || cfgFile != "" {
+		t.Fatalf("output = %q, config file = %q", out, cfgFile)
 	}
 }
 
