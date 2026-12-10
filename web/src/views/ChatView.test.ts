@@ -165,8 +165,14 @@ beforeEach(() => {
 					server.sessions[args.agent].push(sess);
 					return JSON.stringify(sess);
 				}
-				case "session_messages":
-					return JSON.stringify(server.messages[args.session_id] ?? []);
+				case "session_messages": {
+					const all = server.messages[args.session_id] ?? [];
+					if ((args as Record<string, unknown>).order !== "desc")
+						return JSON.stringify(all);
+					const limit = Number((args as Record<string, unknown>).limit) || 0;
+					const desc = [...all].reverse();
+					return JSON.stringify(limit ? desc.slice(0, limit) : desc);
+				}
 				case "session_turn":
 					return JSON.stringify(server.turns[args.session_id] ?? null);
 				case "session_stop":
@@ -715,6 +721,71 @@ describe("sending", () => {
 			sessionID: "",
 			session: "prompt",
 		});
+	});
+
+	it("shows a loading state until a pinned chat's messages arrive", async () => {
+		server.messages.prompt = [{ role: "user", content: "pinned" }];
+		const base = fake.callTool.getMockImplementation();
+		let releaseAgents = () => {};
+		let releaseMessages = () => {};
+		fake.callTool.mockImplementation(
+			async (name: string, args: Record<string, string> = {}) => {
+				// Neither the agent list nor the transcript has arrived yet.
+				if (name === "agent_list")
+					await new Promise<void>((r) => {
+						releaseAgents = r;
+					});
+				if (name === "session_messages")
+					await new Promise<void>((r) => {
+						releaseMessages = r;
+					});
+				return base?.(name, args);
+			},
+		);
+		const w = await mountChat({ agent: "bot", session: "prompt" });
+		// The transcript is requested without waiting on the agent list.
+		expect(calls("session_messages")).toHaveLength(1);
+		expect(w.find('[data-testid="chat-messages-loading"]').exists()).toBe(true);
+		expect(w.text()).not.toContain("No messages yet");
+		expect(w.emitted("loading")?.at(-1)).toEqual([true]);
+
+		releaseMessages();
+		await settle();
+		expect(w.find('[data-testid="chat-messages-loading"]').exists()).toBe(
+			false,
+		);
+		expect(w.text()).toContain("pinned");
+		expect(w.emitted("loading")?.at(-1)).toEqual([false]);
+		releaseAgents();
+		await settle();
+	});
+
+	it("stops showing the loading state when a pinned chat fails to load", async () => {
+		const err = vi.spyOn(console, "error").mockImplementation(() => {});
+		server.fail.add("session_messages");
+		const w = await mountChat({ agent: "bot", session: "prompt" });
+		expect(w.find('[data-testid="chat-messages-loading"]').exists()).toBe(
+			false,
+		);
+		expect(w.emitted("loading")?.at(-1)).toEqual([false]);
+		err.mockRestore();
+	});
+
+	it("loads only a pinned chat's latest messages, oldest first", async () => {
+		server.messages.prompt = Array.from({ length: 205 }, (_, i) => ({
+			id: `m${i}`,
+			role: "user",
+			content: `message ${i}`,
+		}));
+		const w = await mountChat({ agent: "bot", session: "prompt" });
+		expect(calls("session_messages")[0][1]).toMatchObject({
+			order: "desc",
+			limit: 200,
+		});
+		const shown = texts(w, '[data-testid="chat-message-content"]');
+		expect(shown).toHaveLength(200);
+		expect(shown[0]).toBe("message 5");
+		expect(shown.at(-1)).toBe("message 204");
 	});
 
 	it("stops the running turn", async () => {

@@ -83,10 +83,9 @@ test("prompt chat opens beside the board and remembers it is open", async () => 
 		(await boundingBoxOf(page.getByTestId("project-chat")))?.width,
 	).toBeCloseTo(after, 0);
 
+	// Closing hides the chat but keeps it, so reopening reuses its transcript.
 	await page.getByRole("button", { name: "Close prompt chat" }).click();
-	await expect
-		.poll(() => page.getByTestId("project-chat").elements().length)
-		.toBe(0);
+	await expect.element(page.getByTestId("project-chat")).not.toBeVisible();
 	await reload();
 	await expect
 		.element(page.getByRole("heading", { name: "lsegal/aviary" }))
