@@ -21,7 +21,7 @@
 		</header>
 		<div class="min-h-0 flex-1">
 			<ChatView ref="chat" :agent="PROJECTS_AGENT" :session="PROJECTS_CHAT_SESSION" :project="props.project"
-				@turn-end="emit('turnEnd')" />
+				@turn-end="emit('turnEnd')" @loading="emit('loading', $event)" />
 		</div>
 	</aside>
 </template>
@@ -47,6 +47,8 @@ const emit = defineEmits<{
 	close: [];
 	/** A prompt's reply finished; its tool calls may have changed the board. */
 	turnEnd: [];
+	/** Whether the chat's transcript is still loading. */
+	loading: [loading: boolean];
 }>();
 
 const chat = ref<{ sendText: (text: string) => Promise<void> } | null>(null);

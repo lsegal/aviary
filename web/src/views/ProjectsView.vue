@@ -54,10 +54,10 @@
 				<DocumentTextIcon aria-hidden="true" class="h-5 w-5" />
 			</button>
 			<button v-if="!inMenu.has('prompt-chat-toggle')" type="button" data-testid="prompt-chat-toggle" :aria-pressed="chatOpen"
-				aria-label="Prompt chat" title="Prompt chat"
+				:aria-busy="chatPending" aria-label="Prompt chat" :title="chatPending ? 'Prompt chat (loading…)' : 'Prompt chat'"
 				:class="chatOpen ? HEADER_ICON_ON_CLS : HEADER_ICON_CLS"
 				@click="chatOpen = !chatOpen">
-				<ChatBubbleLeftRightIcon aria-hidden="true" class="h-5 w-5" />
+				<ChatBubbleLeftRightIcon aria-hidden="true" class="h-5 w-5" :class="{ 'animate-pulse': chatPending }" />
 			</button>
 			<ProjectModeMenu v-if="filterTarget && !watchInMenu" :target="filterTarget" :manual="manual"
 				:default-mode="status?.defaultMode ?? 'watch'" @changed="refresh" />
@@ -200,8 +200,10 @@
 			</div>
 			<ProjectLogsPanel v-if="(project || aggregate) && logsOpen" :lines="status?.log ?? []" @close="logsOpen = false" />
 			</div>
-			<ProjectChatPanel v-if="(project || aggregate) && chatOpen" ref="chatPanel" :project="project" @close="chatOpen = false"
-				@turn-end="void refreshSchedules()" />
+			<!-- Mounted on first open and then only hidden, so reopening shows the
+				transcript it already has instead of loading it again. -->
+			<ProjectChatPanel v-if="(project || aggregate) && chatMounted" v-show="chatOpen" ref="chatPanel" :project="project"
+				@close="chatOpen = false" @turn-end="void refreshSchedules()" @loading="chatLoading = $event" />
 		</div>
 		<QueueDialog :target="queueTarget" :skill="queueSkill" :no-merge="status?.noMerge"
 			@close="queueSkill = null" @queued="refresh" />
@@ -757,6 +759,14 @@ const chatOpen = ref(localStorage.getItem(CHAT_OPEN_KEY) === "1");
 watch(chatOpen, (open) =>
 	localStorage.setItem(CHAT_OPEN_KEY, open ? "1" : "0"),
 );
+// The chat stays mounted once opened, keeping its transcript between opens.
+const chatMounted = ref(chatOpen.value);
+watch(chatOpen, (open) => {
+	if (open) chatMounted.value = true;
+});
+// The chat's transcript is still loading; the toggle shows it is pending.
+const chatLoading = ref(false);
+const chatPending = computed(() => chatOpen.value && chatLoading.value);
 // The logs panel's open state survives reloads too.
 const LOGS_OPEN_KEY = "aviary.projects.logsOpen";
 const logsOpen = ref(localStorage.getItem(LOGS_OPEN_KEY) === "1");

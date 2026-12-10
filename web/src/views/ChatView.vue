@@ -38,6 +38,13 @@
 					<div v-if="!selectedAgent" class="flex h-full items-center justify-center text-sm text-gray-400">
 						Pick an agent in the sidebar to start chatting.
 					</div>
+					<div v-else-if="messagesLoading && messages.length === 0" data-testid="chat-messages-loading"
+						role="status" aria-live="polite"
+						class="flex h-full items-center justify-center gap-2 text-sm text-gray-400">
+						<span aria-hidden="true"
+							class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-blue-500 dark:border-gray-700 dark:border-t-blue-400" />
+						Loading chat…
+					</div>
 					<template v-else>
 						<template v-for="item in displayItems"
 							:key="item.type === 'message' ? messageKey(item.msg, item.key) : item.key">
@@ -312,7 +319,14 @@ const emit = defineEmits<{
 	/** A turn's reply stream ended, with or without an error, so whatever
 	 * its tool calls changed can be reloaded now. */
 	turnEnd: [];
+	/** Whether the selected chat's messages are still loading for the first
+	 * time, so a host can show its own pending state. */
+	loading: [loading: boolean];
 }>();
+
+/** How many of a pinned session's latest messages are loaded, as the
+ * `aviary watch` prompt chat does, so a long history opens quickly. */
+const PINNED_HISTORY_LIMIT = 200;
 
 /** A workflow's run, or the workflow's page when the run is unknown. */
 function workflowRunLink(w: MessageWorkflow): string {
@@ -369,6 +383,18 @@ watch([input, attachments], ([text, atts]) => {
 	if (draftKey.value) setChatDraft(draftKey.value, { text, attachments: atts });
 });
 const messages = ref<Message[]>([]);
+// The chat whose messages last finished loading, as agent/session. Until the
+// selected chat's first load finishes, the pane shows that it is loading
+// instead of looking empty.
+const loadedChatKey = ref("");
+const messagesLoading = computed(
+	() =>
+		!!selectedAgent.value &&
+		loadedChatKey.value !== `${selectedAgent.value}/${selectedSessionId.value}`,
+);
+watch(messagesLoading, (loading) => emit("loading", loading), {
+	immediate: true,
+});
 // The selected session's running turn as the server reports it. A client
 // streaming its own reply shows that stream instead.
 const liveTurn = ref<ActiveTurn | null>(null);
@@ -812,13 +838,17 @@ onMounted(async () => {
 });
 
 async function mountChat() {
-	await agentsStore.fetchAgents();
 	if (props.agent) {
+		// The pinned agent needs no lookup, so its chat loads alongside the
+		// agent list instead of after it.
 		selectedAgent.value = props.agent;
 		if (props.session) selectedSessionId.value = props.session;
-		else await loadSessions();
-		await loadSessionMessages();
+		await Promise.all([
+			agentsStore.fetchAgents(),
+			props.session ? loadSessionMessages() : loadSessions(),
+		]);
 	} else {
+		await agentsStore.fetchAgents();
 		await mountRouteChat();
 	}
 	document.addEventListener("visibilitychange", onVisible);
@@ -1073,6 +1103,8 @@ async function createSession() {
 		pushChatPath();
 		loadMessagesSeq += 1;
 		messages.value = [];
+		// A new chat has nothing to load.
+		loadedChatKey.value = `${selectedAgent.value}/${sess.id}`;
 		scrollToBottom({ smooth: false });
 	} catch (e) {
 		console.error("Failed to create session", e);
@@ -1084,6 +1116,7 @@ async function loadSessionMessages(force = false) {
 	if (!selectedSessionId.value) {
 		loadMessagesSeq += 1;
 		messages.value = [];
+		loadedChatKey.value = `${selectedAgent.value}/`;
 		return;
 	}
 	loadMessagesSeq += 1;
@@ -1092,10 +1125,17 @@ async function loadSessionMessages(force = false) {
 	const requestAgent = selectedAgent.value;
 	try {
 		const [raw, turn] = await Promise.all([
-			callTool("session_messages", {
-				session_id: requestSessionId,
-				agent: requestAgent,
-			}),
+			callTool(
+				"session_messages",
+				props.session
+					? {
+							session_id: requestSessionId,
+							agent: requestAgent,
+							order: "desc",
+							limit: PINNED_HISTORY_LIMIT,
+						}
+					: { session_id: requestSessionId, agent: requestAgent },
+			),
 			fetchTurn(requestAgent, requestSessionId),
 		]);
 		if (
@@ -1108,6 +1148,8 @@ async function loadSessionMessages(force = false) {
 		}
 		setTurn(requestSessionId, turn);
 		const persisted = (JSON.parse(raw) as PersistedMessage[]) ?? [];
+		// A pinned session's latest page arrives newest first.
+		if (props.session) persisted.reverse();
 		messages.value = dedupeToolMessages(
 			persisted
 				.filter((m) => !isHiddenMessage(m))
@@ -1151,10 +1193,14 @@ async function loadSessionMessages(force = false) {
 					};
 				}),
 		);
+		loadedChatKey.value = `${requestAgent}/${requestSessionId}`;
 		await revealDeepLink();
 	} catch (e) {
 		console.error("Failed to load session messages", e);
-		// Existing messages stay on transient errors.
+		// Existing messages stay on transient errors, and a failed first load
+		// stops showing that it is loading.
+		if (requestSeq === loadMessagesSeq)
+			loadedChatKey.value = `${requestAgent}/${requestSessionId}`;
 	}
 }
 
