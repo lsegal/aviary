@@ -993,7 +993,7 @@ func permissionsEmpty(perms *config.PermissionsConfig) bool {
 func (m agentMgrModel) channelFieldLabels() []string {
 	return []string{
 		"Enabled", "Type", "Token", "ID", "URL", "Deliver to", "Primary", "AllowFrom", "Model", "Fallbacks",
-		"Disabled tools", "Group history", "Show typing", "React emoji", "Reply replies", "Read receipts",
+		"Disabled tools", "Group history", "Show typing", "Deliver reactions", "Reply replies", "Read receipts",
 		"Separate sessions", "Save", "Back",
 	}
 }
