@@ -7,8 +7,9 @@ import { mockMCP } from "../component-test/server";
 import { chatDraftKey, setChatDraft } from "../components/chat/drafts";
 import { boundingBoxOf } from "./helpers/box";
 
-// Replies and reactions in the chat (#2639): hover actions with a mouse,
-// and swipe-to-reply and hold-to-react on a real touch screen.
+// Replies and reactions in the chat (#2639, #2656): click-revealed actions
+// and the message menu with a mouse, and swipe-to-reply and hold-for-menu
+// on a real touch screen.
 
 declarePages(() => import("../views/ChatView.vue"));
 
@@ -91,21 +92,51 @@ const proposalRow = () =>
 	page.getByTestId("chat-assistant-message").getByTestId("chat-message-row");
 
 describe("with a mouse", () => {
-	test("hovering a message shows its react and Reply buttons", async () => {
-		await openChat();
-		const actions = page
+	const actions = () =>
+		page
 			.getByTestId("chat-assistant-message")
 			.getByTestId("chat-message-actions");
-		const opacity = () =>
-			getComputedStyle(actions.element()).getPropertyValue("opacity");
+	const opacity = () =>
+		getComputedStyle(actions().element()).getPropertyValue("opacity");
+
+	test("clicking a message shows its Reply and menu buttons", async () => {
+		await openChat();
 		expect(opacity()).toBe("0");
 		await proposalRow().hover();
+		expect(opacity()).toBe("0");
+		await page
+			.getByTestId("chat-assistant-message")
+			.getByTestId("chat-message-content")
+			.click();
 		await expect.poll(opacity).toBe("1");
+		const row = await boundingBoxOf(proposalRow());
+		const more = await boundingBoxOf(
+			page
+				.getByTestId("chat-assistant-message")
+				.getByTestId("chat-message-more"),
+		);
+		const reply = await boundingBoxOf(
+			page
+				.getByTestId("chat-assistant-message")
+				.getByTestId("chat-message-reply"),
+		);
+		const bubble = await boundingBoxOf(
+			page
+				.getByTestId("chat-assistant-message")
+				.getByTestId("chat-message-bubble"),
+		);
+		// The actions sit on the message's right, Reply first.
+		expect(reply.left).toBeGreaterThanOrEqual(bubble.right);
+		expect(more.left).toBeGreaterThan(reply.left);
+		expect(more.right).toBeLessThanOrEqual(row.right);
+
+		await commands.keyPress("Escape");
+		await expect.poll(opacity).toBe("0");
 	});
 
 	test("a reply previews in the composer and sends reply_to", async () => {
 		const { runs } = await openChat();
-		await proposalRow().hover();
+		await proposalRow().click();
 		await page
 			.getByTestId("chat-assistant-message")
 			.getByTestId("chat-message-reply")
@@ -116,6 +147,7 @@ describe("with a mouse", () => {
 		await expect
 			.element(page.getByLabelText("Message", { exact: true }))
 			.toHaveFocus();
+		await expect.poll(opacity).toBe("0");
 		await commands.keyType("Approved");
 		await commands.keyPress("Enter");
 		await expect.poll(() => runs.length).toBe(1);
@@ -127,16 +159,27 @@ describe("with a mouse", () => {
 		);
 	});
 
-	test("a reaction from the picker shows under the message", async () => {
+	test("the menu button offers reactions and the message actions", async () => {
 		const { reacts } = await openChat();
-		await proposalRow().hover();
+		await proposalRow().click();
 		await page
 			.getByTestId("chat-assistant-message")
-			.getByTestId("chat-message-react")
+			.getByTestId("chat-message-more")
 			.click();
+		const menu = page.getByTestId("chat-message-menu");
+		await expect.element(menu).toBeVisible();
+		expect(
+			menu
+				.getByRole("menuitem")
+				.elements()
+				.map((el) => normalizeText(el.textContent ?? "")),
+		).toEqual(["Reply", "Copy"]);
+		await expect.element(page.getByTestId("chat-reaction-bar")).toBeVisible();
 		await page.getByRole("menuitem", { name: "React with ❌" }).click();
 		await expect.poll(() => reacts.length).toBe(1);
 		expect(reacts[0]).toMatchObject({ message_id: "a1", emoji: "❌" });
+		await expect.element(menu).not.toBeInTheDocument();
+		await expect.poll(opacity).toBe("0");
 		await expect
 			.poll(() =>
 				page
@@ -145,6 +188,27 @@ describe("with a mouse", () => {
 					.map((el) => el.getAttribute("data-emoji")),
 			)
 			.toEqual(["👍", "❌"]);
+	});
+
+	test("holding the mouse button opens the menu without selecting text", async () => {
+		await openChat();
+		const box = await boundingBoxOf(
+			page
+				.getByTestId("chat-assistant-message")
+				.getByTestId("chat-message-content"),
+		);
+		await commands.mouseMove(box.x + 10, box.y + box.height / 2);
+		await commands.mouseDown();
+		await new Promise((resolve) => setTimeout(resolve, 650));
+		await expect.element(page.getByTestId("chat-message-menu")).toBeVisible();
+		await commands.mouseUp();
+		expect(window.getSelection()?.toString() ?? "").toBe("");
+		await expect.element(page.getByTestId("chat-message-menu")).toBeVisible();
+		await page.getByTestId("chat-message-menu-reply").click();
+		await expectText(
+			page.getByTestId("chat-reply-preview"),
+			"Replying to assistant",
+		);
 	});
 });
 
@@ -186,25 +250,58 @@ describe("on a touch screen", () => {
 		expect(page.getByTestId("chat-reply-preview").query()).toBeNull();
 	});
 
-	test("holding a message opens the reaction bar with Reply", async () => {
+	test("holding a message opens the reaction bar above it and the menu below, led by Reply", async () => {
 		const { reacts } = await openChat();
 		const box = await boundingBoxOf(proposalRow());
 		await commands.longPress(box.x + 40, box.y + box.height / 2, 650);
 		const bar = page.getByTestId("chat-reaction-bar");
+		const menu = page.getByTestId("chat-message-menu");
 		await expect.element(bar).toBeVisible();
-		await expect
-			.element(bar.getByTestId("chat-reaction-bar-reply"))
-			.toBeVisible();
+		await expect.element(menu).toBeVisible();
+		expect(window.getSelection()?.toString() ?? "").toBe("");
+		expect((await boundingBoxOf(bar)).bottom).toBeLessThanOrEqual(box.top);
+		expect((await boundingBoxOf(menu)).top).toBeGreaterThanOrEqual(box.bottom);
+		expect(
+			normalizeText(
+				menu.getByRole("menuitem").first().element().textContent ?? "",
+			),
+		).toBe("Reply");
+		await expect.element(bar.getByTestId("chat-reaction-more")).toBeVisible();
 		await bar.getByRole("menuitem", { name: "React with ✅" }).click();
 		await expect.poll(() => reacts.length).toBe(1);
 		expect(reacts[0]).toMatchObject({ emoji: "✅" });
+		await expect.element(menu).not.toBeInTheDocument();
 
 		await commands.longPress(box.x + 40, box.y + box.height / 2, 650);
-		await page.getByTestId("chat-reaction-bar-reply").click();
+		await page.getByTestId("chat-message-menu-reply").click();
 		await expectText(
 			page.getByTestId("chat-reply-preview"),
 			"Replying to assistant",
 		);
+	});
+
+	test("the reaction bar's + opens the full emoji picker", async () => {
+		const { reacts } = await openChat();
+		const box = await boundingBoxOf(proposalRow());
+		await commands.longPress(box.x + 40, box.y + box.height / 2, 650);
+		await page.getByTestId("chat-reaction-more").click();
+		await expect
+			.element(page.getByTestId("chat-reaction-picker"))
+			.toBeVisible();
+		await page.getByRole("menuitem", { name: "React with 🚀" }).click();
+		await expect.poll(() => reacts.length).toBe(1);
+		expect(reacts[0]).toMatchObject({ emoji: "🚀" });
+	});
+
+	test("tapping outside the menu closes it", async () => {
+		await openChat();
+		const box = await boundingBoxOf(proposalRow());
+		await commands.longPress(box.x + 40, box.y + box.height / 2, 650);
+		await expect.element(page.getByTestId("chat-message-menu")).toBeVisible();
+		await commands.tap(5, 5);
+		await expect
+			.element(page.getByTestId("chat-message-menu"))
+			.not.toBeInTheDocument();
 	});
 
 	test("the hover actions stay hidden on a touch screen", async () => {
