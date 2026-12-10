@@ -39,11 +39,22 @@ The `pnpm dev` server uses the same certificate, so a device trusts one certific
 | `aviary.yaml` | Environment variable | Purpose |
 | --- | --- | --- |
 | `server.tls.cert`, `server.tls.key` | `AVIARY_CONFIG_SERVER_TLS_CERT`, `AVIARY_CONFIG_SERVER_TLS_KEY` | Serve your own certificate and key (PEM) instead of the self-signed one. |
-| `server.tls.sans` | `AVIARY_CONFIG_SERVER_TLS_SANS` (comma-separated) | Extra hostnames and IP addresses for the self-signed certificate. |
+| `server.tls.sans` | `AVIARY_CONFIG_SERVER_TLS_SANS` (comma-separated) | Extra hostnames and IP addresses for the self-signed certificate. See [SAN entries](#san-entries). |
 | `server.tls.no_host_sans` | `AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS` | Leave the hostname and LAN addresses out of the self-signed certificate. |
 | `server.no_tls` | `AVIARY_CONFIG_SERVER_NO_TLS` | Serve plain HTTP, for example behind a reverse proxy that terminates TLS. |
 
 Environment variables override the config file. TLS changes take effect after a server restart.
+
+Set `server.tls.cert` and `server.tls.key` together. Setting only one of them, in the config file or through the environment, is an error: Aviary does not fall back to the self-signed certificate. A configured file that cannot be read is an error too. With either error, `aviary serve` does not start, `aviary doctor` reports it, and `aviary cert` exits non-zero.
+
+#### SAN entries
+
+Each `server.tls.sans` or `AVIARY_CONFIG_SERVER_TLS_SANS` entry must be one of:
+
+- an IP address, such as `192.168.1.20` or `fd00::5`. A bracketed IPv6 address such as `[::1]` is accepted and stored without the brackets.
+- a DNS name, such as `aviary.lan`, optionally with a leading `*.` for a wildcard, such as `*.example.internal`.
+
+URLs (`https://aviary.lan`), `host:port` (`aviary.lan:16677`), zone-scoped IPv6 addresses (`fe80::1%en0`), and names with spaces are errors. `aviary serve` does not start, and `aviary doctor` and `aviary cert` name the invalid entry, even when `server.no_tls` is set.
 
 Aviary does not renew a certificate you configure yourself. `aviary cert`, `aviary doctor`, and server startup warn when it has expired, is not valid yet, or expires within 30 days. They also warn when `AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS` is not `true` or `false`, because the value is then ignored.
 

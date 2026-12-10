@@ -125,9 +125,9 @@ key:  /home/me/.config/aviary/certs/key.pem
 
 With `--json`, the output is a single object with the fields `cert` (certificate path), `key` (key path), and `server_url` (the server's address, such as `https://localhost:16677`).
 
-When `server.tls.cert` and `server.tls.key` are both set, `aviary cert` checks that they load and prints those paths. Otherwise it prints the self-signed certificate in `~/.config/aviary/certs/`, generating it when it is missing, expired, or no longer covers the names listed in [TLS Certificates](/guide/operations#tls-certificates). It does this even with `server.no_tls: true`.
+When `server.tls.cert` and `server.tls.key` are both set, `aviary cert` checks that they load and prints those paths. Otherwise it prints the self-signed certificate in `~/.config/aviary/certs/`, generating it when it is missing, expired, or no longer covers the names listed in [TLS Certificates](/guide/operations#tls-certificates). It does this even with `server.no_tls: true`. It exits non-zero on any TLS error: only one of `server.tls.cert` and `server.tls.key` set, an unreadable certificate or key file, or an invalid [`server.tls.sans` entry](/guide/operations#san-entries). Warnings, such as a certificate that expires soon, are printed without failing.
 
-`--regenerate` only applies to the self-signed certificate; it does nothing when `server.tls.cert` and `server.tls.key` are set. A running server keeps serving the old certificate until it restarts, and devices that trusted the old certificate have to trust the new one.
+`--regenerate` only applies to the self-signed certificate. When `server.tls.cert` and `server.tls.key` are set, it fails with an error explaining that only the self-signed certificate can be regenerated; renew your own certificate with the tool that issued it. A running server keeps serving the old certificate until it restarts, and devices that trusted the old certificate have to trust the new one.
 
 The `pnpm dev` server gets its certificate from `aviary cert` (`pnpm dev:cert` runs it with `--regenerate`), so a device trusts one certificate for both. See [Development over HTTPS](/guide/operations#development-over-https).
 
