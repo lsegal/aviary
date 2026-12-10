@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ type fakeReactionChannels struct {
 	lastID  string
 	reacted []string
 	targets []channels.ReactionTarget
+	err     error
 }
 
 func (f *fakeReactionChannels) LastSentMessageID(_, _, _, _ string) string { return f.lastID }
@@ -36,7 +39,7 @@ func (f *fakeReactionChannels) SendReactionOnConfiguredChannel(agentName, channe
 	}
 	f.reacted = append(f.reacted, agentName+"/"+channelType+"/"+configuredID+"/"+channelID+"/"+target.MessageID+"/"+emoji+"/"+op)
 	f.targets = append(f.targets, target)
-	return nil
+	return f.err
 }
 
 func (f *fakeReactionChannels) sent() []string {
@@ -251,4 +254,104 @@ func TestIncomingReactionOnNonRootThreadMessage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, sessionsAfter, len(sessionsBefore))
 	assert.Empty(t, store.FindSessionPath("bot", "slack:C1:300.1"))
+}
+
+func TestRecordReplyChannelIDKeepsAnExistingChannelID(t *testing.T) {
+	_, _, sessionID := reactionServer(t, config.ChannelConfig{})
+	reply := latestAssistant(t, sessionID)
+	require.Equal(t, "ts-reply", reply.ChannelMessageID)
+
+	recordReplyChannelID("bot", sessionID, "ts-other", time.Time{})
+	recordReplyChannelID("bot", "", "ts-other", time.Time{})
+	recordReplyChannelID("bot", sessionID, "", time.Time{})
+	assert.Equal(t, "ts-reply", latestAssistant(t, sessionID).ChannelMessageID)
+}
+
+func TestRecordReplyChannelIDIgnoresRepliesOlderThanTheTurn(t *testing.T) {
+	_ = newWorkflowServer(t)
+	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "slack:C9")
+	require.NoError(t, err)
+	require.NoError(t, agent.AppendMessageToSession("bot", sess.ID, domain.MessageRoleAssistant, "old reply"))
+
+	recordReplyChannelID("bot", sess.ID, "ts-late", time.Now().Add(time.Hour))
+	assert.Empty(t, latestAssistant(t, sess.ID).ChannelMessageID)
+
+	recordReplyChannelID("bot", sess.ID, "ts-late", time.Time{})
+	assert.Equal(t, "ts-late", latestAssistant(t, sess.ID).ChannelMessageID)
+}
+
+func TestReplyChannelIDWithoutReactionChannels(t *testing.T) {
+	srv := newWorkflowServer(t)
+	srv.reactionChannels = nil
+	assert.Empty(t, srv.replyChannelID("bot", "slack", "team", "C1"))
+	srv.reactionChannels = &fakeReactionChannels{lastID: "ts-1"}
+	assert.Equal(t, "ts-1", srv.replyChannelID("bot", "slack", "team", "C1"))
+}
+
+func TestIncomingReactionWithoutRunnerIsOnlyStored(t *testing.T) {
+	srv, _, sessionID := reactionServer(t, config.ChannelConfig{})
+	events := captureReactionEvents(t)
+	agents := srv.agents
+	t.Cleanup(func() { srv.agents = agents })
+
+	srv.agents = agent.NewManager(nil)
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "ts-reply", Emoji: "👍", Prompt: true,
+	})
+	srv.agents = nil
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "ts-reply", Emoji: "🎉", Prompt: true,
+	})
+
+	assert.Len(t, latestAssistant(t, sessionID).Reactions, 2)
+	assert.Empty(t, *events, "no runner, no turn")
+}
+
+func TestMirrorReactionNoOpPaths(t *testing.T) {
+	srv, fake, sessionID := reactionServer(t, config.ChannelConfig{})
+	reply := latestAssistant(t, sessionID)
+	change := domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorAgent}}
+
+	// A reaction being stored because a channel reported it is not echoed.
+	key := reactionKey("bot", sessionID, reply.ID, change)
+	incomingReactions.Store(key, struct{}{})
+	srv.mirrorReaction("bot", sessionID, reply, change)
+	incomingReactions.Delete(key)
+
+	// A channel user's reaction is not sent back.
+	srv.mirrorReaction("bot", sessionID, reply, domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorUser, Name: "Alice"}})
+
+	// No reaction channels configured.
+	srv.reactionChannels = nil
+	srv.mirrorReaction("bot", sessionID, reply, change)
+	srv.reactionChannels = fake
+	assert.Empty(t, fake.sent())
+
+	// Unreadable session channels and incomplete channel entries send nothing.
+	require.NoError(t, os.WriteFile(store.SessionChannelsPath("bot", sessionID), []byte("{"), 0o600))
+	srv.mirrorReaction("bot", sessionID, reply, change)
+	assert.Empty(t, fake.sent())
+	require.NoError(t, store.WriteSessionChannels(&store.SessionChannelsConfig{AgentID: "bot", SessionID: sessionID, Channels: []store.SessionChannel{
+		{Type: "slack", ID: "C1"},
+		{Type: "slack", ConfiguredID: "team"},
+		{Type: "slack", ConfiguredID: "team", ID: "C2"},
+	}}))
+	srv.mirrorReaction("bot", sessionID, reply, change)
+	assert.Equal(t, []string{"bot/slack/team/C2/ts-reply/👍/add"}, fake.sent())
+}
+
+func TestMirrorReactionSendErrorIsLoggedAndCarriesAuthor(t *testing.T) {
+	srv, fake, sessionID := reactionServer(t, config.ChannelConfig{})
+	fake.err = errors.New("channel offline")
+	user, ok := agent.LatestSessionMessage("bot", sessionID, domain.MessageRoleUser)
+	require.True(t, ok)
+	user.ChannelMessageID = "ts-user"
+	user.Sender = domain.NewMessageSender("U1", "Alice", true)
+
+	assert.NotPanics(t, func() {
+		srv.mirrorReaction("bot", sessionID, user, domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👀", By: domain.ReactorAgent}})
+	})
+	require.Equal(t, []string{"bot/slack/team/C1/ts-user/👀/add"}, fake.sent())
+	assert.Equal(t, "U1", fake.targets[0].Author)
+	assert.False(t, fake.targets[0].FromAgent)
 }
