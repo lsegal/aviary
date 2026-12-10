@@ -16,6 +16,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/llm"
+	"github.com/lsegal/aviary/internal/testcert"
 )
 
 func TestDefault(t *testing.T) {
