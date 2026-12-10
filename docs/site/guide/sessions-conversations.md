@@ -137,7 +137,7 @@ Starting a reply shows a preview above the composer with the sender and the firs
 
 Reactions show as chips on the message, with a count when more than one person used the same emoji. Hover a chip to see who reacted; reactions added by the agent are labelled as the agent's. Click your own chip to remove your reaction, or another chip to add the same emoji.
 
-A reaction on one of the agent's messages is delivered to the agent, so a 👍 or ❌ can approve or reject what it proposed without typing a reply. The agent can also acknowledge your message with a reaction instead of, or as well as, a text reply, through [`session_react`](/reference/mcp/sessions#session_react).
+A reaction on one of the agent's messages is delivered to the agent, so a 👍 or ❌ can approve or reject what it proposed without typing a reply. The agent can also acknowledge your message with a reaction instead of, or as well as, a text reply, through [`session_react`](/reference/mcp/sessions#session-react).
 
 ### Chat settings
 
