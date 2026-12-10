@@ -108,39 +108,37 @@ func TestToolE2E_FlagsAndArgs(t *testing.T) {
 
 func TestToolE2E_GlobalServerFlag(t *testing.T) {
 	t.Parallel()
-	e := newFileToolsEnv(t, `["./**"]`)
-	writeTestFile(t, filepath.Join(e.agentDir("bot"), "notes.md"), "server notes")
-	// other has no server of its own, so its calls only reach e's server
-	// through --server and --token.
-	other := newCLIEnv(t)
-	global := []string{"--server", e.serverURL(), "--token", e.token(t)}
+	local := newFileToolsEnv(t, `["./**"]`)
+	remote := newFileToolsEnv(t, `["./**"]`)
+	writeTestFile(t, filepath.Join(local.agentDir("bot"), "notes.md"), "local notes")
+	writeTestFile(t, filepath.Join(remote.agentDir("bot"), "notes.md"), "remote notes")
+	global := []string{"--server", remote.serverURL(), "--token", remote.token(t)}
 	read := []string{"agent_file_read", "--agent", "bot", "--file", "notes.md"}
 
+	assert.Contains(t, local.mustRun(t, append([]string{"tool"}, read...)...).stdout, "local notes")
 	for name, args := range map[string][]string{
 		"before tool":      append(append(append([]string{}, global...), "tool"), read...),
 		"before tool name": append(append([]string{"tool"}, global...), read...),
 		"after tool name":  append(append([]string{"tool"}, read...), global...),
 	} {
-		res := other.run(t, args...)
+		res := local.run(t, args...)
 		require.Zero(t, res.code, "%s\n%s", name, res)
-		assert.Contains(t, res.stdout, "server notes", name)
+		assert.Contains(t, res.stdout, "remote notes", name)
 	}
-
-	require.NotZero(t, other.run(t, append([]string{"tool"}, read...)...).code, "without --server there is no server to reach")
 }
 
 func TestToolE2E_UnreachableServer(t *testing.T) {
 	t.Parallel()
-	e := newCLIEnv(t)
+	e := newFileToolsEnv(t, `["./**"]`)
 	unreachable := "http://127.0.0.1:" + strconv.Itoa(freePort(t))
 
-	res := e.run(t, "tool", "agent_file_read", "--file", "x.md", "--server", unreachable)
+	res := e.run(t, "tool", "agent_file_read", "--agent", "bot", "--file", "x.md", "--server", unreachable)
 	require.Equal(t, 1, res.code, res.String())
 	assert.Contains(t, res.stderr, unreachable)
 
 	res = e.run(t, "tool", "--server", unreachable, "--help")
 	require.Zero(t, res.code, res.String())
 	assert.Contains(t, res.stdout, toolHelpIntro[0])
-	assert.Contains(t, res.stdout, "Available Tools:")
-	assert.Contains(t, res.stdout, "unavailable:")
+	assert.Contains(t, res.stdout, "Available Tools:\n  unavailable: ")
+	assert.Contains(t, res.stdout, unreachable)
 }
