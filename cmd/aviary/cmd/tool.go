@@ -36,7 +36,10 @@ var toolCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		rest = toolGlobalFlagArgs(tool, args, rest, saved)
+		tool, rest, err = toolGlobalFlagArgs(cmd.Context(), tool, args, rest, saved)
+		if err != nil {
+			return err
+		}
 		payload, err := parseToolInvocationArgs(tool, rest[1:])
 		if errors.Is(err, errToolHelp) {
 			return writeSingleToolHelp(cmd.OutOrStdout(), tool)

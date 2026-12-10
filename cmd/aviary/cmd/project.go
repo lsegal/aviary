@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -130,8 +131,9 @@ func applyGlobalFlags(args []string, keep ...string) []string {
 // in args are applied. rest is what applyGlobalFlags(args) left after saved was
 // taken. A root flag named like one of the tool's own fields belongs to the
 // tool, as in aviary tool config_save --config '{...}', so the root flags are
-// applied again from saved without it.
-func toolGlobalFlagArgs(tool internalmcp.ToolInfo, args, rest []string, saved globalFlagState) []string {
+// applied again from saved without it and the tool is looked up again with
+// the dispatcher that leaves.
+func toolGlobalFlagArgs(ctx context.Context, tool internalmcp.ToolInfo, args, rest []string, saved globalFlagState) (internalmcp.ToolInfo, []string, error) {
 	fields := toolInputFields(tool)
 	var keep []string
 	for flag := range globalFlagTargets {
@@ -140,10 +142,12 @@ func toolGlobalFlagArgs(tool internalmcp.ToolInfo, args, rest []string, saved gl
 		}
 	}
 	if len(keep) == 0 {
-		return rest
+		return tool, rest, nil
 	}
 	saved.restore()
-	return applyGlobalFlags(args, keep...)
+	rest = applyGlobalFlags(args, keep...)
+	tool, err := lookupTool(ctx, tool.Name)
+	return tool, rest, err
 }
 
 // globalFlagState is the state applyGlobalFlags changes.
@@ -188,7 +192,10 @@ func newProjectToolCommand(spec projectToolCommand) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			args = toolGlobalFlagArgs(tool, args, rest, saved)
+			tool, args, err = toolGlobalFlagArgs(cmd.Context(), tool, args, rest, saved)
+			if err != nil {
+				return err
+			}
 			if len(args) > 0 && isHelpArg(args[0]) {
 				return writeSingleToolHelp(cmd.OutOrStdout(), tool)
 			}
