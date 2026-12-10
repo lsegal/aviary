@@ -122,7 +122,7 @@ func applyGlobalFlags(args []string, keep ...string) []string {
 		if dataDir != "" {
 			store.SetDataDir(dataDir)
 		}
-		dispatcher = internalmcp.NewDispatcher(resolvedServerURL(), token)
+		dispatcher = newDispatcher()
 	}
 	return rest
 }

@@ -25,6 +25,15 @@ type fileToolsEnv struct {
 // allowlist rules, written as a YAML list.
 func newFileToolsEnv(t *testing.T, rules string) *fileToolsEnv {
 	t.Helper()
+	e := newStoppedFileToolsEnv(t, rules)
+	e.startServer(t)
+	return e
+}
+
+// newStoppedFileToolsEnv is newFileToolsEnv without starting the server, so
+// its commands run in-process unless they name another server.
+func newStoppedFileToolsEnv(t *testing.T, rules string) *fileToolsEnv {
+	t.Helper()
 	e := &fileToolsEnv{cliEnv: newCLIEnv(t), workDir: t.TempDir()}
 	e.writeConfig(t, fmt.Sprintf(`agents:
   - name: bot
@@ -34,7 +43,6 @@ func newFileToolsEnv(t *testing.T, rules string) *fileToolsEnv {
       filesystem:
         allowed_paths: %s
 `, e.workDir, rules))
-	e.startServer(t)
 	return e
 }
 

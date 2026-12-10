@@ -73,7 +73,7 @@ func activeDispatcher() *internalmcp.Dispatcher {
 	if dataDir != "" {
 		store.SetDataDir(dataDir)
 	}
-	return internalmcp.NewDispatcher(resolvedServerURL(), token)
+	return newDispatcher()
 }
 
 func parseToolArgs(raw string) (map[string]any, error) {

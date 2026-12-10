@@ -22,9 +22,11 @@ import (
 type Dispatcher struct {
 	serverURL string
 	token     string
+	remote    bool
 }
 
-// NewDispatcher creates a Dispatcher targeting the given server URL.
+// NewDispatcher creates a Dispatcher targeting the given server URL. It uses
+// the server when the local one is running and an in-process server otherwise.
 func NewDispatcher(serverURL, token string) *Dispatcher {
 	return &Dispatcher{
 		serverURL: serverURL,
@@ -32,18 +34,28 @@ func NewDispatcher(serverURL, token string) *Dispatcher {
 	}
 }
 
+// NewRemoteDispatcher creates a Dispatcher that always uses the server at
+// serverURL, as for an explicit --server. It never falls back to an
+// in-process server, so an unreachable server is an error.
+func NewRemoteDispatcher(serverURL, token string) *Dispatcher {
+	d := NewDispatcher(serverURL, token)
+	d.remote = true
+	return d
+}
+
 // Resolve returns a connected Client.
-// If the server is running (PID file present and process alive), it returns a RemoteClient.
-// Otherwise it returns an InProcessClient connected to a fresh local server.
+// For a remote dispatcher, or when the local server is running (PID file
+// present and process alive), it returns a RemoteClient. Otherwise it returns
+// an InProcessClient connected to a fresh local server.
 func (d *Dispatcher) Resolve(ctx context.Context) (Client, error) {
-	if d.isServerRunning() {
+	if d.ServerRunning() {
 		tok := d.token
 		if tok == "" {
 			// Try to load token from disk.
 			var err error
 			tok, err = loadStoredToken()
 			if err != nil {
-				return nil, fmt.Errorf("loading token: %w", err)
+				return nil, fmt.Errorf("loading token for %s: %w", d.serverURL, err)
 			}
 		}
 		return NewRemoteClient(ctx, d.serverURL, tok)
@@ -235,7 +247,7 @@ func (d *Dispatcher) ListTools(ctx context.Context) ([]ToolInfo, error) {
 // ServerRunning reports whether calls go to a running Aviary server rather
 // than an in-process one.
 func (d *Dispatcher) ServerRunning() bool {
-	return d.isServerRunning()
+	return d.remote || d.isServerRunning()
 }
 
 // isServerRunning returns true if the Aviary server PID file exists and the process is alive.

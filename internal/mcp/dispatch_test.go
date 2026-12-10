@@ -112,6 +112,23 @@ func TestDispatcher_ResolveErrorPropagates(t *testing.T) {
 	assert.ErrorContains(t, err, "loading token")
 }
 
+// A remote dispatcher, as for an explicit --server, connects to its server
+// even when no local server is running, and never falls back in-process.
+func TestRemoteDispatcher_IgnoresLocalServerState(t *testing.T) {
+	prevChecker := checkServerRunning
+	t.Cleanup(func() { checkServerRunning = prevChecker })
+	SetServerChecker(func() bool { return false })
+
+	unreachable := "http://127.0.0.1:1"
+	d := NewRemoteDispatcher(unreachable, "tok")
+	assert.True(t, d.ServerRunning())
+	_, err := d.Resolve(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), unreachable)
+
+	assert.False(t, NewDispatcher(unreachable, "tok").ServerRunning())
+}
+
 func TestDispatcher_UnknownToolIsAnError(t *testing.T) {
 	d := useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
 	ctx := context.Background()

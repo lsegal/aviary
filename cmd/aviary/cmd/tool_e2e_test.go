@@ -106,9 +106,11 @@ func TestToolE2E_FlagsAndArgs(t *testing.T) {
 	})
 }
 
+// The local env runs no server, so its commands would run in-process
+// against its own config if --server were ignored.
 func TestToolE2E_GlobalServerFlag(t *testing.T) {
 	t.Parallel()
-	local := newFileToolsEnv(t, `["./**"]`)
+	local := newStoppedFileToolsEnv(t, `["./**"]`)
 	remote := newFileToolsEnv(t, `["./**"]`)
 	writeTestFile(t, filepath.Join(local.agentDir("bot"), "notes.md"), "local notes")
 	writeTestFile(t, filepath.Join(remote.agentDir("bot"), "notes.md"), "remote notes")
@@ -127,14 +129,18 @@ func TestToolE2E_GlobalServerFlag(t *testing.T) {
 	}
 }
 
+// The env runs no server, so an unreachable --server must fail rather than
+// fall back to an in-process server.
 func TestToolE2E_UnreachableServer(t *testing.T) {
 	t.Parallel()
-	e := newFileToolsEnv(t, `["./**"]`)
+	e := newStoppedFileToolsEnv(t, `["./**"]`)
+	writeTestFile(t, filepath.Join(e.agentDir("bot"), "x.md"), "local x")
 	unreachable := "http://127.0.0.1:" + strconv.Itoa(freePort(t))
 
 	res := e.run(t, "tool", "agent_file_read", "--agent", "bot", "--file", "x.md", "--server", unreachable)
 	require.Equal(t, 1, res.code, res.String())
 	assert.Contains(t, res.stderr, unreachable)
+	assert.NotContains(t, res.stdout, "local x")
 
 	res = e.run(t, "tool", "--server", unreachable, "--help")
 	require.Zero(t, res.code, res.String())
