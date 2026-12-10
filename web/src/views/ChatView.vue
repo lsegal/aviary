@@ -69,9 +69,10 @@
 										:style="{ opacity: Math.min(1, gestures.offset(messageKey(item.msg, item.key)) / SWIPE_REPLY_PX) }">
 										<ArrowUturnLeftIcon class="h-4 w-4" />
 									</span>
-									<div data-testid="chat-message-row" class="group/msg flex w-full items-center gap-1 [touch-action:pan-y]"
-										:class="[item.msg.role === 'user' ? 'flex-row-reverse' : '', gestures.offset(messageKey(item.msg, item.key)) > 0 ? '' : 'transition-transform']"
+									<div data-testid="chat-message-row" class="group/msg flex w-full items-center gap-1 [touch-action:pan-y] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
+										:class="[item.msg.role === 'user' ? 'flex-row-reverse' : '', gestures.offset(messageKey(item.msg, item.key)) > 0 ? '' : 'transition-transform', menuKey === messageKey(item.msg, item.key) ? 'relative z-[45]' : '']"
 										:style="gestures.offset(messageKey(item.msg, item.key)) > 0 ? { transform: `translateX(${gestures.offset(messageKey(item.msg, item.key))}px)` } : undefined"
+										:data-message-key="messageKey(item.msg, item.key)"
 										v-bind="item.msg.id ? gestures.bind(messageKey(item.msg, item.key)) : {}">
 								<div data-testid="chat-message-bubble"
 									:class="item.msg.role === 'user'
@@ -110,14 +111,16 @@
 										:align="item.msg.role === 'user' ? 'end' : 'start'"
 										@toggle="(emoji, mine) => reactTo(item.msg, emoji, mine)" />
 								</div>
-										<ChatMessageActions v-if="item.msg.id" :can-react="showReactions"
-											:open="pickerKey === messageKey(item.msg, item.key)"
-											@toggle-picker="togglePicker(messageKey(item.msg, item.key))" @reply="startReply(item.msg)" />
+										<ChatMessageActions v-if="item.msg.id"
+											:active="activeKey === messageKey(item.msg, item.key)"
+											:menu-open="menuKey === messageKey(item.msg, item.key)"
+											@reply="startReply(item.msg)" @more="openMenu(messageKey(item.msg, item.key), $event)" />
 									</div>
-									<ChatReactionBar v-if="pickerKey === messageKey(item.msg, item.key)" class="absolute top-full mt-1"
-										:class="item.msg.role === 'user' ? 'right-0' : 'left-0'"
-										:selected="userReactions(item.msg)" :show-reply="pickerShowsReply"
-										@react="reactTo(item.msg, $event)" @reply="startReply(item.msg)" @close="pickerKey = ''" />
+									<ChatMessageMenu v-if="menuKey === messageKey(item.msg, item.key)" :anchor="menuAnchor"
+										:align="item.msg.role === 'user' ? 'end' : 'start'" :can-react="showReactions"
+										:can-copy="!!item.msg.text" :selected="userReactions(item.msg)"
+										@react="reactTo(item.msg, $event)" @reply="startReply(item.msg)"
+										@copy="copyMessage(item.msg)" @close="closeMenu" />
 								</div>
 								<!-- A channel message a workflow handled: the agent did not
 									reply to it, and the workflow's run is one click away. -->
@@ -199,7 +202,7 @@ import {
 import ChatActivityIndicator from "../components/chat/ChatActivityIndicator.vue";
 import ChatComposer from "../components/chat/ChatComposer.vue";
 import ChatMessageActions from "../components/chat/ChatMessageActions.vue";
-import ChatReactionBar from "../components/chat/ChatReactionBar.vue";
+import ChatMessageMenu from "../components/chat/ChatMessageMenu.vue";
 import ChatReactions from "../components/chat/ChatReactions.vue";
 import ChatReplyQuote from "../components/chat/ChatReplyQuote.vue";
 import ChatToolCall from "../components/chat/ChatToolCall.vue";
@@ -409,7 +412,8 @@ function isHiddenMessage(m: PersistedMessage): boolean {
 const replyTarget = ref<Message | null>(null);
 watch(selectedSessionId, () => {
 	replyTarget.value = null;
-	pickerKey.value = "";
+	closeMenu();
+	activeKey.value = "";
 });
 
 /** Who sent msg, as a reply names them. */
@@ -444,19 +448,76 @@ function replyLabel(msg: Message): string {
 
 function startReply(msg: Message) {
 	if (!msg.id) return;
-	pickerKey.value = "";
+	dismissActions();
 	replyTarget.value = msg;
 	void nextTick(() => composerRef.value?.textarea?.focus());
 }
 
-/** The message whose reaction bar is open, by its key. */
-const pickerKey = ref("");
-/** A bar opened by holding a message also offers Reply. */
-const pickerShowsReply = ref(false);
+// ── Message menu and actions (#2656) ────────────────────────────────────
+/** The message whose menu is open, by its key, and what the menu opened
+ * beside: the held message's row, or its "..." button. */
+const menuKey = ref("");
+const menuAnchor = ref<HTMLElement | null>(null);
+/** The message a mouse click selected, so its Reply and "..." show. */
+const activeKey = ref("");
 
-function togglePicker(key: string) {
-	pickerShowsReply.value = false;
-	pickerKey.value = pickerKey.value === key ? "" : key;
+function openMenu(key: string, anchor: HTMLElement | null) {
+	menuAnchor.value = anchor;
+	menuKey.value = key;
+}
+
+function closeMenu() {
+	menuKey.value = "";
+	menuAnchor.value = null;
+}
+
+/** Closes the menu and the clicked message's actions, as a finished action
+ * does. */
+function dismissActions() {
+	closeMenu();
+	activeKey.value = "";
+}
+
+/** Clicking a message shows its actions; clicking it again hides them. */
+function toggleActions(key: string) {
+	activeKey.value = activeKey.value === key ? "" : key;
+}
+
+// A press outside the selected message, or Escape, hides its actions.
+function onDocumentPointerdown(e: PointerEvent) {
+	if (!activeKey.value || menuKey.value) return;
+	const row =
+		e.target instanceof Element
+			? e.target.closest('[data-testid="chat-message-row"]')
+			: null;
+	if (!row || row.getAttribute("data-message-key") !== activeKey.value) {
+		activeKey.value = "";
+	}
+}
+function onDocumentKeydown(e: KeyboardEvent) {
+	if (e.key === "Escape" && activeKey.value) activeKey.value = "";
+}
+watch(activeKey, (key) => {
+	if (key) {
+		document.addEventListener("pointerdown", onDocumentPointerdown, true);
+		document.addEventListener("keydown", onDocumentKeydown);
+	} else {
+		document.removeEventListener("pointerdown", onDocumentPointerdown, true);
+		document.removeEventListener("keydown", onDocumentKeydown);
+	}
+});
+onUnmounted(() => {
+	document.removeEventListener("pointerdown", onDocumentPointerdown, true);
+	document.removeEventListener("keydown", onDocumentKeydown);
+});
+
+async function copyMessage(msg: Message) {
+	dismissActions();
+	try {
+		await navigator.clipboard.writeText(msg.text);
+	} catch (e) {
+		console.error("Failed to copy message", e);
+	}
 }
 
 function messageByKey(key: string): Message | undefined {
@@ -471,15 +532,11 @@ const gestures = useMessageGestures({
 		const msg = messageByKey(key);
 		if (msg) startReply(msg);
 	},
-	onLongPress(key) {
-		if (!showReactions.value) {
-			const msg = messageByKey(key);
-			if (msg) startReply(msg);
-			return;
-		}
-		pickerShowsReply.value = true;
-		pickerKey.value = key;
+	onLongPress(key, el) {
+		activeKey.value = "";
+		openMenu(key, el);
 	},
+	onClick: toggleActions,
 });
 
 function userReactions(msg: Message): string[] {
@@ -497,7 +554,7 @@ function replaceMessage(id: string, change: Partial<Message>) {
 
 /** Adds the user's emoji reaction to msg, or removes it when it is there. */
 async function reactTo(msg: Message, emoji: string, remove?: boolean) {
-	pickerKey.value = "";
+	dismissActions();
 	const id = msg.id;
 	if (!id || !selectedAgent.value || !selectedSessionId.value) return;
 	const removing = remove ?? hasUserReaction(msg.reactions, emoji);

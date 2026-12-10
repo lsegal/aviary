@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LONG_PRESS_MS, SWIPE_REPLY_PX } from "../lib/chatReactions";
 import { useMessageGestures } from "./useMessageGestures";
@@ -21,8 +22,26 @@ function contextmenu() {
 function setup() {
 	const onSwipeReply = vi.fn();
 	const onLongPress = vi.fn();
-	const gestures = useMessageGestures({ onSwipeReply, onLongPress });
-	return { ...gestures, onSwipeReply, onLongPress };
+	const onClick = vi.fn();
+	const gestures = useMessageGestures({ onSwipeReply, onLongPress, onClick });
+	return { ...gestures, onSwipeReply, onLongPress, onClick };
+}
+
+/** A mouse event on target, with its currentTarget set as a listener sees it. */
+function mouse(
+	type: string,
+	init: MouseEventInit & { target?: Element; currentTarget?: Element } = {},
+): MouseEvent {
+	const e = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+	if (init.target) Object.defineProperty(e, "target", { value: init.target });
+	if (init.currentTarget) {
+		Object.defineProperty(e, "currentTarget", { value: init.currentTarget });
+	}
+	return e;
+}
+
+function cancelable(type: string): Event {
+	return new Event(type, { cancelable: true });
 }
 
 describe("useMessageGestures", () => {
@@ -43,7 +62,7 @@ describe("useMessageGestures", () => {
 			vi.advanceTimersByTime(LONG_PRESS_MS - 1);
 			expect(g.onLongPress).not.toHaveBeenCalled();
 			vi.advanceTimersByTime(1);
-			expect(g.onLongPress).toHaveBeenCalledExactlyOnceWith("a");
+			expect(g.onLongPress).toHaveBeenCalledExactlyOnceWith("a", null);
 			a.onTouchend();
 			expect(g.onSwipeReply).not.toHaveBeenCalled();
 		});
@@ -55,7 +74,7 @@ describe("useMessageGestures", () => {
 			a.onTouchmove(at(105, 104));
 			expect(g.offset("a")).toBe(0);
 			vi.advanceTimersByTime(LONG_PRESS_MS);
-			expect(g.onLongPress).toHaveBeenCalledExactlyOnceWith("a");
+			expect(g.onLongPress).toHaveBeenCalledExactlyOnceWith("a", null);
 		});
 
 		it("is cancelled by moving past the slop", () => {
@@ -277,6 +296,114 @@ describe("useMessageGestures", () => {
 			a.onContextmenu(swiping.event);
 			expect(swiping.preventDefault).not.toHaveBeenCalled();
 			a.onTouchend();
+		});
+	});
+
+	describe("mouse", () => {
+		it("opens the menu after holding the button still, passing the row", () => {
+			const g = setup();
+			const row = document.createElement("div");
+			g.bind("a").onMousedown(
+				mouse("mousedown", {
+					button: 0,
+					clientX: 5,
+					clientY: 5,
+					currentTarget: row,
+				}),
+			);
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+			expect(g.onLongPress).toHaveBeenCalledExactlyOnceWith("a", row);
+			document.dispatchEvent(mouse("mouseup"));
+		});
+
+		it("blocks text selection after the hold until the button comes up, and swallows its click", () => {
+			const g = setup();
+			const a = g.bind("a");
+			a.onMousedown(mouse("mousedown", { button: 0 }));
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+			const select = cancelable("selectstart");
+			document.dispatchEvent(select);
+			expect(select.defaultPrevented).toBe(true);
+			const own = cancelable("selectstart");
+			a.onSelectstart(own);
+			expect(own.defaultPrevented).toBe(true);
+			document.dispatchEvent(mouse("mouseup"));
+			const after = cancelable("selectstart");
+			document.dispatchEvent(after);
+			expect(after.defaultPrevented).toBe(false);
+
+			const click = mouse("click");
+			a.onClick(click);
+			expect(click.defaultPrevented).toBe(true);
+			expect(g.onClick).not.toHaveBeenCalled();
+		});
+
+		it("drops the hold when the mouse moves, leaving drag selection alone", () => {
+			const g = setup();
+			g.bind("a").onMousedown(
+				mouse("mousedown", { button: 0, clientX: 0, clientY: 0 }),
+			);
+			document.dispatchEvent(mouse("mousemove", { clientX: 4, clientY: 4 }));
+			document.dispatchEvent(mouse("mousemove", { clientX: 40, clientY: 0 }));
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+			expect(g.onLongPress).not.toHaveBeenCalled();
+			document.dispatchEvent(mouse("mouseup"));
+		});
+
+		it("ignores other buttons, presses on controls, and emulated mouse after touch", () => {
+			const g = setup();
+			const a = g.bind("a");
+			a.onMousedown(mouse("mousedown", { button: 2 }));
+			const button = document.createElement("button");
+			a.onMousedown(mouse("mousedown", { button: 0, target: button }));
+			expect(vi.getTimerCount()).toBe(0);
+
+			a.onTouchstart(at(0, 0));
+			a.onTouchend();
+			a.onMousedown(mouse("mousedown", { button: 0 }));
+			expect(vi.getTimerCount()).toBe(0);
+			a.onClick(mouse("click"));
+			expect(g.onClick).not.toHaveBeenCalled();
+			vi.setSystemTime(Date.now() + 1000);
+		});
+
+		it("reports a plain click, but not one on a control or ending a selection", () => {
+			const g = setup();
+			const a = g.bind("a");
+			a.onClick(mouse("click", { target: document.createElement("a") }));
+			expect(g.onClick).not.toHaveBeenCalled();
+
+			const text = document.createElement("p");
+			text.textContent = "hello";
+			document.body.appendChild(text);
+			const range = document.createRange();
+			range.selectNodeContents(text);
+			window.getSelection()?.addRange(range);
+			a.onClick(mouse("click"));
+			expect(g.onClick).not.toHaveBeenCalled();
+			window.getSelection()?.removeAllRanges();
+			text.remove();
+
+			a.onClick(mouse("click", { target: document.createElement("div") }));
+			expect(g.onClick).toHaveBeenCalledExactlyOnceWith("a");
+		});
+	});
+
+	describe("selectstart", () => {
+		it("blocks selection while a touch hold is pending or after it fires", () => {
+			const g = setup();
+			const a = g.bind("a");
+			a.onTouchstart(at(0, 0));
+			const pending = cancelable("selectstart");
+			a.onSelectstart(pending);
+			expect(pending.defaultPrevented).toBe(true);
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+			const fired = cancelable("selectstart");
+			a.onSelectstart(fired);
+			expect(fired.defaultPrevented).toBe(true);
+			const idle = cancelable("selectstart");
+			g.bind("b").onSelectstart(idle);
+			expect(idle.defaultPrevented).toBe(false);
 		});
 	});
 });

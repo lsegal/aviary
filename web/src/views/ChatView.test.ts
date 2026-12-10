@@ -1026,17 +1026,63 @@ describe("replies and reactions", () => {
 		expect(w.text()).not.toContain("[Reaction]");
 	});
 
-	it("offers react and reply on hover for every stored message", async () => {
+	it("offers Reply and a menu button for every stored message", async () => {
 		const w = await mountChat();
 		for (const id of ["u1", "a1", "u2"]) {
 			const row = message(w, id);
-			expect(row.find('[data-testid="chat-message-react"]').exists()).toBe(
-				true,
-			);
+			expect(row.find('[data-testid="chat-message-more"]').exists()).toBe(true);
 			expect(row.find('[data-testid="chat-message-reply"]').exists()).toBe(
 				true,
 			);
 		}
+	});
+
+	it("shows a message's actions when it is clicked, and hides them on a click elsewhere or Escape", async () => {
+		const w = await mountChat();
+		const row = message(w, "a1").get('[data-testid="chat-message-row"]');
+		const actions = () =>
+			message(w, "a1").get('[data-testid="chat-message-actions"]');
+		expect(actions().attributes("data-active")).toBeUndefined();
+		await row.trigger("click");
+		expect(actions().attributes("data-active")).toBe("true");
+		await row.trigger("click");
+		expect(actions().attributes("data-active")).toBeUndefined();
+
+		await row.trigger("click");
+		document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		await flushPromises();
+		expect(actions().attributes("data-active")).toBeUndefined();
+
+		await row.trigger("click");
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		await flushPromises();
+		expect(actions().attributes("data-active")).toBeUndefined();
+	});
+
+	it("does not select a message when a click ends a text selection or hits a link", async () => {
+		const w = await mountChat();
+		const row = message(w, "a1").get('[data-testid="chat-message-row"]');
+		const content = message(w, "a1").get(
+			'[data-testid="chat-message-content"]',
+		);
+		const range = document.createRange();
+		range.selectNodeContents(content.element);
+		window.getSelection()?.addRange(range);
+		await row.trigger("click");
+		window.getSelection()?.removeAllRanges();
+		expect(
+			message(w, "a1")
+				.get('[data-testid="chat-message-actions"]')
+				.attributes("data-active"),
+		).toBeUndefined();
+		await message(w, "a1")
+			.get('[data-testid="chat-message-more"]')
+			.trigger("click");
+		expect(
+			message(w, "a1")
+				.get('[data-testid="chat-message-actions"]')
+				.attributes("data-active"),
+		).toBeUndefined();
 	});
 
 	it("shows a reply's quote and scrolls to the original on click", async () => {
@@ -1131,12 +1177,15 @@ describe("replies and reactions", () => {
 	it("adds a reaction from the picker through message_react", async () => {
 		const w = await mountChat();
 		await message(w, "a1")
-			.get('[data-testid="chat-message-react"]')
+			.get('[data-testid="chat-message-more"]')
 			.trigger("click");
+		await flushPromises();
+		const menu = message(w, "a1").get('[data-testid="chat-message-menu"]');
+		expect(menu.findAll('[role="menuitem"]').map((b) => b.text())).toEqual([
+			"Reply",
+			"Copy",
+		]);
 		const bar = message(w, "a1").get('[data-testid="chat-reaction-bar"]');
-		expect(bar.find('[data-testid="chat-reaction-bar-reply"]').exists()).toBe(
-			false,
-		);
 		await bar.get('[data-emoji="❌"]').trigger("click");
 		await settle();
 		expect(calls("message_react").at(-1)?.[1]).toEqual({
@@ -1147,12 +1196,108 @@ describe("replies and reactions", () => {
 			remove: undefined,
 		});
 		expect(
-			message(w, "a1").find('[data-testid="chat-reaction-bar"]').exists(),
+			message(w, "a1").find('[data-testid="chat-message-menu"]').exists(),
 		).toBe(false);
 		const emojis = message(w, "a1")
 			.findAll('[data-testid="chat-reaction-chip"]')
 			.map((c) => c.attributes("data-emoji"));
 		expect(emojis).toEqual(["👍", "🎉", "❌"]);
+	});
+
+	it("reacts with an emoji from the full picker", async () => {
+		const w = await mountChat();
+		await message(w, "a1")
+			.get('[data-testid="chat-message-more"]')
+			.trigger("click");
+		const bar = message(w, "a1").get('[data-testid="chat-reaction-bar"]');
+		expect(bar.find('[data-emoji="🚀"]').exists()).toBe(false);
+		await bar.get('[data-testid="chat-reaction-more"]').trigger("click");
+		await bar.get('[data-emoji="🚀"]').trigger("click");
+		await settle();
+		expect(calls("message_react").at(-1)?.[1]).toMatchObject({
+			message_id: "a1",
+			emoji: "🚀",
+		});
+	});
+
+	it("replies and copies from the message menu, closing it", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+		const w = await mountChat();
+		const open = () =>
+			message(w, "u1")
+				.get('[data-testid="chat-message-more"]')
+				.trigger("click");
+		await open();
+		await message(w, "u1")
+			.get('[data-testid="chat-message-menu-copy"]')
+			.trigger("click");
+		expect(writeText).toHaveBeenCalledWith("Make a plan");
+		expect(w.find('[data-testid="chat-message-menu"]').exists()).toBe(false);
+
+		await open();
+		await message(w, "u1")
+			.get('[data-testid="chat-message-menu-reply"]')
+			.trigger("click");
+		expect(composer(w).props("reply")).toEqual({
+			sender: "You",
+			text: "Make a plan",
+		});
+		expect(w.find('[data-testid="chat-message-menu"]').exists()).toBe(false);
+		vi.unstubAllGlobals();
+	});
+
+	it("closes the message menu on Escape or a press outside it", async () => {
+		const w = await mountChat();
+		const open = () =>
+			message(w, "a1")
+				.get('[data-testid="chat-message-more"]')
+				.trigger("click");
+		await open();
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		await flushPromises();
+		expect(w.find('[data-testid="chat-message-menu"]').exists()).toBe(false);
+		await open();
+		await w
+			.get('[data-testid="chat-message-menu-backdrop"]')
+			.trigger("pointerdown");
+		expect(w.find('[data-testid="chat-message-menu"]').exists()).toBe(false);
+	});
+
+	it("opens the message menu when the mouse button is held, and keeps the click", async () => {
+		vi.useFakeTimers();
+		const w = await mountChat();
+		const row = message(w, "a1").get('[data-testid="chat-message-row"]');
+		await row.trigger("mousedown", { button: 0, clientX: 10, clientY: 100 });
+		vi.advanceTimersByTime(520);
+		await flushPromises();
+		expect(
+			message(w, "a1").find('[data-testid="chat-message-menu"]').exists(),
+		).toBe(true);
+		const selectstart = new Event("selectstart", { cancelable: true });
+		document.dispatchEvent(selectstart);
+		expect(selectstart.defaultPrevented).toBe(true);
+		document.dispatchEvent(new MouseEvent("mouseup"));
+		await row.trigger("click");
+		expect(
+			message(w, "a1")
+				.get('[data-testid="chat-message-actions"]')
+				.attributes("data-active"),
+		).toBeUndefined();
+	});
+
+	it("does not open the menu when the mouse drags to select text", async () => {
+		vi.useFakeTimers();
+		const w = await mountChat();
+		const row = message(w, "a1").get('[data-testid="chat-message-row"]');
+		await row.trigger("mousedown", { button: 0, clientX: 10, clientY: 100 });
+		document.dispatchEvent(
+			new MouseEvent("mousemove", { clientX: 60, clientY: 100 }),
+		);
+		vi.advanceTimersByTime(600);
+		await flushPromises();
+		document.dispatchEvent(new MouseEvent("mouseup"));
+		expect(w.find('[data-testid="chat-message-menu"]').exists()).toBe(false);
 	});
 
 	it("removes the user's own reaction when its chip is clicked", async () => {
@@ -1192,11 +1337,17 @@ describe("replies and reactions", () => {
 		server.chat = { show_reactions: false, show_reply_quotes: false };
 		const w = await mountChat();
 		expect(w.find('[data-testid="chat-reaction-chip"]').exists()).toBe(false);
-		expect(w.find('[data-testid="chat-message-react"]').exists()).toBe(false);
 		expect(w.find('[data-testid="chat-reply-quote"]').exists()).toBe(false);
 		expect(
 			message(w, "a1").find('[data-testid="chat-message-reply"]').exists(),
 		).toBe(true);
+		await message(w, "a1")
+			.get('[data-testid="chat-message-more"]')
+			.trigger("click");
+		expect(
+			message(w, "a1").find('[data-testid="chat-message-menu-reply"]').exists(),
+		).toBe(true);
+		expect(w.find('[data-testid="chat-reaction-bar"]').exists()).toBe(false);
 	});
 
 	describe("touch", () => {
@@ -1235,21 +1386,33 @@ describe("replies and reactions", () => {
 			expect(composer(w).props("reply")).toBeNull();
 		});
 
-		it("opens the reaction bar, with Reply, when a message is held", async () => {
+		it("opens the reaction bar and the menu, led by Reply, when a message is held", async () => {
 			vi.useFakeTimers();
 			const w = await mountChat();
 			const row = message(w, "u1").get('[data-testid="chat-message-row"]');
 			await row.trigger("touchstart", touch(10, 100));
 			vi.advanceTimersByTime(520);
 			await flushPromises();
-			const bar = message(w, "u1").get('[data-testid="chat-reaction-bar"]');
-			await bar.get('[data-testid="chat-reaction-bar-reply"]').trigger("click");
+			expect(
+				message(w, "u1").find('[data-testid="chat-reaction-bar"]').exists(),
+			).toBe(true);
+			const contextmenu = new Event("contextmenu", { cancelable: true });
+			row.element.dispatchEvent(contextmenu);
+			expect(contextmenu.defaultPrevented).toBe(true);
+			const selectstart = new Event("selectstart", { cancelable: true });
+			row.element.dispatchEvent(selectstart);
+			expect(selectstart.defaultPrevented).toBe(true);
+			const menu = message(w, "u1").get('[data-testid="chat-message-menu"]');
+			expect(menu.findAll('[role="menuitem"]')[0].text()).toBe("Reply");
+			await menu
+				.get('[data-testid="chat-message-menu-reply"]')
+				.trigger("click");
 			expect(composer(w).props("reply")).toEqual({
 				sender: "You",
 				text: "Make a plan",
 			});
 			expect(
-				message(w, "u1").find('[data-testid="chat-reaction-bar"]').exists(),
+				message(w, "u1").find('[data-testid="chat-message-menu"]').exists(),
 			).toBe(false);
 		});
 
