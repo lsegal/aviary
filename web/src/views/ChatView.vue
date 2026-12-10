@@ -70,7 +70,7 @@
 										<ArrowUturnLeftIcon class="h-4 w-4" />
 									</span>
 									<div data-testid="chat-message-row" class="group/msg flex w-full items-center gap-1 [touch-action:pan-y] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
-										:class="[item.msg.role === 'user' ? 'flex-row-reverse' : '', gestures.offset(messageKey(item.msg, item.key)) > 0 ? '' : 'transition-transform']"
+										:class="[item.msg.role === 'user' ? 'flex-row-reverse' : '', gestures.offset(messageKey(item.msg, item.key)) > 0 ? '' : 'transition-transform', menuKey === messageKey(item.msg, item.key) ? 'relative z-[45]' : '']"
 										:style="gestures.offset(messageKey(item.msg, item.key)) > 0 ? { transform: `translateX(${gestures.offset(messageKey(item.msg, item.key))}px)` } : undefined"
 										:data-message-key="messageKey(item.msg, item.key)"
 										v-bind="item.msg.id ? gestures.bind(messageKey(item.msg, item.key)) : {}">

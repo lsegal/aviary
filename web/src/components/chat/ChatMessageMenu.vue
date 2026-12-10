@@ -1,12 +1,12 @@
 <template>
-	<div data-testid="chat-message-menu-layer" class="fixed inset-0 z-40 select-none [-webkit-touch-callout:none]">
+	<div data-testid="chat-message-menu-layer" class="contents select-none [-webkit-touch-callout:none]">
 		<div data-testid="chat-message-menu-backdrop" aria-hidden="true"
-			class="absolute inset-0 [@media(hover:none)]:bg-black/20" @pointerdown="emit('close')"
+			class="fixed inset-0 z-40 [@media(hover:none)]:bg-black/20" @pointerdown="emit('close')"
 			@contextmenu.prevent />
-		<ChatReactionBar v-if="canReact" ref="bar" class="absolute" :style="barStyle" :selected="selected"
+		<ChatReactionBar v-if="canReact" ref="bar" class="fixed z-50" :style="barStyle" :selected="selected"
 			@react="emit('react', $event)" @resize="place" />
 		<div ref="menu" role="menu" aria-label="Message actions" data-testid="chat-message-menu"
-			class="absolute min-w-44 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+			class="fixed z-50 min-w-44 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-900"
 			:style="menuStyle">
 			<button ref="replyItem" type="button" role="menuitem" data-testid="chat-message-menu-reply" :class="itemClass"
 				@click="emit('reply')">
@@ -26,7 +26,7 @@
 // A message's menu (#2656), opened by holding the message or from its "..."
 // button: a reaction bar above the message and its actions, led by Reply,
 // below it. It sits over the page so the chat's scrolling never clips it,
-// and closes on a press elsewhere, Escape, a scroll, or a chosen action.
+// above a backdrop the message itself rises over (z-index 40), and closes on a press elsewhere, Escape, a scroll, or a chosen action.
 import ArrowUturnLeftIcon from "@heroicons/vue/24/outline/ArrowUturnLeftIcon";
 import DocumentDuplicateIcon from "@heroicons/vue/24/outline/DocumentDuplicateIcon";
 import {
