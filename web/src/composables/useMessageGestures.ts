@@ -7,8 +7,10 @@ import { LONG_PRESS_MS, SWIPE_REPLY_PX } from "../lib/chatReactions";
 // drags that clearly lead a vertical one count as a swipe, so the chat
 // still scrolls; messages set touch-action: pan-y, leaving horizontal moves
 // to this code. A hold never selects text: the browser's own menu and
-// selection are cancelled, and a mouse that moves before the hold fires is
-// selecting text, so the hold is dropped.
+// selection are cancelled for that press only. A press that moves before the
+// hold fires is selecting text, so the hold is dropped (#2688): a mouse drag
+// selects natively, and a finger dragging left from text selects from where
+// it pressed to where it is, because touch browsers never select on a drag.
 
 /** How far a finger or mouse may move before it is no longer holding still. */
 const MOVE_SLOP_PX = 10;
@@ -17,7 +19,7 @@ const MAX_SWIPE_PX = 90;
 /** Mouse events this soon after a touch are the browser's emulation of it. */
 const TOUCH_MOUSE_GAP_MS = 800;
 
-type Mode = "idle" | "pending" | "swipe" | "scroll";
+type Mode = "idle" | "pending" | "swipe" | "scroll" | "select";
 
 export interface MessageGestureHandlers {
 	onTouchstart: (e: TouchEvent) => void;
@@ -42,6 +44,42 @@ function clearSelection() {
 	globalThis.getSelection?.()?.removeAllRanges();
 }
 
+interface Caret {
+	node: Node;
+	offset: number;
+}
+
+/** The text position under client (x, y), if any. */
+function caretAt(x: number, y: number): Caret | null {
+	const doc = document as Document & {
+		caretPositionFromPoint?: (
+			x: number,
+			y: number,
+		) => { offsetNode: Node; offset: number } | null;
+		caretRangeFromPoint?: (x: number, y: number) => Range | null;
+	};
+	const pos = doc.caretPositionFromPoint?.(x, y);
+	if (pos) return { node: pos.offsetNode, offset: pos.offset };
+	const range = doc.caretRangeFromPoint?.(x, y);
+	return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+/** Whether target sits in something that scrolls sideways, such as a code
+ * block, where a sideways drag scrolls it. */
+function inSidewaysScroller(target: EventTarget | null, row: Element | null) {
+	for (
+		let el = target instanceof Element ? target : null;
+		el && el !== row;
+		el = el.parentElement
+	) {
+		if (el.scrollWidth > el.clientWidth) {
+			const overflow = getComputedStyle(el).overflowX;
+			if (overflow === "auto" || overflow === "scroll") return true;
+		}
+	}
+	return false;
+}
+
 export function useMessageGestures(options: {
 	onSwipeReply: (key: string) => void;
 	/** The message was held; el is its row. */
@@ -53,6 +91,9 @@ export function useMessageGestures(options: {
 	/** The message being swiped and how far it has slid. */
 	const swipeKey = ref("");
 	const swipeOffset = ref(0);
+	/** The message a hold may still fire on, whose press keeps the browser's
+	 * callout away. */
+	const holdKey = ref("");
 
 	let mode: Mode = "idle";
 	let activeKey = "";
@@ -62,6 +103,10 @@ export function useMessageGestures(options: {
 	/** The hold fired for this message, and its press has not ended. */
 	let longPressedKey = "";
 	let lastTouch = 0;
+	/** Where a touch press started, for a drag that turns into a selection. */
+	let startTarget: EventTarget | null = null;
+	let startRow: HTMLElement | null = null;
+	let anchor: Caret | null = null;
 
 	function clearTimer() {
 		clearTimeout(timer);
@@ -72,8 +117,12 @@ export function useMessageGestures(options: {
 		clearTimer();
 		mode = "idle";
 		activeKey = "";
+		holdKey.value = "";
 		swipeKey.value = "";
 		swipeOffset.value = 0;
+		startTarget = null;
+		startRow = null;
+		anchor = null;
 	}
 
 	function startHold(
@@ -87,6 +136,7 @@ export function useMessageGestures(options: {
 		startX = x;
 		startY = y;
 		longPressedKey = "";
+		holdKey.value = key;
 		clearTimer();
 		timer = setTimeout(() => {
 			if (mode !== "pending" || activeKey !== key) return;
@@ -95,6 +145,27 @@ export function useMessageGestures(options: {
 			clearSelection();
 			options.onLongPress(key, el);
 		}, LONG_PRESS_MS);
+	}
+
+	/** Starts selecting text from the press to (x, y), if the press began on
+	 * text this drag may select. */
+	function startSelect(x: number, y: number): boolean {
+		if (isInteractive(startTarget) || inSidewaysScroller(startTarget, startRow))
+			return false;
+		anchor = caretAt(startX, startY);
+		if (!anchor || !startRow?.contains(anchor.node)) return false;
+		mode = "select";
+		holdKey.value = "";
+		extendSelect(x, y);
+		return true;
+	}
+
+	function extendSelect(x: number, y: number) {
+		const focus = caretAt(x, y);
+		if (!anchor || !focus) return;
+		globalThis
+			.getSelection?.()
+			?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
 	}
 
 	/** Follows a mouse press on the document until the button comes up. */
@@ -132,12 +203,10 @@ export function useMessageGestures(options: {
 					return;
 				}
 				const t = e.touches[0];
-				startHold(
-					key,
-					(e.currentTarget as HTMLElement | null) ?? null,
-					t.clientX,
-					t.clientY,
-				);
+				const row = (e.currentTarget as HTMLElement | null) ?? null;
+				startHold(key, row, t.clientX, t.clientY);
+				startTarget = e.target ?? null;
+				startRow = row;
 			},
 			onTouchmove(e) {
 				if (activeKey !== key || mode === "idle" || mode === "scroll") return;
@@ -145,13 +214,27 @@ export function useMessageGestures(options: {
 				if (!t) return;
 				const dx = t.clientX - startX;
 				const dy = t.clientY - startY;
+				if (mode === "select") {
+					// The finger is selecting, so the chat must not scroll under it.
+					if (e.cancelable) e.preventDefault();
+					extendSelect(t.clientX, t.clientY);
+					return;
+				}
 				if (Math.abs(dx) > MOVE_SLOP_PX || Math.abs(dy) > MOVE_SLOP_PX) {
 					clearTimer();
+					holdKey.value = "";
 				}
 				if (mode === "pending") {
 					if (dx > MOVE_SLOP_PX && dx > Math.abs(dy) * 1.5) {
 						mode = "swipe";
 						swipeKey.value = key;
+					} else if (
+						dx < -MOVE_SLOP_PX &&
+						-dx >= Math.abs(dy) &&
+						startSelect(t.clientX, t.clientY)
+					) {
+						if (e.cancelable) e.preventDefault();
+						return;
 					} else if (Math.abs(dy) > MOVE_SLOP_PX || dx < -MOVE_SLOP_PX) {
 						mode = "scroll";
 						return;
@@ -226,5 +309,11 @@ export function useMessageGestures(options: {
 		return swipeKey.value === key ? swipeOffset.value : 0;
 	}
 
-	return { bind, offset, reset };
+	/** Whether message key is being pressed and may still open its menu, so
+	 * the browser's callout must stay away from it. */
+	function holding(key: string): boolean {
+		return holdKey.value === key;
+	}
+
+	return { bind, offset, holding, reset };
 }
