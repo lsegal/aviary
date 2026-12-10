@@ -17,30 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeTestCert writes a self-signed cert valid from notBefore to notAfter
-// and its key into a temp dir and returns their paths.
-func writeTestCert(t *testing.T, notBefore, notAfter time.Time) (certFile, keyFile string) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "localhost"},
-		DNSNames:     []string{"localhost"},
-		NotBefore:    notBefore,
-		NotAfter:     notAfter,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	require.NoError(t, err)
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	require.NoError(t, err)
-	dir := t.TempDir()
-	certFile, keyFile = filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
-	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
-	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
-	return certFile, keyFile
-}
-
 func clearTLSEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{"AVIARY_CONFIG_SERVER_TLS_CERT", "AVIARY_CONFIG_SERVER_TLS_KEY", "AVIARY_CONFIG_SERVER_TLS_NO_HOST_SANS", "AVIARY_CONFIG_SERVER_NO_TLS"} {
@@ -67,7 +43,7 @@ func TestServerTLSIssues_CertValidity(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cert, key := writeTestCert(t, tc.from, tc.to)
+			cert, key := testcert.Write(t, t.TempDir(), "cert", testcert.Options{DNSNames: []string{"localhost"}, NotBefore: tc.from, NotAfter: tc.to})
 			s := ServerConfig{TLS: &TLSConfig{Cert: cert, Key: key}}
 			msgs := issueMessages(ServerTLSIssues(s), "server.tls.cert")
 			if tc.wantParts == nil {
@@ -86,7 +62,7 @@ func TestServerTLSIssues_CertValidity(t *testing.T) {
 
 func TestServerTLSIssues_ExpiredCertSources(t *testing.T) {
 	clearTLSEnv(t)
-	cert, key := writeTestCert(t, time.Now().AddDate(-2, 0, 0), time.Now().AddDate(-1, 0, 0))
+	cert, key := testcert.Write(t, t.TempDir(), "cert", testcert.Options{DNSNames: []string{"localhost"}, NotBefore: time.Now().AddDate(-2, 0, 0), NotAfter: time.Now().AddDate(-1, 0, 0)})
 
 	t.Run("env override", func(t *testing.T) {
 		t.Setenv("AVIARY_CONFIG_SERVER_TLS_CERT", cert)
@@ -117,7 +93,7 @@ func TestServerTLSIssues_ExpiredCertSources(t *testing.T) {
 }
 
 func TestServerTLSIssues_PartialPair(t *testing.T) {
-	cert, key := writeTestCert(t, time.Now().AddDate(-1, 0, 0), time.Now().AddDate(1, 0, 0))
+	cert, key := testcert.Write(t, t.TempDir(), "cert", testcert.Options{DNSNames: []string{"localhost"}, NotBefore: time.Now().AddDate(-1, 0, 0), NotAfter: time.Now().AddDate(1, 0, 0)})
 
 	for _, tc := range []struct {
 		name, certEnv, keyEnv string

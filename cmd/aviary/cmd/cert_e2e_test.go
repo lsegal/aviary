@@ -2,17 +2,12 @@ package cmd
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io/fs"
-	"math/big"
 	"net"
 	"os"
 	"path/filepath"
@@ -23,6 +18,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testcert"
 )
 
 // End-to-end tests for `aviary cert` and the server's TLS settings, run as
@@ -119,40 +116,21 @@ func (e *cliEnv) serveRefuses(t *testing.T) cliResult {
 	return res
 }
 
-// certPair writes a self-signed ECDSA cert for localhost valid from
-// notBefore to notAfter, and its key, into dir.
-func certPair(t *testing.T, dir, name string, notBefore, notAfter time.Time) (certFile, keyFile string) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 64))
-	require.NoError(t, err)
-	tmpl := &x509.Certificate{
-		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: name},
-		DNSNames:              []string{"localhost"},
-		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
-		NotBefore:             notBefore,
-		NotAfter:              notAfter,
-		KeyUsage:              x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
+// localhostCert is the cert options for localhost valid from notBefore to
+// notAfter.
+func localhostCert(notBefore, notAfter time.Time) testcert.Options {
+	return testcert.Options{
+		DNSNames:  []string{"localhost"},
+		IPs:       []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		NotBefore: notBefore,
+		NotAfter:  notAfter,
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	require.NoError(t, err)
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	require.NoError(t, err)
-	require.NoError(t, os.MkdirAll(dir, 0o700))
-	certFile, keyFile = filepath.Join(dir, name+".pem"), filepath.Join(dir, name+"-key.pem")
-	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
-	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
-	return certFile, keyFile
 }
 
-// validPair writes a currently valid cert pair named name into dir.
+// validPair writes a currently valid localhost cert pair named name into dir.
 func validPair(t *testing.T, dir, name string) (certFile, keyFile string) {
 	t.Helper()
-	return certPair(t, dir, name, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+	return testcert.Write(t, dir, name, localhostCert(time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour)))
 }
 
 // tlsPathsBlock is a server.tls block naming a custom cert and key.
@@ -312,8 +290,8 @@ func TestCertE2E_InvalidSANs(t *testing.T) {
 // Scenario 8: an expired custom cert is reported instead of served
 // silently.
 func TestCertE2E_ExpiredCustomCert(t *testing.T) {
-	certFile, keyFile := certPair(t, t.TempDir(), "custom",
-		time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+	certFile, keyFile := testcert.Write(t, t.TempDir(), "custom",
+		localhostCert(time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)))
 	e := newTLSEnv(t, tlsPathsBlock(certFile, keyFile))
 
 	// The temp paths contain the test's name, so they are removed before
