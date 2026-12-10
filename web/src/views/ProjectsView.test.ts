@@ -283,7 +283,7 @@ const chatSend = vi.fn(async (_: string) => {});
 const ProjectChatPanelStub = defineComponent({
 	name: "ProjectChatPanel",
 	props: { project: String },
-	emits: ["close", "turn-end"],
+	emits: ["close", "turn-end", "loading"],
 	setup(_, { expose }) {
 		expose({ send: chatSend });
 		return () => h("aside", { "data-testid": "chat-panel" });
@@ -828,7 +828,35 @@ describe("ProjectsView layouts and states", () => {
 		expect(sched.refresh).toHaveBeenCalled();
 		chat.vm.$emit("close");
 		await flushPromises();
-		expect(testid(w, "chat-panel").exists()).toBe(false);
+		expect(testid(w, "chat-panel").attributes("style")).toContain(
+			"display: none",
+		);
+	});
+
+	it("keeps the prompt chat between opens and shows it pending while it loads", async () => {
+		const { w } = await render("/agents/bot/projects/o%2Fr");
+		// Nothing loads until the chat is first opened.
+		expect(w.findComponent(ProjectChatPanelStub).exists()).toBe(false);
+		const toggle = () => testid(w, "prompt-chat-toggle");
+		await toggle().trigger("click");
+		const chat = w.findComponent(ProjectChatPanelStub);
+		chat.vm.$emit("loading", true);
+		await flushPromises();
+		expect(toggle().attributes("aria-busy")).toBe("true");
+		chat.vm.$emit("loading", false);
+		await flushPromises();
+		expect(toggle().attributes("aria-busy")).toBe("false");
+
+		// Closing hides the chat; reopening shows the same one, not a new one.
+		await toggle().trigger("click");
+		expect(testid(w, "chat-panel").attributes("style")).toContain(
+			"display: none",
+		);
+		await toggle().trigger("click");
+		expect(testid(w, "chat-panel").attributes("style") ?? "").not.toContain(
+			"display: none",
+		);
+		expect(w.findComponent(ProjectChatPanelStub).vm.$.uid).toBe(chat.vm.$.uid);
 	});
 });
 
