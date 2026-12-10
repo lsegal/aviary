@@ -28,12 +28,50 @@ export interface ReactionGroup {
 	title: string;
 }
 
-/** The reaction picker's emoji. */
+/** The reaction bar's quick emoji. */
 export const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "❌", "✅", "🎉"];
+
+/** The full emoji picker the reaction bar's "+" opens (#2656): the quick
+ * emoji first, then more of the common ones. */
+export const ALL_REACTION_EMOJIS = [
+	...REACTION_EMOJIS,
+	"👎",
+	"🙏",
+	"👏",
+	"🙌",
+	"💪",
+	"👀",
+	"🤔",
+	"🤯",
+	"😀",
+	"😅",
+	"🥲",
+	"😍",
+	"😎",
+	"🥳",
+	"😴",
+	"😡",
+	"🔥",
+	"💯",
+	"⭐",
+	"✨",
+	"🚀",
+	"⚡",
+	"💡",
+	"🐛",
+	"✔️",
+	"⚠️",
+	"❓",
+	"❗",
+	"⏳",
+	"📌",
+	"📝",
+	"🛠️",
+];
 
 /** Swiping a message this far right starts a reply. */
 export const SWIPE_REPLY_PX = 60;
-/** Holding a message this long opens the reaction bar. */
+/** Holding a message this long opens its message menu. */
 export const LONG_PRESS_MS = 500;
 
 /** The first non-empty line of text, cut to max characters. */
