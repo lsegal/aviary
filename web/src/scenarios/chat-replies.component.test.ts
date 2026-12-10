@@ -30,6 +30,8 @@ async function openChat() {
 		id: "a1",
 		reactions: [{ emoji: "👍", by: "agent" }],
 	};
+	const stored = () => storedMessages(proposal);
+	const sent: Record<string, unknown>[] = [];
 	mockMCP({
 		agent_list: [{ id: "a1", name: "assistant", model: "x/y", state: "idle" }],
 		session_list: [
@@ -40,27 +42,30 @@ async function openChat() {
 				created_at: "2026-03-12T12:00:00Z",
 			},
 		],
-		session_messages: () => [
-			{
-				id: "u1",
-				session_id: "s1",
-				role: "user",
-				content: "Draft a release plan",
-				timestamp: "2026-03-12T12:00:00Z",
-			},
-			{
-				id: "a1",
-				session_id: "s1",
-				role: "assistant",
-				content: "Proposal: ship on Friday.\nThen announce it.",
-				reactions: proposal.reactions,
-				timestamp: "2026-03-12T12:00:01Z",
-			},
-		],
+		session_messages: () => [...stored(), ...sent],
 		config_get: { chat: {} },
 		config_validate: [],
 		agent_run: (args?: Record<string, unknown>) => {
 			runs.push(args ?? {});
+			// The server stores each sent message, with the one it quotes.
+			const quoted = [...stored(), ...sent].find(
+				(m) => m.id === args?.reply_to,
+			);
+			sent.push({
+				id: `sent${sent.length + 1}`,
+				session_id: "s1",
+				role: "user",
+				content: String(args?.message ?? ""),
+				timestamp: "2026-03-12T12:01:00Z",
+				reply_to: quoted
+					? {
+							id: quoted.id,
+							role: quoted.role,
+							sender: quoted.role === "assistant" ? "assistant" : undefined,
+							content: quoted.content,
+						}
+					: undefined,
+			});
 			return { stream: ["On it."], result: "" };
 		},
 		message_react: (args?: Record<string, unknown>) => {
@@ -79,6 +84,27 @@ async function openChat() {
 		.poll(() => page.getByTestId("chat-message-bubble").elements().length)
 		.toBe(2);
 	return { runs, reacts };
+}
+
+/** The chat's messages before anything is sent. */
+function storedMessages(proposal: { reactions: Reaction[] }) {
+	return [
+		{
+			id: "u1",
+			session_id: "s1",
+			role: "user",
+			content: "Draft a release plan",
+			timestamp: "2026-03-12T12:00:00Z",
+		},
+		{
+			id: "a1",
+			session_id: "s1",
+			role: "assistant",
+			content: "Proposal: ship on Friday.\nThen announce it.",
+			reactions: proposal.reactions,
+			timestamp: "2026-03-12T12:00:01Z",
+		},
+	];
 }
 
 /** Polls until the element's text contains `text`. */
@@ -159,6 +185,34 @@ describe("with a mouse", () => {
 		);
 	});
 
+	test("replying to your own message previews it as replying to you (#2685)", async () => {
+		const { runs } = await openChat();
+		const own = page.getByTestId("chat-user-message");
+		await own.getByTestId("chat-message-content").click();
+		await own.getByTestId("chat-message-reply").click();
+		const preview = page.getByTestId("chat-reply-preview");
+		await expectText(preview, "Replying to you");
+		await expectText(preview, "Draft a release plan");
+		// A thin border all around, not a thick bar down the left edge.
+		const style = getComputedStyle(preview.element());
+		expect(style.borderLeftWidth).toBe("1px");
+		expect(style.borderLeftWidth).toBe(style.borderTopWidth);
+		await commands.keyType("Add a rollback step");
+		await commands.keyPress("Enter");
+		await expect.poll(() => runs.length).toBe(1);
+		expect(runs[0]).toMatchObject({
+			message: "Add a rollback step",
+			reply_to: "u1",
+		});
+		const quote = page.getByTestId("chat-reply-quote-jump").first();
+		await expect.element(quote).toBeVisible();
+		expect(getComputedStyle(quote.element()).borderLeftWidth).toBe("1px");
+		await expectText(
+			page.getByTestId("chat-reply-quote-label").first(),
+			"You replied to yourself",
+		);
+	});
+
 	test("the menu button offers reactions and the message actions", async () => {
 		const { reacts } = await openChat();
 		await proposalRow().click();
@@ -188,6 +242,38 @@ describe("with a mouse", () => {
 					.map((el) => el.getAttribute("data-emoji")),
 			)
 			.toEqual(["👍", "❌"]);
+	});
+
+	test("clicking the menu button again, outside the menu, or Escape closes it", async () => {
+		const { reacts } = await openChat();
+		const menu = page.getByTestId("chat-message-menu");
+		const more = page
+			.getByTestId("chat-assistant-message")
+			.getByTestId("chat-message-more");
+		await proposalRow().click();
+		await more.click();
+		await expect.element(menu).toBeVisible();
+		const button = await boundingBoxOf(more);
+		await commands.mouseMove(button.x + 4, button.y + 4);
+		await commands.mouseDown();
+		await commands.mouseUp();
+		await expect.element(menu).not.toBeInTheDocument();
+
+		await more.click();
+		await expect.element(menu).toBeVisible();
+		const user = await boundingBoxOf(
+			page.getByTestId("chat-user-message").getByTestId("chat-message-bubble"),
+		);
+		await commands.mouseMove(user.x + 10, user.y + 4);
+		await commands.mouseDown();
+		await commands.mouseUp();
+		await expect.element(menu).not.toBeInTheDocument();
+
+		await more.click();
+		await expect.element(menu).toBeVisible();
+		await commands.keyPress("Escape");
+		await expect.element(menu).not.toBeInTheDocument();
+		expect(reacts).toHaveLength(0);
 	});
 
 	test("holding the mouse button opens the menu without selecting text", async () => {
@@ -380,6 +466,54 @@ describe("on a touch screen", () => {
 		await commands.longPress(box.x + 40, box.y + box.height / 2, 650);
 		await expect.element(page.getByTestId("chat-message-menu")).toBeVisible();
 		await commands.tap(5, 5);
+		await expect
+			.element(page.getByTestId("chat-message-menu"))
+			.not.toBeInTheDocument();
+	});
+
+	test("the tap that closes the menu adds no reaction and reaches nothing under it", async () => {
+		const { reacts, runs } = await openChat();
+		const menu = page.getByTestId("chat-message-menu");
+		const box = await boundingBoxOf(proposalRow());
+		const hold = () =>
+			commands.longPress(box.x + 40, box.y + box.height / 2, 650);
+		const composer = page.getByLabelText("Message", { exact: true });
+
+		// On the composer: the menu closes and the composer keeps its blur.
+		await hold();
+		await expect.element(menu).toBeVisible();
+		const field = await boundingBoxOf(composer);
+		await commands.tap(field.x + 20, field.y + field.height / 2);
+		await expect.element(menu).not.toBeInTheDocument();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(document.activeElement).not.toBe(composer.element());
+
+		// On the held message itself, which rises over the backdrop.
+		await hold();
+		await expect.element(menu).toBeVisible();
+		await commands.tap(box.x + 40, box.y + box.height / 2);
+		await expect.element(menu).not.toBeInTheDocument();
+
+		expect(reacts).toHaveLength(0);
+		expect(runs).toHaveLength(0);
+		expect(page.getByTestId("chat-reply-preview").query()).toBeNull();
+		expect(
+			page
+				.getByTestId("chat-reaction-chip")
+				.elements()
+				.map((el) => el.getAttribute("data-emoji")),
+		).toEqual(["👍"]);
+	});
+
+	test("scrolling the chat closes the menu", async () => {
+		await openChat();
+		const box = await boundingBoxOf(proposalRow());
+		await commands.longPress(box.x + 40, box.y + box.height / 2, 650);
+		await expect.element(page.getByTestId("chat-message-menu")).toBeVisible();
+		page
+			.getByTestId("chat-messages")
+			.element()
+			.dispatchEvent(new Event("scroll"));
 		await expect
 			.element(page.getByTestId("chat-message-menu"))
 			.not.toBeInTheDocument();

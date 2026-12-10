@@ -6,7 +6,7 @@
 			{{ label }}
 		</span>
 		<button type="button" data-testid="chat-reply-quote-jump" :title="`Show the message ${label.toLowerCase()}`"
-			class="max-w-full truncate rounded-lg border-l-2 border-gray-300 bg-gray-50 px-3 py-1 text-left text-sm text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
+			class="max-w-full truncate rounded-lg border border-gray-200 bg-gray-50 px-3 py-1 text-left text-sm text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
 			@click="emit('jump', reply.id)">
 			{{ firstLine(reply.content) || "(attachment)" }}
 		</button>

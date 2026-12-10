@@ -1,7 +1,7 @@
 <template>
 	<div data-testid="chat-message-menu-layer" class="contents select-none [-webkit-touch-callout:none]">
 		<div data-testid="chat-message-menu-backdrop" aria-hidden="true"
-			class="fixed inset-0 z-40 [@media(hover:none)]:bg-black/20" @pointerdown="emit('close')"
+			class="fixed inset-0 z-40 [@media(hover:none)]:bg-black/20" @pointerdown.prevent="pressed = true" @click="onBackdropClick"
 			@contextmenu.prevent />
 		<ChatReactionBar v-if="canReact" ref="bar" class="fixed z-50" :style="barStyle" :selected="selected"
 			@react="emit('react', $event)" @resize="place" />
@@ -27,6 +27,10 @@
 // button: a reaction bar above the message and its actions, led by Reply,
 // below it. It sits over the page so the chat's scrolling never clips it,
 // above a backdrop the message itself rises over (z-index 40), and closes on a press elsewhere, Escape, a scroll, or a chosen action.
+// The backdrop closes on the click, not the press, so the whole tap lands on
+// it and nothing under it (a link, a message, the composer) reacts (#2686).
+// Only a click whose press began on it counts: the click that ends the hold
+// that opened the menu is not a tap outside it.
 import ArrowUturnLeftIcon from "@heroicons/vue/24/outline/ArrowUturnLeftIcon";
 import DocumentDuplicateIcon from "@heroicons/vue/24/outline/DocumentDuplicateIcon";
 import {
@@ -105,6 +109,14 @@ async function place() {
 		top: `${menuTop}px`,
 		...horizontal(rect, menuEl.offsetWidth),
 	};
+}
+
+/** A press began on the backdrop, so the click that follows closes. */
+const pressed = ref(false);
+function onBackdropClick() {
+	if (!pressed.value) return;
+	pressed.value = false;
+	emit("close");
 }
 
 function onKeydown(e: KeyboardEvent) {
