@@ -32,11 +32,7 @@ var toolCmd = &cobra.Command{
 			return writeToolCatalog(cmd.Context(), cmd.OutOrStdout())
 		}
 
-		tool, err := lookupTool(cmd.Context(), rest[0])
-		if err != nil {
-			return err
-		}
-		tool, rest, err = toolGlobalFlagArgs(cmd.Context(), tool, args, rest, saved)
+		tool, rest, err := lookupToolWithGlobalFlags(cmd.Context(), args, rest, saved, firstArg)
 		if err != nil {
 			return err
 		}
@@ -528,6 +524,14 @@ func writeToolCatalog(ctx context.Context, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// firstArg returns the first of args, or "" when there are none.
+func firstArg(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
 }
 
 func isHelpArg(arg string) bool {

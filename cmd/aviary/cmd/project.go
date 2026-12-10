@@ -127,17 +127,37 @@ func applyGlobalFlags(args []string, keep ...string) []string {
 	return rest
 }
 
-// toolGlobalFlagArgs returns the arguments left for tool once the root flags
-// in args are applied. rest is what applyGlobalFlags(args) left after saved was
-// taken. A root flag named like one of the tool's own fields belongs to the
-// tool, as in aviary tool config_save --config '{...}', so the root flags are
-// applied again from saved without it and the tool is looked up again with
-// the dispatcher that leaves.
-func toolGlobalFlagArgs(ctx context.Context, tool internalmcp.ToolInfo, args, rest []string, saved globalFlagState) (internalmcp.ToolInfo, []string, error) {
-	fields := toolInputFields(tool)
+// lookupToolWithGlobalFlags looks up the tool name picks from the arguments
+// left once the root flags in args are applied, and returns it with those
+// arguments. rest is what applyGlobalFlags(args) left after saved was taken.
+//
+// A root flag named like one of the tool's own fields belongs to the tool, as
+// in aviary tool config_save --config '{...}', so the root flags are applied
+// again from saved without it and the tool is looked up again with the
+// dispatcher that leaves. Such a value can break the first lookup itself, as
+// --config does by pointing the dispatcher at a config file that is not one,
+// so when that lookup fails, it is retried holding back each root flag in turn
+// and kept when the tool turns out to take that flag as a field.
+func lookupToolWithGlobalFlags(ctx context.Context, args, rest []string, saved globalFlagState, name func(rest []string) string) (internalmcp.ToolInfo, []string, error) {
+	tool, err := lookupTool(ctx, name(rest))
+	if err != nil {
+		for _, flag := range globalFlagsIn(args) {
+			saved.restore()
+			retryRest := applyGlobalFlags(args, flag)
+			retry, retryErr := lookupTool(ctx, name(retryRest))
+			if retryErr == nil && toolHasField(retry, flag) {
+				tool, rest, err = retry, retryRest, nil
+				break
+			}
+		}
+		if err != nil {
+			saved.restore()
+			return tool, applyGlobalFlags(args), err
+		}
+	}
 	var keep []string
 	for flag := range globalFlagTargets {
-		if _, ok := fields[flag]; ok {
+		if toolHasField(tool, flag) {
 			keep = append(keep, flag)
 		}
 	}
@@ -146,8 +166,25 @@ func toolGlobalFlagArgs(ctx context.Context, tool internalmcp.ToolInfo, args, re
 	}
 	saved.restore()
 	rest = applyGlobalFlags(args, keep...)
-	tool, err := lookupTool(ctx, tool.Name)
+	tool, err = lookupTool(ctx, tool.Name)
 	return tool, rest, err
+}
+
+// globalFlagsIn returns the root flags given in args, in order.
+func globalFlagsIn(args []string) []string {
+	var flags []string
+	for _, arg := range args {
+		name, _ := splitFlagToken(arg)
+		if _, ok := globalFlagTargets[name]; ok && strings.HasPrefix(arg, "--") && !slices.Contains(flags, name) {
+			flags = append(flags, name)
+		}
+	}
+	return flags
+}
+
+func toolHasField(tool internalmcp.ToolInfo, name string) bool {
+	_, ok := toolInputFields(tool)[name]
+	return ok
 }
 
 // globalFlagState is the state applyGlobalFlags changes.
@@ -188,11 +225,7 @@ func newProjectToolCommand(spec projectToolCommand) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			saved := saveGlobalFlags()
 			rest := applyGlobalFlags(args)
-			tool, err := lookupTool(cmd.Context(), spec.tool)
-			if err != nil {
-				return err
-			}
-			tool, args, err = toolGlobalFlagArgs(cmd.Context(), tool, args, rest, saved)
+			tool, args, err := lookupToolWithGlobalFlags(cmd.Context(), args, rest, saved, func([]string) string { return spec.tool })
 			if err != nil {
 				return err
 			}

@@ -5,9 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -293,8 +297,9 @@ func TestWriteToolHelp_DynamicCatalog(t *testing.T) {
 }
 
 // startToolServer serves a running Aviary server's MCP endpoint with an echo
-// tool, which returns its arguments as JSON, a tool with no description, and a
-// tool that fails, and points the CLI's dispatcher at it.
+// tool, which returns its arguments as JSON, a config_save tool whose config
+// field is named like the root --config flag, a tool with no description, and
+// a tool that fails, and points the CLI's dispatcher at it.
 func startToolServer(t *testing.T) string {
 	t.Helper()
 	s := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "fake-aviary"}, nil)
@@ -435,6 +440,32 @@ func TestToolCmdFieldNamedLikeGlobalFlag(t *testing.T) {
 	}
 }
 
+// TestToolCmdFieldNamedLikeGlobalFlagThatBreaksLookup checks --config reaches
+// config_save even when taking it as the root flag would point the dispatcher
+// at a server that is not there.
+func TestToolCmdFieldNamedLikeGlobalFlagThatBreaksLookup(t *testing.T) {
+	startToolServer(t)
+	prevServer, prevCfg := serverURL, cfgFile
+	t.Cleanup(func() { serverURL, cfgFile = prevServer, prevCfg })
+	serverURL, cfgFile = "", ""
+
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := closed.Addr().(*net.TCPAddr).Port
+	require.NoError(t, closed.Close())
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, "server:\n  port: %d\n  no_tls: true\n", port), 0o600))
+
+	out, err := runToolCmd(t, "config_save", "--config", path)
+	require.NoError(t, err)
+	assert.JSONEq(t, fmt.Sprintf(`{"config":%q}`, path), out)
+	assert.Empty(t, cfgFile, "--config was not taken as the config file path")
+
+	_, err = runToolCmd(t, "echo", "--message", "hi", "--config", path)
+	require.Error(t, err, "a tool without a config field still takes --config as the root flag")
+	assert.Equal(t, path, cfgFile)
+}
+
 func TestToolCmdHelpFunc(t *testing.T) {
 	startToolServer(t)
 
@@ -477,7 +508,7 @@ func TestActiveDispatcherUsesConfiguredServer(t *testing.T) {
 	for _, tool := range tools {
 		names = append(names, tool.Name)
 	}
-	assert.ElementsMatch(t, []string{"echo", "blank", "fail"}, names, "the dispatcher targets --server")
+	assert.ElementsMatch(t, []string{"echo", "config_save", "blank", "fail"}, names, "the dispatcher targets --server")
 	assert.Equal(t, dataDir, store.DataDir(), "--data-dir applies to the store")
 }
 
