@@ -389,6 +389,135 @@ describe("useMessageGestures", () => {
 		});
 	});
 
+	describe("touch drag selection (#2688)", () => {
+		let row: HTMLElement;
+		let text: Text;
+
+		beforeEach(() => {
+			row = document.createElement("div");
+			text = document.createTextNode("0123456789abcdefghij");
+			row.appendChild(text);
+			document.body.appendChild(row);
+			// One character per 10 px, from x = 0.
+			Object.defineProperty(document, "caretPositionFromPoint", {
+				configurable: true,
+				value: (x: number) => ({
+					offsetNode: text,
+					offset: Math.max(0, Math.min(20, Math.round(x / 10))),
+				}),
+			});
+		});
+
+		afterEach(() => {
+			Reflect.deleteProperty(document, "caretPositionFromPoint");
+			window.getSelection()?.removeAllRanges();
+			row.remove();
+		});
+
+		/** A touch on row's text, as its listener sees it. */
+		function press(clientX: number, clientY: number, target: Node = text) {
+			return {
+				touches: [{ clientX, clientY }],
+				target,
+				currentTarget: row,
+			} as unknown as TouchEvent;
+		}
+
+		function drag(clientX: number, clientY: number) {
+			const preventDefault = vi.fn();
+			const e = {
+				touches: [{ clientX, clientY }],
+				cancelable: true,
+				preventDefault,
+			} as unknown as TouchEvent;
+			return { e, preventDefault };
+		}
+
+		it("selects from the press to the finger on a drag that moves before the hold, and never opens the menu", () => {
+			const g = setup();
+			const a = g.bind("a");
+			a.onTouchstart(press(150, 10));
+			expect(g.holding("a")).toBe(true);
+			const first = drag(120, 12);
+			a.onTouchmove(first.e);
+			expect(first.preventDefault).toHaveBeenCalled();
+			expect(g.holding("a")).toBe(false);
+			expect(window.getSelection()?.toString()).toBe("cde");
+			const next = drag(40, 14);
+			a.onTouchmove(next.e);
+			expect(next.preventDefault).toHaveBeenCalled();
+			expect(window.getSelection()?.toString()).toBe("456789abcde");
+			const selectstart = cancelable("selectstart");
+			a.onSelectstart(selectstart);
+			expect(selectstart.defaultPrevented).toBe(false);
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+			a.onTouchend();
+			expect(g.onLongPress).not.toHaveBeenCalled();
+			expect(g.onSwipeReply).not.toHaveBeenCalled();
+			expect(g.offset("a")).toBe(0);
+			expect(window.getSelection()?.toString()).toBe("456789abcde");
+		});
+
+		it("opens the menu for a stationary hold, clearing any selection, and keeps the callout away until the press ends", () => {
+			const g = setup();
+			const a = g.bind("a");
+			window.getSelection()?.setBaseAndExtent(text, 0, text, 5);
+			a.onTouchstart(press(150, 10));
+			a.onTouchmove(drag(154, 13).e);
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+			expect(g.onLongPress).toHaveBeenCalledExactlyOnceWith("a", row);
+			expect(window.getSelection()?.toString()).toBe("");
+			expect(g.holding("a")).toBe(true);
+			const menu = contextmenu();
+			a.onContextmenu(menu.event);
+			expect(menu.preventDefault).toHaveBeenCalled();
+			a.onTouchend();
+			expect(g.holding("a")).toBe(false);
+		});
+
+		it("leaves a vertical drag to scroll and a rightward drag to swipe", () => {
+			const g = setup();
+			const a = g.bind("a");
+			a.onTouchstart(press(150, 10));
+			const down = drag(140, 60);
+			a.onTouchmove(down.e);
+			expect(down.preventDefault).not.toHaveBeenCalled();
+			a.onTouchend();
+			a.onTouchstart(press(50, 10));
+			a.onTouchmove(drag(130, 12).e);
+			expect(g.offset("a")).toBe(80);
+			a.onTouchend();
+			expect(window.getSelection()?.toString() ?? "").toBe("");
+			expect(g.onSwipeReply).toHaveBeenCalledExactlyOnceWith("a");
+		});
+
+		it("scrolls instead of selecting from a control or a sideways scroller", () => {
+			const g = setup();
+			const a = g.bind("a");
+			const button = document.createElement("button");
+			row.appendChild(button);
+			a.onTouchstart(press(150, 10, button));
+			const fromButton = drag(100, 10);
+			a.onTouchmove(fromButton.e);
+			expect(fromButton.preventDefault).not.toHaveBeenCalled();
+			a.onTouchend();
+
+			const pre = document.createElement("pre");
+			pre.style.overflowX = "auto";
+			Object.defineProperty(pre, "scrollWidth", { value: 500 });
+			Object.defineProperty(pre, "clientWidth", { value: 100 });
+			const code = document.createTextNode("code");
+			pre.appendChild(code);
+			row.appendChild(pre);
+			a.onTouchstart(press(150, 10, pre));
+			const fromCode = drag(100, 10);
+			a.onTouchmove(fromCode.e);
+			expect(fromCode.preventDefault).not.toHaveBeenCalled();
+			a.onTouchend();
+			expect(window.getSelection()?.toString() ?? "").toBe("");
+		});
+	});
+
 	describe("selectstart", () => {
 		it("blocks selection while a touch hold is pending or after it fires", () => {
 			const g = setup();
