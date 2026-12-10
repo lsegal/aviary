@@ -1235,13 +1235,13 @@ async function send() {
 	const targetId = target ? await replyTargetId(target) : "";
 	const replyTo: MessageReply | undefined =
 		target && targetId
-		? {
-				id: targetId,
-				role: target.role,
-				sender: target.role === "assistant" ? "assistant" : target.senderName,
-				content: target.text,
-			}
-		: undefined;
+			? {
+					id: targetId,
+					role: target.role,
+					sender: target.role === "assistant" ? "assistant" : target.senderName,
+					content: target.text,
+				}
+			: undefined;
 	const userKey = newMessageKey();
 	messages.value.push({
 		localKey: userKey,

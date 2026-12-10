@@ -30,6 +30,8 @@ async function openChat() {
 		id: "a1",
 		reactions: [{ emoji: "👍", by: "agent" }],
 	};
+	const stored = () => storedMessages(proposal);
+	const sent: Record<string, unknown>[] = [];
 	mockMCP({
 		agent_list: [{ id: "a1", name: "assistant", model: "x/y", state: "idle" }],
 		session_list: [
@@ -40,27 +42,30 @@ async function openChat() {
 				created_at: "2026-03-12T12:00:00Z",
 			},
 		],
-		session_messages: () => [
-			{
-				id: "u1",
-				session_id: "s1",
-				role: "user",
-				content: "Draft a release plan",
-				timestamp: "2026-03-12T12:00:00Z",
-			},
-			{
-				id: "a1",
-				session_id: "s1",
-				role: "assistant",
-				content: "Proposal: ship on Friday.\nThen announce it.",
-				reactions: proposal.reactions,
-				timestamp: "2026-03-12T12:00:01Z",
-			},
-		],
+		session_messages: () => [...stored(), ...sent],
 		config_get: { chat: {} },
 		config_validate: [],
 		agent_run: (args?: Record<string, unknown>) => {
 			runs.push(args ?? {});
+			// The server stores each sent message, with the one it quotes.
+			const quoted = [...stored(), ...sent].find(
+				(m) => m.id === args?.reply_to,
+			);
+			sent.push({
+				id: `sent${sent.length + 1}`,
+				session_id: "s1",
+				role: "user",
+				content: String(args?.message ?? ""),
+				timestamp: "2026-03-12T12:01:00Z",
+				reply_to: quoted
+					? {
+							id: quoted.id,
+							role: quoted.role,
+							sender: quoted.role === "assistant" ? "assistant" : undefined,
+							content: quoted.content,
+						}
+					: undefined,
+			});
 			return { stream: ["On it."], result: "" };
 		},
 		message_react: (args?: Record<string, unknown>) => {
@@ -79,6 +84,27 @@ async function openChat() {
 		.poll(() => page.getByTestId("chat-message-bubble").elements().length)
 		.toBe(2);
 	return { runs, reacts };
+}
+
+/** The chat's messages before anything is sent. */
+function storedMessages(proposal: { reactions: Reaction[] }) {
+	return [
+		{
+			id: "u1",
+			session_id: "s1",
+			role: "user",
+			content: "Draft a release plan",
+			timestamp: "2026-03-12T12:00:00Z",
+		},
+		{
+			id: "a1",
+			session_id: "s1",
+			role: "assistant",
+			content: "Proposal: ship on Friday.\nThen announce it.",
+			reactions: proposal.reactions,
+			timestamp: "2026-03-12T12:00:01Z",
+		},
+	];
 }
 
 /** Polls until the element's text contains `text`. */
@@ -156,6 +182,34 @@ describe("with a mouse", () => {
 		await expectText(
 			page.getByTestId("chat-reply-quote-label").first(),
 			"You replied to assistant",
+		);
+	});
+
+	test("replying to your own message previews it as replying to you (#2685)", async () => {
+		const { runs } = await openChat();
+		const own = page.getByTestId("chat-user-message");
+		await own.getByTestId("chat-message-content").click();
+		await own.getByTestId("chat-message-reply").click();
+		const preview = page.getByTestId("chat-reply-preview");
+		await expectText(preview, "Replying to you");
+		await expectText(preview, "Draft a release plan");
+		// A thin border all around, not a thick bar down the left edge.
+		const style = getComputedStyle(preview.element());
+		expect(style.borderLeftWidth).toBe("1px");
+		expect(style.borderLeftWidth).toBe(style.borderTopWidth);
+		await commands.keyType("Add a rollback step");
+		await commands.keyPress("Enter");
+		await expect.poll(() => runs.length).toBe(1);
+		expect(runs[0]).toMatchObject({
+			message: "Add a rollback step",
+			reply_to: "u1",
+		});
+		const quote = page.getByTestId("chat-reply-quote-jump").first();
+		await expect.element(quote).toBeVisible();
+		expect(getComputedStyle(quote.element()).borderLeftWidth).toBe("1px");
+		await expectText(
+			page.getByTestId("chat-reply-quote-label").first(),
+			"You replied to yourself",
 		);
 	});
 

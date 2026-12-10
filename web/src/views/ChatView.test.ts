@@ -1167,20 +1167,6 @@ describe("replies and reactions", () => {
 		});
 	});
 
-	it("starts a reply from your own message from its menu", async () => {
-		const w = await mountChat();
-		await message(w, "u1")
-			.get('[data-testid="chat-message-more"]')
-			.trigger("click");
-		await w
-			.get('[data-testid="chat-message-menu-reply"]')
-			.trigger("click");
-		expect(composer(w).props("reply")).toEqual({
-			sender: "you",
-			text: "Make a plan",
-		});
-	});
-
 	it("replies to your own message sent before the chat reloads", async () => {
 		let finish = () => {};
 		fake.streamAgent.mockImplementation((req: { message: string }) => {
@@ -1202,9 +1188,7 @@ describe("replies and reactions", () => {
 		await settle();
 		const sent = w.findAll('[data-testid="chat-user-message"]').at(-1);
 		expect(sent?.attributes("data-message-id")).toBeUndefined();
-		await sent
-			?.get('[data-testid="chat-message-reply"]')
-			.trigger("click");
+		await sent?.get('[data-testid="chat-message-reply"]').trigger("click");
 		expect(composer(w).props("reply")).toEqual({
 			sender: "you",
 			text: "Check the logs",
@@ -1318,7 +1302,7 @@ describe("replies and reactions", () => {
 			.get('[data-testid="chat-message-menu-reply"]')
 			.trigger("click");
 		expect(composer(w).props("reply")).toEqual({
-			sender: "You",
+			sender: "you",
 			text: "Make a plan",
 		});
 		expect(w.find('[data-testid="chat-message-menu"]').exists()).toBe(false);
@@ -1499,7 +1483,7 @@ describe("replies and reactions", () => {
 				.get('[data-testid="chat-message-menu-reply"]')
 				.trigger("click");
 			expect(composer(w).props("reply")).toEqual({
-				sender: "You",
+				sender: "you",
 				text: "Make a plan",
 			});
 			expect(
