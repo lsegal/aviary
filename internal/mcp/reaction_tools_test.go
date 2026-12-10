@@ -190,9 +190,6 @@ func TestDeliverReactionEvent_RunsAgentTurn(t *testing.T) {
 	change := domain.ReactionChange{MessageReaction: domain.MessageReaction{Emoji: "👍", By: domain.ReactorUser}}
 
 	require.True(t, deliverReactionEvent("bot", sess.ID, target, change))
-	model.WaitStarted(t, 10*time.Second)
-	assert.Contains(t, model.LastPrompt(), "[Reaction] The user reacted 👍 to your message (id a1)")
-
 	var event domain.Message
 	require.Eventually(t, func() bool {
 		msgs, err := store.ReadJSONL[domain.Message](store.SessionPath("bot", sess.ID))
@@ -207,12 +204,14 @@ func TestDeliverReactionEvent_RunsAgentTurn(t *testing.T) {
 		}
 		return false
 	}, 10*time.Second, 20*time.Millisecond, "the reaction turn is recorded in the session it names")
-	assert.Contains(t, event.Content, "👍")
+	assert.Contains(t, event.Content, "[Reaction] The user reacted 👍 to your message (id a1)")
+	require.Eventually(t, func() bool { return len(model.Requests()) > 0 }, 10*time.Second, 20*time.Millisecond)
+	assert.Contains(t, model.LastPrompt(), "reacted 👍", "the reaction prompt reaches the model")
 	require.NotNil(t, event.ReplyTo, "the turn replies to the reacted message")
 	assert.Equal(t, "a1", event.ReplyTo.ID)
 }
 
-func callToolError(t *testing.T, d *Dispatcher, ctx context.Context, tool string, args map[string]any) string {
+func callToolError(ctx context.Context, t *testing.T, d *Dispatcher, tool string, args map[string]any) string {
 	t.Helper()
 	out, err := d.CallTool(ctx, tool, args)
 	require.Error(t, err, "%s returned %s", tool, out)
@@ -223,12 +222,12 @@ func TestMessageReact_ArgumentAndLookupErrors(t *testing.T) {
 	d, sessionID, events := setupReactions(t, config.ChatConfig{})
 	ctx := context.Background()
 
-	assert.Contains(t, callToolError(t, d, ctx, "message_react", map[string]any{"agent": "bot", "session_id": " ", "message_id": "a1", "emoji": "👍"}), "session_id is required")
-	assert.Contains(t, callToolError(t, d, ctx, "message_react", map[string]any{"agent": "bot", "session_id": sessionID, "message_id": " ", "emoji": "👍"}), "message_id is required")
-	assert.Contains(t, callToolError(t, d, ctx, "message_react", map[string]any{"session_id": sessionID, "message_id": "a1", "emoji": "👍"}), "agent is required")
-	assert.Contains(t, callToolError(t, d, ctx, "message_react", map[string]any{"agent": "bot", "session_id": "missing", "message_id": "a1", "emoji": "👍"}), "missing")
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": "bot", "session_id": " ", "message_id": "a1", "emoji": "👍"}), "session_id is required")
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": "bot", "session_id": sessionID, "message_id": " ", "emoji": "👍"}), "message_id is required")
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": " ", "session_id": sessionID, "message_id": "a1", "emoji": "👍"}), "agent is required")
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": "bot", "session_id": "missing", "message_id": "a1", "emoji": "👍"}), "missing")
 	// The message exists, but storing a reaction without an emoji fails.
-	assert.Contains(t, callToolError(t, d, ctx, "message_react", map[string]any{"agent": "bot", "session_id": sessionID, "message_id": "a1", "emoji": " "}), "emoji is required")
+	assert.Contains(t, callToolError(ctx, t, d, "message_react", map[string]any{"agent": "bot", "session_id": sessionID, "message_id": "a1", "emoji": " "}), "emoji is required")
 
 	assert.Empty(t, *events, "a failed reaction is not delivered")
 	assert.Empty(t, reactionsOf(t, d, sessionID, "a1"))
@@ -238,8 +237,12 @@ func TestMessageReact_RemovingUnreactedReturnsEmptyList(t *testing.T) {
 	d, sessionID, events := setupReactions(t, config.ChatConfig{})
 	raw, err := d.CallTool(context.Background(), "message_react", map[string]any{"agent": "bot", "session_id": sessionID, "message_id": "a1", "emoji": "👍", "remove": true})
 	require.NoError(t, err)
-	assert.Contains(t, raw, `"reactions":[]`, "a message without reactions encodes an empty list, not null")
-	assert.NotContains(t, raw, "delivered")
+	var out map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &out), raw)
+	reactions, ok := out["reactions"].([]any)
+	require.True(t, ok, "a message without reactions encodes an empty list, not null: %s", raw)
+	assert.Empty(t, reactions)
+	assert.NotContains(t, out, "delivered")
 	assert.Empty(t, *events)
 }
 
@@ -248,10 +251,10 @@ func TestSessionReact_ContextAndLookupErrors(t *testing.T) {
 	withSession := agent.WithSessionID(context.Background(), sessionID)
 	withAgent := agent.WithSessionAgentID(withSession, "bot")
 
-	assert.Contains(t, callToolError(t, d, withSession, "session_react", map[string]any{"message_id": "u1"}), "no active session agent")
-	assert.Contains(t, callToolError(t, d, withAgent, "session_react", map[string]any{}), "message_id is required",
+	assert.Contains(t, callToolError(withSession, t, d, "session_react", map[string]any{"message_id": "u1"}), "no active session agent")
+	assert.Contains(t, callToolError(withAgent, t, d, "session_react", map[string]any{}), "message_id is required",
 		"without a message being answered, the agent has to name one")
-	assert.Contains(t, callToolError(t, d, withAgent, "session_react", map[string]any{"message_id": "nope"}), "nope")
+	assert.Contains(t, callToolError(withAgent, t, d, "session_react", map[string]any{"message_id": "nope"}), "nope")
 	assert.Empty(t, reactionsOf(t, d, sessionID, "u1"))
 }
 
