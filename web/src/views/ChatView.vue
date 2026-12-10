@@ -75,10 +75,10 @@
 										v-bind="item.msg.id ? gestures.bind(messageKey(item.msg, item.key)) : {}">
 								<div data-testid="chat-message-bubble"
 									:class="item.msg.role === 'user'
-										? 'inline-flex max-w-[85%] flex-col items-start gap-1 rounded-xl bg-blue-600 px-4 py-2 text-base text-white'
+										? 'relative inline-flex max-w-[85%] flex-col items-start gap-1 rounded-xl bg-blue-600 px-4 py-2 text-base text-white'
 										: item.msg.isError
-											? 'inline-flex flex-col items-start gap-1 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-base text-red-700 max-w-[90%] dark:border-red-800 dark:bg-red-950 dark:text-red-300'
-											: 'inline-flex flex-col items-start gap-1 rounded-xl bg-gray-100 px-4 py-2 text-base text-gray-900 max-w-[90%] dark:bg-gray-800 dark:text-gray-100'">
+											? 'relative inline-flex flex-col items-start gap-1 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-base text-red-700 max-w-[90%] dark:border-red-800 dark:bg-red-950 dark:text-red-300'
+											: 'relative inline-flex flex-col items-start gap-1 rounded-xl bg-gray-100 px-4 py-2 text-base text-gray-900 max-w-[90%] dark:bg-gray-800 dark:text-gray-100'">
 									<template v-for="(mediaURL, mi) in item.msg.mediaURLs ?? []" :key="mi">
 										<button v-if="isImageMedia(mediaURL)" type="button"
 											class="cursor-zoom-in" @click="openExpandedImage(item.msg.mediaURLs ?? [], mediaURL)">
@@ -106,6 +106,9 @@
 										:class="item.msg.role === 'user' ? 'text-xs opacity-60 self-end' : item.msg.isError ? 'text-xs text-red-400 dark:text-red-500 self-end' : 'text-xs text-gray-400 dark:text-gray-500 self-end'">
 										{{ formatTime(item.msg.timestamp) }}{{ item.msg.model ? ' | ' + item.msg.model : '' }}
 									</span>
+									<ChatReactions v-if="showReactions" :reactions="item.msg.reactions" :agent-name="selectedAgent"
+										:align="item.msg.role === 'user' ? 'end' : 'start'"
+										@toggle="(emoji, mine) => reactTo(item.msg, emoji, mine)" />
 								</div>
 										<ChatMessageActions v-if="item.msg.id" :can-react="showReactions"
 											:open="pickerKey === messageKey(item.msg, item.key)"
@@ -116,9 +119,6 @@
 										:selected="userReactions(item.msg)" :show-reply="pickerShowsReply"
 										@react="reactTo(item.msg, $event)" @reply="startReply(item.msg)" @close="pickerKey = ''" />
 								</div>
-								<ChatReactions v-if="showReactions" :reactions="item.msg.reactions" :agent-name="selectedAgent"
-									:align="item.msg.role === 'user' ? 'end' : 'start'"
-									@toggle="(emoji, mine) => reactTo(item.msg, emoji, mine)" />
 								<!-- A channel message a workflow handled: the agent did not
 									reply to it, and the workflow's run is one click away. -->
 								<p v-if="item.msg.workflows?.length" data-testid="chat-message-workflows"
