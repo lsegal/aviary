@@ -469,10 +469,16 @@ func (c *SlackChannel) OnReaction(fn func(IncomingReaction)) {
 	c.reactionHandler = fn
 }
 
+// slackReactionTargetsMessage reports whether a reaction item identifies a
+// specific message by channel and timestamp.
+func slackReactionTargetsMessage(item slackevents.Item) bool {
+	return item.Type == "message" && item.Channel != "" && item.Timestamp != ""
+}
+
 // handleReaction reports a reaction on a message from an allowed user. The
 // bot's own reactions are ignored.
 func (c *SlackChannel) handleReaction(user, name, itemUser string, item slackevents.Item, remove bool) {
-	if item.Type != "message" || item.Channel == "" || item.Timestamp == "" || user == "" || name == "" {
+	if !slackReactionTargetsMessage(item) || user == "" || name == "" {
 		return
 	}
 	if c.botUserID != "" && user == c.botUserID {
