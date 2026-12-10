@@ -5,7 +5,8 @@
 		@submit.prevent="submit" @dragover.prevent="onDragOver" @dragleave="dragging = false" @drop.prevent="onDrop"
 		@keydown.esc="onEscape" autocomplete="off">
 		<div v-if="reply" data-testid="chat-reply-preview"
-			class="flex items-start gap-2 rounded-xl border-l-4 border-blue-500 bg-gray-50 px-3 py-1.5 dark:border-blue-400 dark:bg-gray-800">
+			class="flex items-start gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 dark:border-gray-700 dark:bg-gray-800">
+			<ArrowUturnLeftIcon aria-hidden="true" class="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
 			<div class="min-w-0 flex-1">
 				<p data-testid="chat-reply-preview-sender" class="text-xs font-semibold text-blue-700 dark:text-blue-300">
 					Replying to {{ reply.sender }}
@@ -131,6 +132,7 @@
 </template>
 
 <script setup lang="ts">
+import ArrowUturnLeftIcon from "@heroicons/vue/24/outline/ArrowUturnLeftIcon";
 import { computed, nextTick, ref } from "vue";
 import { useAuthStore } from "../../stores/auth";
 import ImageLightbox from "../ui/ImageLightbox.vue";

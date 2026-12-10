@@ -1147,6 +1147,84 @@ describe("replies and reactions", () => {
 		await settle();
 	});
 
+	it("starts a reply from your own message, previewed as replying to you (#2685)", async () => {
+		fake.streamAgent.mockResolvedValue(undefined);
+		const w = await mountChat();
+		await message(w, "u1")
+			.get('[data-testid="chat-message-reply"]')
+			.trigger("click");
+		expect(composer(w).props("reply")).toEqual({
+			sender: "you",
+			text: "Make a plan",
+		});
+		composer(w).vm.$emit("update:modelValue", "And another thing");
+		await settle();
+		composer(w).vm.$emit("submit");
+		await settle();
+		expect(fake.streamAgent.mock.calls[0][0]).toMatchObject({
+			message: "And another thing",
+			replyTo: "u1",
+		});
+	});
+
+	it("starts a reply from your own message from its menu", async () => {
+		const w = await mountChat();
+		await message(w, "u1")
+			.get('[data-testid="chat-message-more"]')
+			.trigger("click");
+		await w
+			.get('[data-testid="chat-message-menu-reply"]')
+			.trigger("click");
+		expect(composer(w).props("reply")).toEqual({
+			sender: "you",
+			text: "Make a plan",
+		});
+	});
+
+	it("replies to your own message sent before the chat reloads", async () => {
+		let finish = () => {};
+		fake.streamAgent.mockImplementation((req: { message: string }) => {
+			// The server stores the user's message when the turn starts.
+			server.messages["s-main"].push({
+				id: `stored-${req.message}`,
+				role: "user",
+				content: req.message,
+				timestamp: DAY1,
+			});
+			return new Promise<void>((resolve) => {
+				finish = resolve;
+			});
+		});
+		const w = await mountChat();
+		composer(w).vm.$emit("update:modelValue", "Check the logs");
+		await settle();
+		composer(w).vm.$emit("submit");
+		await settle();
+		const sent = w.findAll('[data-testid="chat-user-message"]').at(-1);
+		expect(sent?.attributes("data-message-id")).toBeUndefined();
+		await sent
+			?.get('[data-testid="chat-message-reply"]')
+			.trigger("click");
+		expect(composer(w).props("reply")).toEqual({
+			sender: "you",
+			text: "Check the logs",
+		});
+		composer(w).vm.$emit("update:modelValue", "Especially the errors");
+		await settle();
+		composer(w).vm.$emit("submit");
+		await settle();
+		expect(fake.streamAgent.mock.calls[1][0]).toMatchObject({
+			message: "Especially the errors",
+			replyTo: "stored-Check the logs",
+		});
+		const reply = w.findAll('[data-testid="chat-user-message"]').at(-1);
+		expect(reply?.get('[data-testid="chat-reply-quote-label"]').text()).toBe(
+			"You replied to yourself",
+		);
+		finish();
+		await settle();
+	});
+
 	it("cancels a pending reply", async () => {
 		fake.streamAgent.mockResolvedValue(undefined);
 		const w = await mountChat();
@@ -1371,6 +1449,19 @@ describe("replies and reactions", () => {
 				text: "Plan:",
 			});
 			expect(row.attributes("style") ?? "").not.toContain("translateX");
+		});
+
+		it("starts a reply when your own message is swiped right", async () => {
+			const w = await mountChat();
+			const row = message(w, "u1").get('[data-testid="chat-message-row"]');
+			await row.trigger("touchstart", touch(10, 100));
+			await row.trigger("touchmove", touch(40, 102));
+			await row.trigger("touchmove", touch(90, 104));
+			await row.trigger("touchend");
+			expect(composer(w).props("reply")).toEqual({
+				sender: "you",
+				text: "Make a plan",
+			});
 		});
 
 		it("does not reply to a short swipe or a vertical scroll", async () => {
