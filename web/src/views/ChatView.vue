@@ -70,7 +70,7 @@
 										<ArrowUturnLeftIcon class="h-4 w-4" />
 									</span>
 									<div data-testid="chat-message-row" class="group/msg flex w-full items-center gap-1 [touch-action:pan-y] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
-										:class="[item.msg.role === 'user' ? 'flex-row-reverse' : '', gestures.offset(messageKey(item.msg, item.key)) > 0 ? '' : 'transition-transform', menuKey === messageKey(item.msg, item.key) ? 'relative z-[45]' : '']"
+										:class="[item.msg.role === 'user' ? 'flex-row-reverse' : '', gestures.offset(messageKey(item.msg, item.key)) > 0 ? '' : 'transition-transform', menuKey === messageKey(item.msg, item.key) ? 'pointer-events-none relative z-[45]' : '']"
 										:style="gestures.offset(messageKey(item.msg, item.key)) > 0 ? { transform: `translateX(${gestures.offset(messageKey(item.msg, item.key))}px)` } : undefined"
 										:data-message-key="messageKey(item.msg, item.key)"
 										v-bind="canReply(item.msg) ? gestures.bind(messageKey(item.msg, item.key)) : {}">
@@ -465,7 +465,9 @@ function startReply(msg: Message) {
 
 // ── Message menu and actions (#2656) ────────────────────────────────────
 /** The message whose menu is open, by its key, and what the menu opened
- * beside: the held message's row, or its "..." button. */
+ * beside: the held message's row, or its "..." button. That row rises over
+ * the menu's backdrop but lets presses through to it, so tapping the held
+ * message or its "..." again closes the menu (#2686). */
 const menuKey = ref("");
 const menuAnchor = ref<HTMLElement | null>(null);
 /** The message a mouse click selected, so its Reply and "..." show. */

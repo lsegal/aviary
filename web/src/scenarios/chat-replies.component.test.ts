@@ -244,6 +244,38 @@ describe("with a mouse", () => {
 			.toEqual(["👍", "❌"]);
 	});
 
+	test("clicking the menu button again, outside the menu, or Escape closes it", async () => {
+		const { reacts } = await openChat();
+		const menu = page.getByTestId("chat-message-menu");
+		const more = page
+			.getByTestId("chat-assistant-message")
+			.getByTestId("chat-message-more");
+		await proposalRow().click();
+		await more.click();
+		await expect.element(menu).toBeVisible();
+		const button = await boundingBoxOf(more);
+		await commands.mouseMove(button.x + 4, button.y + 4);
+		await commands.mouseDown();
+		await commands.mouseUp();
+		await expect.element(menu).not.toBeInTheDocument();
+
+		await more.click();
+		await expect.element(menu).toBeVisible();
+		const user = await boundingBoxOf(
+			page.getByTestId("chat-user-message").getByTestId("chat-message-bubble"),
+		);
+		await commands.mouseMove(user.x + 10, user.y + 4);
+		await commands.mouseDown();
+		await commands.mouseUp();
+		await expect.element(menu).not.toBeInTheDocument();
+
+		await more.click();
+		await expect.element(menu).toBeVisible();
+		await commands.keyPress("Escape");
+		await expect.element(menu).not.toBeInTheDocument();
+		expect(reacts).toHaveLength(0);
+	});
+
 	test("holding the mouse button opens the menu without selecting text", async () => {
 		await openChat();
 		const box = await boundingBoxOf(
@@ -397,6 +429,54 @@ describe("on a touch screen", () => {
 		await commands.longPress(box.x + 40, box.y + box.height / 2, 650);
 		await expect.element(page.getByTestId("chat-message-menu")).toBeVisible();
 		await commands.tap(5, 5);
+		await expect
+			.element(page.getByTestId("chat-message-menu"))
+			.not.toBeInTheDocument();
+	});
+
+	test("the tap that closes the menu adds no reaction and reaches nothing under it", async () => {
+		const { reacts, runs } = await openChat();
+		const menu = page.getByTestId("chat-message-menu");
+		const box = await boundingBoxOf(proposalRow());
+		const hold = () =>
+			commands.longPress(box.x + 40, box.y + box.height / 2, 650);
+		const composer = page.getByLabelText("Message", { exact: true });
+
+		// On the composer: the menu closes and the composer keeps its blur.
+		await hold();
+		await expect.element(menu).toBeVisible();
+		const field = await boundingBoxOf(composer);
+		await commands.tap(field.x + 20, field.y + field.height / 2);
+		await expect.element(menu).not.toBeInTheDocument();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(document.activeElement).not.toBe(composer.element());
+
+		// On the held message itself, which rises over the backdrop.
+		await hold();
+		await expect.element(menu).toBeVisible();
+		await commands.tap(box.x + 40, box.y + box.height / 2);
+		await expect.element(menu).not.toBeInTheDocument();
+
+		expect(reacts).toHaveLength(0);
+		expect(runs).toHaveLength(0);
+		expect(page.getByTestId("chat-reply-preview").query()).toBeNull();
+		expect(
+			page
+				.getByTestId("chat-reaction-chip")
+				.elements()
+				.map((el) => el.getAttribute("data-emoji")),
+		).toEqual(["👍"]);
+	});
+
+	test("scrolling the chat closes the menu", async () => {
+		await openChat();
+		const box = await boundingBoxOf(proposalRow());
+		await commands.longPress(box.x + 40, box.y + box.height / 2, 650);
+		await expect.element(page.getByTestId("chat-message-menu")).toBeVisible();
+		page
+			.getByTestId("chat-messages")
+			.element()
+			.dispatchEvent(new Event("scroll"));
 		await expect
 			.element(page.getByTestId("chat-message-menu"))
 			.not.toBeInTheDocument();
