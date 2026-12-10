@@ -73,7 +73,7 @@
 										:class="[item.msg.role === 'user' ? 'flex-row-reverse' : '', gestures.offset(messageKey(item.msg, item.key)) > 0 ? '' : 'transition-transform', menuKey === messageKey(item.msg, item.key) ? 'relative z-[45]' : '']"
 										:style="gestures.offset(messageKey(item.msg, item.key)) > 0 ? { transform: `translateX(${gestures.offset(messageKey(item.msg, item.key))}px)` } : undefined"
 										:data-message-key="messageKey(item.msg, item.key)"
-										v-bind="item.msg.id ? gestures.bind(messageKey(item.msg, item.key)) : {}">
+										v-bind="canReply(item.msg) ? gestures.bind(messageKey(item.msg, item.key)) : {}">
 								<div data-testid="chat-message-bubble"
 									:class="item.msg.role === 'user'
 										? 'relative inline-flex max-w-[85%] flex-col items-start gap-1 rounded-xl bg-blue-600 px-4 py-2 text-base text-white'
@@ -111,13 +111,13 @@
 										:align="item.msg.role === 'user' ? 'end' : 'start'"
 										@toggle="(emoji, mine) => reactTo(item.msg, emoji, mine)" />
 								</div>
-										<ChatMessageActions v-if="item.msg.id"
+										<ChatMessageActions v-if="canReply(item.msg)"
 											:active="activeKey === messageKey(item.msg, item.key)"
 											:menu-open="menuKey === messageKey(item.msg, item.key)"
 											@reply="startReply(item.msg)" @more="openMenu(messageKey(item.msg, item.key), $event)" />
 									</div>
 									<ChatMessageMenu v-if="menuKey === messageKey(item.msg, item.key)" :anchor="menuAnchor"
-										:align="item.msg.role === 'user' ? 'end' : 'start'" :can-react="showReactions"
+										:align="item.msg.role === 'user' ? 'end' : 'start'" :can-react="showReactions && !!item.msg.id"
 										:can-copy="!!item.msg.text" :selected="userReactions(item.msg)"
 										@react="reactTo(item.msg, $event)" @reply="startReply(item.msg)"
 										@copy="copyMessage(item.msg)" @close="closeMenu" />
@@ -422,10 +422,20 @@ function senderLabel(msg: Pick<Message, "role" | "senderName">): string {
 	return msg.senderName || "You";
 }
 
+/** Whether msg can be quoted: any stored message, and the user's own
+ * messages sent in this view, which have no id until the chat reloads. */
+function canReply(msg: Message): boolean {
+	return !!msg.id || (msg.role === "user" && !!msg.localKey && !msg.isError);
+}
+
 const replyPreview = computed(() =>
 	replyTarget.value
 		? {
-				sender: senderLabel(replyTarget.value),
+				// "Replying to you" for the user's own messages (#2685).
+				sender:
+					replyTarget.value.role === "user" && !replyTarget.value.senderName
+						? "you"
+						: senderLabel(replyTarget.value),
 				text: firstLine(replyTarget.value.text),
 			}
 		: null,
@@ -447,7 +457,7 @@ function replyLabel(msg: Message): string {
 }
 
 function startReply(msg: Message) {
-	if (!msg.id) return;
+	if (!canReply(msg)) return;
 	dismissActions();
 	replyTarget.value = msg;
 	void nextTick(() => composerRef.value?.textarea?.focus());
@@ -1222,14 +1232,16 @@ async function send() {
 	attachments.value = [];
 	const target = replyTarget.value;
 	replyTarget.value = null;
-	const replyTo: MessageReply | undefined = target?.id
-		? {
-				id: target.id,
-				role: target.role,
-				sender: target.role === "assistant" ? "assistant" : target.senderName,
-				content: target.text,
-			}
-		: undefined;
+	const targetId = target ? await replyTargetId(target) : "";
+	const replyTo: MessageReply | undefined =
+		target && targetId
+			? {
+					id: targetId,
+					role: target.role,
+					sender: target.role === "assistant" ? "assistant" : target.senderName,
+					content: target.text,
+				}
+			: undefined;
 	const userKey = newMessageKey();
 	messages.value.push({
 		localKey: userKey,
@@ -1240,6 +1252,27 @@ async function send() {
 		timestamp: new Date().toISOString(),
 	});
 	await runTurn(userKey, text, mediaURLs, false, replyTo?.id);
+}
+
+/** The id of the message a reply quotes. The user's own message sent in
+ * this view has none until the chat reloads, so its stored copy is found
+ * in the session: the latest user message with the same text. */
+async function replyTargetId(target: Message): Promise<string> {
+	if (target.id) return target.id;
+	if (target.role !== "user") return "";
+	try {
+		const raw = await callTool("session_messages", {
+			session_id: selectedSessionId.value,
+			agent: selectedAgent.value,
+		});
+		const persisted = (JSON.parse(raw) as PersistedMessage[]) ?? [];
+		const match = persisted.findLast(
+			(m) => m.role === "user" && !m.event && m.content === target.text,
+		);
+		return match?.id ?? "";
+	} catch {
+		return "";
+	}
 }
 
 // retryMessage runs a failed message's turn again. Its error leaves the
