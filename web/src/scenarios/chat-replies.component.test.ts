@@ -303,6 +303,12 @@ describe("on a touch screen", () => {
 		await expect.element(bar).toBeVisible();
 		await expect.element(menu).toBeVisible();
 		expect(window.getSelection()?.toString() ?? "").toBe("");
+		// The press is over, so the row no longer keeps the callout away.
+		expect(
+			getComputedStyle(proposalRow().element()).getPropertyValue(
+				"-webkit-touch-callout",
+			) || "default",
+		).not.toBe("none");
 		expect((await boundingBoxOf(bar)).bottom).toBeLessThanOrEqual(box.top);
 		expect((await boundingBoxOf(menu)).top).toBeGreaterThanOrEqual(box.bottom);
 		expect(
@@ -322,6 +328,37 @@ describe("on a touch screen", () => {
 			page.getByTestId("chat-reply-preview"),
 			"Replying to assistant",
 		);
+	});
+
+	test("dragging across a message's text selects it instead of opening the menu (#2688)", async () => {
+		await openChat();
+		for (const role of ["chat-assistant-message", "chat-user-message"]) {
+			window.getSelection()?.removeAllRanges();
+			const content = page
+				.getByTestId(role)
+				.getByTestId("chat-message-content");
+			const row = page.getByTestId(role).getByTestId("chat-message-row");
+			expect(getComputedStyle(content.element()).userSelect).not.toBe("none");
+			expect(getComputedStyle(row.element()).userSelect).not.toBe("none");
+			// From near the end of the first line's text to its start.
+			const range = document.createRange();
+			range.selectNodeContents(content.element());
+			const line = range.getClientRects()[0];
+			const y = line.top + line.height / 2;
+			await commands.swipe(
+				{ x: line.right - 4, y },
+				{ x: line.left + 2, y },
+				{ steps: 8 },
+			);
+			const selected = window.getSelection()?.toString() ?? "";
+			expect(selected.length).toBeGreaterThan(3);
+			expect(normalizeText(content.element().textContent ?? "")).toContain(
+				selected.trim(),
+			);
+			await new Promise((resolve) => setTimeout(resolve, 650));
+			expect(page.getByTestId("chat-message-menu").query()).toBeNull();
+			expect(page.getByTestId("chat-reply-preview").query()).toBeNull();
+		}
 	});
 
 	test("the reaction bar's + opens the full emoji picker", async () => {

@@ -51,17 +51,16 @@ interface Caret {
 
 /** The text position under client (x, y), if any. */
 function caretAt(x: number, y: number): Caret | null {
-	const doc = document as Document & {
-		caretPositionFromPoint?: (
-			x: number,
-			y: number,
-		) => { offsetNode: Node; offset: number } | null;
-		caretRangeFromPoint?: (x: number, y: number) => Range | null;
-	};
+	// Older WebKit has only caretRangeFromPoint, and happy-dom neither.
+	const doc: Partial<
+		Pick<Document, "caretPositionFromPoint" | "caretRangeFromPoint">
+	> = document;
 	const pos = doc.caretPositionFromPoint?.(x, y);
 	if (pos) return { node: pos.offsetNode, offset: pos.offset };
 	const range = doc.caretRangeFromPoint?.(x, y);
-	return range ? { node: range.startContainer, offset: range.startOffset } : null;
+	return range
+		? { node: range.startContainer, offset: range.startOffset }
+		: null;
 }
 
 /** Whether target sits in something that scrolls sideways, such as a code
@@ -91,8 +90,8 @@ export function useMessageGestures(options: {
 	/** The message being swiped and how far it has slid. */
 	const swipeKey = ref("");
 	const swipeOffset = ref(0);
-	/** The message a hold may still fire on, whose press keeps the browser's
-	 * callout away. */
+	/** The message a touch hold may still fire on, or has fired on while its
+	 * press lasts, which keeps the browser's callout away from it. */
 	const holdKey = ref("");
 
 	let mode: Mode = "idle";
@@ -136,7 +135,6 @@ export function useMessageGestures(options: {
 		startX = x;
 		startY = y;
 		longPressedKey = "";
-		holdKey.value = key;
 		clearTimer();
 		timer = setTimeout(() => {
 			if (mode !== "pending" || activeKey !== key) return;
@@ -205,6 +203,7 @@ export function useMessageGestures(options: {
 				const t = e.touches[0];
 				const row = (e.currentTarget as HTMLElement | null) ?? null;
 				startHold(key, row, t.clientX, t.clientY);
+				holdKey.value = key;
 				startTarget = e.target ?? null;
 				startRow = row;
 			},
