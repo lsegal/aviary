@@ -385,3 +385,76 @@ func TestListenAndServe_PortInUse(t *testing.T) {
 	err = srv.ListenAndServe(ctx)
 	assert.ErrorContains(t, err, fmt.Sprintf("listening on 127.0.0.1:%d", port))
 }
+
+// TestListenAndServe_ListenerRotationToBusyAddress guards #2674: a config
+// reload that moves the server to an address already in use keeps serving
+// on the old listener and notifies, and a later move to a free address
+// still takes effect.
+func TestListenAndServe_ListenerRotationToBusyAddress(t *testing.T) {
+	stubBootSideEffects(t, skipShippedSkills)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = busy.Close() }()
+	busyPort := busy.Addr().(*net.TCPAddr).Port
+
+	port := freeTCPPort(t)
+	srv := New(&config.Config{Server: config.ServerConfig{Port: port, NoTLS: true}}, "tok")
+	done, _ := startTestServer(t, srv, port)
+
+	srv.applyConfigReload(&config.Config{Server: config.ServerConfig{Port: busyPort, NoTLS: true}})
+	require.Eventually(t, func() bool {
+		history, _ := srv.Notifier().History()
+		for _, n := range history {
+			if n.Title == "Server settings not applied" {
+				return strings.Contains(n.Body, fmt.Sprintf("listening on 127.0.0.1:%d", busyPort))
+			}
+		}
+		return false
+	}, 10*time.Second, 10*time.Millisecond, "the failed rotation was not notified")
+	select {
+	case err := <-done:
+		t.Fatalf("server exited after a failed listener rotation: %v", err)
+	default:
+	}
+	waitHealthy(t, port)
+
+	next := freeTCPPort(t)
+	srv.applyConfigReload(&config.Config{Server: config.ServerConfig{Port: next, NoTLS: true}})
+	waitHealthy(t, next)
+	require.Eventually(t, func() bool {
+		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+		if err != nil {
+			return true
+		}
+		_ = conn.Close()
+		return false
+	}, 10*time.Second, 10*time.Millisecond, "the old listener stayed open after the rotation")
+}
+
+// TestListenAndServe_ListenerRotationSameAddress rebinds the same address
+// when only settings other than the address change.
+func TestListenAndServe_ListenerRotationSameAddress(t *testing.T) {
+	stubBootSideEffects(t, skipShippedSkills)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	port := freeTCPPort(t)
+	srv := New(&config.Config{Server: config.ServerConfig{Port: port, NoTLS: true}}, "tok")
+	done, _ := startTestServer(t, srv, port)
+
+	srv.applyConfigReload(&config.Config{Server: config.ServerConfig{Port: port, NoTLS: true, DisableTokenAuth: true}})
+	require.Eventually(t, func() bool { return len(srv.listenerRestartCh) == 0 }, 10*time.Second, 10*time.Millisecond)
+	waitHealthy(t, port)
+	select {
+	case err := <-done:
+		t.Fatalf("server exited after rebinding the same address: %v", err)
+	default:
+	}
+}
+
+func TestSameListenAddr(t *testing.T) {
+	have := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 16677}
+	assert.True(t, sameListenAddr(have, "127.0.0.1:16677"))
+	assert.False(t, sameListenAddr(have, "127.0.0.1:16678"))
+	assert.False(t, sameListenAddr(have, "0.0.0.0:16677"))
+	assert.False(t, sameListenAddr(&net.TCPAddr{IP: net.ParseIP("127.0.0.1")}, "127.0.0.1:0"))
+}
