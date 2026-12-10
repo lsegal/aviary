@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -512,10 +513,16 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	}
 	booted := false
 
+	// ln is the listener the next pass serves on. A listener rotation binds
+	// the new address before the old listener closes, and hands it over here;
+	// nil means bind it at the top of the pass.
+	var ln net.Listener
 	for {
-		ln, err := s.listen()
-		if err != nil {
-			return err
+		if ln == nil {
+			var err error
+			if ln, err = s.listen(); err != nil {
+				return err
+			}
 		}
 		streams, endStreams := context.WithCancel(context.Background())
 		s.httpSrv = &http.Server{Handler: endableStreams(streams, s.mux), ErrorLog: newServerErrorLog()}
@@ -534,21 +541,39 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 			listenerRestart bool
 			hardRestart     bool
 			reexec          bool
+			serverClosed    bool
+			next            net.Listener
 		)
-		select {
-		case <-ctx.Done():
-		case <-s.listenerRestartCh:
-			listenerRestart = true
-		case <-s.hardRestartCh:
-			hardRestart = true
-		case <-s.reexecCh:
-			reexec = true
-		case err := <-errCh:
-			endStreams()
-			if errors.Is(err, http.ErrServerClosed) {
-				continue
+		for waiting := true; waiting; {
+			waiting = false
+			select {
+			case <-ctx.Done():
+			case <-s.listenerRestartCh:
+				// A new address that cannot be bound leaves the server on the
+				// listener it has (#2674).
+				nl, err := s.prepareListener(ln)
+				if err != nil {
+					s.reportListenerRotationFailure(err)
+					waiting = true
+					break
+				}
+				next, listenerRestart = nl, true
+			case <-s.hardRestartCh:
+				hardRestart = true
+			case <-s.reexecCh:
+				reexec = true
+			case err := <-errCh:
+				if !errors.Is(err, http.ErrServerClosed) {
+					endStreams()
+					return err
+				}
+				serverClosed = true
 			}
-			return err
+		}
+		if serverClosed {
+			endStreams()
+			ln = nil
+			continue
 		}
 		if reexec || hardRestart {
 			// Never stay alive with the listener closed: a shutdown step
@@ -563,9 +588,13 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		}
 		shutdownHTTP(s.httpSrv, endStreams, httpDrainWait)
 		if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if next != nil {
+				_ = next.Close()
+			}
 			return err
 		}
 		if listenerRestart {
+			ln = next
 			continue
 		}
 
@@ -1165,6 +1194,16 @@ func sameToolArgs(a, b map[string]any) bool {
 }
 
 func (s *Server) listen() (net.Listener, error) {
+	addr, tlsCfg, err := s.listenSpec()
+	if err != nil {
+		return nil, err
+	}
+	return bindListener(addr, tlsCfg)
+}
+
+// listenSpec resolves the address the current config listens on and, unless
+// TLS is off, the TLS config to serve with.
+func (s *Server) listenSpec() (string, *tls.Config, error) {
 	port := config.EffectiveServerPort(s.cfg.Server)
 
 	host := "127.0.0.1"
@@ -1174,11 +1213,7 @@ func (s *Server) listen() (net.Listener, error) {
 	addr := fmt.Sprintf("%s:%d", host, port)
 
 	if config.EffectiveServerNoTLS(s.cfg.Server) {
-		ln, err := net.Listen("tcp", addr)
-		if err != nil {
-			return nil, fmt.Errorf("listening on %s: %w", addr, err)
-		}
-		return ln, nil
+		return addr, nil, nil
 	}
 
 	for _, issue := range config.ServerTLSIssues(s.cfg.Server) {
@@ -1188,17 +1223,66 @@ func (s *Server) listen() (net.Listener, error) {
 	cert, err := LoadOrGenerateTLS(config.EffectiveServerTLS(s.cfg.Server))
 	endPhase()
 	if err != nil {
-		return nil, fmt.Errorf("loading TLS: %w", err)
+		return "", nil, fmt.Errorf("loading TLS: %w", err)
 	}
-	tlsCfg := &tls.Config{
+	return addr, &tls.Config{
 		Certificates: []tls.Certificate{cert},
 		MinVersion:   tls.VersionTLS12,
-	}
-	ln, err := tls.Listen("tcp", addr, tlsCfg)
+	}, nil
+}
+
+// bindListener listens on addr, serving TLS with tlsCfg unless it is nil.
+func bindListener(addr string, tlsCfg *tls.Config) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("listening on %s: %w", addr, err)
 	}
+	if tlsCfg != nil {
+		ln = tls.NewListener(ln, tlsCfg)
+	}
 	return ln, nil
+}
+
+// prepareListener readies a listener rotation away from current: it loads
+// the new TLS config and, when the address moved, binds the new address
+// while current still serves. It returns nil with no error when the address
+// is unchanged, as current must close before it can be bound again.
+func (s *Server) prepareListener(current net.Listener) (net.Listener, error) {
+	addr, tlsCfg, err := s.listenSpec()
+	if err != nil {
+		return nil, err
+	}
+	if sameListenAddr(current.Addr(), addr) {
+		return nil, nil
+	}
+	return bindListener(addr, tlsCfg)
+}
+
+// sameListenAddr reports whether a listener on have already listens on the
+// host:port in want. Port 0 never matches, as it picks a new port.
+func sameListenAddr(have net.Addr, want string) bool {
+	host, port, err := net.SplitHostPort(want)
+	if err != nil || port == "0" {
+		return false
+	}
+	tcp, ok := have.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	return strconv.Itoa(tcp.Port) == port && tcp.IP.Equal(net.ParseIP(host))
+}
+
+// reportListenerRotationFailure logs and notifies that new server settings
+// could not take effect, so the server keeps its current listener.
+func (s *Server) reportListenerRotationFailure(err error) {
+	slog.Error("server: new server settings could not be applied; still serving on the current address", "err", err)
+	s.emit(notify.Event{
+		Type:     notify.TypeCustom,
+		Severity: notify.SeverityError,
+		Title:    "Server settings not applied",
+		Body:     notify.Clip("Aviary is still serving on its current address: "+err.Error(), notify.MaxBodyBytes),
+		Link:     "/system/settings",
+	})
 }
 
 func tlsConfigChanged(a, b config.TLSConfig) bool {
