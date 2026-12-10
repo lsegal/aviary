@@ -167,7 +167,16 @@ func initFromFlags() {
 		}
 	}
 	loadCachedCatalog()
-	dispatcher = mcp.NewDispatcher(resolvedServerURL(), token)
+	dispatcher = newDispatcher()
+}
+
+// newDispatcher returns the dispatcher for the parsed root flags. An explicit
+// --server always goes to that server, never to an in-process one.
+func newDispatcher() *mcp.Dispatcher {
+	if serverURL != "" {
+		return mcp.NewRemoteDispatcher(serverURL, token)
+	}
+	return mcp.NewDispatcher(resolvedServerURL(), token)
 }
 
 // resolvedServerURL returns the --server URL, or else the local server's URL
