@@ -761,11 +761,10 @@ onBeforeUnmount(() => {
 						<h3>Put agents in the chats you already use.</h3>
 						<p>
 							Run Aviary inside Signal, Slack, or Discord so the work stays in
-							the thread instead of moving to another dashboard. Replies and
-							reactions carry both ways: agents answer in Slack threads and
-							reply natively on Discord and Signal, a 👍 or ❌ on an agent's
-							message approves or rejects it, and the agent reacts to show it
-							picked your message up.
+							the thread instead of moving to another dashboard. Native replies
+							and reactions carry both ways: react 👍 or ❌ to answer an agent,
+							and it reacts back when it picks up your message. Slack answers
+							stay in threads; Discord and Signal reply natively.
 						</p>
 						<div class="channels-vis">
 							<div class="channels-stage" aria-hidden="true">
@@ -853,12 +852,8 @@ onBeforeUnmount(() => {
 								Discord
 							</span>
 							<span class="channel-chip muted">
-								<span aria-hidden="true">&#8617;</span>
-								Replies both ways
-							</span>
-							<span class="channel-chip muted">
-								<span aria-hidden="true">👍 ❌</span>
-								Reactions answer agents
+								<span aria-hidden="true">&#8617; 👍</span>
+								Replies and reactions
 							</span>
 						</div>
 					</div>
