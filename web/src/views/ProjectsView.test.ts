@@ -26,6 +26,7 @@ import type {
 	BoardState,
 	ProjectJob,
 	ProjectSchedule,
+	ProjectSlots,
 	ProjectStatus,
 	UpcomingRun,
 } from "../lib/projects";
@@ -377,7 +378,7 @@ describe("ProjectsView header", () => {
 	it("counts a project's running jobs against its limit (#2696)", async () => {
 		window.matchMedia("(min-width: 768px)");
 		media["(min-width: 768px)"].matches = true;
-		const slotsCard = async (slots: object) => {
+		const slotsCard = async (slots: ProjectSlots) => {
 			board.status.value = makeStatus({
 				targets: [{ name: "o/r", issues: 0, slots }],
 			});
