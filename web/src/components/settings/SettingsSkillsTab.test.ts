@@ -18,6 +18,7 @@ interface InstalledSkill {
 	path: string;
 	source: string;
 	error?: string;
+	warnings?: string[];
 	settings_schema?: { properties?: Record<string, SchemaEntry> };
 }
 
@@ -170,25 +171,33 @@ describe("SettingsSkillsTab", () => {
 		expect(badges).toContain("disabled");
 	});
 
-	it("shows a skill's load error beside the other skills", async () => {
+	it("shows load errors and name collisions on the skill", async () => {
 		const w = await mountTab(
 			makeContext([
-				...SKILLS,
 				{
 					name: "broken",
 					path: "/disk/broken/SKILL.md",
 					source: "disk",
-					error: "/disk/broken/aviary-skill.json: unexpected end of JSON input",
+					error: "invalid frontmatter: yaml: line 1",
+				},
+				{
+					name: "himalaya",
+					path: "/disk/notes/SKILL.md",
+					source: "disk",
+					warnings: ["overrides builtin himalaya; keeps its runtime tool"],
 				},
 			]),
 		);
 
-		expect(skillNames(w)).toContain("alpha");
-		const errors = w.findAll('[data-testid="skill-error"]');
-		expect(errors).toHaveLength(1);
-		expect(errors[0].text()).toContain(
-			"/disk/broken/aviary-skill.json: unexpected end of JSON input",
+		expect(w.get('[data-testid="skill-error"]').text()).toBe(
+			"Failed to load: invalid frontmatter: yaml: line 1",
 		);
+		expect(w.get('[data-testid="skill-warnings"]').text()).toBe(
+			"overrides builtin himalaya; keeps its runtime tool",
+		);
+		const boxes = w.findAll('input[type="checkbox"]');
+		expect(boxes[0].attributes("disabled")).toBeDefined();
+		expect(boxes[1].attributes("disabled")).toBeUndefined();
 	});
 
 	it("toggles a skill through its Enabled checkbox", async () => {

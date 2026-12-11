@@ -342,9 +342,9 @@ func TestSkillMgrRefreshInstalledKeepsSkillWithBadManifest(t *testing.T) {
 	m.refreshInstalled()
 	assert.Empty(t, m.err)
 	broken := m.installed[skillMgrIndex(t, m, "broken")]
-	assert.Contains(t, broken.Error, manifest)
+	assert.Contains(t, broken.Error, "invalid aviary-skill.json")
 	assert.Empty(t, m.installed[skillMgrIndex(t, m, "fine")].Error)
-	assert.Contains(t, m.View(), "Error: "+manifest)
+	assert.Contains(t, m.View(), "Error: invalid aviary-skill.json")
 }
 
 func TestSkillMgrViewList(t *testing.T) {

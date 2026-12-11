@@ -208,6 +208,26 @@ func TestAddWatchTreeSkipsUnreadableSubtree(t *testing.T) {
 	assert.NotContains(t, watched, filepath.Join(locked, "hidden"))
 }
 
+func TestAddWatchTreeFollowsSymlinkedRootAndSkillDirs(t *testing.T) {
+	fw := newTestFSWatcher(t)
+	watched := map[string]struct{}{}
+	realRoot := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(realRoot, "demo"), 0o700))
+	linkedSkill := t.TempDir()
+	parent := t.TempDir()
+	root := filepath.Join(parent, "skills")
+	if err := os.Symlink(realRoot, root); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	require.NoError(t, os.Symlink(linkedSkill, filepath.Join(realRoot, "linked")))
+
+	require.NoError(t, addWatchTree(fw, watched, root))
+
+	assert.Contains(t, watched, root)
+	assert.Contains(t, watched, filepath.Join(root, "demo"))
+	assert.Contains(t, watched, filepath.Join(root, "linked"))
+}
+
 func TestAddWatchRootsWatchesParentAndTree(t *testing.T) {
 	fw := newTestFSWatcher(t)
 	watched := map[string]struct{}{}

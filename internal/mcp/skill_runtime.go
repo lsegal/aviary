@@ -61,9 +61,6 @@ func syncSkillTools(s *sdkmcp.Server, cfg *config.Config) {
 	}
 
 	for _, skill := range list {
-		if skill.Error != "" {
-			slog.Warn("skills: skill loaded with errors", "component", "skills", "skill", skill.Name, "path", skill.Path, "error", skill.Error)
-		}
 		s.RemoveTools(skillToolName(skill.Name))
 	}
 	if cfg != nil && cfg.Skills != nil {

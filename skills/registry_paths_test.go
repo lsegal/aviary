@@ -111,8 +111,8 @@ func TestListInstalledIsolatesMalformedManifest(t *testing.T) {
 	assert.Equal(t, "Broken skill", broken.Description, "SKILL.md still loads beside the bad manifest")
 	assert.Nil(t, broken.Runtime)
 	assert.Nil(t, broken.SettingsSchema)
-	assert.Contains(t, broken.Error, filepath.Join(brokenDir, "aviary-skill.json"))
-	assert.Contains(t, broken.Error, "unexpected end of JSON input")
+	assert.Equal(t, "invalid aviary-skill.json: unexpected end of JSON input", broken.Error)
+	assert.Equal(t, filepath.Join(brokenDir, "SKILL.md"), broken.Path)
 
 	assert.Equal(t, "fine", fine.Name)
 	assert.Empty(t, fine.Error)
@@ -192,7 +192,7 @@ func TestLoadDiskMissingOrFileRootReturnsNothing(t *testing.T) {
 	assert.Nil(t, list)
 }
 
-func TestLoadDiskSkipsNonSkillAndInvalidFiles(t *testing.T) {
+func TestLoadDiskSkipsNonSkillFilesAndKeepsInvalidOnes(t *testing.T) {
 	root := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "good"), "skill.md", "---\ndescription: Good\n---\nGood body\n")
 	writeSkillFile(t, filepath.Join(root, "good"), "README.md", "not a skill")
@@ -208,12 +208,17 @@ func TestLoadDiskSkipsNonSkillAndInvalidFiles(t *testing.T) {
 
 	list, err := loadDisk(root)
 	require.NoError(t, err)
-	require.Len(t, list, 1)
-	assert.Equal(t, "good", list[0].Name)
-	assert.Equal(t, "Good", list[0].Description)
-	assert.Equal(t, "Good body", list[0].Content)
-	assert.Equal(t, "disk", list[0].Source)
-	assert.Equal(t, filepath.Join(root, "good", "skill.md"), list[0].Path)
+	require.Len(t, list, 2)
+	// A skill whose frontmatter does not parse is kept, with its error.
+	assert.Equal(t, "badyaml", list[0].Name)
+	assert.Contains(t, list[0].Error, "invalid frontmatter")
+	assert.Empty(t, list[0].Content)
+	assert.Equal(t, "good", list[1].Name)
+	assert.Equal(t, "Good", list[1].Description)
+	assert.Equal(t, "Good body", list[1].Content)
+	assert.Equal(t, "disk", list[1].Source)
+	assert.Empty(t, list[1].Error)
+	assert.Equal(t, filepath.Join(root, "good", "skill.md"), list[1].Path)
 }
 
 func TestLoadDiskReadsManifest(t *testing.T) {

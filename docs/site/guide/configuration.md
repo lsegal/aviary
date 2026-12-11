@@ -206,7 +206,12 @@ A task target picks one of the agent's channels by name (`channel:<name>`), whic
 
 Skills extend the agent's tool surface with custom runtimes. Enable them by name and pass any skill-specific settings:
 
-Disk-installed skills are discovered from both `~/.config/aviary/skills` and `~/.agents/skill`.
+Disk-installed skills are discovered from both `~/.config/aviary/skills` and `~/.agents/skills`.
+
+- **Discovery.** Every `SKILL.md` under either directory is a skill, at any depth: `~/.agents/skills/notes/nested/deep/SKILL.md` is found as well as `~/.agents/skills/notes/SKILL.md`.
+- **Naming.** A skill's name is the `name:` in its `SKILL.md` frontmatter, or its directory name when the frontmatter has none. The key under `skills:` in `aviary.yaml` must match that name, not the directory.
+- **Precedence.** When two skills share a name, the later source wins: built-in skills first, then `~/.config/aviary/skills`, then `~/.agents/skills`. A disk skill with the same name as a built-in replaces it, and a skill in `~/.agents/skills` replaces one of the same name in `~/.config/aviary/skills`.
+- **Skills for providers.** The skills Aviary installs for CLI providers (`gh-create`, `gh-discuss`, `gh-fix` and `gh-safe-merge`) live in `~/.agents/skills` but are not listed among Aviary's skills and are not available to Aviary's own agents. See [Skills for providers](/guide/skills/).
 
 You can browse community-published skills with `npx skills find` or on [skills.sh](https://skills.sh/). To install a universal skill globally for Aviary to detect, use:
 
