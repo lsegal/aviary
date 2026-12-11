@@ -3,11 +3,9 @@ package server
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,29 +33,9 @@ func TestAuthSetWithNullCredentialsFileKeepsServerRunning(t *testing.T) {
 
 	port := freeTCPPort(t)
 	srv := New(&config.Config{Server: config.ServerConfig{Port: port, NoTLS: true}}, "tok")
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- srv.ListenAndServe(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(15 * time.Second):
-			t.Error("server did not stop")
-		}
-	})
+	startTestServer(t, srv, port)
 
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
-	httpClient := &http.Client{Timeout: time.Second}
-	healthy := func() bool {
-		resp, err := httpClient.Get(base + "/healthz")
-		if err != nil {
-			return false
-		}
-		_ = resp.Body.Close()
-		return resp.StatusCode == http.StatusOK
-	}
-	require.Eventually(t, healthy, 10*time.Second, 10*time.Millisecond, "server never answered /healthz")
 
 	client, err := mcp.NewRemoteClient(context.Background(), base, "tok")
 	require.NoError(t, err)
@@ -66,7 +44,7 @@ func TestAuthSetWithNullCredentialsFileKeepsServerRunning(t *testing.T) {
 	out, err := client.CallToolText(context.Background(), "auth_set", map[string]any{"name": "a", "value": "b"})
 	require.NoError(t, err)
 	assert.Contains(t, out, `credential "a" stored`)
-	assert.True(t, healthy(), "server stopped answering after auth_set")
+	assert.True(t, isHealthy(port), "server stopped answering after auth_set")
 
 	st, err := auth.NewFileStore(path)
 	require.NoError(t, err)
