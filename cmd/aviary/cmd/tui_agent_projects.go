@@ -28,10 +28,12 @@ const (
 	projFieldIdxModels // first of the job model rows, projectModelRows
 )
 
-// projFieldIdxSave and projFieldIdxBack follow the job model rows.
+// projFieldIdxModelBalance, projFieldIdxSave and projFieldIdxBack follow the
+// job model rows.
 var (
-	projFieldIdxSave = projFieldIdxModels + len(projectModelRows())
-	projFieldIdxBack = projFieldIdxSave + 1
+	projFieldIdxModelBalance = projFieldIdxModels + len(projectModelRows())
+	projFieldIdxSave         = projFieldIdxModelBalance + 1
+	projFieldIdxBack         = projFieldIdxSave + 1
 )
 
 // projectModeChoices are the values the Mode field cycles through; empty
@@ -43,7 +45,7 @@ func (m agentMgrModel) projectFieldLabels() []string {
 	for _, row := range projectModelRows() {
 		labels = append(labels, row.label())
 	}
-	return append(labels, "Save", "Back")
+	return append(labels, "Model balance", "Save", "Back")
 }
 
 func (m agentMgrModel) projectFieldValues() []string {
@@ -69,7 +71,7 @@ func (m agentMgrModel) projectFieldValues() []string {
 	for _, row := range projectModelRows() {
 		values = append(values, m.displayModelRow(row))
 	}
-	return append(values, "save", "back")
+	return append(values, fallback(m.project.ModelBalance, config.ModelBalanceRoundRobin), "save", "back")
 }
 
 func (m agentMgrModel) updateProjects(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -151,6 +153,8 @@ func (m agentMgrModel) activateProjectField() (tea.Model, tea.Cmd) {
 		return m.openTextEditor(projFieldReportsTargets, strings.Join(reports.Targets, ", "), "channel:<name>, session:<name>")
 	case projFieldIdxReportsEvents:
 		return m.openTextEditor(projFieldReportsEvents, strings.Join(reports.Events, ", "), "empty reports "+strings.Join(config.ProjectReportEvents, ", "))
+	case projFieldIdxModelBalance:
+		return m.openTextEditor(projFieldModelBalance, m.project.ModelBalance, "round_robin (default) or random; how a job model list is balanced across new jobs")
 	case projFieldIdxSave:
 		return m.saveEditedProject()
 	case projFieldIdxBack:
@@ -193,6 +197,8 @@ func (m *agentMgrModel) applyProjectTextEdit(value string) bool {
 			return true
 		}
 		m.project.Reserve = reserve
+	case projFieldModelBalance:
+		m.project.ModelBalance = value
 	case projFieldReportsAgent:
 		reports().Agent = value
 	case projFieldReportsTargets:
@@ -242,6 +248,12 @@ func (m agentMgrModel) saveEditedProject() (tea.Model, tea.Cmd) {
 		m.err = err.Error()
 		return m, nil
 	}
+	if project.ModelBalance, err = config.NormalizeModelBalance(project.ModelBalance); err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	// round_robin is the default, so it is stored as no key.
+	project.ModelBalance = nonDefault(project.ModelBalance, config.ModelBalanceRoundRobin)
 	project.Fallbacks, project.MergeFallbacks, project.DiscussFallbacks = slices.Clone(project.Fallbacks), slices.Clone(project.MergeFallbacks), slices.Clone(project.DiscussFallbacks)
 	if err = m.checkedProjectModels(&project); err != nil {
 		m.err = err.Error()
