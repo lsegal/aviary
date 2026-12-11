@@ -39,8 +39,11 @@ func newSkillMgrModel(cfg *config.Config, cfgPath string) skillMgrModel {
 	}
 }
 
+// listInstalledSkills lists the skills shown in the manager; tests replace it.
+var listInstalledSkills = skills.ListInstalled
+
 func (m *skillMgrModel) refreshInstalled() {
-	list, err := skills.ListInstalled(m.cfg)
+	list, err := listInstalledSkills(m.cfg)
 	if err != nil {
 		m.err = err.Error()
 		return
@@ -288,6 +291,9 @@ func (m skillMgrModel) viewList() string {
 		b.WriteString(line + "\n")
 		if sk.Description != "" {
 			b.WriteString("  " + tuiDimStyle.Render(sk.Description) + "\n")
+		}
+		if sk.Error != "" {
+			b.WriteString("  " + tuiErrorStyle.Render("Error: "+sk.Error) + "\n")
 		}
 	}
 	b.WriteString("\n" + tuiLabelStyle.Render("Coding skills") + "\n")
