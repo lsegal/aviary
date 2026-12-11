@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/transcript"
@@ -130,7 +131,10 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 			"merged_24h": snapshot.Merged24h,
 			"failed":     snapshot.Failed,
 		},
-		"concurrency":        settings.Concurrency,
+		"concurrency": settings.Concurrency,
+		// Each project's running jobs and effective limit, its own or the
+		// global concurrency (issue #2696).
+		"project_slots":      projectSlots(settings.Concurrency, settings.ProjectConcurrency, snapshot, watched),
 		"delivery":           settings.Delivery,
 		"poll_interval":      core.FormatInterval(settings.Interval),
 		"issue_filter":       issueFilter(settings),
@@ -430,6 +434,11 @@ func (m *Manager) ListJobsPage(q JobListQuery) map[string]any {
 		page = append(page, summary)
 	}
 	list := map[string]any{"jobs": page, "total": total, "offset": offset, "limit": limit, "stale": display.anyStale(q.Targets)}
+	slotTargets := q.Targets
+	if len(slotTargets) == 0 {
+		slotTargets = display.Targets
+	}
+	list["project_slots"] = m.projectSlotsIn(display.Snapshot, slotTargets)
 	if !display.CachedAt.IsZero() {
 		list["cached_at"] = display.CachedAt
 	}
@@ -785,7 +794,10 @@ func explainJob(job core.JobSnapshot, snapshot core.Snapshot) string {
 		}
 		return text + ". Code Loop wakes it on its own once that changes on GitHub. The stuck-job watchdog covers it, project_unblock_run runs a round for it now, and project_job_resume clears the pause and requeues it at once."
 	case "queued":
-		return fmt.Sprintf("It is queued for an agent slot; %d of %d slots are running.", snapshot.Running, snapshot.Concurrency)
+		if slots, ok := snapshot.ProjectSlots[job.Target]; ok && slots.Own && slots.Running >= slots.Limit {
+			return fmt.Sprintf("It is queued: it %s, its project's own job limit; %d of %d global slots are running. It starts once one of the project's jobs finishes.", projectSlotWaitReason(job.Target, slots.Running, slots.Limit), snapshot.Running, snapshot.Concurrency)
+		}
+		return fmt.Sprintf("It is queued for an agent slot under the global limit; %d of %d slots are running.", snapshot.Running, snapshot.Concurrency)
 	case "stopping":
 		return "It was stopped and Code Loop is waiting for its agent to exit."
 	case "failed":
@@ -1028,4 +1040,35 @@ func customFilterTargets(s engineSettings, targets []string) []string {
 		}
 	}
 	return custom
+}
+
+// projectSlots maps each of targets to its slot use: its running jobs as the
+// engine last published them, and its effective limit from the current
+// settings, its own concurrency capped at the global one, or the global
+// fallback (issue #2696).
+func projectSlots(global int, own map[string]int, snapshot core.Snapshot, targets []string) map[string]core.ProjectSlots {
+	slots := make(map[string]core.ProjectSlots, len(targets))
+	for _, target := range targets {
+		use := core.ProjectSlots{Running: snapshot.ProjectSlots[target].Running, Limit: global}
+		if limit, ok := own[target]; ok && limit > 0 {
+			use.Limit, use.Own = min(limit, global), true
+		}
+		slots[target] = use
+	}
+	return slots
+}
+
+// ProjectSlots maps each of targets to its slot use, with the running jobs
+// the engine last published and the limits of the current settings.
+func (m *Manager) ProjectSlots(targets []string) map[string]core.ProjectSlots {
+	return m.projectSlotsIn(m.display().Snapshot, targets)
+}
+
+// projectSlotsIn is ProjectSlots with the running jobs of snapshot.
+func (m *Manager) projectSlotsIn(snapshot core.Snapshot, targets []string) map[string]core.ProjectSlots {
+	m.mu.Lock()
+	global := m.effectiveSettingsLocked().EffectiveConcurrency()
+	own := config.AgentProjectsConfig(m.list).Concurrencies()
+	m.mu.Unlock()
+	return projectSlots(global, own, snapshot, targets)
 }

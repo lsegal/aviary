@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,45 +19,125 @@ import (
 )
 
 // maxConcurrencyPermits bounds how high --concurrency can be raised at
-// runtime. It is far above any concurrency a real instance
-// would use; it only exists so concurrencySemaphore can pre-allocate a
-// fixed-capacity channel instead of an unbounded one.
+// runtime. It is far above any concurrency a real instance would use.
 const maxConcurrencyPermits = 256
 
-// concurrencySemaphore is a counting semaphore whose capacity can change
-// while acquire/release calls are in flight, which a plain buffered channel
-// cannot do. Live settings changes need to grow or shrink the
-// number of concurrently dispatched agents without restarting aviary.
+// concurrencySemaphore counts the agent slots in use, across every project
+// and per project. Its global limit can change while acquire and release
+// calls are in flight, so live settings changes grow or shrink the number of
+// concurrently dispatched agents without restarting aviary. Each project may
+// also have its own limit under the global one (issue #2696). Waiters take
+// freed slots in the order they started waiting, except that a waiter whose
+// project is at its own limit is passed over, so it never holds up another
+// project's jobs while global slots are free.
 type concurrencySemaphore struct {
-	mu     sync.Mutex
-	limit  int
-	debt   int
-	tokens chan struct{}
+	mu    sync.Mutex
+	limit int
+	used  int
+	// running counts the slots each project holds, keyed by target.
+	running map[string]int
+	// projectLimits are the projects with a limit of their own.
+	projectLimits map[string]int
+	// waiters are the acquires still waiting, oldest first.
+	waiters []*slotWaiter
 	// freed is signalled whenever a slot returns to the pool, so a poll that
 	// left new work unclaimed for lack of a slot can run again as soon as one
 	// is free (issue #652).
 	freed chan struct{}
 }
 
-func newConcurrencySemaphore(limit int) *concurrencySemaphore {
-	s := &concurrencySemaphore{tokens: make(chan struct{}, maxConcurrencyPermits), freed: make(chan struct{}, 1)}
-	s.resize(limit)
-	// The initial slots are not freed ones.
-	select {
-	case <-s.freed:
-	default:
-	}
-	return s
+// slotWaiter is one acquire waiting for a slot. ready is closed once it holds
+// one.
+type slotWaiter struct {
+	project string
+	ready   chan struct{}
+	granted bool
 }
 
-// tryAcquire takes a free slot without waiting, and reports whether it did.
-func (s *concurrencySemaphore) tryAcquire() bool {
-	select {
-	case <-s.tokens:
-		return true
-	default:
+func newConcurrencySemaphore(limit int) *concurrencySemaphore {
+	return &concurrencySemaphore{limit: limit, running: map[string]int{}, freed: make(chan struct{}, 1)}
+}
+
+// projectLimitLocked returns project's effective limit and whether it is the
+// project's own: its own limit, capped at the global one, else the global
+// limit. s.mu must be held.
+func (s *concurrencySemaphore) projectLimitLocked(project string) (int, bool) {
+	if own, ok := s.projectLimits[project]; ok && project != "" && own > 0 {
+		return min(own, s.limit), true
+	}
+	return s.limit, false
+}
+
+// roomLocked reports whether project may take a slot now. s.mu must be held.
+func (s *concurrencySemaphore) roomLocked(project string) bool {
+	if s.used >= s.limit {
 		return false
 	}
+	limit, own := s.projectLimitLocked(project)
+	return !own || s.running[project] < limit
+}
+
+// takeLocked counts a slot as project's. s.mu must be held.
+func (s *concurrencySemaphore) takeLocked(project string) {
+	s.used++
+	if project != "" {
+		s.running[project]++
+	}
+}
+
+// grantLocked hands free slots to the waiters, oldest first, passing over
+// those whose project is at its own limit. s.mu must be held.
+func (s *concurrencySemaphore) grantLocked() {
+	kept := s.waiters[:0]
+	for _, waiter := range s.waiters {
+		if s.roomLocked(waiter.project) {
+			s.takeLocked(waiter.project)
+			waiter.granted = true
+			close(waiter.ready)
+			continue
+		}
+		kept = append(kept, waiter)
+	}
+	clear(s.waiters[len(kept):])
+	s.waiters = kept
+}
+
+// tryAcquire takes a free slot for project without waiting, and reports
+// whether it did. Waiters that can use a free slot get it first.
+func (s *concurrencySemaphore) tryAcquire(project string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.grantLocked()
+	if !s.roomLocked(project) {
+		return false
+	}
+	s.takeLocked(project)
+	return true
+}
+
+// wait queues an acquire for project. Its ready channel is closed once it
+// holds a slot, which may be at once; a waiter that is given up on must be
+// passed to cancel.
+func (s *concurrencySemaphore) wait(project string) *slotWaiter {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	waiter := &slotWaiter{project: project, ready: make(chan struct{})}
+	s.waiters = append(s.waiters, waiter)
+	s.grantLocked()
+	return waiter
+}
+
+// cancel gives up waiter: it leaves the queue, or, when it was granted a
+// slot after all, returns the slot.
+func (s *concurrencySemaphore) cancel(waiter *slotWaiter) {
+	s.mu.Lock()
+	if !waiter.granted {
+		s.waiters = slices.DeleteFunc(s.waiters, func(w *slotWaiter) bool { return w == waiter })
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	s.release(waiter.project)
 }
 
 // signalFreed notes that a slot became free.
@@ -67,53 +148,121 @@ func (s *concurrencySemaphore) signalFreed() {
 	}
 }
 
-// acquire blocks until a slot is available or ctx is done.
-func (s *concurrencySemaphore) acquire(ctx context.Context) error {
+// acquire blocks until a slot for project is available or ctx is done.
+func (s *concurrencySemaphore) acquire(ctx context.Context, project string) error {
+	return s.await(ctx, s.wait(project))
+}
+
+// await blocks until waiter holds its slot or ctx is done, when it gives
+// waiter up.
+func (s *concurrencySemaphore) await(ctx context.Context, waiter *slotWaiter) error {
 	select {
-	case <-s.tokens:
+	case <-waiter.ready:
 		return nil
 	case <-ctx.Done():
+		s.cancel(waiter)
 		return ctx.Err()
 	}
 }
 
-// release returns a slot. A shrink that happened while the slot was held
-// withdraws it instead of returning it to the pool.
-func (s *concurrencySemaphore) release() {
+// release returns a slot project held.
+func (s *concurrencySemaphore) release(project string) {
 	s.mu.Lock()
-	if s.debt > 0 {
-		s.debt--
-		s.mu.Unlock()
-		return
+	s.used--
+	if project != "" {
+		if s.running[project]--; s.running[project] <= 0 {
+			delete(s.running, project)
+		}
 	}
+	s.grantLocked()
 	s.mu.Unlock()
-	s.tokens <- struct{}{}
 	s.signalFreed()
 }
 
-// resize changes the number of available slots. Growing mints new tokens
-// immediately; shrinking withdraws idle tokens first and records the rest as
-// debt to withdraw from future releases, so slots already in use are never
-// revoked out from under a running task.
+// resize changes the global limit. Slots already in use are never revoked
+// out from under a running task; a shrink only holds back new ones until
+// enough have been released.
 func (s *concurrencySemaphore) resize(newLimit int) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	delta := newLimit - s.limit
+	grew := newLimit > s.limit
 	s.limit = newLimit
-	if delta > 0 {
-		for i := 0; i < delta; i++ {
-			s.tokens <- struct{}{}
-		}
+	s.grantLocked()
+	s.mu.Unlock()
+	if grew {
 		s.signalFreed()
-		return
 	}
-	for i := 0; i < -delta; i++ {
-		select {
-		case <-s.tokens:
-		default:
-			s.debt++
-		}
+}
+
+// setProjectLimits replaces the projects' own limits, keyed by target.
+func (s *concurrencySemaphore) setProjectLimits(limits map[string]int) {
+	s.mu.Lock()
+	s.projectLimits = maps.Clone(limits)
+	s.grantLocked()
+	s.mu.Unlock()
+	s.signalFreed()
+}
+
+// globalLimit returns the global limit.
+func (s *concurrencySemaphore) globalLimit() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.limit
+}
+
+// free returns how many global slots are free.
+func (s *concurrencySemaphore) free() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return max(s.limit-s.used, 0)
+}
+
+// projectRoom returns how many more jobs project may start before reaching
+// its own limit, ignoring the global one, and whether it has a limit of its
+// own at all.
+func (s *concurrencySemaphore) projectRoom(project string) (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	limit, own := s.projectLimitLocked(project)
+	if !own {
+		return 0, false
 	}
+	return max(limit-s.running[project], 0), true
+}
+
+// projectUsage is one project's slot use: how many it holds, its effective
+// limit, and whether that limit is its own or the global fallback.
+type projectUsage = core.ProjectSlots
+
+// usage returns every project's slot use for projects, and the global use.
+func (s *concurrencySemaphore) usage(projects []string) map[string]projectUsage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	usage := make(map[string]projectUsage, len(projects))
+	for _, project := range projects {
+		limit, own := s.projectLimitLocked(project)
+		usage[project] = projectUsage{Running: s.running[project], Limit: limit, Own: own}
+	}
+	return usage
+}
+
+// projectFull reports whether project holds as many slots as its own limit,
+// with the wait reason a job of it shows while it waits (issue #2696). A
+// project without a limit of its own is never full on its own account.
+func (s *concurrencySemaphore) projectFull(project string) (bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	limit, own := s.projectLimitLocked(project)
+	running := s.running[project]
+	if !own || running < limit {
+		return false, ""
+	}
+	return true, projectSlotWaitReason(project, running, limit)
+}
+
+// projectSlotWaitReason is the wait reason of a job waiting on its project's
+// own limit.
+func projectSlotWaitReason(project string, running, limit int) string {
+	return fmt.Sprintf("waits for a free slot in %s (%d/%d running)", project, running, limit)
 }
 
 // SettingsUpdate and SettingsSnapshot live in package core so the browser

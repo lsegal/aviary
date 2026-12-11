@@ -26,6 +26,7 @@ import type {
 	BoardState,
 	ProjectJob,
 	ProjectSchedule,
+	ProjectSlots,
 	ProjectStatus,
 	UpcomingRun,
 } from "../lib/projects";
@@ -372,6 +373,26 @@ describe("ProjectsView header", () => {
 		expect(values.at(-1)).toBe("5");
 		expect(testid(w, "job-total").text()).toBe("2 jobs");
 		expect(w.findAllComponents(JobCard)).toHaveLength(2);
+	});
+
+	it("counts a project's running jobs against its limit (#2696)", async () => {
+		window.matchMedia("(min-width: 768px)");
+		media["(min-width: 768px)"].matches = true;
+		const slotsCard = async (slots: ProjectSlots) => {
+			board.status.value = makeStatus({
+				targets: [{ name: "o/r", issues: 0, slots }],
+			});
+			const { w } = await render("/agents/bot/projects/o%2Fr");
+			const card = w.findAll('[data-testid="stat-card"]')[0];
+			expect(card.find('[data-testid="stat-label"]').text()).toBe("Slots");
+			return card.find('[data-testid="stat-value"]').text();
+		};
+		expect(await slotsCard({ running: 3, limit: 3, own: true })).toBe(
+			"3of 3 running",
+		);
+		expect(await slotsCard({ running: 2, limit: 20, own: false })).toMatch(
+			/of \d+ busy \(global\)$/,
+		);
 	});
 
 	it("marks a manual project and an offline delivery", async () => {

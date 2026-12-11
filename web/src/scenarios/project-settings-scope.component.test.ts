@@ -63,7 +63,7 @@ test("project tabs follow the sidebar order and every section names the selected
 	const panel = page.getByTestId("project-scope-panel");
 	await expect.element(panel).toHaveAttribute("data-target", "lsegal/aviary");
 	const chips = panel.getByTestId("project-scope-chip");
-	await expect.poll(() => count(chips)).toBe(5);
+	await expect.poll(() => count(chips)).toBe(6);
 	await expect
 		.poll(() => new Set(targetsOf(chips)))
 		.toEqual(new Set(["lsegal/aviary"]));

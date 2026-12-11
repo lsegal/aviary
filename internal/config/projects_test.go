@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/lsegal/aviary/internal/clidefs"
 )
 
@@ -399,6 +401,42 @@ func TestValidateFinishedTTL(t *testing.T) {
 		if !slices.ContainsFunc(issues, func(issue Issue) bool { return issue.Field == field }) {
 			t.Errorf("an invalid %s passed validation: %+v", field, issues)
 		}
+	}
+}
+
+func TestValidateProjectConcurrency(t *testing.T) {
+	cfg := Config{Agents: []AgentConfig{{Name: "coder", Projects: AgentProjectsConfig{
+		{Target: "o/zero", Concurrency: new(0)},
+		{Target: "o/negative", Concurrency: new(-2)},
+		{Target: "o/ok", Concurrency: new(3)},
+		{Target: "o/unset"},
+	}}}}
+	issues := Validate(&cfg, nil)
+	for _, field := range []string{"agents[0].projects[0].concurrency", "agents[0].projects[1].concurrency"} {
+		if !slices.ContainsFunc(issues, func(issue Issue) bool { return issue.Field == field }) {
+			t.Errorf("an invalid %s passed validation: %+v", field, issues)
+		}
+	}
+	for _, field := range []string{"agents[0].projects[2].concurrency", "agents[0].projects[3].concurrency"} {
+		if slices.ContainsFunc(issues, func(issue Issue) bool { return issue.Field == field }) {
+			t.Errorf("a valid %s failed validation: %+v", field, issues)
+		}
+	}
+	if got := cfg.Agents[0].Projects.Concurrencies(); !maps.Equal(got, map[string]int{"o/ok": 3}) {
+		t.Errorf("Concurrencies = %v", got)
+	}
+}
+
+func TestProjectConcurrencyYAML(t *testing.T) {
+	var cfg Config
+	if err := yaml.Unmarshal([]byte("agents:\n  - name: coder\n    projects:\n      - target: o/a\n        concurrency: 3\n      - target: o/b\n"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Agents[0].Projects.Concurrencies(); !maps.Equal(got, map[string]int{"o/a": 3}) {
+		t.Errorf("Concurrencies = %v", got)
+	}
+	if err := yaml.Unmarshal([]byte("agents:\n  - name: coder\n    projects:\n      - target: o/a\n        concurrency: lots\n"), &cfg); err == nil {
+		t.Error("a non-numeric concurrency loaded")
 	}
 }
 

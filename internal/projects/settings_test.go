@@ -16,11 +16,11 @@ import (
 func TestConcurrencySemaphoreResizeGrowAllowsMoreAcquires(t *testing.T) {
 	sem := newConcurrencySemaphore(1)
 	ctx := context.Background()
-	if err := sem.acquire(ctx); err != nil {
+	if err := sem.acquire(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	acquired := make(chan error, 1)
-	go func() { acquired <- sem.acquire(ctx) }()
+	go func() { acquired <- sem.acquire(ctx, "") }()
 	select {
 	case <-acquired:
 		t.Fatal("second acquire succeeded before resize grew capacity")
@@ -40,20 +40,19 @@ func TestConcurrencySemaphoreResizeGrowAllowsMoreAcquires(t *testing.T) {
 func TestConcurrencySemaphoreResizeShrinkWithholdsReleasedSlot(t *testing.T) {
 	sem := newConcurrencySemaphore(2)
 	ctx := context.Background()
-	if err := sem.acquire(ctx); err != nil {
+	if err := sem.acquire(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := sem.acquire(ctx); err != nil {
+	if err := sem.acquire(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	// Shrink to 1 while both slots are held; nothing to withdraw immediately,
-	// so the debt should be paid off by the next release instead of the one
-	// after that.
+	// Shrink to 1 while both slots are held; nothing is revoked, and only one
+	// slot is free again once both are released.
 	sem.resize(1)
-	sem.release()
-	sem.release()
+	sem.release("")
+	sem.release("")
 	acquired := make(chan error, 1)
-	go func() { acquired <- sem.acquire(ctx) }()
+	go func() { acquired <- sem.acquire(ctx, "") }()
 	select {
 	case err := <-acquired:
 		if err != nil {
@@ -63,7 +62,7 @@ func TestConcurrencySemaphoreResizeShrinkWithholdsReleasedSlot(t *testing.T) {
 		t.Fatal("acquire after shrink+two releases should have succeeded once")
 	}
 	second := make(chan error, 1)
-	go func() { second <- sem.acquire(context.Background()) }()
+	go func() { second <- sem.acquire(context.Background(), "") }()
 	select {
 	case <-second:
 		t.Fatal("a second concurrent acquire succeeded after shrinking to 1")

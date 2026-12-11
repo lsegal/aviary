@@ -462,13 +462,16 @@ type engineSettings struct {
 	// searched for issues.
 	ManualTargets []string `json:"-"`
 	// DefaultMode is the shared mode of the projects without their own.
-	DefaultMode       string               `json:"-"`
-	AllIssues         bool                 `json:"all_issues"`
-	Approval          clidefs.ApprovalMode `json:"approval"`
-	Webhook           config.ProjectsWebhookConfig
-	Browser           BrowserOptions `json:"browser"`
-	Concurrency       int            `json:"-"`
-	AllowedCommenters []string       `json:"-"`
+	DefaultMode string               `json:"-"`
+	AllIssues   bool                 `json:"all_issues"`
+	Approval    clidefs.ApprovalMode `json:"approval"`
+	Webhook     config.ProjectsWebhookConfig
+	Browser     BrowserOptions `json:"browser"`
+	Concurrency int            `json:"-"`
+	// ProjectConcurrency maps each saved project with a job limit of its own
+	// to it (issue #2696).
+	ProjectConcurrency map[string]int `json:"-"`
+	AllowedCommenters  []string       `json:"-"`
 	// QuotaLowWater is projects.quota_low_water (#2132).
 	QuotaLowWater   int           `json:"quota_low_water,omitempty"`
 	NoMerge         bool          `json:"-"`
@@ -511,30 +514,31 @@ func (m *Manager) settingsLocked() (engineSettings, error) {
 	}
 	kindAgents, unblockTargets := m.kindSpecsLocked(cfg, targets)
 	s := engineSettings{
-		Targets:           targets,
-		TargetAgents:      targetAgents,
-		KindAgents:        kindAgents,
-		Agents:            defaultSpecs,
-		Definitions:       llm.CLIProviderDefinitions(),
-		Interval:          cfg.EffectiveInterval(),
-		Delivery:          cfg.EffectiveDelivery(),
-		ReadyState:        strings.TrimSpace(cfg.ReadyState),
-		Filter:            cfg.EffectiveFilter(),
-		TargetFilters:     m.targetFiltersLocked(targets),
-		ManualTargets:     m.manualTargetsLocked(targets),
-		DefaultMode:       cfg.EffectiveMode(),
-		AllIssues:         cfg.AllIssues,
-		Approval:          cfg.EffectiveApprovalMode(m.generalApprovalLocked()),
-		Concurrency:       cfg.EffectiveConcurrency(),
-		AllowedCommenters: cfg.AllowedCommenters,
-		NoMerge:           cfg.NoMerge,
-		NoChangelog:       cfg.NoChangelog,
-		QuotaLowWater:     cfg.QuotaLowWater,
-		UnblockInterval:   defaultUnblockInterval,
-		UnblockAgent:      strings.TrimSpace(cfg.UnblockAgent),
-		UnblockModel:      strings.TrimSpace(cfg.UnblockModel),
-		UnblockTargets:    unblockTargets,
-		TempDirs:          cfg.TempDirs,
+		Targets:            targets,
+		TargetAgents:       targetAgents,
+		KindAgents:         kindAgents,
+		Agents:             defaultSpecs,
+		Definitions:        llm.CLIProviderDefinitions(),
+		Interval:           cfg.EffectiveInterval(),
+		Delivery:           cfg.EffectiveDelivery(),
+		ReadyState:         strings.TrimSpace(cfg.ReadyState),
+		Filter:             cfg.EffectiveFilter(),
+		TargetFilters:      m.targetFiltersLocked(targets),
+		ManualTargets:      m.manualTargetsLocked(targets),
+		DefaultMode:        cfg.EffectiveMode(),
+		AllIssues:          cfg.AllIssues,
+		Approval:           cfg.EffectiveApprovalMode(m.generalApprovalLocked()),
+		Concurrency:        cfg.EffectiveConcurrency(),
+		ProjectConcurrency: config.AgentProjectsConfig(m.list).Concurrencies(),
+		AllowedCommenters:  cfg.AllowedCommenters,
+		NoMerge:            cfg.NoMerge,
+		NoChangelog:        cfg.NoChangelog,
+		QuotaLowWater:      cfg.QuotaLowWater,
+		UnblockInterval:    defaultUnblockInterval,
+		UnblockAgent:       strings.TrimSpace(cfg.UnblockAgent),
+		UnblockModel:       strings.TrimSpace(cfg.UnblockModel),
+		UnblockTargets:     unblockTargets,
+		TempDirs:           cfg.TempDirs,
 	}
 	if cfg.Webhook != nil {
 		s.Webhook = *cfg.Webhook
@@ -1159,6 +1163,7 @@ func (m *Manager) applyLive(run *engineRun, s engineSettings) error {
 	}
 	run.filters.Set(s.TargetFilters)
 	run.engine.SetUnblockTargets(s.UnblockTargets)
+	run.engine.SetProjectConcurrency(s.ProjectConcurrency)
 	// A project switched back to watch mode is searched for work at once.
 	if left := run.manual.Set(s.ManualTargets); len(left) > 0 {
 		m.logf("%s switched to watch mode; checking for issues now", strings.Join(left, ", "))
@@ -1306,6 +1311,7 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 	engine.SetUnblockInterval(s.UnblockInterval)
 	engine.SetUnblockAgent(unblock)
 	engine.SetUnblockTargets(s.UnblockTargets)
+	engine.SetProjectConcurrency(s.ProjectConcurrency)
 	run.engine = engine
 	// Once a run's work is checkpointed, its issue's ownership is handed back
 	// so the next instance can pick it up at once (issue #420).

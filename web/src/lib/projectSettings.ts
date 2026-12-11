@@ -34,6 +34,9 @@ export interface ProjectEntry {
 	/** How long the project's done and failed jobs are kept, overriding the
 	 * shared finished_ttl (#1460); unset follows the shared value. */
 	finished_ttl?: string;
+	/** How many of the project's jobs run at once (#2696), under the shared
+	 * projects.concurrency, which stays the ceiling; unset uses only that. */
+	concurrency?: number;
 	/** The project's own job model and fallbacks, CLI provider models such
 	 * as claude/opus, overriding the shared job model and the owning agent's
 	 * (#1905); unset inherits them. */
@@ -203,6 +206,7 @@ export interface JobModelsConfig {
 		fallbacks?: string[];
 		mode?: string;
 		finished_ttl?: string;
+		concurrency?: number;
 		unblock_agent?: string;
 		unblock_model?: string;
 	};
@@ -708,6 +712,52 @@ export function globalFinishedTTL(
 ): string {
 	const ttl = cfg?.projects?.finished_ttl;
 	return (typeof ttl === "string" && ttl.trim()) || DEFAULT_FINISHED_TTL;
+}
+
+/** target's own concurrency limit, or undefined when it uses only the shared one. */
+export function projectConcurrency(
+	section: AgentProjectsSection | undefined,
+	target: string,
+): number | undefined {
+	const entry = (section ?? []).find((p) => sameTarget(p.target, target));
+	const n = entry?.concurrency;
+	return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * Parses a per-project concurrency field: null for empty (use the shared
+ * limit), the limit for a positive whole number, or an error message.
+ */
+export function parseProjectConcurrency(
+	raw: string,
+): { value: number | null } | { error: string } {
+	const text = raw.trim();
+	if (!text) return { value: null };
+	if (!/^\d+$/.test(text) || Number(text) < 1) {
+		return { error: "Max running jobs must be a whole number of at least 1." };
+	}
+	return { value: Number(text) };
+}
+
+/** The projects with target's concurrency limit set, or removed for null. */
+export function withConcurrency(
+	section: AgentProjectsSection | undefined,
+	target: string,
+	limit: number | null,
+): AgentProjectsSection {
+	return (section ?? []).map((p) => {
+		if (!sameTarget(p.target, target)) return p;
+		const { concurrency: _, ...rest } = p;
+		return limit === null ? rest : { ...rest, concurrency: limit };
+	});
+}
+
+/** The shared projects.concurrency, or DEFAULT_CONCURRENCY when unset. */
+export function globalConcurrency(
+	cfg: JobModelsConfig | null | undefined,
+): number {
+	const n = cfg?.projects?.concurrency;
+	return typeof n === "number" && n > 0 ? Math.floor(n) : DEFAULT_CONCURRENCY;
 }
 
 /** Which settings still hold their defaults, for the grey "default" tags. */

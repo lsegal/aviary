@@ -39,6 +39,7 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 		{projFieldIdxTarget, "lsegal/aviary"},
 		{projFieldIdxFilter, "label:bug   is:open"},
 		{projFieldIdxFinishedTTL, "3d"},
+		{projFieldIdxConcurrency, "4"},
 		{projFieldIdxReportsAgent, "bot"},
 		{projFieldIdxReportsTargets, "channel:ops, session:main"},
 		{projFieldIdxReportsEvents, "Merged, failed"},
@@ -60,7 +61,7 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 	require.Equal(t, "", m.err)
 	require.Equal(t, agentModeProjects, m.mode)
 	want := config.ProjectConfig{
-		Target: "lsegal/aviary", Filter: []string{"label:bug is:open"}, Mode: "manual", FinishedTTL: "3d",
+		Target: "lsegal/aviary", Filter: []string{"label:bug is:open"}, Mode: "manual", FinishedTTL: "3d", Concurrency: new(4),
 		Reports: &config.ProjectReportsConfig{Agent: "bot", Targets: []string{"channel:ops", "session:main"}, Events: []string{"merged", "failed"}},
 	}
 	assert.Equal(t, config.AgentProjectsConfig{want}, m.draft.Projects)
@@ -170,4 +171,20 @@ func TestAgentProjectsReportsThroughNewAgent(t *testing.T) {
 	m, _ = pressAgent(t, m, "enter", "enter", "esc")
 	assert.Equal(t, agentModeProjectEdit, m.mode)
 	assert.Contains(t, m.View(), "Enter edit/cycle")
+}
+
+func TestParseProjectConcurrency(t *testing.T) {
+	limit, err := parseProjectConcurrency(" ")
+	require.NoError(t, err)
+	assert.Nil(t, limit, "empty uses the shared limit")
+	limit, err = parseProjectConcurrency("3")
+	require.NoError(t, err)
+	require.NotNil(t, limit)
+	assert.Equal(t, 3, *limit)
+	for _, bad := range []string{"0", "-2", "many"} {
+		_, err := parseProjectConcurrency(bad)
+		assert.Error(t, err, bad)
+	}
+	assert.Equal(t, "", projectConcurrencyText(nil))
+	assert.Equal(t, "5", projectConcurrencyText(new(5)))
 }

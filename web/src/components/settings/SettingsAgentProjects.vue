@@ -183,6 +183,31 @@
 			</div>
 		</section>
 
+		<section :class="CARD" data-testid="agent-project-concurrency">
+			<h3 :class="CARD_HEAD">Concurrency <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE">How many of {{ selected }}'s jobs run at once</span></h3>
+			<div class="space-y-2 p-4">
+				<div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400" data-testid="project-concurrency-source">
+					<span :class="pillClass(selectedConcurrency !== undefined)">{{ selectedConcurrency !== undefined ? "Overridden" : "Inherited" }}</span>
+					<template v-if="selectedConcurrency === undefined">Uses the shared limit: {{ globalLimit }}</template>
+					<template v-else>
+						Limited for this project: {{ selectedConcurrency }} (shared: {{ globalLimit }})
+						<button type="button" data-testid="project-concurrency-reset" :class="LINK_BTN"
+							@click="setConcurrency('')">Reset to inherited</button>
+					</template>
+				</div>
+				<label class="block max-w-xs" :class="scopeClass(selectedConcurrency !== undefined)" :data-overridden="selectedConcurrency !== undefined">
+					<span :class="LABEL">Max running jobs</span>
+					<input :key="`${selected}:${selectedConcurrency ?? ''}`" :value="selectedConcurrency ?? ''" type="number" min="1" step="1" inputmode="numeric"
+						data-field="project_concurrency" :class="INPUT" :placeholder="`Inherit (shared: ${globalLimit})`"
+						@change="setConcurrency(($event.target as HTMLInputElement).value)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+					<span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">Caps how many of this project's jobs run
+						at once, under the shared Concurrency, which stays the ceiling across all projects (a value above it acts
+						as it). Fix, merge, discuss and scheduled-task runs all count. Empty uses the shared limit.</span>
+				</label>
+				<p v-if="concurrencyError" data-testid="project-concurrency-error" class="text-sm text-amber-700 dark:text-amber-400">{{ concurrencyError }}</p>
+			</div>
+		</section>
+
 		<section :class="CARD" data-testid="agent-project-reports">
 			<h3 :class="CARD_HEAD">Reports <ProjectScopeChip :target="selected" /> <span :class="CARD_NOTE">Send {{ selected }}'s job events through an Aviary agent's channels</span></h3>
 			<div class="space-y-4 p-4">
@@ -259,6 +284,7 @@ import { channelName, channelTarget } from "../../lib/channels";
 import {
 	type AgentProjectsSection,
 	agentProjectsYAML,
+	globalConcurrency,
 	globalFinishedTTL,
 	globalProjectMode,
 	isListed,
@@ -269,6 +295,8 @@ import {
 	jobModelsSource,
 	joinReportTarget,
 	type ProjectReports,
+	parseProjectConcurrency,
+	projectConcurrency,
 	projectFinishedTTL,
 	projectJobModels,
 	projectMode,
@@ -279,6 +307,7 @@ import {
 	reportsFromSection,
 	sharedUnblockModel,
 	splitReportTarget,
+	withConcurrency,
 	withFinishedTTL,
 	withJobModels,
 	withMode,
@@ -597,6 +626,26 @@ const selectedTTL = computed(() =>
 const globalTTL = computed(() => globalFinishedTTL(props.config));
 function setTTL(ttl: string) {
 	store(withFinishedTTL(section.value, selected.value, ttl));
+}
+
+// The selected project's own concurrency limit (#2696), undefined to use
+// only the shared one. An invalid entry is reported and not saved.
+const selectedConcurrency = computed(() =>
+	projectConcurrency(section.value, selected.value),
+);
+const globalLimit = computed(() => globalConcurrency(props.config));
+const concurrencyError = ref("");
+watch(selected, () => {
+	concurrencyError.value = "";
+});
+function setConcurrency(raw: string) {
+	const parsed = parseProjectConcurrency(raw);
+	if ("error" in parsed) {
+		concurrencyError.value = parsed.error;
+		return;
+	}
+	concurrencyError.value = "";
+	store(withConcurrency(section.value, selected.value, parsed.value));
 }
 
 // ── Reports ─────────────────────────────────────────────────────────────────

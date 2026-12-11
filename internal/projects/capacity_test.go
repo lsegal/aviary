@@ -210,3 +210,33 @@ func TestNegotiateContestedIssuesWithinLimitsNegotiationsToRoom(t *testing.T) {
 		t.Fatalf("negotiated on %d ticket(s), want 1", asked)
 	}
 }
+
+// A project at its own concurrency limit leaves its next issue for the poll
+// after one of its jobs finishes, even with global slots free, naming the
+// project's use as the reason (issue #2696).
+func TestEngineHoldsIssuesAtProjectLimit(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "state.json")
+	runner := &heldRunner{sessions: make(chan Issue, 4), finish: make(chan struct{})}
+	comments := newFakeCommentClient()
+	logs := &syncBuffer{}
+	w := &Engine{
+		Repo: "o/r", Interval: time.Hour, Concurrency: 5, StatePath: statePath,
+		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}, {Number: 8, Title: "8"}}}}, Runner: runner, Out: logs,
+		Comments: comments, Identity: "SELF", Status: &fakeIssueStatuser{},
+	}
+	w.SetProjectConcurrency(map[string]int{"o/r": 1})
+	stop := startEngine(t, w)
+	t.Cleanup(func() { _ = stop() })
+	waitForHeldIssue(t, runner, logs, 7)
+	waitForLog(t, logs, "issue #8 not dispatched yet: it waits for a free slot in o/r (1/1 running)")
+	if got := claimsOn(t, comments, 8); got != 0 {
+		t.Fatalf("#8 got %d claim comment(s) while its project was at its limit:\n%s", got, logs)
+	}
+	if slots := w.slots.Load().usage([]string{"o/r"})["o/r"]; slots.Running != 1 || slots.Limit != 1 || !slots.Own {
+		t.Fatalf("project slots = %+v", slots)
+	}
+	// The hour-long interval means only the freed project slot can be what
+	// dispatches #8.
+	runner.finish <- struct{}{}
+	waitForHeldIssue(t, runner, logs, 8)
+}

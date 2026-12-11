@@ -129,7 +129,11 @@ type projectUpdateArgs struct {
 	DiscussModel     string   `json:"discuss_model,omitempty" jsonschema:"This saved project's own model for its discuss (gh-discuss) jobs, a CLI provider model, in place of model for those jobs only; inherit removes it and discuss_fallbacks. The provider must be installed and signed in"`
 	DiscussFallbacks []string `json:"discuss_fallbacks,omitempty" jsonschema:"Fallback models of this saved project's discuss jobs, replacing the saved list; only with discuss_model"`
 	UnblockModel     string   `json:"unblock_model,omitempty" jsonschema:"The CLI provider model, such as claude/opus, of the stuck-job watchdog's call for this saved project's jobs, in place of the shared unblock_agent and unblock_model; inherit removes it. The provider must be installed and signed in"`
-	Mode             string   `json:"mode,omitempty" jsonschema:"This project's own mode, overriding the shared projects mode for this project only: watch to pick up open issues matching the filter, manual to stop searching for issues so only work queued on demand, scheduled project tasks and agent tools start jobs, or inherit to remove the override and follow the shared projects mode again. Picking the shared mode itself also removes the override. Jobs already in flight carry on either way, and switching to watch checks for issues right away"`
+	// Concurrency and ResetConcurrency set or clear the saved project's own
+	// job limit (issue #2696).
+	Concurrency      int    `json:"concurrency,omitempty" jsonschema:"The most jobs of this saved project that run at once, a whole number of at least 1, under the shared projects concurrency, which stays the ceiling across every project (a value above it acts as it). Fix, merge, discuss and scheduled-task runs all count toward it; jobs over it stay queued until one of the project's jobs finishes"`
+	ResetConcurrency bool   `json:"reset_concurrency,omitempty" jsonschema:"Remove this saved project's own job limit so it is limited only by the shared projects concurrency again"`
+	Mode             string `json:"mode,omitempty" jsonschema:"This project's own mode, overriding the shared projects mode for this project only: watch to pick up open issues matching the filter, manual to stop searching for issues so only work queued on demand, scheduled project tasks and agent tools start jobs, or inherit to remove the override and follow the shared projects mode again. Picking the shared mode itself also removes the override. Jobs already in flight carry on either way, and switching to watch checks for issues right away"`
 }
 
 type projectJobClearArgs struct {
@@ -623,7 +627,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "project_update",
-		Description: "Change one watched Code Loop project. filter sets the project's own issue search filter, replacing the shared projects filter for this project only, after checking it against GitHub; reset_filter removes it. mode switches it between watch and manual (no issue searches; only queued work, scheduled project tasks and agent tools start jobs). finished_ttl sets how long its done and failed jobs are kept, or inherit follows the shared value. model and fallbacks set a saved project's own job models (installed, signed-in CLI providers), applying to new jobs and retries; inherit removes them. merge_model, discuss_model and unblock_model give its merge jobs, discuss jobs and watchdog unblock call their own models in place of model; inherit as one of them removes it. A saved project's changes are written to its entry in aviary.yaml, a runtime watch's last until the watch stops. The project is checked for work right away",
+		Description: "Change one watched Code Loop project. filter sets the project's own issue search filter, replacing the shared projects filter for this project only, after checking it against GitHub; reset_filter removes it. mode switches it between watch and manual (no issue searches; only queued work, scheduled project tasks and agent tools start jobs). finished_ttl sets how long its done and failed jobs are kept, or inherit follows the shared value. concurrency caps how many of a saved project's jobs (fix, merge, discuss and scheduled-task runs) run at once under the shared concurrency, which stays the ceiling across projects; reset_concurrency removes the cap. model and fallbacks set a saved project's own job models (installed, signed-in CLI providers), applying to new jobs and retries; inherit removes them. merge_model, discuss_model and unblock_model give its merge jobs, discuss jobs and watchdog unblock call their own models in place of model; inherit as one of them removes it. A saved project's changes are written to its entry in aviary.yaml, a runtime watch's last until the watch stops. The project is checked for work right away",
 		Annotations: mutatingTool,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args projectUpdateArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		return projectResult(func(m *projects.Manager) (map[string]any, error) {
@@ -821,13 +825,21 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	setTTL := strings.TrimSpace(args.FinishedTTL) != ""
 	model, fallbacks := strings.TrimSpace(args.Model), trimModels(args.Fallbacks)
 	setModel := args.Inherit || model != "" || len(fallbacks) > 0
+	setConcurrency := args.ResetConcurrency || args.Concurrency != 0
 	switch {
+	case args.ResetConcurrency && args.Concurrency != 0:
+		return nil, errors.New("pass concurrency or reset_concurrency, not both")
+	case args.Concurrency < 0:
+		return nil, fmt.Errorf("concurrency must be at least 1, got %d; pass reset_concurrency to use the shared limit", args.Concurrency)
 	case args.ResetFilter && filter != "":
 		return nil, errors.New("pass filter or reset_filter, not both")
 	case args.Inherit && (model != "" || len(fallbacks) > 0):
 		return nil, errors.New("pass model and fallbacks or inherit, not both")
-	case !anyProjectUpdateArg(setFilter, setMode, setTTL, setModel, args.kindModelArgs().passed()):
-		return nil, errors.New("nothing to change: pass filter, reset_filter, mode, finished_ttl, model, fallbacks, inherit, merge_model, discuss_model or unblock_model")
+	case !anyProjectUpdateArg(setFilter, setMode, setTTL, setModel, setConcurrency, args.kindModelArgs().passed()):
+		return nil, errors.New("nothing to change: pass filter, reset_filter, mode, finished_ttl, concurrency, reset_concurrency, model, fallbacks, inherit, merge_model, discuss_model or unblock_model")
+	}
+	if setConcurrency && !m.IsSavedProject(target) {
+		return nil, fmt.Errorf("%s is not a saved project; concurrency applies to saved projects only", target)
 	}
 	var warnings []string
 	if setModel {
@@ -915,7 +927,7 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	if runtime {
 		result["runtime"] = true
 	}
-	if !runtime || setModel || setKindModels {
+	if !runtime || setModel || setKindModels || setConcurrency {
 		cfg, err := config.Load("")
 		if err != nil {
 			return nil, err
@@ -933,6 +945,13 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 				}
 				for _, change := range kindChanges {
 					applyProjectKindModel(&cfg.Agents[i].Projects[j], change)
+				}
+				if setConcurrency {
+					var limit *int
+					if !args.ResetConcurrency {
+						limit = &args.Concurrency
+					}
+					cfg.Agents[i].Projects[j].Concurrency = limit
 				}
 				if runtime {
 					continue
@@ -966,6 +985,13 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	result["issue_filter"] = m.IssueFilter(target)
 	result["mode"], result["mode_source"] = m.ProjectMode(target)
 	result["finished_ttl"], result["finished_ttl_source"] = m.ProjectFinishedTTL(target)
+	if setConcurrency {
+		slots := m.ProjectSlots([]string{target})[target]
+		result["concurrency"], result["concurrency_source"] = slots.Limit, config.ProjectModeSourceGlobal
+		if slots.Own {
+			result["concurrency_source"] = config.ProjectModeSourceProject
+		}
+	}
 	if setModel {
 		if model, ok := m.ProjectModels()[target]; ok {
 			result["model"], result["fallbacks"], result["model_source"] = model.Model, model.Fallbacks, model.Source

@@ -493,6 +493,14 @@ type Engine struct {
 	// unblockTargets maps each project with its own unblock_model to that
 	// model's agent spec (issue #1909).
 	unblockTargets atomic.Pointer[map[string]string]
+	// projectLimits maps each project with a job limit of its own to it, and
+	// slots is the running engine's slot semaphore they apply to (issue
+	// #2696).
+	projectLimits atomic.Pointer[map[string]int]
+	slots         atomic.Pointer[concurrencySemaphore]
+	// slotsMu orders setting the limits against starting to use slots, so
+	// neither misses the other.
+	slotsMu sync.Mutex
 	// unblockRun replaces the unblock agent call in tests.
 	unblockRun func(context.Context, agentSpec, string) (string, error)
 	// unblockTrigger carries unblock rounds the prompt agent asks for into
@@ -547,14 +555,16 @@ func (w *Engine) issueHandled(issue Issue) bool {
 // --concurrency is most useful exactly when every slot is taken, and a plain
 // sem.acquire here would block that goroutine and deadlock the very request
 // meant to free it.
-func (w *Engine) acquireSlot(ctx context.Context, sem *concurrencySemaphore) error {
+func (w *Engine) acquireSlot(ctx context.Context, sem *concurrencySemaphore, project string) error {
+	waiter := sem.wait(project)
 	for {
 		select {
-		case <-sem.tokens:
+		case <-waiter.ready:
 			return nil
 		case request := <-w.settingsRequestsChan():
 			request.done <- w.applySettingsRequest(request.update, sem)
 		case <-ctx.Done():
+			sem.cancel(waiter)
 			return ctx.Err()
 		}
 	}
@@ -1259,7 +1269,17 @@ func (w *Engine) pollDiscussions(ctx context.Context, n int, targets []string, d
 	pending = balanceAcrossTargets(pending, counts)
 	for index, candidate := range pending {
 		issue := candidate.issue
-		if err := w.acquireSlot(ctx, sem); err != nil {
+		if full, reason := sem.projectFull(issue.Target); full {
+			// Its project is at its own limit: hand the claim back for a
+			// later poll rather than block other projects behind it (issue
+			// #2696).
+			w.logChanged("project-capacity-"+discussionWorkKey(issue.Target, issue.Number), reason, "discussion #%d not dispatched yet: it %s", issue.Number, reason)
+			workMu.Lock()
+			delete(active, discussionWorkKey(issue.Target, issue.Number))
+			workMu.Unlock()
+			continue
+		}
+		if err := w.acquireSlot(ctx, sem, issue.Target); err != nil {
 			// Hand back this candidate's claim and every one still behind it;
 			// they were never dispatched, so a later poll must see them as
 			// unanswered again.
@@ -1274,7 +1294,7 @@ func (w *Engine) pollDiscussions(ctx context.Context, n int, targets []string, d
 		wg.Add(1)
 		go func(i Issue, key string) {
 			defer wg.Done()
-			defer sem.release()
+			defer sem.release(i.Target)
 			defer func() {
 				workMu.Lock()
 				delete(active, key)
@@ -2393,6 +2413,7 @@ func (w *Engine) Run(ctx context.Context) error {
 	}
 	w.logf("watching %s (instance %s, %s, concurrency %d; %d handled issue(s) loaded)", strings.Join(targets, ", "), w.Identity, w.watchDescription(), w.Concurrency, len(seen))
 	sem := newConcurrencySemaphore(w.Concurrency)
+	w.useSlots(sem)
 	var wg sync.WaitGroup
 	var tasks taskState
 	var workMu sync.Mutex
@@ -2505,7 +2526,9 @@ func (w *Engine) Run(ctx context.Context) error {
 		if online && w.WebhookOnline != nil {
 			online = w.WebhookOnline()
 		}
-		snapshot := EngineSnapshot{Identity: string(w.Identity), Targets: watched, IssueCounts: counts, Running: running, Queued: queued, Completed: completed, Merged24h: merges.count(time.Now()), Failed: failed, Paused: paused, Concurrency: w.Concurrency, AllowedCommenters: append([]string(nil), w.AllowedCommenters...), Interval: w.Interval, UseWebhooks: w.UseWebhooks, WebhookOnline: online, WebUIURL: w.WebUIURL, LastPoll: polled, Quotas: quotas, Jobs: list, VisibleJobs: maxVisibleJobs, RateLimit: w.rateLimit()}
+		slots := sem.usage(watched)
+		markProjectSlotWaits(list, sem)
+		snapshot := EngineSnapshot{ProjectSlots: slots, Identity: string(w.Identity), Targets: watched, IssueCounts: counts, Running: running, Queued: queued, Completed: completed, Merged24h: merges.count(time.Now()), Failed: failed, Paused: paused, Concurrency: w.Concurrency, AllowedCommenters: append([]string(nil), w.AllowedCommenters...), Interval: w.Interval, UseWebhooks: w.UseWebhooks, WebhookOnline: online, WebUIURL: w.WebUIURL, LastPoll: polled, Quotas: quotas, Jobs: list, VisibleJobs: maxVisibleJobs, RateLimit: w.rateLimit()}
 		if w.GitHubSession != nil {
 			snapshot.GitHub = w.GitHubSession()
 		}
@@ -2559,10 +2582,11 @@ func (w *Engine) Run(ctx context.Context) error {
 	// acquireSlot does, while also answering job actions, so the owner can
 	// pause the queued job or stop a running one to free its slot (issue
 	// #771). It reports whether the queued job was paused instead.
-	acquireDispatchSlot := func(key string) (bool, error) {
+	acquireDispatchSlot := func(key, project string) (bool, error) {
+		waiter := sem.wait(project)
 		for {
 			select {
-			case <-sem.tokens:
+			case <-waiter.ready:
 				return false, nil
 			case request := <-w.settingsRequestsChan():
 				request.done <- w.applySettingsRequest(request.update, sem)
@@ -2580,9 +2604,11 @@ func (w *Engine) Run(ctx context.Context) error {
 				paused := work[key].Status == "paused"
 				workMu.Unlock()
 				if paused {
+					sem.cancel(waiter)
 					return true, nil
 				}
 			case <-ctx.Done():
+				sem.cancel(waiter)
 				return false, ctx.Err()
 			}
 		}
@@ -2823,6 +2849,23 @@ func (w *Engine) Run(ctx context.Context) error {
 		workMu.Unlock()
 		pausedDecisions := w.decidePausedIssues(ctx, closureChecker, pausedWork, issues)
 		newIssues := make([]pendingIssue, 0)
+		// admitProject reserves one of target's own slots for an issue this
+		// poll dispatches, and reports false once the project has none
+		// left. A project without a limit of its own always has room here;
+		// the global limit is enforced when its jobs take their slots.
+		admitted := map[string]int{}
+		projectDeferred := false
+		admitProject := func(target string) bool {
+			room, own := sem.projectRoom(target)
+			if !own {
+				return true
+			}
+			if admitted[target] >= room {
+				return false
+			}
+			admitted[target]++
+			return true
+		}
 		for _, issue := range issues {
 			key := issueKey(issue)
 			workMu.Lock()
@@ -2962,7 +3005,19 @@ func (w *Engine) Run(ctx context.Context) error {
 			listedReady := shouldDispatchIssue(issue.Target, issue, isActive, wasActive, wasCompleted, seen[key], w.ReadyState)
 			remoteReady := restoredReady || listedReady || sweptReady
 			dispatchable := localReason || remoteReady || mentionedIdle
+			if issue.Number > 0 && dispatchable && !isActive && !admitProject(issue.Target) {
+				// Its project is at its own limit: the issue is left as it
+				// is for the poll after one of the project's jobs finishes,
+				// rather than queued behind them, where it would hold up
+				// other projects' work (issue #2696).
+				use := sem.usage([]string{issue.Target})[issue.Target]
+				reason := projectSlotWaitReason(issue.Target, use.Running, use.Limit)
+				w.logChanged("project-capacity-"+key, reason, "issue #%d not dispatched yet: it %s", issue.Number, reason)
+				projectDeferred = true
+				continue
+			}
 			if issue.Number > 0 && dispatchable {
+				w.forgetLogged("project-capacity-" + key)
 				seen[key] = true
 				delete(restored, key)
 				delete(directMentions, mentionKey)
@@ -3137,13 +3192,14 @@ func (w *Engine) Run(ctx context.Context) error {
 		// New pickups are claimed only as far as there are free agent slots
 		// to run them; contested ones claim during negotiation, so they get
 		// whatever room the fresh ones leave.
-		room := len(sem.tokens)
+		room := sem.free()
 		for _, pending := range newIssues {
 			if pending.fresh {
 				room--
 			}
 		}
 		newIssues, deferredForCapacity = w.negotiateContestedIssuesWithin(ctx, newIssues, contestedReap{checker: closureChecker, seen: seen, aggressive: n == 1, room: room})
+		deferredForCapacity = deferredForCapacity || projectDeferred
 		workMu.Lock()
 		inFlight := activeCountsByTarget(active, parseIssueWorkKey)
 		workMu.Unlock()
@@ -3172,7 +3228,7 @@ func (w *Engine) Run(ctx context.Context) error {
 			// Starting while nothing runs (issue #652).
 			held := false
 			if pending.needsSlotToClaim() {
-				if !sem.tryAcquire() {
+				if !sem.tryAcquire(issue.Target) {
 					key := issueKey(issue)
 					deferredForCapacity = true
 					unclaimed++
@@ -3189,7 +3245,7 @@ func (w *Engine) Run(ctx context.Context) error {
 			}
 			releaseHeld := func() {
 				if held {
-					sem.release()
+					sem.release(issue.Target)
 				}
 			}
 			if !session.Resume {
@@ -3319,7 +3375,7 @@ func (w *Engine) Run(ctx context.Context) error {
 				tasks.mu.Unlock()
 				w.logf("issue #%d queued (tasks: %d running, %d queued)", issue.Number, running, queued)
 				publish()
-				paused, err := acquireDispatchSlot(key)
+				paused, err := acquireDispatchSlot(key, issue.Target)
 				if err != nil || paused {
 					tasks.mu.Lock()
 					tasks.queued--
@@ -3353,7 +3409,7 @@ func (w *Engine) Run(ctx context.Context) error {
 			wg.Add(1)
 			go func(i Issue, agentSession AgentSession, running, queued int) {
 				defer wg.Done()
-				defer sem.release()
+				defer sem.release(i.Target)
 				defer func() {
 					select {
 					case workFinished <- struct{}{}:
@@ -4519,6 +4575,9 @@ func (w *Engine) Run(ctx context.Context) error {
 		tasks.mu.Unlock()
 		w.logf("scheduled run %s queued for schedule %s", key, run.TaskID)
 		publish()
+		// It joins the slot queue before its goroutine starts, so runs take
+		// slots in the order they were queued.
+		waiter := sem.wait(target)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -4533,7 +4592,7 @@ func (w *Engine) Run(ctx context.Context) error {
 				close(exited)
 				request.done <- result
 			}()
-			acquired := sem.acquire(runCtx) == nil
+			acquired := sem.await(runCtx, waiter) == nil
 			tasks.mu.Lock()
 			tasks.queued--
 			if acquired {
@@ -4544,7 +4603,7 @@ func (w *Engine) Run(ctx context.Context) error {
 			fellBack := false
 			if acquired {
 				defer func() {
-					sem.release()
+					sem.release(target)
 					select {
 					case workFinished <- struct{}{}:
 					default:

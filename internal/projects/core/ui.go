@@ -338,6 +338,9 @@ type Snapshot struct {
 	// holding no agent slot.
 	Paused      int
 	Concurrency int
+	// ProjectSlots is each watched project's slot use: its running jobs and
+	// its effective limit, its own or the global Concurrency (issue #2696).
+	ProjectSlots map[string]ProjectSlots
 	// AllowedCommenters are the GitHub logins whose comments steer jobs, as
 	// the run applies them: the authenticated gh user when none are
 	// configured.
@@ -372,6 +375,27 @@ type Snapshot struct {
 	// reported it, which the boards show as a banner while it is spent
 	// (issue #1693).
 	RateLimit GitHubRateLimit
+}
+
+// ProjectSlots is one project's agent slot use.
+type ProjectSlots struct {
+	// Running is how many of the project's jobs hold a slot.
+	Running int `json:"running"`
+	// Limit is the most the project may run at once: its own limit, capped
+	// at the global one, or the global limit when it has none.
+	Limit int `json:"limit"`
+	// Own reports that Limit is the project's own rather than the global
+	// fallback.
+	Own bool `json:"own"`
+}
+
+// String renders the use the way the board shows it: "3/4 running", or
+// "3/20 (global)" for a project on the global limit.
+func (p ProjectSlots) String() string {
+	if p.Own {
+		return fmt.Sprintf("%d/%d running", p.Running, p.Limit)
+	}
+	return fmt.Sprintf("%d/%d (global)", p.Running, p.Limit)
 }
 
 // GitHubRateLimit is the GitHub REST core rate-limit budget.

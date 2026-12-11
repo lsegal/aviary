@@ -79,6 +79,38 @@ export interface ProjectSummary {
 	/** Code Loop has not read the project from GitHub yet, so its counts
 	 * are not known: it was just added. */
 	loading?: boolean;
+	/** The project's running jobs against its concurrency limit (#2696). */
+	slots?: ProjectSlots;
+}
+
+/**
+ * A project's running jobs against its limit, from project_status's
+ * project_slots (#2696). own is false when the limit is the shared
+ * projects.concurrency because the project has none of its own.
+ */
+export interface ProjectSlots {
+	running: number;
+	limit: number;
+	own: boolean;
+}
+
+/** A project's slot use, such as "3/4 running" or "3/20 (global)". */
+export function projectSlotsLabel(slots: ProjectSlots): string {
+	return `${slots.running}/${slots.limit} ${slots.own ? "running" : "(global)"}`;
+}
+
+/** Reads project_slots' entries, skipping any without a positive limit. */
+export function normalizeProjectSlots(
+	v: unknown,
+): Record<string, ProjectSlots> {
+	const out: Record<string, ProjectSlots> = {};
+	for (const [target, entry] of Object.entries(obj(v))) {
+		const e = obj(entry);
+		const limit = num(e.limit);
+		if (limit > 0)
+			out[target] = { running: num(e.running), limit, own: e.own === true };
+	}
+	return out;
 }
 
 /** One CLI provider: the models the board's jobs run on and its quota. */
@@ -150,6 +182,8 @@ export interface ProjectTarget {
 	manual?: boolean;
 	/** Not read from GitHub yet, so issues is not known. */
 	loading?: boolean;
+	/** Running jobs against the project's concurrency limit (#2696). */
+	slots?: ProjectSlots;
 }
 
 export interface ProjectStatus {
@@ -796,6 +830,7 @@ export function normalizeStatus(v: unknown): ProjectStatus {
 	const states = obj(raw.states);
 	const loading = arr(raw.loading_targets).map(str);
 	const targetJobs = obj(raw.target_jobs);
+	const slots = normalizeProjectSlots(raw.project_slots);
 	return {
 		instanceID: str(raw.identity),
 		running: raw.running !== false,
@@ -830,6 +865,7 @@ export function normalizeStatus(v: unknown): ProjectStatus {
 			waiting: num(obj(targetJobs[str(t)]).waiting),
 			...(modes[str(t)] === "manual" ? { manual: true } : {}),
 			...(loading.includes(str(t)) ? { loading: true } : {}),
+			...(slots[str(t)] ? { slots: slots[str(t)] } : {}),
 		})),
 		clis: arr(raw.clis)
 			.map(obj)
@@ -879,6 +915,7 @@ export function summarizeProjects(
 		running: t.running ?? 0,
 		waiting: t.waiting ?? 0,
 		...(t.loading ? { loading: true } : {}),
+		...(t.slots ? { slots: t.slots } : {}),
 		...(tasks === undefined
 			? {}
 			: { scheduled: projectSchedules(tasks, t.name).length }),

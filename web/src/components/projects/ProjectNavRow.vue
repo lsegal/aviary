@@ -31,7 +31,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useProjectList } from "../../composables/useProjects";
 import { useScrollFade } from "../../composables/useScrollFade";
-import { projectPath } from "../../lib/projects";
+import { projectPath, projectSlotsLabel } from "../../lib/projects";
 
 const props = defineProps<{ agent: string; targets: string[] }>();
 
@@ -53,6 +53,9 @@ const rows = computed(() =>
 		const running = p?.running ?? 0;
 		const waiting = p?.waiting ?? 0;
 		const loading = p?.loading === true;
+		// While jobs run, the count reads against the project's limit, such
+		// as 3/4 running, or 3/20 (global) without its own (#2696).
+		const slots = p?.slots;
 		const state = loading
 			? "loading"
 			: running
@@ -74,14 +77,16 @@ const rows = computed(() =>
 			count: loading
 				? "checking GitHub…"
 				: running
-					? `${running} running`
+					? slots
+						? projectSlotsLabel(slots)
+						: `${running} running`
 					: waiting
 						? `${waiting} waiting`
 						: "0",
 			label: loading
 				? "checking GitHub for its issues and jobs"
 				: running
-					? `${running} running ${running === 1 ? "job" : "jobs"}`
+					? `${running} running ${running === 1 ? "job" : "jobs"}${slots ? ` (${projectSlotsLabel(slots)})` : ""}`
 					: waiting
 						? `${waiting} waiting ${waiting === 1 ? "job" : "jobs"}`
 						: "no active jobs",
