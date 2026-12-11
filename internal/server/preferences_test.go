@@ -82,12 +82,12 @@ func TestDisplayPreferencesHandler_SaveReadReset(t *testing.T) {
 	assert.Equal(t, store.DisplayPreferences{}, display)
 
 	navRequest(t, http.MethodPut, `{"hidden":{"systemPages":["logs"]}}`)
-	code, _ = displayRequest(t, http.MethodPut, `{"theme":"dark","textSize":"xlarge"}`)
+	code, _ = displayRequest(t, http.MethodPut, `{"theme":"dark","textSize":"xlarge","toolCalls":"compact"}`)
 	require.Equal(t, http.StatusOK, code)
 
 	code, display = displayRequest(t, http.MethodGet, "")
 	require.Equal(t, http.StatusOK, code)
-	assert.Equal(t, store.DisplayPreferences{Theme: "dark", TextSize: "xlarge"}, display)
+	assert.Equal(t, store.DisplayPreferences{Theme: "dark", TextSize: "xlarge", ToolCalls: "compact"}, display)
 	_, nav := navRequest(t, http.MethodGet, "")
 	assert.Equal(t, map[string][]string{"systemPages": {"logs"}}, nav.Hidden, "display updates keep navigation")
 
@@ -102,7 +102,7 @@ func TestDisplayPreferencesHandler_DropsUnknownValues(t *testing.T) {
 	store.SetDataDir(t.TempDir())
 	t.Cleanup(func() { store.SetDataDir("") })
 
-	code, display := displayRequest(t, http.MethodPut, `{"theme":"sepia","textSize":"huge"}`)
+	code, display := displayRequest(t, http.MethodPut, `{"theme":"sepia","textSize":"huge","toolCalls":"chatty"}`)
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, store.DisplayPreferences{}, display)
 

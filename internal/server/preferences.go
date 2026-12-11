@@ -131,15 +131,17 @@ func sidebarOrderHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(order)
 }
 
-// displayThemes and displayTextSizes are the display options the web UI
-// offers (#1093).
+// displayThemes, displayTextSizes and displayToolCalls are the display
+// options the web UI offers (#1093, #2720).
 var (
 	displayThemes    = map[string]bool{"light": true, "dark": true, "system": true}
 	displayTextSizes = map[string]bool{"small": true, "default": true, "large": true, "xlarge": true}
+	displayToolCalls = map[string]bool{"verbose": true, "compact": true}
 )
 
 // displayPreferencesHandler reads (GET), replaces (PUT) or resets (DELETE)
-// the web UI's display preferences: its theme and text size (#1093).
+// the web UI's display preferences: its theme, text size and tool-call
+// display (#1093, #2720).
 func displayPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	var (
 		prefs *store.Preferences
@@ -182,6 +184,9 @@ func cleanDisplayPreferences(display store.DisplayPreferences) store.DisplayPref
 	}
 	if !displayTextSizes[display.TextSize] {
 		display.TextSize = ""
+	}
+	if !displayToolCalls[display.ToolCalls] {
+		display.ToolCalls = ""
 	}
 	return display
 }

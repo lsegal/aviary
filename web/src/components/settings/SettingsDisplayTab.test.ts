@@ -33,7 +33,7 @@ let scrollIntoView: ReturnType<typeof vi.fn>;
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
 beforeEach(() => {
-	display.prefs = ref<DisplayPrefs>({ theme: "system", textSize: "default" });
+	display.prefs = ref<DisplayPrefs>({ theme: "system", textSize: "default", toolCalls: "verbose" });
 	display.set.mockReset();
 	display.set.mockImplementation((change: Partial<DisplayPrefs>) => {
 		display.prefs.value = { ...display.prefs.value, ...change };
@@ -112,6 +112,16 @@ describe("SettingsDisplayTab", () => {
 		expect(checked(w, "display-theme")).toEqual(["dark"]);
 	});
 
+	it("sets the tool-call display when a segment is clicked (#2720)", async () => {
+		const w = await mountTab();
+		expect(checked(w, "display-tool-calls")).toEqual(["verbose"]);
+		await w
+			.get('[data-testid="display-tool-calls"] [data-value="compact"]')
+			.trigger("click");
+		expect(display.set).toHaveBeenCalledWith({ toolCalls: "compact" });
+		expect(checked(w, "display-tool-calls")).toEqual(["compact"]);
+	});
+
 	it("disables reset while both display and sidebar are default", async () => {
 		const w = await mountTab();
 		expect(
@@ -120,7 +130,7 @@ describe("SettingsDisplayTab", () => {
 	});
 
 	it("enables reset for a custom display and resets display and sidebar", async () => {
-		display.prefs.value = { theme: "dark", textSize: "default" };
+		display.prefs.value = { theme: "dark", textSize: "default", toolCalls: "verbose" };
 		const w = await mountTab();
 		const reset = w.get('[data-testid="display-reset"]');
 		expect(reset.attributes("disabled")).toBeUndefined();
