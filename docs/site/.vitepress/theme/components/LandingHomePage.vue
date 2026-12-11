@@ -26,11 +26,11 @@ const showcaseItems: ShowcaseItem[] = [
 	{
 		title: "Workflows",
 		description:
-			"Turn any chat into an automation: when a message matches, a workflow runs and decides how to respond.",
+			"If a message looks like this, do that. When a message in any chat matches, a workflow runs and decides whether to reply, stay quiet, or send it somewhere else.",
 		bullets: [
-			"Matches on any channel conversation.",
-			"Full run history with who and what triggered it.",
-			"Reply, stay silent, or route elsewhere.",
+			"Matches messages in any channel conversation.",
+			"Every run is kept, with who and what set it off.",
+			"Reply, stay quiet, or route it elsewhere.",
 		],
 		lightSrc: "/screenshots/workflow-strip-light.png",
 		darkSrc: "/screenshots/workflow-strip-dark.png",
@@ -150,7 +150,8 @@ const projectsSteps = [
 	{ title: "Watch", description: "Repositories, Project boards, Discussions." },
 	{
 		title: "Claim",
-		description: "Issues by label and filter, one owner each.",
+		description:
+			"It claims an issue before starting, so two agents don't grab the same one.",
 	},
 	{ title: "Draft PR", description: "Clone, branch, and open a draft." },
 	{ title: "Implement", description: "On your configured CLI providers." },
@@ -182,7 +183,7 @@ const docsLinks = [
 		number: "03",
 		title: "Code Loop",
 		description:
-			"Watch repositories and let agents work issues end to end, from draft PR to merge.",
+			"Watch repositories and let agents carry issues all the way from draft PR to merge.",
 		href: "/guide/projects",
 	},
 	{
@@ -203,7 +204,7 @@ const docsLinks = [
 		number: "06",
 		title: "Security and permissions",
 		description:
-			"Lock down agent access and choose sensible host isolation for safer deployments.",
+			"Decide what agents can touch, and pick sensible host isolation for safer deployments.",
 		href: "/guide/security-permissions",
 	},
 	{
@@ -342,9 +343,9 @@ onBeforeUnmount(() => {
 						<span class="subtitle">the AI agent <span class="accent">nest.</span></span>
 					</h1>
 					<p class="landing-hero-lede reveal">
-						Aviary is a full AI assistant platform. Connect your AI models to Slack, Signal, Discord, and more. Have
-						conversations by text or voice, set up scheduled tasks, turn chats into workflows, and let your agents work for you, all managed from a CLI or a
-						web-based control panel.
+						Aviary is where your AI agents live. Hook them up to Slack, Signal, or Discord. Talk by text or voice, give
+						them recurring jobs, turn a chat into a workflow, and let them get on with it. You can run the whole thing
+						from your terminal or a browser tab.
 					</p>
 
 					<div class="reveal">
@@ -459,13 +460,14 @@ onBeforeUnmount(() => {
 			<div class="landing-wrap">
 				<div class="landing-eyebrow reveal">Built to run lean</div>
 				<h2 class="landing-section-title reveal">
-					Lean by default.<br />
-					<em>Cheaper on repeat work.</em>
+					Small footprint.<br />
+					<em>Doesn't keep charging you for the same job.</em>
 				</h2>
 				<p class="landing-section-sub reveal">
-					Aviary runs as a single service, reuses shared browser state across
-					agents, and can compile repeatable scheduled tasks into scripts so
-					they stop paying full model cost every time they fire.
+					Aviary runs as one service and shares browser state between agents.
+					When a scheduled task does the same thing every time, Aviary can
+					compile it into a script, so you're not paying a model to rediscover
+					the same steps every morning.
 				</p>
 
 				<div class="landing-stats-grid">
@@ -489,8 +491,8 @@ onBeforeUnmount(() => {
 						</div>
 						<div class="stat-figure">
 							<div class="stat-figure-label">
-								Recommended footprint including Slack, Signal, and Discord channel daemons. Lower when no channels are
-								configured.
+								That's the recommended footprint with Slack, Signal, and Discord running. It uses less if you don't
+								connect any channels.
 							</div>
 						</div>
 					</div>
@@ -515,9 +517,9 @@ onBeforeUnmount(() => {
 						</div>
 						<div class="stat-figure">
 							<div class="stat-figure-label">
-								Measured from real Aviary usage data. Simple tasks (URL checks, API polls) average ~5,000 tokens/run.
-								Research tasks run higher. Average of 100 is based on minimal overhead from non-deterministic operations
-								in compiled scripts.
+								Measured from real Aviary usage. Simple tasks like URL checks and API polls average ~5,000 tokens a
+								run, and research tasks use more. A compiled script averages ~100, which covers the few steps that still
+								need a model.
 							</div>
 						</div>
 					</div>
@@ -533,10 +535,10 @@ onBeforeUnmount(() => {
 					Get a <em>merged</em> pull request.
 				</h2>
 				<p class="landing-section-sub reveal">
-					Aviary watches your repositories and works their issues end to end
-					with the CLI providers you already use, from the first clone to the
-					green merge. Or switch a project to manual mode, and it works only
-					what you queue.
+					Point Aviary at a repo and it'll work issues through to a merged PR
+					using the coding CLIs you already have. Prefer to pick the work
+					yourself? Switch the project to manual and it only touches what you
+					queue.
 				</p>
 
 				<ol class="landing-projects-steps reveal">
@@ -598,16 +600,17 @@ onBeforeUnmount(() => {
 					<div class="card c-wide-3 reveal">
 						<h3>Steer while it works</h3>
 						<p>
-							Comments from allowed commenters on the issue or pull request are
-							relayed into the running job. Everyone else is just information.
+							Comment on the issue or pull request and the running job hears
+							you. Comments from people who aren't allowed to steer it are just
+							context.
 						</p>
 					</div>
 					<div class="card c-wide-3 reveal">
 						<h3>Prompt chat</h3>
 						<p>
-							Ask a board about its jobs, retry or stop them, or file a new
-							issue from a side panel, without leaving Aviary. The same chat
-							opens in the <code>aviary watch</code> terminal board.
+							Ask what's stuck, retry a job, stop one, or file a new issue
+							without leaving the page. The same chat opens in the
+							<code>aviary watch</code> terminal board.
 						</p>
 					</div>
 					<div class="card c-wide-3 reveal">
@@ -668,12 +671,11 @@ onBeforeUnmount(() => {
 			<div class="landing-wrap">
 				<div class="landing-eyebrow reveal">Control panel</div>
 				<h2 class="landing-section-title reveal">
-					One tab.<br />
-					Every <em>agent</em>, task, and token.
+					Everything in <em>one tab.</em>
 				</h2>
 				<p class="landing-section-sub reveal">
-					Live status, long-running conversations, and token-level usage data
-					without leaving the browser.
+					See what your agents are doing, pick up old conversations, and check
+					what it's costing you, all from the browser.
 				</p>
 
 				<div class="landing-showcase reveal">
@@ -727,8 +729,8 @@ onBeforeUnmount(() => {
 				</h2>
 				<p class="landing-section-sub reveal">
 					The skills behind Code Loop are ordinary skills for Claude Code, Codex,
-					Gemini CLI and other CLI agents. Install them and use them on their
-					own, with no Aviary at all, or let Aviary run them for you.
+					Gemini CLI, and friends. Use them on their own, no Aviary required. Or
+					let Aviary run them when you'd rather not babysit the terminal.
 				</p>
 				<div class="skill-card-grid reveal">
 					<SkillCard v-for="skill in skills" :key="skill.name" :skill="skill" />
@@ -752,19 +754,18 @@ onBeforeUnmount(() => {
 					What you <em>actually</em> use Aviary for.
 				</h2>
 				<p class="landing-section-sub reveal">
-					Eight day-to-day jobs the nest handles out of the box.
+					The boring day-to-day stuff, handled.
 				</p>
 
 				<div class="landing-bento">
 					<div class="card c-wide-3 reveal">
 						<div class="kind">Channels &#183; 01</div>
-						<h3>Put agents in the chats you already use.</h3>
+						<h3>Your agents show up in the chats you already use.</h3>
 						<p>
-							Run Aviary inside Signal, Slack, or Discord so the work stays in
-							the thread instead of moving to another dashboard. Native replies
-							and reactions carry both ways: react 👍 or ❌ to answer an agent,
-							and it reacts back when it picks up your message. Slack answers
-							stay in threads; Discord and Signal reply natively.
+							Signal, Slack, or Discord: the work stays in the thread instead of
+							moving to yet another dashboard. React 👍 or ❌ to answer an agent;
+							it'll react back when it picks up your message. Slack answers stay
+							in threads, and Discord and Signal reply natively.
 						</p>
 						<div class="channels-vis">
 							<div class="channels-stage" aria-hidden="true">
@@ -860,11 +861,11 @@ onBeforeUnmount(() => {
 
 					<div class="card c-wide-3 reveal">
 						<div class="kind">Scheduled tasks &#183; 02</div>
-						<h3>Run on a timer. Stop paying for it.</h3>
+						<h3>Run it on a timer. Stop paying model prices for it.</h3>
 						<p>
-							Set a task on a cron schedule or a file watch. With
-							<code>precompute_tasks</code> enabled, Aviary can compile repeat
-							work ahead of time instead of rebuilding it at run time.
+							Put a task on a cron schedule or a file watch. Turn on
+							<code>precompute_tasks</code> and Aviary can compile repeat work
+							ahead of time instead of working it out again on every run.
 						</p>
 						<div class="sched-vis">
 							<div class="sched-row">
@@ -885,8 +886,8 @@ onBeforeUnmount(() => {
 
 					<div class="card c-wide-3 reveal">
 						<div class="kind">Browser &#183; 03</div>
-						<h3>A browser they can share.</h3>
-						<p>CDP-backed browser control from the CLI and MCP tools.</p>
+						<h3>One browser your agents can share.</h3>
+						<p>Instead of every agent spinning up its own, they share one CDP-backed browser you can drive from the CLI and MCP tools.</p>
 						<div class="browser-vis">
 							<div class="browser-bar">
 								<div class="browser-tab">
@@ -911,12 +912,12 @@ onBeforeUnmount(() => {
 
 					<div class="card c-wide-3 reveal">
 						<div class="kind">Skills &#183; 04</div>
-						<h3>Skills, bundled and downloadable.</h3>
+						<h3>Bundled skills, plus the ones already on your disk.</h3>
 						<p>
-							Built-ins toggle in <code>aviary.yaml</code>. Aviary also detects
-							disk-installed skills from
+							Turn built-ins on or off in <code>aviary.yaml</code>. Aviary finds
+							the skills you've installed from
 							<a href="https://skills.sh/" target="_blank" rel="noreferrer">skills.sh</a>
-							and local installs automatically.
+							or locally, all on its own.
 						</p>
 						<div class="skills-vis">
 							<span class="skill-pill on">gogcli</span>
@@ -928,17 +929,17 @@ onBeforeUnmount(() => {
 						</div>
 						<p class="skills-note">
 							Downloadable picks like <code>gogcli</code> and <code>himalaya</code>
-							sit next to built-ins once they are installed globally.
+							show up next to the built-ins once they're installed globally.
 						</p>
 					</div>
 
 					<div class="card c-wide-4 reveal">
 						<div class="kind">Security &#183; 05</div>
-						<h3>Locked down by default.</h3>
+						<h3>Agents start with very little access.</h3>
 						<p>
-							Every agent starts with a low-privilege preset. Tools are
-							allowed explicitly; filesystem paths and shell commands are
-							scoped. If it is not on the list, it does not run.
+							Every agent starts on a low-privilege preset. You allow tools
+							explicitly, and filesystem paths and shell commands are scoped. If
+							a tool, path, or command isn't allowed, it doesn't run.
 						</p>
 						<div class="security-grid">
 							<div class="security-box">
@@ -958,8 +959,8 @@ onBeforeUnmount(() => {
 
 					<div class="card c-wide-2 reveal">
 						<div class="kind">CLI &#183; 06</div>
-						<h3>Keyboard-first, when you want it.</h3>
-						<p>Every UI action has a terminal command.</p>
+						<h3>Prefer the keyboard?</h3>
+						<p>Everything in the UI has a command.</p>
 						<div class="cli-snippet">
 							<div><span class="prompt">$</span> aviary agent run assistant "Summarize today's inbox"</div>
 							<div class="muted">-&gt; streams the agent response</div>
@@ -970,13 +971,13 @@ onBeforeUnmount(() => {
 
 					<div class="card c-wide-6 reveal">
 						<div class="kind">Voice &#183; 07</div>
-						<h3>Talk to your agents. Transcribed on your machine.</h3>
+						<h3>Talk to your agents. The audio stays on your machine.</h3>
 						<p>
 							Send a voice note over Signal, Slack, or Discord, or record one
-							with the control panel's mic. Local
+							with the control panel's mic. A local copy of
 							<a href="https://github.com/ggml-org/whisper.cpp" target="_blank" rel="noreferrer">Whisper</a>
-							turns it into text, so no audio leaves the machine, and the Docker
-							image ships with everything it needs.
+							turns it into text, so no audio leaves your machine. The Docker
+							image already has everything it needs.
 							<a :href="withBase('/guide/voice')">Set up voice messages</a>.
 						</p>
 						<div class="voice-vis">
@@ -1005,12 +1006,13 @@ onBeforeUnmount(() => {
 
 					<div class="card c-wide-6 reveal">
 						<div class="kind">Notifications &#183; 08</div>
-						<h3>Step away. Aviary tells you when it needs you.</h3>
+						<h3>Walk away. Aviary will tap you on the shoulder when it needs you.</h3>
 						<p>
-							Get a notice when an agent replies in another chat, a Code Loop job
-							fails or waits on you, or a scheduled task finishes. Pick a banner,
-							a toast, or a system notification for each event, add a sound, and
-							set quiet hours so off-hours events wait in the bell.
+							You'll hear about it when an agent replies in another chat, a Code
+							Loop job fails or is waiting on you, or a scheduled task finishes.
+							Pick a banner, a toast, or a system notification for each event,
+							add a sound, and set quiet hours so late-night events wait in the
+							bell.
 							<a :href="withBase('/guide/notifications')">Set up notifications</a>.
 						</p>
 						<div class="notify-vis">
@@ -1043,13 +1045,13 @@ onBeforeUnmount(() => {
 					<div>
 						<div class="landing-eyebrow reveal">Config in one file</div>
 						<h2 class="landing-section-title reveal">
-							Readable config.<br />
-							No <em>hand-holding.</em>
+							One config file.<br />
+							You can <em>actually</em> read it.
 						</h2>
 						<p class="landing-section-sub reveal">
-							One <code>aviary.yaml</code> describes your agents, tasks,
-							permissions, models, and enabled skills. Edit it in an editor or
-							in the dashboard and they stay in sync.
+							Your agents, tasks, permissions, models, and skills all live in
+							<code>aviary.yaml</code>. Edit it in your editor or the dashboard.
+							Either way, they stay in sync.
 						</p>
 						<a class="landing-btn landing-btn-ghost reveal" :href="withBase('/guide/configuration')">
 							Jump to configuration docs
@@ -1077,11 +1079,11 @@ onBeforeUnmount(() => {
 			<div class="landing-wrap">
 				<div class="landing-eyebrow reveal">Read this first</div>
 				<h2 class="landing-section-title reveal">
-					Find your <em>way</em> around.
+					Start <em>here.</em>
 				</h2>
 				<p class="landing-section-sub reveal">
-					The shortest path from fresh install to a scheduled agent shipping
-					work every morning.
+					The shortest route from fresh install to an agent doing useful work
+					every morning.
 				</p>
 
 				<div class="landing-docs-grid">
@@ -1106,9 +1108,9 @@ onBeforeUnmount(() => {
 					</div>
 					<h2>Ready to build your nest?</h2>
 					<p>
-						Run one command. In under a minute, your first agent is online,
-						reachable from Slack, Signal, or Discord, with a dashboard waiting
-						in your browser.
+						One command, about a minute, and your first agent is online in
+						Slack, Signal, or Discord, with the dashboard waiting in your
+						browser.
 					</p>
 					<div class="row">
 						<LandingInstallBlock minimal />
