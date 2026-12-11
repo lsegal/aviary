@@ -39,6 +39,27 @@ It caps how many of this project's jobs run at once, under the shared `projects.
 
 A project at its limit leaves new issues for the poll after one of its jobs finishes, and its queued merge, discuss and scheduled jobs wait with a reason such as `waits for a free slot in owner/repo (3/3 running)`. Other projects keep using the free shared slots. `project_status` reports each project's use in `project_slots` (`running`, `limit`, and `own`, false when the limit is the shared one). A project's board shows it in its **Slots** count, and the project pills on an agent's board show a running project as, for example, `3/4 running`, or `3/20 (global)` for a project without its own limit.
 
+#### Reserved slots
+
+A quiet project can also keep some of the shared slots for itself, so it starts work as soon as it has some even while a busy project holds every other slot. Set it as `reserve` on the project's entry (`agents[].projects[].reserve`), as **Reserved slots** on the same **Concurrency** card or in the `aviary configure` agent project editor, or with `aviary project update --reserve N` (`--reset_reserve` removes it) or [`project_update`](/reference/mcp/projects#project-update):
+
+```yaml
+projects:
+  concurrency: 4
+agents:
+  - name: assistant
+    projects:
+      - target: owner/busy
+      - target: owner/quiet
+        reserve: 1       # one of the 4 slots is always kept for owner/quiet
+```
+
+While the project runs fewer jobs than it reserves, the difference stays free for it alone: other projects never take those slots, even while it is idle, so its next job starts at once instead of waiting for another project's job to finish. Past its reservation it shares the remaining slots like any other project. With the example above, `owner/busy` runs at most 3 jobs while `owner/quiet` runs none, and `owner/quiet` can still use all 4 when `owner/busy` has nothing to do.
+
+A reserve must be at least `1` and at most the project's own `concurrency` when it has one. Every project's reserve together must fit under the shared `projects.concurrency`: config validation rejects a larger total, and so do the settings card and `project_update`. A project without `reserve` behaves exactly as before.
+
+`project_status` and `project_job_list` report it as `reserved` in the project's `project_slots` entry, and the project pills show it, for example `0/4 (global), 1 reserved`. A job held back only because the free slots are reserved for other projects waits with a reason such as `waits for a free slot: the 1 free slot(s) are reserved for other projects, such as owner/quiet`, which `project_job_explain` repeats.
+
 ### Watch sessions
 
 `aviary watch` runs its own Aviary server against a temporary config and data directory, `aviary-watch-<PID>-*` in the system temp directory. The session's config, state, sessions, jobs and clone bookkeeping all live there, and nothing is written to your Aviary config directory, even when an Aviary server is already running.
