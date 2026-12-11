@@ -199,6 +199,13 @@ Every installed skill on one page: the version of each skill Aviary ships instal
 
 The **Looking for more skills?** card at the top is the skills browser: Aviary detects built-in skills plus disk-installed skills from `~/.config/aviary/skills` and `~/.agents/skills`. You can search for installable skills with `npx skills find` or on [skills.sh](https://skills.sh/), and the card shows an example install. This is also the easiest place to confirm that a skill installed with a command like `npx skills add --global -a universal 4ier/notion-cli` has been detected by Aviary.
 
+How disk skills are found:
+
+- Every `SKILL.md` below either directory counts, at any depth, and symlinked folders are followed, including a skills directory that is itself a symlink. A skill is named by its frontmatter `name`, or by its folder when there is none. Frontmatter may use LF or CRLF line endings.
+- When two skills share a name, the one in `~/.config/aviary/skills` wins over `~/.agents/skills`, which wins over a built-in skill. Within one directory the first path in alphabetical order wins. The winning skill shows a warning naming what it shadows, and the same warning is logged.
+- A disk skill that overrides a built-in skill with a tool, such as `himalaya`, keeps the built-in tool and settings unless its folder has its own `aviary-skill.json`.
+- A skill whose frontmatter does not parse is still listed, with the error, and cannot be enabled.
+
 ### Sessions (`/system/sessions`)
 
 Session administration for one agent at a time, useful for cleanup without opening the agent's Chat:

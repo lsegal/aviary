@@ -449,6 +449,8 @@ interface InstalledSkill {
 	installed: boolean;
 	enabled: boolean;
 	source: string;
+	error?: string;
+	warnings?: string[];
 	settings_schema?: SkillSettingsSchema;
 }
 
