@@ -561,8 +561,10 @@
 		"merge_model",
 		"mode",
 		"model",
+		"reserve",
 		"reset_concurrency",
 		"reset_filter",
+		"reset_reserve",
 		"target",
 		"unblock_model"
 	],

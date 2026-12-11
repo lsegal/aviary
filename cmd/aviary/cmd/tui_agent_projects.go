@@ -21,6 +21,7 @@ const (
 	projFieldIdxMode
 	projFieldIdxFinishedTTL
 	projFieldIdxConcurrency
+	projFieldIdxReserve
 	projFieldIdxReportsAgent
 	projFieldIdxReportsTargets
 	projFieldIdxReportsEvents
@@ -38,7 +39,7 @@ var (
 var projectModeChoices = []string{"", config.ProjectModeWatch, config.ProjectModeManual}
 
 func (m agentMgrModel) projectFieldLabels() []string {
-	labels := []string{"Target", "Issue filter", "Mode", "Keep finished", "Max running jobs", "Reports agent", "Reports targets", "Reports events"}
+	labels := []string{"Target", "Issue filter", "Mode", "Keep finished", "Max running jobs", "Reserved slots", "Reports agent", "Reports targets", "Reports events"}
 	for _, row := range projectModelRows() {
 		labels = append(labels, row.label())
 	}
@@ -60,6 +61,7 @@ func (m agentMgrModel) projectFieldValues() []string {
 		fallback(m.project.Mode, "shared mode"),
 		fallback(m.project.FinishedTTL, "shared value"),
 		fallback(projectConcurrencyText(m.project.Concurrency), "shared limit"),
+		fallback(projectConcurrencyText(m.project.Reserve), "none"),
 		reports.Agent,
 		strings.Join(reports.Targets, ", "),
 		events,
@@ -141,6 +143,8 @@ func (m agentMgrModel) activateProjectField() (tea.Model, tea.Cmd) {
 		return m.openTextEditor(projFieldFinishedTTL, m.project.FinishedTTL, "empty uses the shared value; 14d, 2w, 0")
 	case projFieldIdxConcurrency:
 		return m.openTextEditor(projFieldConcurrency, projectConcurrencyText(m.project.Concurrency), "most of its jobs (fix, merge, discuss, scheduled) running at once, under the shared concurrency; empty uses the shared limit")
+	case projFieldIdxReserve:
+		return m.openTextEditor(projFieldReserve, projectConcurrencyText(m.project.Reserve), "shared slots kept for this project alone, so it starts work while other projects fill the rest; empty reserves none")
 	case projFieldIdxReportsAgent:
 		return m.openTextEditor(projFieldReportsAgent, reports.Agent, "agent whose channels send reports")
 	case projFieldIdxReportsTargets:
@@ -182,6 +186,13 @@ func (m *agentMgrModel) applyProjectTextEdit(value string) bool {
 			return true
 		}
 		m.project.Concurrency = limit
+	case projFieldReserve:
+		reserve, err := parseProjectReserve(value, m.project.Concurrency)
+		if err != nil {
+			m.err = err.Error()
+			return true
+		}
+		m.project.Reserve = reserve
 	case projFieldReportsAgent:
 		reports().Agent = value
 	case projFieldReportsTargets:
@@ -351,4 +362,21 @@ func parseProjectConcurrency(value string) (*int, error) {
 		return nil, err
 	}
 	return &limit, nil
+}
+
+// parseProjectReserve reads a project's reserved slots: empty for none, else
+// a whole number of at least 1 and at most its own concurrency.
+func parseProjectReserve(value string, concurrency *int) (*int, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	reserve, err := strconv.Atoi(value)
+	if err != nil {
+		return nil, fmt.Errorf("reserved slots must be a whole number of at least 1, got %q", value)
+	}
+	if err := config.ValidateProjectReserve(&reserve, concurrency); err != nil {
+		return nil, err
+	}
+	return &reserve, nil
 }
