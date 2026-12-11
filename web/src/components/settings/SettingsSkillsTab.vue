@@ -115,6 +115,10 @@
 									{{ skill.description }}
 								</p>
 								<p class="mt-1 font-mono text-[11px] text-gray-400 dark:text-gray-500">{{ skill.path }}</p>
+								<p v-if="skill.error" role="alert" data-testid="skill-error"
+									class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300">
+									Failed to load: <span class="font-mono break-all">{{ skill.error }}</span>
+								</p>
 							</div>
 
 							<label
@@ -156,6 +160,7 @@ interface Skill {
 	description?: string;
 	path: string;
 	source: string;
+	error?: string;
 }
 
 type StatusFilter = "all" | "enabled" | "disabled";

@@ -289,6 +289,9 @@ func (m skillMgrModel) viewList() string {
 		if sk.Description != "" {
 			b.WriteString("  " + tuiDimStyle.Render(sk.Description) + "\n")
 		}
+		if sk.Error != "" {
+			b.WriteString("  " + tuiErrorStyle.Render("Error: "+sk.Error) + "\n")
+		}
 	}
 	b.WriteString("\n" + tuiLabelStyle.Render("Coding skills") + "\n")
 	for i, t := range codingSkillToggles {

@@ -4,6 +4,7 @@ package skills
 import (
 	"embed"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -29,15 +30,18 @@ var builtinSource = sync.OnceValue(func() fs.FS { return update.DevAssets(builti
 
 // Definition describes a skill that can be listed or installed.
 type Definition struct {
-	Name           string                `json:"name"`
-	Description    string                `json:"description"`
-	Content        string                `json:"content"`
-	Path           string                `json:"path"`
-	Installed      bool                  `json:"installed"`
-	Enabled        bool                  `json:"enabled"`
-	Source         string                `json:"source"` // "builtin" or "disk"
-	SettingsSchema map[string]any        `json:"settings_schema,omitempty"`
-	Runtime        *RuntimeConfiguration `json:"-"`
+	Name           string         `json:"name"`
+	Description    string         `json:"description"`
+	Content        string         `json:"content"`
+	Path           string         `json:"path"`
+	Installed      bool           `json:"installed"`
+	Enabled        bool           `json:"enabled"`
+	Source         string         `json:"source"` // "builtin" or "disk"
+	SettingsSchema map[string]any `json:"settings_schema,omitempty"`
+	// Error reports why part of the skill failed to load, such as a malformed
+	// aviary-skill.json. The skill is still listed, without its manifest.
+	Error   string                `json:"error,omitempty"`
+	Runtime *RuntimeConfiguration `json:"-"`
 }
 
 type manifest struct {
@@ -206,15 +210,22 @@ func loadDisk(root string) ([]Definition, error) {
 		}
 		name := filepath.Base(filepath.Dir(path))
 		var mf manifest
+		var manifestErr error
 		manifestPath := filepath.Join(filepath.Dir(path), "aviary-skill.json")
 		if manifestData, err := os.ReadFile(manifestPath); err == nil {
 			if err := json.Unmarshal(manifestData, &mf); err != nil {
-				return err
+				// A bad manifest affects only its own skill: list it without
+				// the manifest and report why.
+				mf = manifest{}
+				manifestErr = fmt.Errorf("%s: %w", manifestPath, err)
 			}
 		}
 		sk, err := parseSkill(name, string(data), mf)
 		if err != nil {
 			return nil
+		}
+		if manifestErr != nil {
+			sk.Error = manifestErr.Error()
 		}
 		sk.Path = path
 		sk.Installed = true

@@ -17,6 +17,7 @@ interface InstalledSkill {
 	description?: string;
 	path: string;
 	source: string;
+	error?: string;
 	settings_schema?: { properties?: Record<string, SchemaEntry> };
 }
 
@@ -167,6 +168,28 @@ describe("SettingsSkillsTab", () => {
 		const badges = w.findAll("span.rounded-full.px-2").map((s) => s.text());
 		expect(badges).toContain("enabled");
 		expect(badges).toContain("disabled");
+	});
+
+	it("shows a skill's load error beside the other skills", async () => {
+		const w = await mountTab(
+			makeContext([
+				...SKILLS,
+				{
+					name: "broken",
+					path: "/disk/broken/SKILL.md",
+					source: "disk",
+					error:
+						"/disk/broken/aviary-skill.json: unexpected end of JSON input",
+				},
+			]),
+		);
+
+		expect(skillNames(w)).toContain("alpha");
+		const errors = w.findAll('[data-testid="skill-error"]');
+		expect(errors).toHaveLength(1);
+		expect(errors[0].text()).toContain(
+			"/disk/broken/aviary-skill.json: unexpected end of JSON input",
+		);
 	});
 
 	it("toggles a skill through its Enabled checkbox", async () => {
