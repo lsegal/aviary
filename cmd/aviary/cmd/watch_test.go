@@ -23,7 +23,8 @@ func watchAgentFlags(t *testing.T, args ...string) *pflag.FlagSet {
 	f := pflag.NewFlagSet("watch", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.String("agent", "", "")
-	f.String("model", "", "")
+	f.StringArray("model", nil, "")
+	f.String("model-balance", "", "")
 	f.StringArray("fallback", nil, "")
 	f.String("provider", "", "")
 	if err := f.Parse(args); err != nil {
@@ -61,6 +62,14 @@ func TestWatchAgentModelFlags(t *testing.T) {
 		{name: "colon shorthand", args: []string{"--model", "claude:opus"}, want: watchAgentChoice{Model: config.Models("claude:opus")}},
 		{name: "bare provider", args: []string{"--provider", "claude"}, wantError: `--provider "claude" is not a model`, warnings: 1},
 		{name: "bad fallback", args: []string{"--fallback", "codex/"}, wantError: `--fallback "codex/" is not a model`},
+		{
+			// Repeated --model lists balanced primaries (#2718).
+			name: "several models",
+			args: []string{"--model", "claude/opus", "--model", "codex:gpt-6", "--model-balance", "Random"},
+			want: watchAgentChoice{Model: config.Models("claude/opus", "codex:gpt-6"), ModelBalance: config.ModelBalanceRandom},
+		},
+		{name: "bad second model", args: []string{"--model", "claude/opus", "--model", "opus"}, wantError: `--model "opus" is not a model`},
+		{name: "bad balance", args: []string{"--model-balance", "fastest"}, wantError: "--model-balance: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

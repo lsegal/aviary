@@ -172,10 +172,18 @@ func watchTargets(args []string) ([]string, error) {
 // --model with a warning on warn; passing both is an error.
 func watchAgent(flags *pflag.FlagSet, warn io.Writer) (watchAgentChoice, error) {
 	agent, _ := flags.GetString("agent")
-	models, _ := flags.GetStringArray("model")
+	choice := watchAgentChoice{Name: agent}
+	// GetStringArray drops an empty --model "", which must still be refused.
+	var models []string
+	if flag := flags.Lookup("model"); flag != nil {
+		slice, ok := flag.Value.(pflag.SliceValue)
+		if !ok {
+			return choice, errors.New("--model is not a repeatable flag")
+		}
+		models = slice.GetSlice()
+	}
 	fallbacks, _ := flags.GetStringArray("fallback")
 	balance, _ := flags.GetString("model-balance")
-	choice := watchAgentChoice{Name: agent}
 	modelFlag := "--model"
 	if flags.Changed("provider") {
 		if flags.Changed("model") {
