@@ -699,6 +699,55 @@ describe("SettingsAgentProjects", () => {
 		expect(source().text()).toContain("Uses the shared limit: 6");
 	});
 
+	it("sets the project's reserved slots within the limits (#2698)", async () => {
+		const agent = agentEntry({
+			projects: [{ target: "acme/one" }, { target: "acme/two", reserve: 2 }],
+		});
+		const other = agentEntry({
+			name: "other",
+			projects: [{ target: "acme/three", reserve: 1 }],
+		});
+		await mountView(agent, {
+			agents: [agent, other],
+			projects: { concurrency: 4 },
+		});
+		expect(field("project_reserve").attributes("placeholder")).toBe("None");
+		expect(byTestId("agent-project-concurrency").text()).toContain(
+			"3 reserved by other projects",
+		);
+
+		await setField("project_reserve", "2");
+		expect(byTestId("project-reserve-error").text()).toContain(
+			"Projects would reserve 5 slots in total, above the shared Concurrency of 4.",
+		);
+		expect(agent.projects?.[0].reserve).toBeUndefined();
+
+		await setField("project_reserve", "1");
+		expect(agent.projects?.[0].reserve).toBe(1);
+		expect(byTestId("project-reserve-error").exists()).toBe(false);
+
+		await setField("project_reserve", "0");
+		expect(byTestId("project-reserve-error").text()).toContain(
+			"whole number of at least 1",
+		);
+		expect(agent.projects?.[0].reserve).toBe(1);
+
+		await setField("project_reserve", "");
+		expect(agent.projects?.[0].reserve).toBeUndefined();
+	});
+
+	it("keeps reserved slots within the project's max running jobs (#2698)", async () => {
+		const agent = agentEntry({
+			projects: [{ target: "acme/one", concurrency: 1 }],
+		});
+		await mountView(agent, { agents: [agent], projects: { concurrency: 6 } });
+		await setField("project_reserve", "2");
+		expect(byTestId("project-reserve-error").text()).toContain(
+			"at most this project's Max running jobs (1)",
+		);
+		expect(agent.projects?.[0].reserve).toBeUndefined();
+	});
+
 	it("edits job reports and saves them only while valid", async () => {
 		const agent = agentEntry({
 			projects: [{ target: "acme/one" }],

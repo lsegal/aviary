@@ -40,6 +40,7 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 		{projFieldIdxFilter, "label:bug   is:open"},
 		{projFieldIdxFinishedTTL, "3d"},
 		{projFieldIdxConcurrency, "4"},
+		{projFieldIdxReserve, "2"},
 		{projFieldIdxReportsAgent, "bot"},
 		{projFieldIdxReportsTargets, "channel:ops, session:main"},
 		{projFieldIdxReportsEvents, "Merged, failed"},
@@ -61,7 +62,7 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 	require.Equal(t, "", m.err)
 	require.Equal(t, agentModeProjects, m.mode)
 	want := config.ProjectConfig{
-		Target: "lsegal/aviary", Filter: []string{"label:bug is:open"}, Mode: "manual", FinishedTTL: "3d", Concurrency: new(4),
+		Target: "lsegal/aviary", Filter: []string{"label:bug is:open"}, Mode: "manual", FinishedTTL: "3d", Concurrency: new(4), Reserve: new(2),
 		Reports: &config.ProjectReportsConfig{Agent: "bot", Targets: []string{"channel:ops", "session:main"}, Events: []string{"merged", "failed"}},
 	}
 	assert.Equal(t, config.AgentProjectsConfig{want}, m.draft.Projects)
@@ -187,4 +188,20 @@ func TestParseProjectConcurrency(t *testing.T) {
 	}
 	assert.Equal(t, "", projectConcurrencyText(nil))
 	assert.Equal(t, "5", projectConcurrencyText(new(5)))
+}
+
+func TestParseProjectReserve(t *testing.T) {
+	reserve, err := parseProjectReserve(" ", nil)
+	require.NoError(t, err)
+	assert.Nil(t, reserve, "empty reserves none")
+	reserve, err = parseProjectReserve("2", new(3))
+	require.NoError(t, err)
+	require.NotNil(t, reserve)
+	assert.Equal(t, 2, *reserve)
+	for _, bad := range []string{"0", "-1", "some"} {
+		_, err := parseProjectReserve(bad, nil)
+		assert.Error(t, err, bad)
+	}
+	_, err = parseProjectReserve("4", new(3))
+	assert.ErrorContains(t, err, "above the project's own concurrency")
 }

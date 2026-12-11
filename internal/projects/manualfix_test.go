@@ -7,18 +7,23 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
 // fakeFixHydrator answers HydrateIssue from a table keyed by issue number.
+// hydrateIssues reads issues concurrently, so repos is guarded by mu.
 type fakeFixHydrator struct {
+	mu     sync.Mutex
 	issues map[int]Issue
 	errs   map[int]error
 	repos  []string
 }
 
 func (h *fakeFixHydrator) HydrateIssue(_ context.Context, repo string, issue *Issue) error {
+	h.mu.Lock()
 	h.repos = append(h.repos, repo)
+	h.mu.Unlock()
 	if err := h.errs[issue.Number]; err != nil {
 		return err
 	}

@@ -205,6 +205,18 @@
 						as it). Fix, merge, discuss and scheduled-task runs all count. Empty uses the shared limit.</span>
 				</label>
 				<p v-if="concurrencyError" data-testid="project-concurrency-error" class="text-sm text-amber-700 dark:text-amber-400">{{ concurrencyError }}</p>
+				<label class="block max-w-xs" :class="scopeClass(selectedReserve !== undefined)" :data-overridden="selectedReserve !== undefined">
+					<span :class="LABEL">Reserved slots</span>
+					<input :key="`${selected}:reserve:${selectedReserve ?? ''}`" :value="selectedReserve ?? ''" type="number" min="1" step="1" inputmode="numeric"
+						data-field="project_reserve" :class="INPUT" placeholder="None"
+						@change="setReserve(($event.target as HTMLInputElement).value)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+					<span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">Keeps this many of the shared slots for this
+						project alone, so it starts work as soon as it has some, even while other projects fill every other slot.
+						Other projects never take them, even while it is idle. At most Max running jobs; every project's reserve
+						together fits under the shared Concurrency ({{ reservedOthers }} reserved by other projects). Empty reserves
+						none.</span>
+				</label>
+				<p v-if="reserveError" data-testid="project-reserve-error" class="text-sm text-amber-700 dark:text-amber-400">{{ reserveError }}</p>
 			</div>
 		</section>
 
@@ -296,15 +308,18 @@ import {
 	joinReportTarget,
 	type ProjectReports,
 	parseProjectConcurrency,
+	parseProjectReserve,
 	projectConcurrency,
 	projectFinishedTTL,
 	projectJobModels,
 	projectMode,
 	projectOwner,
+	projectReserve,
 	projectTargets,
 	REPORT_EVENTS,
 	reportsError,
 	reportsFromSection,
+	reservedByOthers,
 	sharedUnblockModel,
 	splitReportTarget,
 	withConcurrency,
@@ -314,6 +329,7 @@ import {
 	withoutProject,
 	withProject,
 	withReports,
+	withReserve,
 } from "../../lib/projectSettings";
 import {
 	PROJECT_MODES,
@@ -646,6 +662,31 @@ function setConcurrency(raw: string) {
 	}
 	concurrencyError.value = "";
 	store(withConcurrency(section.value, selected.value, parsed.value));
+}
+
+// The selected project's reserved slots (#2698), undefined for none.
+const selectedReserve = computed(() =>
+	projectReserve(section.value, selected.value),
+);
+const reservedOthers = computed(() =>
+	reservedByOthers(props.config, selected.value),
+);
+const reserveError = ref("");
+watch(selected, () => {
+	reserveError.value = "";
+});
+function setReserve(raw: string) {
+	const parsed = parseProjectReserve(raw, {
+		own: selectedConcurrency.value,
+		global: globalLimit.value,
+		others: reservedOthers.value,
+	});
+	if ("error" in parsed) {
+		reserveError.value = parsed.error;
+		return;
+	}
+	reserveError.value = "";
+	store(withReserve(section.value, selected.value, parsed.value));
 }
 
 // ── Reports ─────────────────────────────────────────────────────────────────

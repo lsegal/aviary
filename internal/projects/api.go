@@ -134,7 +134,7 @@ func (m *Manager) Status(_ context.Context, logOffset int, targets []string) map
 		"concurrency": settings.Concurrency,
 		// Each project's running jobs and effective limit, its own or the
 		// global concurrency (issue #2696).
-		"project_slots":      projectSlots(settings.Concurrency, settings.ProjectConcurrency, snapshot, watched),
+		"project_slots":      projectSlots(settings.Concurrency, settings.ProjectConcurrency, settings.ProjectReserve, snapshot, watched),
 		"delivery":           settings.Delivery,
 		"poll_interval":      core.FormatInterval(settings.Interval),
 		"issue_filter":       issueFilter(settings),
@@ -797,6 +797,9 @@ func explainJob(job core.JobSnapshot, snapshot core.Snapshot) string {
 		if slots, ok := snapshot.ProjectSlots[job.Target]; ok && slots.Own && slots.Running >= slots.Limit {
 			return fmt.Sprintf("It is queued: it %s, its project's own job limit; %d of %d global slots are running. It starts once one of the project's jobs finishes.", projectSlotWaitReason(job.Target, slots.Running, slots.Limit), snapshot.Running, snapshot.Concurrency)
 		}
+		if strings.HasPrefix(job.WaitReason, reservedSlotWaitPrefix) {
+			return fmt.Sprintf("It is queued: it %s, whose reservation keeps those slots free for them alone; %d of %d global slots are running. It starts once a slot that is not reserved frees.", job.WaitReason, snapshot.Running, snapshot.Concurrency)
+		}
 		return fmt.Sprintf("It is queued for an agent slot under the global limit; %d of %d slots are running.", snapshot.Running, snapshot.Concurrency)
 	case "stopping":
 		return "It was stopped and Code Loop is waiting for its agent to exit."
@@ -1046,12 +1049,15 @@ func customFilterTargets(s engineSettings, targets []string) []string {
 // engine last published them, and its effective limit from the current
 // settings, its own concurrency capped at the global one, or the global
 // fallback (issue #2696).
-func projectSlots(global int, own map[string]int, snapshot core.Snapshot, targets []string) map[string]core.ProjectSlots {
+func projectSlots(global int, own, reserves map[string]int, snapshot core.Snapshot, targets []string) map[string]core.ProjectSlots {
 	slots := make(map[string]core.ProjectSlots, len(targets))
 	for _, target := range targets {
 		use := core.ProjectSlots{Running: snapshot.ProjectSlots[target].Running, Limit: global}
 		if limit, ok := own[target]; ok && limit > 0 {
 			use.Limit, use.Own = min(limit, global), true
+		}
+		if reserve, ok := reserves[target]; ok && reserve > 0 {
+			use.Reserved = min(reserve, use.Limit)
 		}
 		slots[target] = use
 	}
@@ -1069,6 +1075,7 @@ func (m *Manager) projectSlotsIn(snapshot core.Snapshot, targets []string) map[s
 	m.mu.Lock()
 	global := m.effectiveSettingsLocked().EffectiveConcurrency()
 	own := config.AgentProjectsConfig(m.list).Concurrencies()
+	reserves := config.AgentProjectsConfig(m.list).Reserves()
 	m.mu.Unlock()
-	return projectSlots(global, own, snapshot, targets)
+	return projectSlots(global, own, reserves, snapshot, targets)
 }

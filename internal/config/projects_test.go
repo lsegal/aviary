@@ -617,3 +617,53 @@ func TestProjectsOverride(t *testing.T) {
 		t.Fatalf("boolean overlay:\n got %+v\nwant %+v", got, flags)
 	}
 }
+
+func TestValidateProjectReserve(t *testing.T) {
+	cfg := Config{Projects: ProjectsConfig{Concurrency: 4}, Agents: []AgentConfig{{Name: "coder", Projects: AgentProjectsConfig{
+		{Target: "o/zero", Reserve: new(0)},
+		{Target: "o/over", Reserve: new(3), Concurrency: new(2)},
+		{Target: "o/ok", Reserve: new(2)},
+		{Target: "o/unset"},
+	}}}}
+	issues := Validate(&cfg, nil)
+	for _, field := range []string{"agents[0].projects[0].reserve", "agents[0].projects[1].reserve"} {
+		if !slices.ContainsFunc(issues, func(issue Issue) bool { return issue.Field == field }) {
+			t.Errorf("an invalid %s passed validation: %+v", field, issues)
+		}
+	}
+	for _, field := range []string{"agents[0].projects[2].reserve", "agents[0].projects[3].reserve", "agents[].projects[].reserve"} {
+		if slices.ContainsFunc(issues, func(issue Issue) bool { return issue.Field == field }) {
+			t.Errorf("a valid %s failed validation: %+v", field, issues)
+		}
+	}
+	if got := cfg.Agents[0].Projects.Reserves(); !maps.Equal(got, map[string]int{"o/ok": 2}) {
+		t.Errorf("Reserves = %v", got)
+	}
+}
+
+func TestValidateReservedTotal(t *testing.T) {
+	cfg := Config{Projects: ProjectsConfig{Concurrency: 3}, Agents: []AgentConfig{
+		{Name: "a", Projects: AgentProjectsConfig{{Target: "o/a", Reserve: new(2)}}},
+		{Name: "b", Projects: AgentProjectsConfig{{Target: "o/b", Reserve: new(2)}}},
+	}}
+	issues := Validate(&cfg, nil)
+	if !slices.ContainsFunc(issues, func(issue Issue) bool {
+		return issue.Field == "agents[].projects[].reserve" && strings.Contains(issue.Message, "reserve 4 slots in total, above the shared projects.concurrency of 3")
+	}) {
+		t.Errorf("reservations above the global limit passed validation: %+v", issues)
+	}
+	cfg.Projects.Concurrency = 4
+	if err := cfg.ReservedTotalError(); err != nil {
+		t.Errorf("reservations at the global limit failed: %v", err)
+	}
+}
+
+func TestProjectReserveYAML(t *testing.T) {
+	var cfg Config
+	if err := yaml.Unmarshal([]byte("agents:\n  - name: coder\n    projects:\n      - target: o/a\n        reserve: 1\n      - target: o/b\n"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Agents[0].Projects.Reserves(); !maps.Equal(got, map[string]int{"o/a": 1}) {
+		t.Errorf("Reserves = %v", got)
+	}
+}

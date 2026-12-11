@@ -184,7 +184,7 @@ func TestExplainQueuedJobTellsProjectLimitFromGlobal(t *testing.T) {
 
 func TestProjectSlotsUsesOwnLimitOrGlobalFallback(t *testing.T) {
 	snapshot := core.Snapshot{ProjectSlots: map[string]core.ProjectSlots{"o/a": {Running: 2}}}
-	slots := projectSlots(20, map[string]int{"o/a": 4, "o/big": 50}, snapshot, []string{"o/a", "o/b", "o/big"})
+	slots := projectSlots(20, map[string]int{"o/a": 4, "o/big": 50}, nil, snapshot, []string{"o/a", "o/b", "o/big"})
 	want := map[string]core.ProjectSlots{
 		"o/a":   {Running: 2, Limit: 4, Own: true},
 		"o/b":   {Running: 0, Limit: 20},

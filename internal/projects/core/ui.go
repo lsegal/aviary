@@ -387,15 +387,23 @@ type ProjectSlots struct {
 	// Own reports that Limit is the project's own rather than the global
 	// fallback.
 	Own bool `json:"own"`
+	// Reserved is how many of the global slots are kept for the project
+	// alone (issue #2698), zero when it reserves none.
+	Reserved int `json:"reserved,omitempty"`
 }
 
 // String renders the use the way the board shows it: "3/4 running", or
-// "3/20 (global)" for a project on the global limit.
+// "3/20 (global)" for a project on the global limit, followed by
+// ", 1 reserved" when the project reserves slots.
 func (p ProjectSlots) String() string {
+	text := fmt.Sprintf("%d/%d (global)", p.Running, p.Limit)
 	if p.Own {
-		return fmt.Sprintf("%d/%d running", p.Running, p.Limit)
+		text = fmt.Sprintf("%d/%d running", p.Running, p.Limit)
 	}
-	return fmt.Sprintf("%d/%d (global)", p.Running, p.Limit)
+	if p.Reserved > 0 {
+		text += fmt.Sprintf(", %d reserved", p.Reserved)
+	}
+	return text
 }
 
 // GitHubRateLimit is the GitHub REST core rate-limit budget.

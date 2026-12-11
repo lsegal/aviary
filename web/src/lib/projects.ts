@@ -92,11 +92,15 @@ export interface ProjectSlots {
 	running: number;
 	limit: number;
 	own: boolean;
+	/** Slots kept for the project alone (#2698); absent when none. */
+	reserved?: number;
 }
 
-/** A project's slot use, such as "3/4 running" or "3/20 (global)". */
+/** A project's slot use, such as "3/4 running" or "3/20 (global)", with
+ * ", 1 reserved" when it reserves slots. */
 export function projectSlotsLabel(slots: ProjectSlots): string {
-	return `${slots.running}/${slots.limit} ${slots.own ? "running" : "(global)"}`;
+	const reserved = slots.reserved ? `, ${slots.reserved} reserved` : "";
+	return `${slots.running}/${slots.limit} ${slots.own ? "running" : "(global)"}${reserved}`;
 }
 
 /** Reads project_slots' entries, skipping any without a positive limit. */
@@ -107,8 +111,14 @@ export function normalizeProjectSlots(
 	for (const [target, entry] of Object.entries(obj(v))) {
 		const e = obj(entry);
 		const limit = num(e.limit);
+		const reserved = num(e.reserved);
 		if (limit > 0)
-			out[target] = { running: num(e.running), limit, own: e.own === true };
+			out[target] = {
+				running: num(e.running),
+				limit,
+				own: e.own === true,
+				...(reserved > 0 ? { reserved } : {}),
+			};
 	}
 	return out;
 }
