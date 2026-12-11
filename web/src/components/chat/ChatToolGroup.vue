@@ -38,10 +38,7 @@
 import PuzzlePieceIcon from "@heroicons/vue/16/solid/PuzzlePieceIcon";
 import { computed, ref } from "vue";
 import { isAviaryTool, toolDisplayName } from "../../lib/aviaryTools";
-import {
-	type ToolCallEntry,
-	toolCallsStatus,
-} from "../../lib/toolCallGroups";
+import { type ToolCallEntry, toolCallsStatus } from "../../lib/toolCallGroups";
 import ChatToolCall from "./ChatToolCall.vue";
 import ToolChevron from "./ToolChevron.vue";
 import ToolStateIcon from "./ToolStateIcon.vue";

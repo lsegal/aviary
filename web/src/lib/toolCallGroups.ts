@@ -82,24 +82,57 @@ export function groupToolCalls(calls: ToolCallEntry[]): ToolCallEntry[][] {
 	);
 }
 
-const ACTIVITY_LABELS: [RegExp, string][] = [
-	[/(checks?|jobs?|runs?|ci)\b|_checks?|_jobs?|_runs?/i, "Checking jobs…"],
-	[/github|issue|pull|_pr_|^pr_|_pr$/i, "Reading GitHub…"],
-	[/search|grep|glob|find|query/i, "Searching…"],
-	[/browser|web|fetch|url|page/i, "Browsing…"],
-	[/wait|sleep|poll/i, "Waiting…"],
-	[/bash|exec|shell|command|terminal/i, "Running commands…"],
-	[/write|edit|create|update|patch|delete|set|add|remove|save/i, "Editing…"],
-	[/read|get|list|view|show|status|open|cat|ls/i, "Reading…"],
-	[/agent|task|todo|plan|think/i, "Planning…"],
+// The words of a tool name that say what it does, checked in order.
+const ACTIVITY_LABELS: [string[], string][] = [
+	[["check", "checks", "job", "jobs", "run", "runs", "ci"], "Checking jobs…"],
+	[
+		["github", "gh", "issue", "issues", "pr", "pull", "pulls"],
+		"Reading GitHub…",
+	],
+	[["search", "grep", "glob", "find", "query"], "Searching…"],
+	[["browser", "web", "fetch", "url", "page", "navigate"], "Browsing…"],
+	[["wait", "sleep", "poll"], "Waiting…"],
+	[["bash", "exec", "shell", "command", "terminal"], "Running commands…"],
+	[
+		[
+			"write",
+			"edit",
+			"create",
+			"update",
+			"patch",
+			"delete",
+			"set",
+			"add",
+			"remove",
+			"save",
+		],
+		"Editing…",
+	],
+	[
+		["read", "get", "list", "view", "show", "status", "open", "cat", "ls"],
+		"Reading…",
+	],
+	[["agent", "task", "todo", "plan", "think"], "Planning…"],
 ];
+
+/** A tool name's words: Web_Fetch, webFetch and web-fetch are web, fetch. */
+function toolWords(name: string): Set<string> {
+	return new Set(
+		name
+			.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+			.toLowerCase()
+			.split(/[^a-z0-9]+/)
+			.filter(Boolean),
+	);
+}
 
 /** The compact disclosure's status text for a running tool, derived from
  * its name. */
 export function toolActivityLabel(name: string): string {
 	const shown = toolDisplayName(name);
-	for (const [pattern, label] of ACTIVITY_LABELS)
-		if (pattern.test(shown)) return label;
+	const words = toolWords(shown);
+	for (const [keys, label] of ACTIVITY_LABELS)
+		if (keys.some((k) => words.has(k))) return label;
 	return shown ? `Using ${shown}…` : "Thinking…";
 }
 

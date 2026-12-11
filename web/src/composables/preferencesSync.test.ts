@@ -49,7 +49,8 @@ const cases: SyncCase[] = [
 				const { prefs, set } = useDisplayPrefs();
 				return {
 					value: prefs,
-					change: () => set({ theme: "dark", textSize: "large", toolCalls: "verbose" }),
+					change: () =>
+						set({ theme: "dark", textSize: "large", toolCalls: "verbose" }),
 				};
 			};
 		},

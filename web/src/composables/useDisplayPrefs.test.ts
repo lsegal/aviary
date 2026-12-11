@@ -39,7 +39,11 @@ describe("useDisplayPrefs", () => {
 	it("applies this browser's stored copy to the page", async () => {
 		localStorage.setItem(
 			DISPLAY_STORAGE_KEY,
-			JSON.stringify({ theme: "dark", textSize: "large", toolCalls: "verbose" }),
+			JSON.stringify({
+				theme: "dark",
+				textSize: "large",
+				toolCalls: "verbose",
+			}),
 		);
 		(await load())();
 		expect(root().theme).toBe("dark");
@@ -63,17 +67,29 @@ describe("useDisplayPrefs", () => {
 		);
 		const { prefs } = (await load())();
 		await vi.waitFor(() =>
-			expect(prefs.value).toEqual({ theme: "system", textSize: "small", toolCalls: "verbose" }),
+			expect(prefs.value).toEqual({
+				theme: "system",
+				textSize: "small",
+				toolCalls: "verbose",
+			}),
 		);
 	});
 
 	it("set merges a partial change and applies it at once", async () => {
 		const { prefs, set } = (await load())();
 		set({ theme: "dark" });
-		expect(prefs.value).toEqual({ theme: "dark", textSize: "default", toolCalls: "verbose" });
+		expect(prefs.value).toEqual({
+			theme: "dark",
+			textSize: "default",
+			toolCalls: "verbose",
+		});
 		expect(root().theme).toBe("dark");
 		set({ textSize: "large", toolCalls: "verbose" });
-		expect(prefs.value).toEqual({ theme: "dark", textSize: "large", toolCalls: "verbose" });
+		expect(prefs.value).toEqual({
+			theme: "dark",
+			textSize: "large",
+			toolCalls: "verbose",
+		});
 		expect(root().textSize).toBe("large");
 		expect(requestBodies(ENDPOINT, "PUT")).toEqual([
 			{ theme: "dark", textSize: "default", toolCalls: "verbose" },
@@ -84,11 +100,19 @@ describe("useDisplayPrefs", () => {
 	it("reset restores the defaults, forgets the local copy and clears the server's", async () => {
 		localStorage.setItem(
 			DISPLAY_STORAGE_KEY,
-			JSON.stringify({ theme: "dark", textSize: "xlarge", toolCalls: "verbose" }),
+			JSON.stringify({
+				theme: "dark",
+				textSize: "xlarge",
+				toolCalls: "verbose",
+			}),
 		);
 		const { prefs, reset } = (await load())();
 		reset();
-		expect(prefs.value).toEqual({ theme: "system", textSize: "default", toolCalls: "verbose" });
+		expect(prefs.value).toEqual({
+			theme: "system",
+			textSize: "default",
+			toolCalls: "verbose",
+		});
 		expect(root().textSize).toBe("default");
 		expect(localStorage.getItem(DISPLAY_STORAGE_KEY)).toBeNull();
 		expect(requestBodies(ENDPOINT, "DELETE")).toEqual([undefined]);

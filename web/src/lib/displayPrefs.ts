@@ -29,11 +29,10 @@ export const TEXT_SIZES: { value: TextSize; label: string }[] = [
 	{ value: "xlarge", label: "Extra large" },
 ];
 
-export const TOOL_CALL_DISPLAYS: { value: ToolCallDisplay; label: string }[] =
-	[
-		{ value: "verbose", label: "Verbose" },
-		{ value: "compact", label: "Compact" },
-	];
+export const TOOL_CALL_DISPLAYS: { value: ToolCallDisplay; label: string }[] = [
+	{ value: "verbose", label: "Verbose" },
+	{ value: "compact", label: "Compact" },
+];
 
 export const DISPLAY_STORAGE_KEY = "aviary.display.prefs";
 

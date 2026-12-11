@@ -33,7 +33,11 @@ let scrollIntoView: ReturnType<typeof vi.fn>;
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
 beforeEach(() => {
-	display.prefs = ref<DisplayPrefs>({ theme: "system", textSize: "default", toolCalls: "verbose" });
+	display.prefs = ref<DisplayPrefs>({
+		theme: "system",
+		textSize: "default",
+		toolCalls: "verbose",
+	});
 	display.set.mockReset();
 	display.set.mockImplementation((change: Partial<DisplayPrefs>) => {
 		display.prefs.value = { ...display.prefs.value, ...change };
@@ -130,7 +134,11 @@ describe("SettingsDisplayTab", () => {
 	});
 
 	it("enables reset for a custom display and resets display and sidebar", async () => {
-		display.prefs.value = { theme: "dark", textSize: "default", toolCalls: "verbose" };
+		display.prefs.value = {
+			theme: "dark",
+			textSize: "default",
+			toolCalls: "verbose",
+		};
 		const w = await mountTab();
 		const reset = w.get('[data-testid="display-reset"]');
 		expect(reset.attributes("disabled")).toBeUndefined();

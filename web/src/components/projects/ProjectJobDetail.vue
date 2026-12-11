@@ -123,7 +123,7 @@
 					<div ref="transcriptEl" data-testid="job-transcript"
 						class="relative min-w-0 flex-1 px-4 py-4 sm:px-6 lg:min-h-0 lg:overflow-y-auto" @scroll="transcript.onScroll">
 						<div v-if="!detail && !error" class="py-12 text-center text-sm text-gray-400">Loading…</div>
-						<JobTimeline v-else-if="detail" :events="detail.events" />
+						<JobTimeline v-else-if="detail" :events="detail.events" :running="job?.state === 'running'" />
 					</div>
 					<MoreBelowPill v-if="transcript.showMore.value" :count="transcript.newCount.value"
 						data-testid="job-transcript-more-below" @click="transcript.scrollToBottom()" />
