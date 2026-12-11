@@ -159,8 +159,9 @@ Your own display preferences. Every change applies at once, with no Save button,
 
 - **Text size** — Small, Default, Large or Extra large; scales the whole control panel.
 - **Theme** — Light, Dark or System. System follows your device's light or dark setting and switches with it.
+- **Tool calls** — Verbose or Compact. Verbose shows every tool call inline in chats, Code Loop chats and job transcripts, with consecutive calls to the same tool collapsed into one pill with a count (for example `project_github_read ×5`) and an aggregate status: a spinner while any call runs, otherwise the error styling and `N failed` when any call failed. Expanding the pill lists each call with its arguments and result. Compact puts all of a reply's tool calls behind one **Thinking…** disclosure that names what the reply is doing (such as *Reading GitHub…*) with a live timer, then settles to a summary such as `Thought for 42s · 12 tool calls`; a failed call marks it with the error styling and `· N failed`. The reply's text stays visible. Animations stop when your device asks for reduced motion.
 - **Sidebar** — the [Edit sidebar](#edit-sidebar) lists.
-- **Reset to defaults** — restores the default text size, theme and sidebar.
+- **Reset to defaults** — restores the default text size, theme, tool-call display and sidebar.
 - **Chat** — acknowledgement reactions, the acknowledgement emoji, show reactions, and show reply quotes. Unlike the rest of this tab, these are server settings saved to the [`chat:` config section](/reference/config#chat), so they apply to everyone. See [Chat settings](./sessions-conversations#chat-settings).
 
 An `aviary watch` session's gear menu has only **Display**, **Notifications** and **Reload app**, and Settings shows only the Display and Notifications tabs.

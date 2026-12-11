@@ -49,5 +49,6 @@ test("a device without a local copy applies the server's display preferences", a
 	).toEqual({
 		theme: "dark",
 		textSize: "large",
+		toolCalls: "verbose",
 	});
 });

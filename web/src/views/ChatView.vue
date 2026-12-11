@@ -46,19 +46,20 @@
 						Loading chat…
 					</div>
 					<template v-else>
-						<template v-for="item in displayItems"
+						<template v-for="item in renderItems"
 							:key="item.type === 'message' ? messageKey(item.msg, item.key) : item.key">
 							<!-- Date divider -->
 							<div v-if="item.type === 'date-divider'" class="flex justify-center my-4">
 								<span class="text-xs font-medium text-gray-400 dark:text-gray-500 select-none">{{ item.label }}</span>
 							</div>
-							<!-- Tool-use indicator -->
-							<div v-else-if="item.type === 'message' && item.msg.role === 'tool'" :id="messageAnchor(item.msg)" data-testid="chat-tool-call"
-								:data-pending="item.msg.toolPending ? 'true' : undefined" class="text-left my-0.5">
-								<ChatToolCall :name="toolName(item.msg)" :args="item.msg.toolData?.args"
-									:result="item.msg.toolData?.result ?? (item.msg.toolData ? undefined : item.msg.text)"
-									:error="item.msg.toolData?.error" :pending="!!item.msg.toolPending"
-									:elapsed="toolElapsed(item.msg)" />
+							<!-- Tool calls: consecutive calls to one tool as one pill, or
+								in compact mode the turn's calls behind one disclosure (#2720). -->
+							<div v-else-if="item.type === 'tools'" class="my-0.5">
+								<ChatToolGroup :calls="item.calls" />
+							</div>
+							<div v-else-if="item.type === 'tool-turn'" class="my-0.5">
+								<ChatToolTurn :calls="item.calls" :running="item.running" :started-at="item.startedAt"
+									:finished-at="item.finishedAt" />
 							</div>
 							<!-- Regular user / assistant messages -->
 							<div v-else-if="item.type === 'message'" :id="messageAnchor(item.msg)"
@@ -212,7 +213,8 @@ import ChatMessageActions from "../components/chat/ChatMessageActions.vue";
 import ChatMessageMenu from "../components/chat/ChatMessageMenu.vue";
 import ChatReactions from "../components/chat/ChatReactions.vue";
 import ChatReplyQuote from "../components/chat/ChatReplyQuote.vue";
-import ChatToolCall from "../components/chat/ChatToolCall.vue";
+import ChatToolGroup from "../components/chat/ChatToolGroup.vue";
+import ChatToolTurn from "../components/chat/ChatToolTurn.vue";
 import {
 	chatDraftKey,
 	getChatDraft,
@@ -224,6 +226,7 @@ import ImageLightbox, {
 } from "../components/ui/ImageLightbox.vue";
 import { useAutoFollow } from "../composables/useAutoFollow";
 import { useChatSettings } from "../composables/useChatSettings";
+import { useDisplayPrefs } from "../composables/useDisplayPrefs";
 import { useMCP } from "../composables/useMCP";
 import { useMessageGestures } from "../composables/useMessageGestures";
 import { useStream } from "../composables/useStream";
@@ -257,6 +260,7 @@ import {
 	renderMarkdown,
 	renderUserMarkdown,
 } from "../lib/markdown";
+import { type ToolCallEntry, timeMs, toolRuns } from "../lib/toolCallGroups";
 import { useAgentsStore } from "../stores/agents";
 import { useAuthStore } from "../stores/auth";
 import {
@@ -278,6 +282,25 @@ type MessageItem = {
 type DisplayItem =
 	| { type: "date-divider"; key: string; label: string }
 	| MessageItem;
+
+/** Consecutive calls to one tool (#2720). */
+type ToolsItem = { type: "tools"; key: string; calls: ToolCallEntry[] };
+
+/** A turn's tool calls in the compact display (#2720). */
+type ToolTurnItem = {
+	type: "tool-turn";
+	key: string;
+	calls: ToolCallEntry[];
+	running: boolean;
+	startedAt?: number;
+	finishedAt?: number;
+};
+
+type RenderItem =
+	| Exclude<DisplayItem, MessageItem>
+	| MessageItem
+	| ToolsItem
+	| ToolTurnItem;
 
 /** What a session's running turn has streamed so far, kept by the server so
  * any client that opens the chat mid-turn shows the same live state. */
@@ -762,6 +785,81 @@ const displayItems = computed((): DisplayItem[] => {
 	return items;
 });
 
+const display = useDisplayPrefs();
+
+function toolEntry(msg: Message, fallback: string): ToolCallEntry {
+	return {
+		key: messageKey(msg, fallback),
+		name: toolName(msg),
+		args: msg.toolData?.args,
+		result: msg.toolData?.result ?? (msg.toolData ? undefined : msg.text),
+		error: msg.toolData?.error,
+		pending: !!msg.toolPending,
+		elapsed: toolElapsed(msg),
+		anchor: messageAnchor(msg),
+	};
+}
+
+function isToolItem(item: DisplayItem): item is MessageItem {
+	return item.type === "message" && item.msg.role === "tool";
+}
+
+// What the transcript shows: tool calls grouped by tool (verbose), or each
+// turn's tool calls behind one disclosure at its first call (compact), with
+// the turn's other messages kept visible (#2720).
+const renderItems = computed((): RenderItem[] => {
+	const items = displayItems.value;
+	if (display.prefs.value.toolCalls !== "compact")
+		return toolRuns(items, (item) =>
+			isToolItem(item) ? toolName(item.msg) : undefined,
+		).map((run): RenderItem => {
+			if (run.kind === "item") return run.item;
+			const calls = run.items.map((item) =>
+				toolEntry((item as MessageItem).msg, item.key),
+			);
+			return { type: "tools", key: `tools-${calls[0].key}`, calls };
+		});
+	const out: RenderItem[] = [];
+	let turnStart: number | undefined;
+	let turn: ToolTurnItem | undefined;
+	for (const item of items) {
+		if (item.type !== "message") {
+			out.push(item);
+			continue;
+		}
+		const msg = item.msg;
+		if (msg.role === "user") {
+			turn = undefined;
+			turnStart = timeMs(msg.timestamp);
+			out.push(item);
+			continue;
+		}
+		const at = timeMs(msg.timestamp);
+		if (msg.role !== "tool") {
+			if (turn && at !== undefined) turn.finishedAt = at;
+			out.push(item);
+			continue;
+		}
+		const call = toolEntry(msg, item.key);
+		if (!turn) {
+			turn = {
+				type: "tool-turn",
+				key: `tools-${call.key}`,
+				calls: [],
+				running: false,
+				startedAt: turnStart ?? msg.toolStartedAt ?? at,
+			};
+			out.push(turn);
+		}
+		turn.calls.push(call);
+		const end = msg.toolFinishedAt ?? at;
+		if (end !== undefined) turn.finishedAt = end;
+	}
+	// Only the last turn can still be running.
+	if (turn && currentSessionProcessing.value) turn.running = true;
+	return out;
+});
+
 function userMessageKey(msg: Message): string {
 	return msg.localKey ?? msg.id ?? "";
 }
@@ -794,6 +892,9 @@ const showThinking = computed(() => {
 	const list = shownMessages.value;
 	const last = list[list.length - 1];
 	if (last?.role === "assistant" && !last.isError) return false;
+	// In compact mode the running turn's disclosure already says so.
+	const lastItem = renderItems.value[renderItems.value.length - 1];
+	if (lastItem?.type === "tool-turn" && lastItem.running) return false;
 	return !hasRunningTool.value;
 });
 

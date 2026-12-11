@@ -42,7 +42,7 @@ Settings opens from the sidebar's gear menu, which also holds **Edit sidebar** (
 | --- | --- | --- |
 | General | `/system/settings` | Server, models, browser, scheduler, and search settings. |
 | Providers & Authentication | `/system/providers` | API keys, OAuth flows, and secret management. |
-| Display | `/system/display` | Per-user text size, Light/Dark/System theme, and the sidebar editor (reorder and hide agent and System pages; the agent pages' order also sets the narrow-screen top row), with **Reset to defaults**. Saved on the server at `/api/preferences/display` and applied at once; an `aviary watch` session keeps this tab. |
+| Display | `/system/display` | Per-user text size, Light/Dark/System theme, Verbose/Compact tool-call display, and the sidebar editor (reorder and hide agent and System pages; the agent pages' order also sets the narrow-screen top row), with **Reset to defaults**. Saved on the server at `/api/preferences/display` and applied at once; an `aviary watch` session keeps this tab. |
 
 Skills detects built-in skills plus disk-installed skills from `~/.config/aviary/skills` and `~/.agents/skills`, and is where users can confirm installs from `npx skills find`, [skills.sh](https://skills.sh/), or commands like `npx skills add --global -a universal 4ier/notion-cli`. Each skill card shows a red **Failed to load** line for a skill with invalid frontmatter or `aviary-skill.json` (its Enabled checkbox is disabled), and amber warnings for name collisions it won.
 

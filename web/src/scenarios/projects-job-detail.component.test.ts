@@ -431,12 +431,13 @@ for (const { name, width, height } of [
 	test(`the job detail page never scrolls past its content at ${name} width (#854)`, async () => {
 		// Each tool call carries a visually hidden, absolutely positioned
 		// status label, which must stay inside the transcript's scroller.
+		// Alternating tools keep consecutive calls from grouping (#2720).
 		EVENTS[221] = Array.from({ length: 80 }, (_, i) => [
 			{
 				kind: "tool_call",
 				time: at(3),
 				call_id: `t${i}`,
-				name: "Read",
+				name: i % 2 ? "Read" : "Grep",
 				input: { file_path: `file${i}.go` },
 			},
 			{ kind: "tool_result", time: at(3), call_id: `t${i}`, output: "ok" },
