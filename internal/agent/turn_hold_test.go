@@ -28,7 +28,7 @@ func heldToolTurn(t *testing.T, id string) (*AgentRunner, *recordingToolClient, 
 		{{Type: llm.EventTypeToolCall, ToolCall: &llm.ToolCall{Name: "web_search", Arguments: map[string]any{"query": "golang"}}}, {Type: llm.EventTypeDone}},
 		{{Type: llm.EventTypeText, Text: "final answer"}, {Type: llm.EventTypeDone}},
 	}}
-	runner := NewAgentRunner(&domain.Agent{ID: id, Name: id, Model: "test/model"}, &config.AgentConfig{Name: id, Model: "test/model"}, provider, nil)
+	runner := NewAgentRunner(&domain.Agent{ID: id, Name: id, Model: "test/model"}, &config.AgentConfig{Name: id, Model: config.Models("test/model")}, provider, nil)
 	sess, err := NewSessionManager().GetOrCreateNamed(id, "main")
 	assert.NoError(t, err)
 	return runner, toolClient, sess.ID

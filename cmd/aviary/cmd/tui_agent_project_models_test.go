@@ -64,7 +64,7 @@ func saveProjectAndAgent(t *testing.T, m agentMgrModel) *config.Config {
 
 func TestAgentProjectJobModelsRoundTrip(t *testing.T) {
 	fakeClaudeOnPath(t)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "p/m", Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
 	m := openAgentProjects(t, cfg, 0)
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeProjectEdit, m.mode)
@@ -100,10 +100,10 @@ func TestAgentProjectJobModelsRoundTrip(t *testing.T) {
 func TestAgentProjectJobModelsClearToInherit(t *testing.T) {
 	fakeClaudeOnPath(t)
 	cfg := &config.Config{
-		Projects: config.ProjectsConfig{Model: "claude/opus"},
-		Agents: []config.AgentConfig{{Name: "bot", Model: "p/m", Projects: config.AgentProjectsConfig{{
-			Target: "o/r", Model: "claude/sonnet", Fallbacks: []string{"claude/haiku"},
-			DiscussModel: "claude/opus", DiscussFallbacks: []string{"claude/sonnet"}, UnblockModel: "claude/haiku",
+		Projects: config.ProjectsConfig{Model: config.Models("claude/opus")},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{
+			Target: "o/r", Model: config.Models("claude/sonnet"), Fallbacks: []string{"claude/haiku"},
+			DiscussModel: config.Models("claude/opus"), DiscussFallbacks: []string{"claude/sonnet"}, UnblockModel: config.Models("claude/haiku"),
 		}}}},
 	}
 	m := openAgentProjects(t, cfg, 0)
@@ -129,8 +129,8 @@ func TestAgentProjectJobModelsClearToInherit(t *testing.T) {
 }
 
 func TestAgentProjectJobModelsCancelKeepsDraft(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "p/m", Projects: config.AgentProjectsConfig{{
-		Target: "o/r", Model: "claude/opus", Fallbacks: []string{"claude/haiku"}, MergeModel: "claude/opus", MergeFallbacks: []string{"claude/sonnet"},
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{
+		Target: "o/r", Model: config.Models("claude/opus"), Fallbacks: []string{"claude/haiku"}, MergeModel: config.Models("claude/opus"), MergeFallbacks: []string{"claude/sonnet"},
 	}}}}}
 	m := openAgentProjects(t, cfg, 0)
 	m, _ = pressAgent(t, m, "enter")
@@ -152,13 +152,13 @@ func TestAgentProjectJobModelsSaveErrors(t *testing.T) {
 	}{
 		{"fallbacks without model", config.ProjectConfig{Target: "o/r", MergeFallbacks: []string{"claude/opus"}}, "merge_fallbacks apply only with merge_model set"},
 		{"job fallbacks without model", config.ProjectConfig{Target: "o/r", Fallbacks: []string{"claude/opus"}}, "fallbacks apply only with model set"},
-		{"unknown provider", config.ProjectConfig{Target: "o/r", DiscussModel: "nope/x"}, `unknown provider "nope"`},
-		{"bad fallback", config.ProjectConfig{Target: "o/r", Model: "claude/opus", Fallbacks: []string{"nope/x"}}, "fallbacks[0]"},
-		{"bad unblock model", config.ProjectConfig{Target: "o/r", UnblockModel: "nope/x"}, "unblock_model"},
+		{"unknown provider", config.ProjectConfig{Target: "o/r", DiscussModel: config.Models("nope/x")}, `unknown provider "nope"`},
+		{"bad fallback", config.ProjectConfig{Target: "o/r", Model: config.Models("claude/opus"), Fallbacks: []string{"nope/x"}}, "fallbacks[0]"},
+		{"bad unblock model", config.ProjectConfig{Target: "o/r", UnblockModel: config.Models("nope/x")}, "unblock_model"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "p/m", Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
+			cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
 			m := openAgentProjects(t, cfg, 0)
 			m, _ = pressAgent(t, m, "enter")
 			m.project = tc.project

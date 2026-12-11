@@ -74,7 +74,7 @@ agent of yours that owns them, else models.defaults. Use 'aviary project add'
 to watch a project permanently.
 
 Jobs run on that agent's model and fallbacks unless a job model override is
-set, the Code Loop settings' model and fallbacks: --model and repeatable
+set, the Code Loop settings' model and fallbacks: repeatable --model and
 --fallback (in the order given), else the AVIARY_WATCH_MODEL and
 AVIARY_WATCH_FALLBACKS (comma-separated) environment variables, else
 projects.model and projects.fallbacks in your aviary.yaml. Each is a model of
@@ -82,6 +82,13 @@ a provider reached through a CLI, as claude/opus or claude:opus, whose CLI
 must be installed:
 
   aviary watch --model claude:opus --fallback codex:gpt-6.1-terra
+
+Repeating --model lists interchangeable primary models: each new job is
+assigned one of them with quota, by --model-balance (round_robin, the
+default, or random), and keeps it until it is restarted or its quota runs
+out. Fallbacks are tried only once every primary is out of quota:
+
+  aviary watch --model claude:opus --model codex:gpt-6.1-terra --model-balance random
 
 The session's server listens on localhost only, on the first free port from
 your server port (default 16677) up, and serves a minimal web UI with no token
@@ -114,7 +121,8 @@ target between manual and watch while the session runs.`,
 func init() {
 	f := watchCmd.Flags()
 	f.StringVar(&watchOpts.agent, "agent", "", "Aviary agent the targets run under; its model and fallbacks pick the jobs' CLI providers (default: the agent that owns the target, else models.defaults)")
-	f.String("model", "", "CLI provider model the jobs run with in place of the agent's, such as claude/opus or claude:opus (env AVIARY_WATCH_MODEL; config projects.model)")
+	f.StringArray("model", nil, "CLI provider model the jobs run with in place of the agent's, such as claude/opus or claude:opus; repeat it to balance new jobs across several (env AVIARY_WATCH_MODEL, comma-separated; config projects.model)")
+	f.String("model-balance", "", "how jobs are balanced across several --model values: round_robin (default) or random (config projects.model_balance)")
 	f.StringArray("fallback", nil, "CLI provider model jobs fall back to, repeatable, tried in the order given (env AVIARY_WATCH_FALLBACKS, comma-separated; config projects.fallbacks)")
 	// --provider is the deprecated name of --model, kept out of help and
 	// completions until it is removed.
@@ -164,8 +172,9 @@ func watchTargets(args []string) ([]string, error) {
 // --model with a warning on warn; passing both is an error.
 func watchAgent(flags *pflag.FlagSet, warn io.Writer) (watchAgentChoice, error) {
 	agent, _ := flags.GetString("agent")
-	model, _ := flags.GetString("model")
+	models, _ := flags.GetStringArray("model")
 	fallbacks, _ := flags.GetStringArray("fallback")
+	balance, _ := flags.GetString("model-balance")
 	choice := watchAgentChoice{Name: agent}
 	modelFlag := "--model"
 	if flags.Changed("provider") {
@@ -173,15 +182,25 @@ func watchAgent(flags *pflag.FlagSet, warn io.Writer) (watchAgentChoice, error) 
 			return choice, errors.New("--provider is the deprecated name of --model; pass only --model")
 		}
 		_, _ = fmt.Fprintln(warn, "--provider is deprecated; use --model")
-		model, _ = flags.GetString("provider")
+		provider, _ := flags.GetString("provider")
+		models = []string{provider}
 		modelFlag = "--provider"
 	}
 	if flags.Changed("model") || flags.Changed("provider") {
-		spec, err := watchModelSpec(modelFlag, model)
-		if err != nil {
-			return choice, err
+		for _, model := range models {
+			spec, err := watchModelSpec(modelFlag, model)
+			if err != nil {
+				return choice, err
+			}
+			choice.Model = append(choice.Model, config.ModelEntry{Model: spec})
 		}
-		choice.Model = spec
+	}
+	if flags.Changed("model-balance") {
+		normalized, err := config.NormalizeModelBalance(balance)
+		if err != nil {
+			return choice, fmt.Errorf("--model-balance: %w", err)
+		}
+		choice.ModelBalance = normalized
 	}
 	for _, fallback := range fallbacks {
 		spec, err := watchModelSpec("--fallback", fallback)
@@ -264,8 +283,8 @@ const (
 // fallbacks from the comma-separated AVIARY_WATCH_FALLBACKS when --model and
 // --fallback leave them unset.
 func withWatchModelEnv(choice watchAgentChoice, getenv func(string) string) watchAgentChoice {
-	if choice.Model == "" {
-		choice.Model = strings.TrimSpace(getenv(watchModelEnv))
+	if choice.Model.Empty() {
+		choice.Model, _ = config.ParseModelList(getenv(watchModelEnv))
 	}
 	if len(choice.Fallbacks) == 0 {
 		for _, fallback := range strings.Split(getenv(watchFallbacksEnv), ",") {

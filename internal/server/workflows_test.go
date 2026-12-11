@@ -28,7 +28,7 @@ func newWorkflowServer(t *testing.T, workflows ...config.TaskConfig) *Server {
 	resetSlogForTest()
 	cfg := &config.Config{Agents: []config.AgentConfig{{
 		Name:     "bot",
-		Model:    "stub",
+		Model:    config.Models("stub"),
 		Channels: []config.ChannelConfig{{Type: "slack", ID: "team", Name: "Team"}},
 		Tasks:    workflows,
 	}}}

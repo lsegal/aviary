@@ -21,7 +21,7 @@ func setupAgentTemplateDataDir(t *testing.T) {
 func agentsConfig(names ...string) *config.Config {
 	cfg := &config.Config{}
 	for _, name := range names {
-		cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: name, Model: "m-" + name})
+		cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: name, Model: config.Models("m-" + name)})
 	}
 	return cfg
 }
@@ -143,7 +143,7 @@ func TestRenameMatchingAgentDirs_AmbiguousMatchIsIgnored(t *testing.T) {
 	oldDir := AgentDir("old")
 	writeTestFile(t, filepath.Join(oldDir, "MEMORY.md"), "keep")
 
-	same := config.AgentConfig{Model: "m"}
+	same := config.AgentConfig{Model: config.Models("m")}
 	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: same.Model}}}
 	next := &config.Config{Agents: []config.AgentConfig{
 		{Name: "new-a", Model: same.Model},
@@ -161,8 +161,8 @@ func TestRenameMatchingAgentDirs_DifferentConfigIsNotRenamed(t *testing.T) {
 	oldDir := AgentDir("old")
 	require.NoError(t, os.MkdirAll(oldDir, 0o700))
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: "m1"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: "m2"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m1")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m2")}}}
 
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
 	assert.DirExists(t, oldDir)
@@ -174,8 +174,8 @@ func TestRenameMatchingAgentDirs_PairsEachAddedAgentOnce(t *testing.T) {
 	writeTestFile(t, filepath.Join(AgentDir("old-a"), "MEMORY.md"), "a")
 	writeTestFile(t, filepath.Join(AgentDir("old-b"), "MEMORY.md"), "b")
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old-a", Model: "m"}, {Name: "old-b", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new-a", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old-a", Model: config.Models("m")}, {Name: "old-b", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new-a", Model: config.Models("m")}}}
 
 	// old-a claims new-a; old-b then finds the only candidate already used.
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
@@ -190,8 +190,8 @@ func TestRenameMatchingAgentDirs_EmptySlicesMatchNil(t *testing.T) {
 	setupAgentTemplateDataDir(t)
 	require.NoError(t, os.MkdirAll(AgentDir("old"), 0o700))
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: "m", Fallbacks: []string{}, Channels: []config.ChannelConfig{}, Tasks: []config.TaskConfig{}}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m"), Fallbacks: []string{}, Channels: []config.ChannelConfig{}, Tasks: []config.TaskConfig{}}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
 
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
 	assert.NoDirExists(t, AgentDir("old"))
@@ -205,8 +205,8 @@ func TestRenameMatchingAgentDirs_SameSanitizedDirIsNoop(t *testing.T) {
 	require.Equal(t, dir, AgentDir("a/b"))
 	writeTestFile(t, filepath.Join(dir, "MEMORY.md"), "keep")
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "a:b", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "a/b", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "a:b", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "a/b", Model: config.Models("m")}}}
 
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
 	content, err := os.ReadFile(filepath.Join(dir, "MEMORY.md"))
@@ -216,8 +216,8 @@ func TestRenameMatchingAgentDirs_SameSanitizedDirIsNoop(t *testing.T) {
 
 func TestRenameMatchingAgentDirs_MissingOldDirIsSkipped(t *testing.T) {
 	setupAgentTemplateDataDir(t)
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
 
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
 	assert.NoDirExists(t, AgentDir("new"))
@@ -231,8 +231,8 @@ func TestRenameMatchingAgentDirs_ReplacesTemplateOnlyTarget(t *testing.T) {
 	writeTestFile(t, filepath.Join(newDir, "RULES.md"), "scaffold")
 	writeTestFile(t, filepath.Join(newDir, "sessions", ".gitkeep"), "")
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
 
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
 	assert.NoDirExists(t, oldDir)
@@ -265,8 +265,8 @@ func TestRenameMatchingAgentDirs_ReplacesSyncedScaffoldTarget(t *testing.T) {
 	writeTestFile(t, filepath.Join(oldDir, "sessions", "s.jsonl"), "{}")
 	require.NoError(t, SyncAgentTemplate("new"))
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
 
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
 	assert.NoDirExists(t, oldDir)
@@ -284,8 +284,8 @@ func TestRenameMatchingAgentDirs_KeepsTargetWithUserData(t *testing.T) {
 	writeTestFile(t, filepath.Join(newDir, "RULES.md"), "scaffold")
 	writeTestFile(t, filepath.Join(newDir, "sessions", "s.jsonl"), "{}")
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
 
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
 	assert.DirExists(t, oldDir)
@@ -300,8 +300,8 @@ func TestRenameMatchingAgentDirs_StatOldDirError(t *testing.T) {
 	// A regular file in place of the agents directory makes Stat fail with ENOTDIR.
 	writeTestFile(t, filepath.Join(DataDir(), DirAgents), "not a dir")
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
 
 	err := RenameMatchingAgentDirs(prev, next)
 	assert.ErrorContains(t, err, `stat old agent dir for "old"`)
@@ -321,8 +321,8 @@ func TestRenameMatchingAgentDirs_UnreadableTargetErrors(t *testing.T) {
 	require.NoError(t, os.Chmod(newDir, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(newDir, 0o700) })
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
 
 	err := RenameMatchingAgentDirs(prev, next)
 	assert.ErrorContains(t, err, `stat new agent dir for "new"`)

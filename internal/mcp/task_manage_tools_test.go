@@ -203,7 +203,7 @@ func TestTaskSchedule_ProjectTask(t *testing.T) {
 func TestConfigSaveRegistersTaskTriggersImmediately(t *testing.T) {
 	d, s := setupDispatcherWithScheduler(t)
 
-	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku", Tasks: []config.TaskConfig{{
+	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku"), Tasks: []config.TaskConfig{{
 		Name:     "hourly-ci-watch",
 		Schedule: "0 * * * *",
 		Timezone: "America/Los_Angeles",

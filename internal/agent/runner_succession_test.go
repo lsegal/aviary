@@ -61,7 +61,7 @@ func TestManager_Reconcile_UpdateLetsInFlightPromptFinish(t *testing.T) {
 	log := startBlockedPrompt(t, old, bp, "sess_reload")
 
 	// A config change (a channel rename, a settings save) updates the agent.
-	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	m.WaitRecovery()
 
 	next, ok := m.Get("bot")
@@ -88,7 +88,7 @@ func TestManager_Reconcile_ReplacedRunnerForwardsNewPrompts(t *testing.T) {
 	setTestDataDir(t)
 	m := newTestManager(t)
 	old := newTestRunner(m, "bot", "bot", &sequenceProvider{})
-	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	next, _ := m.Get("bot")
 	provider := &sequenceProvider{}
 	next.provider = provider
@@ -108,7 +108,7 @@ func TestManager_Reconcile_StopReachesReplacedRunner(t *testing.T) {
 	bp := newBlockingProvider()
 	old := newTestRunner(m, "bot", "bot", bp)
 	log := startBlockedPrompt(t, old, bp, "sess_stop")
-	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	next, _ := m.Get("bot")
 
 	// agent_stop stops the agent's current runner; the turn still running on

@@ -67,7 +67,7 @@ func TestProjectsSectionOnlyHoldsChangedValues(t *testing.T) {
 	if strings.Contains(string(data), "projects") {
 		t.Fatalf("default config wrote a projects section:\n%s", data)
 	}
-	cfg.Agents = []AgentConfig{{Name: "coder", Model: "m"}}
+	cfg.Agents = []AgentConfig{{Name: "coder", Model: Models("m")}}
 	if err := Save(path, &cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestProjectsSectionOnlyHoldsChangedValues(t *testing.T) {
 func TestProjectsModelOverrideRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "aviary.yaml")
 	cfg := Default()
-	cfg.Projects.Model, cfg.Projects.Fallbacks = "claude/opus", []string{"codex/gpt-5.6"}
+	cfg.Projects.Model, cfg.Projects.Fallbacks = Models("claude/opus"), []string{"codex/gpt-5.6"}
 	if cfg.Projects.IsZero() {
 		t.Fatal("a model override counts as unset")
 	}
@@ -110,11 +110,11 @@ func TestProjectsModelOverrideRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Projects.Model != "claude/opus" || len(loaded.Projects.Fallbacks) != 1 || loaded.Projects.Fallbacks[0] != "codex/gpt-5.6" {
+	if loaded.Projects.Model.String() != "claude/opus" || len(loaded.Projects.Fallbacks) != 1 || loaded.Projects.Fallbacks[0] != "codex/gpt-5.6" {
 		t.Fatalf("loaded projects = %+v", loaded.Projects)
 	}
-	merged := ProjectsConfig{Model: "claude/sonnet", Fallbacks: []string{"gemini/x"}}.Override(ProjectsConfig{Model: "claude/opus"})
-	if merged.Model != "claude/opus" || len(merged.Fallbacks) != 1 || merged.Fallbacks[0] != "gemini/x" {
+	merged := ProjectsConfig{Model: Models("claude/sonnet"), Fallbacks: []string{"gemini/x"}}.Override(ProjectsConfig{Model: Models("claude/opus")})
+	if merged.Model.String() != "claude/opus" || len(merged.Fallbacks) != 1 || merged.Fallbacks[0] != "gemini/x" {
 		t.Fatalf("override = %+v", merged)
 	}
 }
@@ -137,7 +137,7 @@ func TestProjectReportsEnabledAndEvents(t *testing.T) {
 }
 
 func TestValidateProjectReports(t *testing.T) {
-	cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: "m"}}}
+	cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("m")}}}
 	if err := cfg.ValidateProjectReports(nil); err != nil {
 		t.Fatalf("nil reports: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestValidateProjectReports(t *testing.T) {
 func TestProjectReportsRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "aviary.yaml")
 	cfg := Default()
-	cfg.Agents = []AgentConfig{{Name: "bot", Model: "m", Projects: AgentProjectsConfig{
+	cfg.Agents = []AgentConfig{{Name: "bot", Model: Models("m"), Projects: AgentProjectsConfig{
 		{Target: "acme/quiet"},
 		{Target: "acme/app", Reports: &ProjectReportsConfig{Agent: "bot", Targets: []string{"channel:Main"}, Events: []string{"failed"}}},
 	}}}
@@ -237,8 +237,8 @@ projects:
 
 func TestValidateRejectsAProjectOwnedTwice(t *testing.T) {
 	cfg := &Config{Agents: []AgentConfig{
-		{Name: "a", Model: "cli/claude/opus", Projects: AgentProjectsConfig{{Target: "o/r"}}},
-		{Name: "b", Model: "cli/claude/opus", Projects: AgentProjectsConfig{{Target: "o/r"}}},
+		{Name: "a", Model: Models("cli/claude/opus"), Projects: AgentProjectsConfig{{Target: "o/r"}}},
+		{Name: "b", Model: Models("cli/claude/opus"), Projects: AgentProjectsConfig{{Target: "o/r"}}},
 	}}
 	for _, issue := range Validate(cfg, nil) {
 		if issue.Field == "agents[1].projects[0]" && issue.Level == LevelError {
@@ -250,9 +250,9 @@ func TestValidateRejectsAProjectOwnedTwice(t *testing.T) {
 
 func TestValidateWarnsOnATaskForAnotherAgentsProject(t *testing.T) {
 	cfg := &Config{Agents: []AgentConfig{
-		{Name: "a", Model: "cli/claude/opus", Projects: AgentProjectsConfig{{Target: "o/a"}},
+		{Name: "a", Model: Models("cli/claude/opus"), Projects: AgentProjectsConfig{{Target: "o/a"}},
 			Tasks: []TaskConfig{{Name: "mine", Schedule: "0 3 * * *", Project: "o/a", Prompt: "x"}}},
-		{Name: "b", Model: "cli/claude/opus", Projects: AgentProjectsConfig{{Target: "o/b"}},
+		{Name: "b", Model: Models("cli/claude/opus"), Projects: AgentProjectsConfig{{Target: "o/b"}},
 			Tasks: []TaskConfig{{Name: "theirs", Schedule: "0 3 * * *", Project: "o/a", Prompt: "x"}}},
 	}}
 	var fields []string
@@ -318,7 +318,7 @@ func TestProjectModeOverride(t *testing.T) {
 func TestProjectModeRoundTripAndValidation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "aviary.yaml")
 	cfg := Default()
-	cfg.Agents = []AgentConfig{{Name: "bot", Model: "m", Projects: AgentProjectsConfig{{Target: "acme/watched"}, {Target: "acme/manual", Mode: ProjectModeManual}}}}
+	cfg.Agents = []AgentConfig{{Name: "bot", Model: Models("m"), Projects: AgentProjectsConfig{{Target: "acme/watched"}, {Target: "acme/manual", Mode: ProjectModeManual}}}}
 	if err := Save(path, &cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -444,8 +444,8 @@ func TestProjectConcurrencyYAML(t *testing.T) {
 // blank targets are skipped and channel targets resolve against the owner.
 func TestValidateProjectReportsTargets(t *testing.T) {
 	cfg := &Config{Agents: []AgentConfig{
-		{Name: "other", Model: "m", Channels: []ChannelConfig{{Type: "slack", ID: "ops"}}},
-		{Name: "bot", Model: "m", Channels: []ChannelConfig{{Type: "slack", ID: "c1", Name: "Alerts"}}},
+		{Name: "other", Model: Models("m"), Channels: []ChannelConfig{{Type: "slack", ID: "ops"}}},
+		{Name: "bot", Model: Models("m"), Channels: []ChannelConfig{{Type: "slack", ID: "c1", Name: "Alerts"}}},
 	}}
 	valid := &ProjectReportsConfig{Agent: " bot ", Targets: []string{"", "  ", "channel:alerts", "session:main"}, Events: []string{" Merged "}}
 	if err := cfg.ValidateProjectReports(valid); err != nil {
@@ -559,13 +559,13 @@ func TestProjectsOverride(t *testing.T) {
 		BrowserVisible:    true,
 		NoMerge:           true,
 		NoChangelog:       true,
-		Model:             "claude/sonnet",
+		Model:             Models("claude/sonnet"),
 		Fallbacks:         []string{"gemini/base"},
 		QuotaLowWater:     10,
 		UnblockInterval:   "10m",
 		UnblockAgent:      "base-agent",
-		UnblockModel:      "claude/haiku",
-		ChatModel:         "claude/chat",
+		UnblockModel:      Models("claude/haiku"),
+		ChatModel:         Models("claude/chat"),
 		ChatFallbacks:     []string{"gemini/chat"},
 		TempDirs:          []string{"/tmp/base"},
 		Webhook:           baseHook,
@@ -590,13 +590,13 @@ func TestProjectsOverride(t *testing.T) {
 		Mode:              ProjectModeManual,
 		FinishedTTL:       "1d",
 		ApprovalMode:      clidefs.ApprovalMode("overlay-mode"),
-		Model:             "claude/opus",
+		Model:             Models("claude/opus"),
 		Fallbacks:         []string{"gemini/overlay"},
 		QuotaLowWater:     20,
 		UnblockInterval:   "0",
 		UnblockAgent:      "overlay-agent",
-		UnblockModel:      "claude/opus",
-		ChatModel:         "claude/chat2",
+		UnblockModel:      Models("claude/opus"),
+		ChatModel:         Models("claude/chat2"),
 		ChatFallbacks:     []string{"gemini/chat2"},
 		TempDirs:          []string{"/tmp/overlay"},
 		Webhook:           overlayHook,
@@ -607,7 +607,7 @@ func TestProjectsOverride(t *testing.T) {
 	if got := base.Override(overlay); !reflect.DeepEqual(got, want) {
 		t.Fatalf("full overlay:\n got %+v\nwant %+v", got, want)
 	}
-	if base.Webhook != baseHook || base.Model != "claude/sonnet" {
+	if base.Webhook != baseHook || base.Model.String() != "claude/sonnet" {
 		t.Fatalf("Override mutated its receiver: %+v", base)
 	}
 

@@ -47,7 +47,7 @@ func TestSessionRemove_MidReplyStopsTheRunAndStaysRemoved(t *testing.T) {
 		return llm.ProviderOptions{BaseURI: modelURL + "/v1"}, true
 	}))
 	t.Cleanup(mgr.Stop)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: "vllm/test"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: config.Models("vllm/test")}}})
 	SetDeps(&Deps{Agents: mgr})
 	runner, ok := mgr.Get("assistant")
 	require.True(t, ok)

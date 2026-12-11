@@ -136,7 +136,7 @@ func TestHandleIncomingChannelMessage_StopsTypingWhenTurnEnds(t *testing.T) {
 	setupServerDataDir(t)
 	resetSlogForTest()
 
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "stub"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("stub")}}}
 	srv := New(cfg, "tok")
 	srv.agents.Reconcile(cfg)
 	runner, ok := srv.agents.Get("bot")
@@ -165,7 +165,7 @@ func TestHandleIncomingChannelMessage_StopsTypingWhenRunIsStopped(t *testing.T) 
 	setupServerDataDir(t)
 	resetSlogForTest()
 
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "stub"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("stub")}}}
 	srv := New(cfg, "tok")
 	srv.agents.Reconcile(cfg)
 	runner, ok := srv.agents.Get("bot")

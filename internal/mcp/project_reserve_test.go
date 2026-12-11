@@ -14,7 +14,7 @@ import (
 // shared limit, and project_status reports it with project_slots.
 func TestProjectUpdateReserve(t *testing.T) {
 	d, m := setupProjects(t)
-	cfg := &config.Config{Projects: config.ProjectsConfig{Concurrency: 3}, Agents: []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b"}}}}}
+	cfg := &config.Config{Projects: config.ProjectsConfig{Concurrency: 3}, Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 

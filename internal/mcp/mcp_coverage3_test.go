@@ -336,7 +336,7 @@ func TestAgentUpdate_WithFallbacks(t *testing.T) {
 	useTempStore(t)
 
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "x"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("x")}},
 	}
 	err := config.Save("", cfg)
 	assert.NoError(t, err)
@@ -358,10 +358,10 @@ func TestAgentList_UsesGlobalDefaultsForEffectiveModel(t *testing.T) {
 	useTempStore(t)
 
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "assistant", Model: ""}},
+		Agents: []config.AgentConfig{{Name: "assistant", Model: config.Models("")}},
 		Models: config.ModelsConfig{
 			Defaults: &config.ModelDefaults{
-				Model:     "google/gemini-3.5-flash",
+				Model:     config.Models("google/gemini-3.5-flash"),
 				Fallbacks: []string{"openai-codex/gpt-5.5"},
 			},
 		},
@@ -386,7 +386,7 @@ func TestSkillsListTool_WithAgents(t *testing.T) {
 	useTempStore(t)
 
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku")}},
 	}
 	err := config.Save("", cfg)
 	assert.NoError(t, err)

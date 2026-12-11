@@ -37,7 +37,7 @@ func corruptConfigDispatcher(t *testing.T, deps *Deps) *Dispatcher {
 
 func TestReconcileAgents_ConfigLoadError(t *testing.T) {
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("x")}}})
 	corruptConfigDispatcher(t, &Deps{Agents: mgr})
 	before := agentNames(mgr)
 	assert.Contains(t, before, "bot")
@@ -60,7 +60,7 @@ func agentNames(mgr *agent.Manager) []string {
 
 func TestTools_ConfigLoadError(t *testing.T) {
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("x")}}})
 	sched, err := scheduler.New(mgr, 1)
 	assert.NoError(t, err)
 	t.Cleanup(sched.Stop)
@@ -161,7 +161,7 @@ func TestAgentRulesSet_Success(t *testing.T) {
 	assert.NoError(t, err)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "testbot", Model: "x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "testbot", Model: config.Models("x")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Valid set

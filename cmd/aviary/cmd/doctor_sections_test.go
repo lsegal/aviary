@@ -45,7 +45,7 @@ func TestWriteDoctorAgents(t *testing.T) {
 
 	cfg := &config.Config{Agents: []config.AgentConfig{
 		{Name: "plain"},
-		{Name: "tuned", Model: "anthropic/claude-x", WorkingDir: "/elsewhere", Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull}},
+		{Name: "tuned", Model: config.Models("anthropic/claude-x"), WorkingDir: "/elsewhere", Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull}},
 		{Name: "blank-preset", Permissions: &config.PermissionsConfig{}},
 	}}
 	out = doctorOutput(t, func() { writeDoctorAgents(cfg, "/work") })
@@ -121,7 +121,7 @@ func TestWriteDoctorValidation(t *testing.T) {
 
 func TestWriteDoctorValidation_LeavesModelCredentialsToTheirSection(t *testing.T) {
 	cfg := config.Default()
-	cfg.Agents = []config.AgentConfig{{Name: "a", Model: "anthropic/claude-x"}}
+	cfg.Agents = []config.AgentConfig{{Name: "a", Model: config.Models("anthropic/claude-x")}}
 	missing := func(string) (string, error) { return "", errors.New("not found") }
 	var nerrs, nwarns int
 	out := doctorOutput(t, func() { nerrs, nwarns = writeDoctorValidation(&cfg, missing) })
@@ -204,8 +204,8 @@ func TestWriteDoctorModelCredentials(t *testing.T) {
 			return nil
 		})
 		cfg := &config.Config{Agents: []config.AgentConfig{
-			{Name: "a", Model: "anthropic/claude-x"},
-			{Name: "b", Model: "openai/gpt-x"},
+			{Name: "a", Model: config.Models("anthropic/claude-x")},
+			{Name: "b", Model: config.Models("openai/gpt-x")},
 		}}
 		var nerrs int
 		out := doctorOutput(t, func() { nerrs = writeDoctorModelCredentials(cfg, nil) })
@@ -219,9 +219,9 @@ func TestWriteDoctorModelCredentials(t *testing.T) {
 	t.Run("sorted, aligned, and unknown providers skipped", func(t *testing.T) {
 		pinged := stubPing(t, func(string) error { return nil })
 		cfg := &config.Config{Agents: []config.AgentConfig{
-			{Name: "c", Model: "openai/gpt-x"},
-			{Name: "b", Model: "nosuchprovider/x"},
-			{Name: "a", Model: "anthropic/claude-x"},
+			{Name: "c", Model: config.Models("openai/gpt-x")},
+			{Name: "b", Model: config.Models("nosuchprovider/x")},
+			{Name: "a", Model: config.Models("anthropic/claude-x")},
 		}}
 		var nerrs int
 		out := doctorOutput(t, func() { nerrs = writeDoctorModelCredentials(cfg, nil) })
@@ -241,7 +241,7 @@ func TestWriteDoctorModelCredentials(t *testing.T) {
 			asked = append(asked, key)
 			return "", errors.New("not found")
 		}
-		cfg := &config.Config{Agents: []config.AgentConfig{{Name: "c", Model: "openai-codex/gpt-x"}}}
+		cfg := &config.Config{Agents: []config.AgentConfig{{Name: "c", Model: config.Models("openai-codex/gpt-x")}}}
 		var nerrs int
 		out := doctorOutput(t, func() { nerrs = writeDoctorModelCredentials(cfg, getSecret) })
 		assert.Equal(t, 1, nerrs)
@@ -272,8 +272,8 @@ func doctorCLIDefinitions() map[string]any {
 func TestWriteDoctorCLIBackends(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{
-			{Name: "found", Model: "cli/found-cli/m1"},
-			{Name: "missing", Model: "cli/missing-cli/m1"},
+			{Name: "found", Model: config.Models("cli/found-cli/m1")},
+			{Name: "missing", Model: config.Models("cli/missing-cli/m1")},
 		},
 		Models: config.ModelsConfig{CLIDefinitions: doctorCLIDefinitions()},
 	}
@@ -320,7 +320,7 @@ func TestWriteDoctorCLIBackends_NoneConfiguredPrintsNothing(t *testing.T) {
 
 	registry, err := clidefs.FromConfig(nil)
 	require.NoError(t, err)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "api", Model: "anthropic/claude-x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "api", Model: config.Models("anthropic/claude-x")}}}
 	var nerrs int
 	out := doctorOutput(t, func() { nerrs = writeDoctorCLIBackends(cfg, registry) })
 	assert.Zero(t, nerrs)

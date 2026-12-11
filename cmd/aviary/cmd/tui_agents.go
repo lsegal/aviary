@@ -33,6 +33,7 @@ type agentTextTarget int
 const (
 	agentFieldName agentTextTarget = iota
 	agentFieldModel
+	agentFieldModelBalance
 	agentFieldFallbacks
 	agentFieldMemory
 	agentFieldMemoryTokens
@@ -84,6 +85,7 @@ const (
 const (
 	editItemName = iota
 	editItemModel
+	editItemModelBalance
 	editItemFallbacks
 	editItemMemory
 	editItemMemoryTokens
@@ -311,7 +313,9 @@ func (m agentMgrModel) activateAgentFieldItem() (tea.Model, tea.Cmd) {
 	case editItemName:
 		return m.openTextEditor(agentFieldName, m.draft.Name, "assistant")
 	case editItemModel:
-		return m.openTextEditor(agentFieldModel, m.draft.Model, "provider/model")
+		return m.openTextEditor(agentFieldModel, m.draft.Model.String(), "provider/model, or several separated by commas to balance across")
+	case editItemModelBalance:
+		return m.openTextEditor(agentFieldModelBalance, m.draft.ModelBalance, "round_robin or random")
 	case editItemFallbacks:
 		return m.openTextEditor(agentFieldFallbacks, strings.Join(m.draft.Fallbacks, ", "), "model-a, model-b")
 	case editItemMemory:
@@ -456,7 +460,9 @@ func (m *agentMgrModel) applyAgentTextEdit(value string) bool {
 	case agentFieldName:
 		m.draft.Name = value
 	case agentFieldModel:
-		m.draft.Model = value
+		m.draft.Model = modelListValue(value)
+	case agentFieldModelBalance:
+		m.draft.ModelBalance = strings.ToLower(value)
 	case agentFieldFallbacks:
 		m.draft.Fallbacks = splitCSV(value)
 	case agentFieldMemory:
@@ -584,7 +590,7 @@ func (m *agentMgrModel) applyChannelTextEdit(value string) bool {
 
 func (m agentMgrModel) saveEditedAgent() (tea.Model, tea.Cmd) {
 	name := strings.TrimSpace(m.draft.Name)
-	model := strings.TrimSpace(m.draft.Model)
+	model := m.draft.Model.String()
 	if name == "" {
 		m.err = "Agent name cannot be empty"
 		return m, nil
@@ -804,7 +810,7 @@ func (m agentMgrModel) viewAgentList() string {
 	} else {
 		for i, agent := range m.cfg.Agents {
 			name := fmtPadRight(agent.Name, 18)
-			model := agent.Model
+			model := agent.Model.String()
 			if i == m.cursor {
 				name = tuiSelectedStyle.Render(name)
 				model = tuiSelectedStyle.Render(model)
@@ -917,7 +923,8 @@ func (m agentMgrModel) editMenuItems() [][2]string {
 	}
 	return [][2]string{
 		{"Name", m.draft.Name},
-		{"Model", m.draft.Model},
+		{"Model", m.draft.Model.String()},
+		{"Model balance", fallback(m.draft.ModelBalance, config.ModelBalanceRoundRobin)},
 		{"Fallbacks", strings.Join(m.draft.Fallbacks, ", ")},
 		{"Memory", m.draft.Memory},
 		{"Memory tokens", intString(m.draft.MemoryTokens)},

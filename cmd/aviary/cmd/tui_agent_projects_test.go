@@ -23,7 +23,7 @@ func openAgentProjects(t *testing.T, cfg *config.Config, index int) agentMgrMode
 
 func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 	cfg := &config.Config{Agents: []config.AgentConfig{{
-		Name: "bot", Model: "p/m",
+		Name: "bot", Model: config.Models("p/m"),
 		Channels: []config.ChannelConfig{{Type: "slack", Name: "ops"}},
 	}}}
 	m := openAgentProjects(t, cfg, 0)
@@ -110,8 +110,8 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 
 func TestAgentProjectsSaveErrors(t *testing.T) {
 	cfg := &config.Config{Agents: []config.AgentConfig{
-		{Name: "bot", Model: "p/m", Projects: config.AgentProjectsConfig{{Target: "o/one"}}},
-		{Name: "other", Model: "p/m", Projects: config.AgentProjectsConfig{{Target: "o/taken"}}},
+		{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/one"}}},
+		{Name: "other", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/taken"}}},
 	}}
 	cases := []struct {
 		name    string
@@ -144,7 +144,7 @@ func TestAgentProjectsReportsThroughNewAgent(t *testing.T) {
 	// A new agent's reports can go through its own channels before it is saved.
 	m := newAgentMgrModel(&config.Config{}, filepath.Join(t.TempDir(), "aviary.yaml"))
 	m, _ = pressAgent(t, m, "n")
-	m.draft = config.AgentConfig{Name: "fresh", Model: "p/m", Channels: []config.ChannelConfig{{Type: "slack", Name: "dev"}}}
+	m.draft = config.AgentConfig{Name: "fresh", Model: config.Models("p/m"), Channels: []config.ChannelConfig{{Type: "slack", Name: "dev"}}}
 	m.editCursor = editItemProjects
 	m, _ = pressAgent(t, m, "enter", "n")
 	m.project = config.ProjectConfig{Target: "o/r", Reports: &config.ProjectReportsConfig{Agent: "fresh", Targets: []string{"channel:dev"}}}

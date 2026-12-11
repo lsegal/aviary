@@ -85,7 +85,7 @@ func TestScheduler_StopWithoutCheckpointStillCancels(t *testing.T) {
 func TestWorkerPool_ResumedJobGetsRestartNoteInItsSession(t *testing.T) {
 	setupSchedulerDataDir(t)
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	q := NewJobQueue()
 	p := NewWorkerPool(q, mgr, 1)
 

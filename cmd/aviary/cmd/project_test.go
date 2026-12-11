@@ -13,6 +13,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lsegal/aviary/internal/config"
 	internalmcp "github.com/lsegal/aviary/internal/mcp"
 	"github.com/lsegal/aviary/internal/store"
 )
@@ -119,11 +120,11 @@ func TestWatchModelEnvFillsWhatFlagsLeaveUnset(t *testing.T) {
 	env := map[string]string{watchModelEnv: "gemini/pro", watchFallbacksEnv: " codex/gpt-5.6 , ,claude/sonnet"}
 	getenv := func(k string) string { return env[k] }
 	got := withWatchModelEnv(watchAgentChoice{Name: "bot"}, getenv)
-	if got.Name != "bot" || got.Model != "gemini/pro" || !slices.Equal(got.Fallbacks, []string{"codex/gpt-5.6", "claude/sonnet"}) {
+	if got.Name != "bot" || got.Model.String() != "gemini/pro" || !slices.Equal(got.Fallbacks, []string{"codex/gpt-5.6", "claude/sonnet"}) {
 		t.Fatalf("env choice = %+v", got)
 	}
-	got = withWatchModelEnv(watchAgentChoice{Model: "claude:opus", Fallbacks: []string{"codex:gpt-5.6"}}, getenv)
-	if got.Model != "claude:opus" || !slices.Equal(got.Fallbacks, []string{"codex:gpt-5.6"}) {
+	got = withWatchModelEnv(watchAgentChoice{Model: config.Models("claude:opus"), Fallbacks: []string{"codex:gpt-5.6"}}, getenv)
+	if got.Model.String() != "claude:opus" || !slices.Equal(got.Fallbacks, []string{"codex:gpt-5.6"}) {
 		t.Fatalf("flags should win over env: %+v", got)
 	}
 	for _, text := range []string{"--model", "--fallback", watchModelEnv, watchFallbacksEnv, "projects.model"} {

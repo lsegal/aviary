@@ -45,7 +45,7 @@ func TestChannelForSession(t *testing.T) {
 func TestValidateChannelNamesAndTargets(t *testing.T) {
 	cfg := &Config{Agents: []AgentConfig{{
 		Name:  "bot",
-		Model: "anthropic/claude-sonnet-4-5",
+		Model: Models("anthropic/claude-sonnet-4-5"),
 		Channels: []ChannelConfig{
 			{Type: "slack", ID: "a", Name: "Team"},
 			{Type: "discord", ID: "b", Name: "team"},

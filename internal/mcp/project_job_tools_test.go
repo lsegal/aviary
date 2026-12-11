@@ -36,7 +36,7 @@ var prFixture = map[string]string{
 func setupJobToolProjects(t *testing.T, delivery string, replies map[string]string) {
 	t.Helper()
 	d, m := setupProjects(t)
-	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/claude/opus"}}}))
+	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/claude/opus")}}}))
 	callJSON(t, d, "project_add", map[string]any{"target": "o/r", "agent": "coder"})
 	if delivery == "poll" {
 		assert.Equal(t, "poll", callJSON(t, d, "project_github_use_polling", map[string]any{})["delivery"])

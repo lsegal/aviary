@@ -37,7 +37,7 @@ func TestProjectTaskCompileKeyIncludesAllowedExecCommands(t *testing.T) {
 }
 
 func TestRecompileTaskRejectsUnknownAndNonPromptTasks(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{
 		Name: "cleanup", Type: "script", Prompt: `print("hi")`, Schedule: "0 0 * * * *",
 	}}}}}
 	prompts, _ := setupProjectTaskCompile(t, cfg, compiledScript(`print("x")`))
@@ -58,7 +58,7 @@ func TestRecompileTaskRejectsUnknownAndNonPromptTasks(t *testing.T) {
 
 func TestEnsureTaskCompiledErrors(t *testing.T) {
 	on := true
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{
 		Name: "stale", Type: "project", Project: "acme/app", Prompt: "Label stale issues", Trigger: "daily", At: "09:00", Precompile: &on,
 	}}}}}
 	prompts, _ := setupProjectTaskCompile(t, cfg, compiledScript(`print("x")`))
@@ -79,7 +79,7 @@ func TestEnsureTaskCompiledErrors(t *testing.T) {
 
 func TestRecordTaskScriptOutcomeUnknownAndUncompiledTasks(t *testing.T) {
 	on := true
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{
 		Name: "stale", Type: "project", Project: "acme/app", Prompt: "Label stale issues", Trigger: "daily", At: "09:00",
 		Precompile: &on, ScriptFailures: 2, ScriptLastError: "boom",
 	}}}}}

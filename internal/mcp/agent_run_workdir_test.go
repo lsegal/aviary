@@ -36,7 +36,7 @@ func setupScriptedAgent(t *testing.T) (*Dispatcher, *fakemodel.Model) {
 	t.Cleanup(mgr.Stop)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{
 		Name:  "bot",
-		Model: "vllm/test",
+		Model: config.Models("vllm/test"),
 		// File tools need a preset that enables them; the grant replaces only
 		// the static allowedPaths.
 		Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull},

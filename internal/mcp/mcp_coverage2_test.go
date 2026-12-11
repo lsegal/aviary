@@ -371,7 +371,7 @@ func TestAgentRun_NoNameWithoutSessionID(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: "stub"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: config.Models("stub")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	toolCallContains(t, d, "agent_run", map[string]any{"message": "hi"}, "name is required")
@@ -458,7 +458,7 @@ func TestAgentToolClient_ListToolsHidesExecWithoutPermissions(t *testing.T) {
 	t.Cleanup(func() { SetDeps(old) })
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	SetDeps(&Deps{Agents: mgr})
 
 	ctx := agent.WithSessionAgentID(context.Background(), "bot")
@@ -480,7 +480,7 @@ func TestAgentToolClient_ListToolsHonorsPermissionsPreset(t *testing.T) {
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{
 		Name:  "bot",
-		Model: "test/x",
+		Model: config.Models("test/x"),
 		Permissions: &config.PermissionsConfig{
 			Preset: config.PermissionsPresetMinimal,
 			Exec:   &config.ExecPermissionsConfig{AllowedCommands: []string{"echo *"}},

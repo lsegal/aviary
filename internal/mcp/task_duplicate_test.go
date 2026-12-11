@@ -100,7 +100,7 @@ func TestProjectTaskDuplicateSameProjectSuffixesName(t *testing.T) {
 	assert.Equal(t, "UTC", tc.Timezone)
 	assert.Equal(t, "skip", tc.Overlap)
 	assert.Equal(t, "run_once", tc.Missed)
-	assert.Equal(t, "test/x", tc.Model)
+	assert.Equal(t, "test/x", tc.Model.String())
 	assert.False(t, config.BoolOr(tc.Enabled, true), "the copy is paused like its source")
 	assert.Empty(t, tc.Compiled, "the compiled script is not copied")
 

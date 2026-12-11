@@ -13,7 +13,7 @@ import (
 // watched repository, saving a repository URL as OWNER/REPO.
 func TestProjectAddValidatesAndNormalizesTargets(t *testing.T) {
 	d, m := setupProjects(t)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "cli/codex"}, {Name: "other", Model: "cli/codex"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("cli/codex")}, {Name: "other", Model: config.Models("cli/codex")}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 
@@ -38,7 +38,7 @@ func TestProjectAddValidatesAndNormalizesTargets(t *testing.T) {
 // spelling of its repository.
 func TestProjectUpdateAndRemoveMatchTargetSpellings(t *testing.T) {
 	d, m := setupProjects(t)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "https://github.com/foo/bar"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "https://github.com/foo/bar"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 

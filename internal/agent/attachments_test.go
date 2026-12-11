@@ -127,7 +127,7 @@ func TestPromptMedia_InlinesAttachmentsButStoresOriginals(t *testing.T) {
 			agentID := fmt.Sprintf("agent_prompt_media_%d", i)
 			runner := NewAgentRunner(
 				&domain.Agent{ID: agentID, Name: "prompt-media"},
-				&config.AgentConfig{Name: "prompt-media", Model: "test/model"},
+				&config.AgentConfig{Name: "prompt-media", Model: config.Models("test/model")},
 				prov, nil,
 			)
 			promptAndWait(context.Background(), t, runner, tt.message, tt.media, RunOverrides{})

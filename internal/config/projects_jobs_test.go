@@ -13,23 +13,23 @@ import (
 func TestProjectJobSpecsComeFromTheOwningAgent(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "coder", Model: "cli/claude/opus", Fallbacks: []string{"cli/codex/gpt-5.6-terra:high", "cli/claude/opus"},
+			{Name: "coder", Model: Models("cli/claude/opus"), Fallbacks: []string{"cli/codex/gpt-5.6-terra:high", "cli/claude/opus"},
 				Projects: AgentProjectsConfig{{Target: "o/shared"}}},
-			{Name: "api", Model: "anthropic/claude-sonnet-5-5", Fallbacks: []string{"cli/gemini/gemini-3.5-flash"},
+			{Name: "api", Model: Models("anthropic/claude-sonnet-5-5"), Fallbacks: []string{"cli/gemini/gemini-3.5-flash"},
 				Projects: AgentProjectsConfig{{Target: "o/own"}}},
 			{Name: "plain"},
 		},
-		Models: ModelsConfig{Defaults: &ModelDefaults{Model: "anthropic/claude-sonnet-5-5", Fallbacks: []string{"cli/codex/gpt-5.6-terra"}}},
+		Models: ModelsConfig{Defaults: &ModelDefaults{Model: Models("anthropic/claude-sonnet-5-5"), Fallbacks: []string{"cli/codex/gpt-5.6-terra"}}},
 	}
 	assert.Equal(t, "coder", cfg.ProjectOwner("o/shared"))
 	assert.Equal(t, "api", cfg.ProjectOwner(" o/own "))
 	assert.Equal(t, "", cfg.ProjectOwner("o/unlisted"), "no agent owns an unlisted project")
 
-	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6-terra:high"}, ProjectJobSpecs(cfg, "coder", nil), "duplicates drop out")
-	assert.Equal(t, []string{"aviary/api", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "api", nil), "an API model runs the job on the agent")
-	assert.Equal(t, []string{"aviary/plain", "codex/gpt-5.6-terra"}, ProjectJobSpecs(cfg, "plain", nil), "no model takes models.defaults")
-	assert.Equal(t, []string{"codex/gpt-5.6-terra"}, ProjectJobSpecs(cfg, "", nil), "no agent takes the CLI models of models.defaults")
-	assert.Nil(t, ProjectJobSpecs(cfg, "nobody", nil))
+	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6-terra:high"}, ProjectJobSpecs(cfg, "coder", ModelChoice{}).Chain(), "duplicates drop out")
+	assert.Equal(t, []string{"aviary/api", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "api", ModelChoice{}).Chain(), "an API model runs the job on the agent")
+	assert.Equal(t, []string{"aviary/plain", "codex/gpt-5.6-terra"}, ProjectJobSpecs(cfg, "plain", ModelChoice{}).Chain(), "no model takes models.defaults")
+	assert.Equal(t, []string{"codex/gpt-5.6-terra"}, ProjectJobSpecs(cfg, "", ModelChoice{}).Chain(), "no agent takes the CLI models of models.defaults")
+	assert.Empty(t, ProjectJobSpecs(cfg, "nobody", ModelChoice{}).Chain())
 }
 
 // A CLI provider model is a job spec whether or not it carries the cli/
@@ -37,18 +37,18 @@ func TestProjectJobSpecsComeFromTheOwningAgent(t *testing.T) {
 func TestProjectJobSpecsTakeCLIProviderModelsInBothForms(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "coder", Model: "claude/opus", Fallbacks: []string{"cli/claude/opus", "gemini/gemini-3.5-flash", "anthropic/claude-sonnet-5-5"}},
+			{Name: "coder", Model: Models("claude/opus"), Fallbacks: []string{"cli/claude/opus", "gemini/gemini-3.5-flash", "anthropic/claude-sonnet-5-5"}},
 		},
 	}
-	assert.Equal(t, []string{"claude/opus", "gemini/gemini-3.5-flash", "aviary/coder"}, ProjectJobSpecs(cfg, "coder", nil))
+	assert.Equal(t, []string{"claude/opus", "gemini/gemini-3.5-flash", "aviary/coder"}, ProjectJobSpecs(cfg, "coder", ModelChoice{}).Chain())
 }
 
 func TestCLIModelsWithoutSessionsOnlyWarn(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "cline", Model: "cli/cline/m"},
-			{Name: "custom", Model: "cli/mytool/m1"},
-			{Name: "bogus", Model: "cli/nosuchcli/x"},
+			{Name: "cline", Model: Models("cli/cline/m")},
+			{Name: "custom", Model: Models("cli/mytool/m1")},
+			{Name: "bogus", Model: Models("cli/nosuchcli/x")},
 		},
 		Models: ModelsConfig{CLIDefinitions: map[string]any{"mytool": map[string]any{"binary": "mytool"}}},
 	}
@@ -72,8 +72,8 @@ func TestResumableCLIModelsAnswerPrompts(t *testing.T) {
 	fakeCLIOnPath(t, "gemini")
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "gem", Model: "gemini/gemini-3.5-flash"},
-			{Name: "custom", Model: "cli/mytool/m1"},
+			{Name: "gem", Model: Models("gemini/gemini-3.5-flash")},
+			{Name: "custom", Model: Models("cli/mytool/m1")},
 		},
 		Models: ModelsConfig{CLIDefinitions: map[string]any{"mytool": map[string]any{
 			"binary":  "gemini",
@@ -92,9 +92,9 @@ func TestResumableCLIModelsAnswerPrompts(t *testing.T) {
 func TestProjectCLIProvidersAreOnlyTheOnesTheProjectUses(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "coder", Model: "claude/opus", Fallbacks: []string{"anthropic/claude-sonnet-5-5"},
+			{Name: "coder", Model: Models("claude/opus"), Fallbacks: []string{"anthropic/claude-sonnet-5-5"},
 				Projects: AgentProjectsConfig{{Target: "o/r"}}},
-			{Name: "other", Model: "opencode/m"},
+			{Name: "other", Model: Models("opencode/m")},
 		},
 	}
 	assert.Equal(t, []string{"claude"}, ProjectCLIProviders(cfg, "coder", "o/r", nil), "an API fallback runs on the agent, not a CLI")
@@ -102,10 +102,10 @@ func TestProjectCLIProvidersAreOnlyTheOnesTheProjectUses(t *testing.T) {
 	assert.Empty(t, ProjectCLIProviders(cfg, "coder", "o/r", []string{}))
 
 	cfg.Agents[0].Fallbacks = []string{"cli/gemini/gemini-3.5-flash"}
-	cfg.Projects = ProjectsConfig{ChatModel: "codex/gpt-5.6-terra", ChatFallbacks: []string{"cline/m"}, UnblockAgent: "agy/m:high"}
+	cfg.Projects = ProjectsConfig{ChatModel: Models("codex/gpt-5.6-terra"), ChatFallbacks: []string{"cline/m"}, UnblockAgent: "agy/m:high"}
 	cfg.Agents[1].Tasks = []TaskConfig{
-		{Name: "nightly", Project: "o/r", Model: "cli/muse/m"},
-		{Name: "elsewhere", Project: "o/other", Model: "cli/qwen/m"},
+		{Name: "nightly", Project: "o/r", Model: Models("cli/muse/m")},
+		{Name: "elsewhere", Project: "o/other", Model: Models("cli/qwen/m")},
 		{Name: "default", Project: "o/r"},
 	}
 	assert.Equal(t, []string{"agy", "claude", "cline", "codex", "gemini", "muse"}, ProjectCLIProviders(cfg, "coder", "o/r", nil),
@@ -114,20 +114,20 @@ func TestProjectCLIProvidersAreOnlyTheOnesTheProjectUses(t *testing.T) {
 
 func TestProjectModelOverrideWinsOverTheAgent(t *testing.T) {
 	cfg := &Config{
-		Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/sonnet", Fallbacks: []string{"gemini/gemini-3.5-flash"},
+		Agents: []AgentConfig{{Name: "coder", Model: Models("cli/claude/sonnet"), Fallbacks: []string{"gemini/gemini-3.5-flash"},
 			Projects: AgentProjectsConfig{{Target: "o/r"}}}},
 	}
-	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", nil), "an empty override inherits the agent's")
-	assert.Equal(t, "from agent coder", ProjectModelSource(cfg, "coder", nil))
-	assert.Equal(t, "from models.defaults", ProjectModelSource(cfg, "", nil))
+	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", ModelChoice{}).Chain(), "an empty override inherits the agent's")
+	assert.Equal(t, "from agent coder", ProjectModelSource(cfg, "coder", ModelChoice{}))
+	assert.Equal(t, "from models.defaults", ProjectModelSource(cfg, "", ModelChoice{}))
 
 	cfg.Projects.Fallbacks = []string{"codex/gpt-5.6"}
-	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", nil), "fallbacks alone override nothing")
+	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", ModelChoice{}).Chain(), "fallbacks alone override nothing")
 
-	cfg.Projects.Model = "claude:opus"
-	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6"}, ProjectJobSpecs(cfg, "coder", nil), "the override replaces the agent's model and fallbacks")
-	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6"}, ProjectJobSpecs(cfg, "", nil), "the override applies to a watch no agent owns")
-	assert.Equal(t, "project override", ProjectModelSource(cfg, "coder", nil))
+	cfg.Projects.Model = Models("claude:opus")
+	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6"}, ProjectJobSpecs(cfg, "coder", ModelChoice{}).Chain(), "the override replaces the agent's model and fallbacks")
+	assert.Equal(t, []string{"claude/opus", "codex/gpt-5.6"}, ProjectJobSpecs(cfg, "", ModelChoice{}).Chain(), "the override applies to a watch no agent owns")
+	assert.Equal(t, "project override", ProjectModelSource(cfg, "coder", ModelChoice{}))
 	assert.Equal(t, []string{"claude", "codex"}, ProjectCLIProviders(cfg, "coder", "o/r", []string{"gemini/gemini-3.5-flash"}),
 		"the skills check follows the override, not the agent's models")
 }
@@ -159,9 +159,9 @@ func TestValidateProjectModel(t *testing.T) {
 	assert.ErrorContains(t, ValidateProjectModel(ModelsConfig{}, "codex/gpt-5.6"), "the codex CLI is not installed")
 
 	assert.ErrorContains(t, ValidateProjectModels(ModelsConfig{}, ProjectsConfig{Fallbacks: []string{"claude/opus"}}), "only with projects.model set")
-	assert.ErrorContains(t, ValidateProjectModels(ModelsConfig{}, ProjectsConfig{Model: "claude/opus", Fallbacks: []string{"codex/gpt-5.6"}}), "projects.fallbacks[0]")
+	assert.ErrorContains(t, ValidateProjectModels(ModelsConfig{}, ProjectsConfig{Model: Models("claude/opus"), Fallbacks: []string{"codex/gpt-5.6"}}), "projects.fallbacks[0]")
 
-	issues := Validate(&Config{Projects: ProjectsConfig{Model: "nosuch/model", Fallbacks: []string{"claude/opus"}}}, nil)
+	issues := Validate(&Config{Projects: ProjectsConfig{Model: Models("nosuch/model"), Fallbacks: []string{"claude/opus"}}}, nil)
 	fields := []string{}
 	for _, issue := range issues {
 		if issue.Level == LevelError {
@@ -183,24 +183,24 @@ func exeName(name string) string {
 // projects.model and the owning agent's (#1905).
 func TestSavedProjectModelWinsOverSharedAndAgent(t *testing.T) {
 	cfg := &Config{
-		Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/sonnet", Fallbacks: []string{"gemini/gemini-3.5-flash"},
+		Agents: []AgentConfig{{Name: "coder", Model: Models("cli/claude/sonnet"), Fallbacks: []string{"gemini/gemini-3.5-flash"},
 			Projects: AgentProjectsConfig{
-				{Target: "o/own", Model: "codex:gpt-5", Fallbacks: []string{"claude/opus", " "}},
+				{Target: "o/own", Model: Models("codex:gpt-5"), Fallbacks: []string{"claude/opus", " "}},
 				{Target: "o/inherits"},
 			}}},
 	}
 	saved := AgentProjectsConfig(cfg.ProjectList()).Models()
-	assert.Equal(t, map[string][]string{"o/own": {"codex:gpt-5", "claude/opus", " "}}, saved, "only projects with a model are listed")
+	assert.Equal(t, map[string]ModelChoice{"o/own": {Model: Models("codex:gpt-5"), Balance: ModelBalanceRoundRobin, Fallbacks: []string{"claude/opus", " "}}}, saved, "only projects with a model are listed")
 
-	assert.Equal(t, []string{"codex/gpt-5", "claude/opus"}, ProjectJobSpecs(cfg, "coder", saved["o/own"]))
+	assert.Equal(t, []string{"codex/gpt-5", "claude/opus"}, ProjectJobSpecs(cfg, "coder", saved["o/own"]).Chain())
 	assert.Equal(t, "from project", ProjectModelSource(cfg, "coder", saved["o/own"]))
-	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", saved["o/inherits"]), "a project without a model inherits the agent's")
+	assert.Equal(t, []string{"claude/sonnet", "gemini/gemini-3.5-flash"}, ProjectJobSpecs(cfg, "coder", saved["o/inherits"]).Chain(), "a project without a model inherits the agent's")
 	assert.Equal(t, "from agent coder", ProjectModelSource(cfg, "coder", saved["o/inherits"]))
 
-	cfg.Projects.Model = "gemini/gemini-3.5-pro"
-	assert.Equal(t, []string{"codex/gpt-5", "claude/opus"}, ProjectJobSpecs(cfg, "coder", saved["o/own"]), "the project's own model wins over the shared one")
+	cfg.Projects.Model = Models("gemini/gemini-3.5-pro")
+	assert.Equal(t, []string{"codex/gpt-5", "claude/opus"}, ProjectJobSpecs(cfg, "coder", saved["o/own"]).Chain(), "the project's own model wins over the shared one")
 	assert.Equal(t, "from project", ProjectModelSource(cfg, "coder", saved["o/own"]))
-	assert.Equal(t, []string{"gemini/gemini-3.5-pro"}, ProjectJobSpecs(cfg, "coder", saved["o/inherits"]), "a project without a model takes the shared one")
+	assert.Equal(t, []string{"gemini/gemini-3.5-pro"}, ProjectJobSpecs(cfg, "coder", saved["o/inherits"]).Chain(), "a project without a model takes the shared one")
 	assert.Equal(t, "project override", ProjectModelSource(cfg, "coder", saved["o/inherits"]))
 
 	assert.Equal(t, []string{"claude", "codex"}, ProjectCLIProviders(cfg, "coder", "o/own", []string{"gemini/gemini-3.5-flash"}),
@@ -208,16 +208,16 @@ func TestSavedProjectModelWinsOverSharedAndAgent(t *testing.T) {
 	assert.Equal(t, []string{"codex", "claude"}, ModelOverrideProviders(cfg.Models, saved["o/own"]))
 
 	// Fallbacks without a model override nothing.
-	assert.Equal(t, []string{"gemini/gemini-3.5-pro"}, ProjectJobSpecs(cfg, "coder", []string{"", "claude/opus"}))
+	assert.Equal(t, []string{"gemini/gemini-3.5-pro"}, ProjectJobSpecs(cfg, "coder", ModelChoice{Fallbacks: []string{"claude/opus"}}).Chain())
 }
 
 func TestValidateSavedProjectModel(t *testing.T) {
 	fakeCLIOnPath(t, "claude")
-	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus", Projects: AgentProjectsConfig{
-		{Target: "o/a", Model: "claude/opus", Fallbacks: []string{"codex/gpt-5"}},
+	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: Models("cli/claude/opus"), Projects: AgentProjectsConfig{
+		{Target: "o/a", Model: Models("claude/opus"), Fallbacks: []string{"codex/gpt-5"}},
 		{Target: "o/b", Fallbacks: []string{"claude/opus"}},
-		{Target: "o/c", Model: "anthropic/claude-sonnet-5-5"},
-		{Target: "o/d", Model: "claude:sonnet"},
+		{Target: "o/c", Model: Models("anthropic/claude-sonnet-5-5")},
+		{Target: "o/d", Model: Models("claude:sonnet")},
 	}}}}
 	errors := map[string]string{}
 	for _, issue := range Validate(cfg, nil) {
@@ -231,16 +231,16 @@ func TestValidateSavedProjectModel(t *testing.T) {
 	assert.NotContains(t, errors, "agents[0].projects[0].model")
 	assert.NotContains(t, errors, "agents[0].projects[3].model")
 
-	assert.ErrorContains(t, ValidateModelOverride(ModelsConfig{}, "", "", []string{"claude/opus"}), "fallbacks apply only with model set")
-	assert.NoError(t, ValidateModelOverride(ModelsConfig{}, "", "claude/opus", nil))
+	assert.ErrorContains(t, ValidateModelOverride(ModelsConfig{}, "", nil, []string{"claude/opus"}), "fallbacks apply only with model set")
+	assert.NoError(t, ValidateModelOverride(ModelsConfig{}, "", Models("claude/opus"), nil))
 }
 
 // The override is saved in the project's entry under its agent and read
 // back unchanged.
 func TestSavedProjectModelRoundTripsThroughAviaryYAML(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "aviary.yaml")
-	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus", Projects: AgentProjectsConfig{
-		{Target: "o/r", Model: "codex/gpt-5", Fallbacks: []string{"claude/opus"}},
+	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: Models("cli/claude/opus"), Projects: AgentProjectsConfig{
+		{Target: "o/r", Model: Models("codex/gpt-5"), Fallbacks: []string{"claude/opus"}},
 		{Target: "o/inherits"},
 	}}}}
 	require.NoError(t, Save(path, cfg))
@@ -258,20 +258,23 @@ func TestSavedProjectModelRoundTripsThroughAviaryYAML(t *testing.T) {
 // the project's skills (#1909).
 func TestSavedProjectKindModels(t *testing.T) {
 	cfg := &Config{
-		Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/sonnet", Projects: AgentProjectsConfig{
-			{Target: "o/own", Model: "codex/gpt-5", MergeModel: "claude:haiku", MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: "gemini/gemini-3.5-flash", UnblockModel: "claude/opus"},
+		Agents: []AgentConfig{{Name: "coder", Model: Models("cli/claude/sonnet"), Projects: AgentProjectsConfig{
+			{Target: "o/own", Model: Models("codex/gpt-5"), MergeModel: Models("claude:haiku"), MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: Models("gemini/gemini-3.5-flash"), UnblockModel: Models("claude/opus")},
 			{Target: "o/inherits", MergeFallbacks: nil},
 		}}},
 	}
 	saved := AgentProjectsConfig(cfg.ProjectList())
-	assert.Equal(t, map[string][]string{"o/own": {"claude:haiku", "codex/gpt-5"}}, saved.KindModels(ProjectJobKindMerge))
-	assert.Equal(t, map[string][]string{"o/own": {"gemini/gemini-3.5-flash"}}, saved.KindModels(ProjectJobKindDiscuss))
-	assert.Equal(t, map[string]string{"o/own": "claude/opus"}, saved.UnblockModels())
-	assert.Nil(t, ProjectConfig{MergeFallbacks: []string{"claude/opus"}}.KindModels(ProjectJobKindMerge), "fallbacks without a model inherit")
-	assert.Nil(t, ProjectConfig{MergeModel: "claude/opus"}.KindModels("issue"))
+	assert.Equal(t, []string{"claude:haiku", "codex/gpt-5"}, saved.KindModels(ProjectJobKindMerge)["o/own"].Chain())
+	assert.Len(t, saved.KindModels(ProjectJobKindMerge), 1)
+	assert.Equal(t, []string{"gemini/gemini-3.5-flash"}, saved.KindModels(ProjectJobKindDiscuss)["o/own"].Chain())
+	assert.Len(t, saved.KindModels(ProjectJobKindDiscuss), 1)
+	assert.Equal(t, []string{"claude/opus"}, saved.UnblockModels()["o/own"].Chain())
+	assert.Len(t, saved.UnblockModels(), 1)
+	assert.True(t, ProjectConfig{MergeFallbacks: []string{"claude/opus"}}.KindModels(ProjectJobKindMerge).Empty(), "fallbacks without a model inherit")
+	assert.True(t, ProjectConfig{MergeModel: Models("claude/opus")}.KindModels("issue").Empty())
 
-	assert.Equal(t, []string{"claude/haiku", "codex/gpt-5"}, ModelOverrideSpecs(cfg.Models, saved.KindModels(ProjectJobKindMerge)["o/own"]))
-	assert.Equal(t, []string{"claude/opus"}, ModelOverrideSpecs(cfg.Models, []string{"cli/claude/opus", "claude/opus", "anthropic/claude-sonnet-5-5"}), "duplicates and API models drop out")
+	assert.Equal(t, []string{"claude/haiku", "codex/gpt-5"}, ModelOverrideSpecs(cfg.Models, saved.KindModels(ProjectJobKindMerge)["o/own"]).Chain())
+	assert.Equal(t, []string{"claude/opus"}, ModelOverrideSpecs(cfg.Models, ModelChoice{Model: Models("cli/claude/opus"), Fallbacks: []string{"claude/opus", "anthropic/claude-sonnet-5-5"}}).Chain(), "duplicates and API models drop out")
 	assert.Equal(t, "from project merge_model", ProjectKindModelSource(ProjectJobKindMerge))
 
 	assert.Equal(t, []string{"claude", "codex", "gemini"}, ProjectCLIProviders(cfg, "coder", "o/own", nil),
@@ -281,9 +284,9 @@ func TestSavedProjectKindModels(t *testing.T) {
 
 func TestValidateSavedProjectKindModels(t *testing.T) {
 	fakeCLIOnPath(t, "claude")
-	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus", Projects: AgentProjectsConfig{
-		{Target: "o/a", MergeModel: "claude/haiku", MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: "anthropic/claude-sonnet-5-5", UnblockModel: "claude:opus"},
-		{Target: "o/b", DiscussFallbacks: []string{"claude/opus"}, UnblockModel: "codex/gpt-5"},
+	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: Models("cli/claude/opus"), Projects: AgentProjectsConfig{
+		{Target: "o/a", MergeModel: Models("claude/haiku"), MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: Models("anthropic/claude-sonnet-5-5"), UnblockModel: Models("claude:opus")},
+		{Target: "o/b", DiscussFallbacks: []string{"claude/opus"}, UnblockModel: Models("codex/gpt-5")},
 	}}}}
 	errors := map[string]string{}
 	for _, issue := range Validate(cfg, nil) {
@@ -301,8 +304,8 @@ func TestValidateSavedProjectKindModels(t *testing.T) {
 
 func TestSavedProjectKindModelsRoundTripThroughAviaryYAML(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "aviary.yaml")
-	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus", Projects: AgentProjectsConfig{
-		{Target: "o/r", MergeModel: "claude/haiku", MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: "codex/gpt-5", UnblockModel: "claude/opus"},
+	cfg := &Config{Agents: []AgentConfig{{Name: "coder", Model: Models("cli/claude/opus"), Projects: AgentProjectsConfig{
+		{Target: "o/r", MergeModel: Models("claude/haiku"), MergeFallbacks: []string{"codex/gpt-5"}, DiscussModel: Models("codex/gpt-5"), UnblockModel: Models("claude/opus")},
 	}}}}
 	require.NoError(t, Save(path, cfg))
 	data, err := os.ReadFile(path)

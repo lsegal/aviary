@@ -49,7 +49,7 @@ func loadedTask(t *testing.T, name string) config.TaskConfig {
 }
 
 func TestTaskScheduleSavesPrecompiledProjectTask(t *testing.T) {
-	prompts, _ := setupProjectTaskCompile(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}, compiledScript(`print("relabeled")`))
+	prompts, _ := setupProjectTaskCompile(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}, compiledScript(`print("relabeled")`))
 
 	out, err := NewDispatcher("https://localhost:16677", "").CallTool(context.Background(), "task_schedule", map[string]any{
 		"agent": "bot", "name": "stale", "type": "project", "project": "acme/app",
@@ -82,7 +82,7 @@ func TestTaskScheduleSavesPrecompiledProjectTask(t *testing.T) {
 }
 
 func TestConvertToScriptCompilesPromptTaskBesidePrompt(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{
 		Name: "uptime", Prompt: "Check uptime", Schedule: "0 */10 * * * *",
 	}}}}}
 	setupProjectTaskCompile(t, cfg, compiledScript(`print("up")`))
@@ -106,7 +106,7 @@ func TestConvertToScriptCompilesPromptTaskBesidePrompt(t *testing.T) {
 
 func TestEnsureTaskCompiledRecompilesOnChange(t *testing.T) {
 	on := true
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{
 		Name: "stale", Type: "project", Project: "acme/app", Prompt: "Label stale issues", Trigger: "daily", At: "09:00", Precompile: &on,
 	}}}}}
 	script := `print("v1")`
@@ -154,7 +154,7 @@ func TestEnsureTaskCompiledRecompilesOnChange(t *testing.T) {
 
 func TestEnsureTaskCompiledKeepsNonDeterministicPromptOnModel(t *testing.T) {
 	on := true
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{
 		Name: "fix", Type: "project", Project: "acme/app", Prompt: "Fix the flakiest test", Trigger: "daily", At: "09:00", Precompile: &on,
 	}}}}}
 	prompts, _ := setupProjectTaskCompile(t, cfg, func(string) *compiledTaskResult {

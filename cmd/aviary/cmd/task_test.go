@@ -44,7 +44,7 @@ func setupCLIWithModel(t *testing.T, factory *llm.Factory, model string, names .
 
 	cfg := &config.Config{}
 	for _, name := range names {
-		cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: name, Model: model})
+		cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: name, Model: config.Models(model)})
 	}
 	require.NoError(t, config.Save("", cfg))
 	mgr := agent.NewManager(factory)

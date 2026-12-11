@@ -90,7 +90,7 @@ func TestProjectsFormWritesEveryField(t *testing.T) {
 	values[projKeyTempDirs] = "/tmp/a, /tmp/b"
 
 	webhook := &config.ProjectsWebhookConfig{Path: "/hook"}
-	got, err := applyProjectsForm(config.ProjectsConfig{Yolo: true, Webhook: webhook, ChatModel: "chat"}, values)
+	got, err := applyProjectsForm(config.ProjectsConfig{Yolo: true, Webhook: webhook, ChatModel: config.Models("chat")}, values)
 	require.NoError(t, err)
 	assert.Equal(t, config.ProjectsConfig{
 		Concurrency:       5,
@@ -105,10 +105,10 @@ func TestProjectsFormWritesEveryField(t *testing.T) {
 		ApprovalMode:      "full",
 		NoMerge:           true,
 		NoChangelog:       true,
-		Model:             "claude/opus",
+		Model:             config.Models("claude/opus"),
 		Fallbacks:         []string{"codex/gpt-5", "gemini/pro"},
 		UnblockInterval:   "0",
-		ChatModel:         "chat",
+		ChatModel:         config.Models("chat"),
 		TempDirs:          []string{"/tmp/a", "/tmp/b"},
 		Webhook:           webhook,
 		FinishedTTL:       "3d",

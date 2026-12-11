@@ -216,7 +216,7 @@ func TestLiveJobOutput_StreamsLines(t *testing.T) {
 func TestWorkerPool_ExecuteJob_StreamsLiveOutput(t *testing.T) {
 	setupSchedulerDataDir(t)
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	p := NewWorkerPool(NewJobQueue(), mgr, 1)
 	chunks := captureJobOutput(t, "job-live")
 

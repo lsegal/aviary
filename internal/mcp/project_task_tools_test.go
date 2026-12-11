@@ -22,7 +22,7 @@ func setupProjectTasks(t *testing.T) (*Dispatcher, *scheduler.Scheduler) {
 	cfg, err := config.Load("")
 	require.NoError(t, err)
 	cfg.Agents[0].Projects = []config.ProjectConfig{{Target: "acme/app"}}
-	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "other", Model: "test/x"})
+	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "other", Model: config.Models("test/x")})
 	require.NoError(t, config.Save("", cfg))
 	cfg, err = config.Load("")
 	require.NoError(t, err)

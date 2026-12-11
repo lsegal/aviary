@@ -29,7 +29,7 @@ func setupTitleTest(t *testing.T, gen func(context.Context, string, string) (str
 	old := GetDeps()
 	t.Cleanup(func() { SetDeps(old) })
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: "stub"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: config.Models("stub")}}})
 	SetDeps(&Deps{Agents: mgr})
 
 	prevGen := sessionTitleGenerator

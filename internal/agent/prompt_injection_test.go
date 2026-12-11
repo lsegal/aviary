@@ -199,7 +199,7 @@ func TestAgentRunner_RulesInjectionEscaped(t *testing.T) {
 			prov := &captureProvider{}
 			runner := NewAgentRunner(
 				&domain.Agent{ID: "agent_inj", Name: "inj"},
-				&config.AgentConfig{Name: "inj", Model: "test/model", Rules: rules},
+				&config.AgentConfig{Name: "inj", Model: config.Models("test/model"), Rules: rules},
 				prov,
 				nil,
 			)
@@ -256,7 +256,7 @@ func TestAgentRunner_ToolResultInjectionEscaped(t *testing.T) {
 
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_tr", Name: "tr"},
-		&config.AgentConfig{Name: "tr", Model: "test/model"},
+		&config.AgentConfig{Name: "tr", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)

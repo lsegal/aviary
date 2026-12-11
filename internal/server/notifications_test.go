@@ -272,7 +272,7 @@ func TestRecordTaskScriptResult_NotifiesOncePerFailureStreak(t *testing.T) {
 	old := mcp.GetDeps()
 	t.Cleanup(func() { mcp.SetDeps(old) })
 	mcp.SetDeps(&mcp.Deps{})
-	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{
+	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{
 		Name: "release", Type: "project", Project: "acme/app", Prompt: "Release", Every: "5m",
 		Precompile: new(true), Compiled: `print(1)`, CompiledKey: "k", ScriptVerified: true,
 	}}}}}))

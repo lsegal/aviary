@@ -491,14 +491,14 @@ func TestRenameMatchingAgentDirs(t *testing.T) {
 	prev := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:   "old-name",
-			Model:  "anthropic/claude-sonnet-4-5",
+			Model:  config.Models("anthropic/claude-sonnet-4-5"),
 			Memory: "private",
 		}},
 	}
 	next := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:   "new-name",
-			Model:  "anthropic/claude-sonnet-4-5",
+			Model:  config.Models("anthropic/claude-sonnet-4-5"),
 			Memory: "private",
 		}},
 	}
@@ -523,8 +523,8 @@ func TestRenameMatchingAgentDirs_SkipsWhenTargetExists(t *testing.T) {
 	assert.NoError(t, os.MkdirAll(oldDir, 0o700))
 	assert.NoError(t, os.MkdirAll(newDir, 0o700))
 
-	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old-name", Model: "m"}}}
-	next := &config.Config{Agents: []config.AgentConfig{{Name: "new-name", Model: "m"}}}
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old-name", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new-name", Model: config.Models("m")}}}
 
 	assert.NoError(t, RenameMatchingAgentDirs(prev, next))
 	assert.DirExists(t, oldDir)

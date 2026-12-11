@@ -44,7 +44,7 @@ func newTaskEditorModel(t *testing.T) agentMgrModel {
 	t.Helper()
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.isNew = true
-	m.draft = config.AgentConfig{Name: "a", Model: "anthropic/claude-sonnet-5-5"}
+	m.draft = config.AgentConfig{Name: "a", Model: config.Models("anthropic/claude-sonnet-5-5")}
 	m.mode = agentModeTasks
 	m, _ = pressAgent(t, m, "n")
 	require.Equal(t, agentModeTaskEdit, m.mode)
@@ -55,7 +55,7 @@ func TestAgentMgrTaskEditing(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.mode = agentModeEditMenu
 	m.isNew = true
-	m.draft = config.AgentConfig{Name: "a", Model: "anthropic/claude-sonnet-5-5"}
+	m.draft = config.AgentConfig{Name: "a", Model: config.Models("anthropic/claude-sonnet-5-5")}
 	m.editCursor = editItemTasks
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeTasks, m.mode)
@@ -260,7 +260,7 @@ func TestAgentMgrTaskSaveAcceptsWorkflow(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.isNew = true
 	m.draft = config.AgentConfig{
-		Name: "a", Model: "anthropic/claude-sonnet-5-5",
+		Name: "a", Model: config.Models("anthropic/claude-sonnet-5-5"),
 		Channels: []config.ChannelConfig{{Type: "slack", Name: "team", ID: "bot"}},
 	}
 	m.mode = agentModeTasks

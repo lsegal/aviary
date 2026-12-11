@@ -544,7 +544,7 @@ func TestScheduler_ReconcileIgnoresDisabledTasks(t *testing.T) {
 func TestWorkerPool_ExecuteJob(t *testing.T) {
 	setupSchedulerDataDir(t)
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m", Tasks: []config.TaskConfig{{Name: "t", Schedule: "*/1 * * * * *", Prompt: "p"}}}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m"), Tasks: []config.TaskConfig{{Name: "t", Schedule: "*/1 * * * * *", Prompt: "p"}}}}})
 
 	p := NewWorkerPool(NewJobQueue(), mgr, 1)
 
@@ -561,7 +561,7 @@ func TestWorkerPool_ExecuteJob_RepliesToSessionDelivery(t *testing.T) {
 	setupSchedulerDataDir(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	p := NewWorkerPool(NewJobQueue(), mgr, 1)
 
 	const (
@@ -604,7 +604,7 @@ func TestWorkerPool_ExecuteJob_ReusesPersistedSession(t *testing.T) {
 	setupSchedulerDataDir(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	p := NewWorkerPool(NewJobQueue(), mgr, 1)
 
 	sess, err := agent.NewSessionManager().GetOrCreateNamed("alpha", "resume")
@@ -642,7 +642,7 @@ func TestWorkerPool_ExecuteJob_UsesStableNamedSession(t *testing.T) {
 	setupSchedulerDataDir(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	p := NewWorkerPool(NewJobQueue(), mgr, 1)
 
 	first := &domain.Job{
@@ -675,7 +675,7 @@ func TestWorkerPool_ExecuteJob_UsesBareOneShotTaskIDAsSessionID(t *testing.T) {
 	setupSchedulerDataDir(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	p := NewWorkerPool(NewJobQueue(), mgr, 1)
 
 	job := &domain.Job{
@@ -820,7 +820,7 @@ func TestTrigger(t *testing.T) {
 		Agents: []config.AgentConfig{
 			{
 				Name:  "alpha",
-				Model: "test/model",
+				Model: config.Models("test/model"),
 				Tasks: []config.TaskConfig{
 					{Name: "daily", Prompt: "run daily", Schedule: "0 9 * * *"},
 				},
@@ -856,7 +856,7 @@ func TestRunJobNow_ForceStartsPendingJob(t *testing.T) {
 	setupSchedulerDataDir(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	s, err := New(mgr, 1)
 	assert.NoError(t, err)
 
@@ -877,7 +877,7 @@ func TestRunJobNow_ReturnedJobIsNotSharedWithWorker(t *testing.T) {
 	setupSchedulerDataDir(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	s, err := New(mgr, 1)
 	require.NoError(t, err)
 	t.Cleanup(s.Stop)
@@ -907,7 +907,7 @@ func TestRunJobNow_RejectsExhaustedPendingJob(t *testing.T) {
 	setupSchedulerDataDir(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m")}}})
 	s, err := New(mgr, 1)
 	assert.NoError(t, err)
 	t.Cleanup(s.Stop)
@@ -940,7 +940,7 @@ func TestTrigger_ReturnedJobIsNotSharedWithWorker(t *testing.T) {
 	t.Cleanup(s.Stop)
 	cfg := &config.Config{Agents: []config.AgentConfig{{
 		Name:  "alpha",
-		Model: "m",
+		Model: config.Models("m"),
 		Tasks: []config.TaskConfig{{Name: "daily", Prompt: "run daily", Schedule: "0 9 * * *"}},
 	}}}
 	mgr.Reconcile(cfg)
@@ -1014,8 +1014,8 @@ func TestJobQueue_ListCorrupted(t *testing.T) {
 func TestWorkerPool_ExecuteProjectJob(t *testing.T) {
 	setupSchedulerDataDir(t)
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m", Tasks: []config.TaskConfig{{
-		Name: "triage", Type: "project", Every: "1h", Project: "o/r", Model: "cli/claude/opus", Prompt: "Triage new issues",
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m"), Tasks: []config.TaskConfig{{
+		Name: "triage", Type: "project", Every: "1h", Project: "o/r", Model: config.Models("cli/claude/opus"), Prompt: "Triage new issues",
 	}}}}})
 	q := NewJobQueue()
 	p := NewWorkerPool(q, mgr, 1)
@@ -1062,7 +1062,7 @@ func TestWorkerPool_ExecutePrecompiledProjectJob(t *testing.T) {
 	setupSchedulerDataDir(t)
 	precompile := true
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m", Tasks: []config.TaskConfig{
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m"), Tasks: []config.TaskConfig{
 		{Name: "stale", Type: "project", Every: "1h", Project: "o/r", Prompt: "Label stale issues", Precompile: &precompile},
 		{Name: "plain", Type: "project", Every: "1h", Project: "o/r", Prompt: "Label stale issues"},
 	}}}})
@@ -1216,7 +1216,7 @@ func TestScheduler_StopJobsReportsUnlistableJobs(t *testing.T) {
 func TestScheduler_HooksReachTaskRuns(t *testing.T) {
 	setupSchedulerDataDir(t)
 	precompile := true
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m"), Tasks: []config.TaskConfig{{
 		Name: "stale", Type: "project", Every: "1h", Project: "o/r", Prompt: "Label stale issues", Target: "session:ops", Precompile: &precompile,
 	}}}}}
 	mgr := agent.NewManager(nil)

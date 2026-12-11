@@ -14,7 +14,7 @@ import (
 // speak a saved project's mode.
 func TestProjectModeAddUpdateAndStatus(t *testing.T) {
 	d, m := setupProjects(t)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 
@@ -62,7 +62,7 @@ func TestProjectModeAddUpdateAndStatus(t *testing.T) {
 
 func TestProjectModeRuntimeWatch(t *testing.T) {
 	d, m := setupProjects(t)
-	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex/gpt-5.6-terra"}}})
+	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex/gpt-5.6-terra")}}})
 	before := readFile(t, config.DefaultPath())
 	added := callJSON(t, d, "project_add", map[string]any{"target": "o/r", "runtime": true, "mode": "manual"})
 	assert.Equal(t, "manual", added["mode"])
@@ -102,7 +102,7 @@ func TestProjectCheckReportsMode(t *testing.T) {
 func TestProjectModeFollowsGlobalDefault(t *testing.T) {
 	d, m := setupProjects(t)
 	cfg := &config.Config{
-		Agents:   []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b", Mode: "watch"}}}},
+		Agents:   []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b", Mode: "watch"}}}},
 		Projects: config.ProjectsConfig{Mode: "manual"},
 	}
 	require.NoError(t, config.Save("", cfg))
@@ -151,7 +151,7 @@ func TestProjectCheckReportsModeSource(t *testing.T) {
 func TestProjectUpdateSharedModeClearsOverride(t *testing.T) {
 	d, m := setupProjects(t)
 	cfg := &config.Config{
-		Agents:   []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/a"}}}},
+		Agents:   []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/a"}}}},
 		Projects: config.ProjectsConfig{Mode: "manual"},
 	}
 	require.NoError(t, config.Save("", cfg))

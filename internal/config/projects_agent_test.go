@@ -30,10 +30,10 @@ func TestProjectsAgentRulesFocusRatherThanRefuse(t *testing.T) {
 func TestEffectiveAgentsKeepsUserDefinedProjectsAgent(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "assistant", Model: "anthropic/claude-sonnet-5"},
-			{Name: ProjectsAgentName, Model: "custom", Rules: "my rules"},
+			{Name: "assistant", Model: Models("anthropic/claude-sonnet-5")},
+			{Name: ProjectsAgentName, Model: Models("custom"), Rules: "my rules"},
 		},
-		Projects: ProjectsConfig{ChatModel: "builtin-model"},
+		Projects: ProjectsConfig{ChatModel: Models("builtin-model")},
 	}
 
 	got := EffectiveAgents(cfg)
@@ -44,7 +44,7 @@ func TestEffectiveAgentsKeepsUserDefinedProjectsAgent(t *testing.T) {
 	assert.Equal(t, "my rules", got[1].Rules)
 	assert.Nil(t, got[1].Permissions)
 
-	got[1].Model = "changed"
+	got[1].Model = Models("changed")
 	assert.Equal(t, "custom", cfg.Agents[1].Model)
 }
 
@@ -53,7 +53,7 @@ func TestEffectiveAgentsKeepsUserDefinedProjectsAgent(t *testing.T) {
 func TestEffectiveAgentsAppendsBuiltInProjectsAgent(t *testing.T) {
 	cfg := &Config{
 		Agents:   []AgentConfig{{Name: "assistant"}},
-		Projects: ProjectsConfig{ChatModel: "builtin-model"},
+		Projects: ProjectsConfig{ChatModel: Models("builtin-model")},
 	}
 
 	got := EffectiveAgents(cfg)

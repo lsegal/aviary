@@ -24,7 +24,7 @@ type projectData struct {
 func watchWithData(t *testing.T) (*Dispatcher, projectData) {
 	t.Helper()
 	d, m := setupProjects(t)
-	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex/gpt-5.6-terra"}}})
+	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex/gpt-5.6-terra")}}})
 	callJSON(t, d, "project_add", map[string]any{"target": "o/r", "runtime": true})
 	stateDir := filepath.Join(filepath.Dir(store.DataDir()), "projects")
 	cloneRoot := t.TempDir()

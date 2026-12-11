@@ -32,7 +32,7 @@ func blockConfigSaves(t *testing.T) {
 }
 
 func summaryBotConfig(model string, tasks ...config.TaskConfig) *config.Config {
-	return &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: model, Tasks: tasks}}}
+	return &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models(model), Tasks: tasks}}}
 }
 
 func TestGenerateTaskSummary_FailsWhenConfigCannotLoad(t *testing.T) {

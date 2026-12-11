@@ -43,7 +43,7 @@ func TestProjectUpdateSetsAndInheritsAProjectsOwnModel(t *testing.T) {
 	d, m := setupProjects(t)
 	home := stubProjectModelProviders(t, []string{"claude", "codex"}, nil)
 	installSkill(t, home, ".claude/skills", "")
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus",
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: config.Models("cli/claude/opus"),
 		Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
@@ -77,7 +77,7 @@ func TestProjectUpdateSetsAndInheritsAProjectsOwnModel(t *testing.T) {
 func TestProjectUpdateRejectsAnUnusableModel(t *testing.T) {
 	d, m := setupProjects(t)
 	stubProjectModelProviders(t, []string{"claude", "codex"}, map[string]string{"codex": clidoctor.SignedOut})
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus", Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: config.Models("cli/claude/opus"), Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 	before := readFile(t, config.DefaultPath())
@@ -97,7 +97,7 @@ func TestProjectAddSavesAProjectsOwnModel(t *testing.T) {
 	d, m := setupProjects(t)
 	home := stubProjectModelProviders(t, []string{"claude", "codex"}, nil)
 	installSkill(t, home, ".codex/skills", "")
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: config.Models("cli/claude/opus")}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 
@@ -108,7 +108,7 @@ func TestProjectAddSavesAProjectsOwnModel(t *testing.T) {
 	saved, err := config.Load("")
 	require.NoError(t, err)
 	require.Len(t, saved.Agents[0].Projects, 1)
-	assert.Equal(t, config.ProjectConfig{Target: "o/r", Model: "codex:gpt-5"}, saved.Agents[0].Projects[0])
+	assert.Equal(t, config.ProjectConfig{Target: "o/r", Model: config.Models("codex:gpt-5")}, saved.Agents[0].Projects[0])
 	assert.Equal(t, "codex/gpt-5 (from project)", m.ProjectModels()["o/r"].String())
 }
 
@@ -120,8 +120,8 @@ func TestProjectUpdateSetsAndInheritsPerKindModels(t *testing.T) {
 	d, m := setupProjects(t)
 	home := stubProjectModelProviders(t, []string{"claude", "codex"}, nil)
 	installSkill(t, home, ".claude/skills", "")
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus",
-		Projects: config.AgentProjectsConfig{{Target: "o/a", Model: "claude/sonnet"}, {Target: "o/b"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: config.Models("cli/claude/opus"),
+		Projects: config.AgentProjectsConfig{{Target: "o/a", Model: config.Models("claude/sonnet")}, {Target: "o/b"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 
@@ -166,7 +166,7 @@ func TestProjectUpdateSetsAndInheritsPerKindModels(t *testing.T) {
 func TestProjectUpdateRejectsAnUnusablePerKindModel(t *testing.T) {
 	d, m := setupProjects(t)
 	stubProjectModelProviders(t, []string{"claude", "codex"}, map[string]string{"codex": clidoctor.SignedOut})
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus", Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: config.Models("cli/claude/opus"), Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 	before := readFile(t, config.DefaultPath())
@@ -185,7 +185,7 @@ func TestProjectUpdateRejectsAnUnusablePerKindModel(t *testing.T) {
 func TestProjectAddSavesPerKindModels(t *testing.T) {
 	d, m := setupProjects(t)
 	stubProjectModelProviders(t, []string{"claude", "codex"}, nil)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/opus"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "Aviary", Model: config.Models("cli/claude/opus")}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 
@@ -198,6 +198,6 @@ func TestProjectAddSavesPerKindModels(t *testing.T) {
 	saved, err := config.Load("")
 	require.NoError(t, err)
 	require.Len(t, saved.Agents[0].Projects, 1)
-	assert.Equal(t, config.ProjectConfig{Target: "o/r", MergeModel: "codex/gpt-5", UnblockModel: "claude/haiku"}, saved.Agents[0].Projects[0])
+	assert.Equal(t, config.ProjectConfig{Target: "o/r", MergeModel: config.Models("codex/gpt-5"), UnblockModel: config.Models("claude/haiku")}, saved.Agents[0].Projects[0])
 	assert.Equal(t, "codex/gpt-5 (from project merge_model)", m.ProjectKindModels()["o/r"]["merge"].String())
 }

@@ -27,7 +27,7 @@ import (
 func newAlphaPool(t *testing.T, tasks ...config.TaskConfig) (*WorkerPool, *JobQueue) {
 	t.Helper()
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m", Tasks: tasks}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m"), Tasks: tasks}}})
 	q := NewJobQueue()
 	return NewWorkerPool(q, mgr, 1), q
 }
@@ -310,8 +310,8 @@ func TestWorkerPool_PrecompiledProjectTaskStoppedOrSkipped(t *testing.T) {
 
 func TestWorkflowModel(t *testing.T) {
 	cfg := &config.AgentConfig{Tasks: []config.TaskConfig{
-		{Name: "triage", Trigger: config.TriggerMessage, Channel: "team", Model: " anthropic/opus "},
-		{Name: "daily", Every: "1h", Model: "anthropic/haiku"},
+		{Name: "triage", Trigger: config.TriggerMessage, Channel: "team", Model: config.Models(" anthropic/opus ")},
+		{Name: "daily", Every: "1h", Model: config.Models("anthropic/haiku")},
 	}}
 	tc := &domain.TriggerContext{Entry: "C1"}
 	for _, c := range []struct {
@@ -326,7 +326,7 @@ func TestWorkflowModel(t *testing.T) {
 		{"scheduled task", domain.Job{TaskID: "alpha/daily", TriggerContext: tc}, cfg, ""},
 		{"unknown task", domain.Job{TaskID: "alpha/gone", TriggerContext: tc}, cfg, ""},
 	} {
-		assert.Equal(t, c.want, workflowModel(&c.job, c.cfg), c.name)
+		assert.Equal(t, c.want, workflowOverrides(&c.job, c.cfg, nil).Model, c.name)
 	}
 }
 
@@ -466,7 +466,7 @@ func TestWorkerPool_StoppedSessionEndsJobAsCanceled(t *testing.T) {
 				return llm.ProviderOptions{BaseURI: url}, true
 			})
 			mgr := agent.NewManager(factory)
-			mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "vllm/test"}}})
+			mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("vllm/test")}}})
 			q := NewJobQueue()
 			p := NewWorkerPool(q, mgr, 1)
 			if tc.note != "" {

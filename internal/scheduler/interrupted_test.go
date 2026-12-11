@@ -30,7 +30,7 @@ func TestProjectRunInterruptedByEngineRestartIsRequeued(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setupSchedulerDataDir(t)
-			cfg := &config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m", Tasks: []config.TaskConfig{{
+			cfg := &config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m"), Tasks: []config.TaskConfig{{
 				Name: "triage", Type: "project", Every: "5m", Project: "o/r", Prompt: "Triage new issues",
 			}}}}}
 			mgr := agent.NewManager(nil)

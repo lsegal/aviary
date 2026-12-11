@@ -71,7 +71,7 @@ func tccSetup(t *testing.T, cfg *config.Config, replies map[string]tccReply) *[]
 }
 
 func tccBotConfig(model string) *config.Config {
-	return &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: model}}}
+	return &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models(model)}}}
 }
 
 const (
@@ -322,7 +322,7 @@ func TestTaskCompileCovStageFailuresReturnErrorsAndMarkRecordFailed(t *testing.T
 
 func TestTaskCompileCovSetupFailuresAreRecordedWithoutModelCalls(t *testing.T) {
 	t.Run("agent not in config", func(t *testing.T) {
-		stages := tccSetup(t, &config.Config{Agents: []config.AgentConfig{{Name: "other", Model: tccModel}}}, nil)
+		stages := tccSetup(t, &config.Config{Agents: []config.AgentConfig{{Name: "other", Model: config.Models(tccModel)}}}, nil)
 		_, tracker, err := tccCompile(t, "say hi")
 		require.ErrorContains(t, err, `agent "bot" not found in config`)
 		assert.Equal(t, domain.TaskCompileStatusFailed, tracker.record.Status)

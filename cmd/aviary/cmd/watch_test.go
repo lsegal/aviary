@@ -44,12 +44,12 @@ func TestWatchAgentModelFlags(t *testing.T) {
 		{
 			name: "model and fallbacks",
 			args: []string{"--agent", "coder", "--model", "claude/opus", "--fallback", "codex/gpt-6", "--fallback", "gemini/pro"},
-			want: watchAgentChoice{Name: "coder", Model: "claude/opus", Fallbacks: []string{"codex/gpt-6", "gemini/pro"}},
+			want: watchAgentChoice{Name: "coder", Model: config.Models("claude/opus"), Fallbacks: []string{"codex/gpt-6", "gemini/pro"}},
 		},
 		{
 			name:     "deprecated provider",
 			args:     []string{"--provider", "claude/opus"},
-			want:     watchAgentChoice{Model: "claude/opus"},
+			want:     watchAgentChoice{Model: config.Models("claude/opus")},
 			warnings: 1,
 		},
 		{
@@ -58,7 +58,7 @@ func TestWatchAgentModelFlags(t *testing.T) {
 			wantError: "--provider is the deprecated name of --model; pass only --model",
 		},
 		{name: "empty model", args: []string{"--model", ""}, wantError: `--model "" is not a model`},
-		{name: "colon shorthand", args: []string{"--model", "claude:opus"}, want: watchAgentChoice{Model: "claude:opus"}},
+		{name: "colon shorthand", args: []string{"--model", "claude:opus"}, want: watchAgentChoice{Model: config.Models("claude:opus")}},
 		{name: "bare provider", args: []string{"--provider", "claude"}, wantError: `--provider "claude" is not a model`, warnings: 1},
 		{name: "bad fallback", args: []string{"--fallback", "codex/"}, wantError: `--fallback "codex/" is not a model`},
 	}
@@ -87,7 +87,7 @@ func checkWatchAgentChoice(t *testing.T, got watchAgentChoice, err error, want w
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != want.Name || got.Model != want.Model || !slices.Equal(got.Fallbacks, want.Fallbacks) {
+	if got.Name != want.Name || !got.Model.Equal(want.Model) || got.ModelBalance != want.ModelBalance || !slices.Equal(got.Fallbacks, want.Fallbacks) {
 		t.Errorf("choice = %+v, want %+v", got, want)
 	}
 }
@@ -167,10 +167,10 @@ func TestStartWatchSessionAppliesModelFlags(t *testing.T) {
 	if got := manual.Agents[0].Projects.Modes(); !maps.Equal(got, map[string]string{"someone/existing": config.ProjectModeManual}) {
 		t.Errorf("--manual watched manual targets %v", got)
 	}
-	if _, err := sessionOf(watchAgentChoice{Model: "nosuch/m"}); err == nil || !strings.Contains(err.Error(), `unknown provider "nosuch"`) {
+	if _, err := sessionOf(watchAgentChoice{Model: config.Models("nosuch/m")}); err == nil || !strings.Contains(err.Error(), `unknown provider "nosuch"`) {
 		t.Errorf("an unknown provider was accepted: %v", err)
 	}
-	if _, err := sessionOf(watchAgentChoice{Model: "claude/opus", Fallbacks: []string{"gemini/pro"}}); err == nil || !strings.Contains(err.Error(), "the gemini CLI is not installed") {
+	if _, err := sessionOf(watchAgentChoice{Model: config.Models("claude/opus"), Fallbacks: []string{"gemini/pro"}}); err == nil || !strings.Contains(err.Error(), "the gemini CLI is not installed") {
 		t.Errorf("an uninstalled CLI was accepted: %v", err)
 	}
 }
@@ -179,18 +179,18 @@ func TestStartWatchSessionAppliesModelFlags(t *testing.T) {
 // their models without changing the session's agent.
 func checkModelFlagsOverrideJobs(t *testing.T, sessionOf func(watchAgentChoice) (*config.Config, error)) {
 	t.Helper()
-	cfg, err := sessionOf(watchAgentChoice{Model: "codex:gpt-6", Fallbacks: []string{"claude/sonnet", "claude/haiku"}})
+	cfg, err := sessionOf(watchAgentChoice{Model: config.Models("codex:gpt-6"), Fallbacks: []string{"claude/sonnet", "claude/haiku"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	agent := cfg.Agents[0]
-	if agent.Name != "coder" || agent.Model != "claude/opus" || !slices.Equal(agent.Fallbacks, []string{"gemini/flash"}) {
+	if agent.Name != "coder" || agent.Model.String() != "claude/opus" || !slices.Equal(agent.Fallbacks, []string{"gemini/flash"}) {
 		t.Errorf("--model and --fallback changed the agent: %+v", agent)
 	}
-	if got := config.ProjectJobSpecs(cfg, "coder", nil); !slices.Equal(got, []string{"codex/gpt-6", "claude/sonnet", "claude/haiku"}) {
+	if got := config.ProjectJobSpecs(cfg, "coder", config.ModelChoice{}).Chain(); !slices.Equal(got, []string{"codex/gpt-6", "claude/sonnet", "claude/haiku"}) {
 		t.Errorf("--model and --fallback ran jobs on %v", got)
 	}
-	if got := config.ProjectModelSource(cfg, "coder", nil); got != config.ProjectModelSourceOverride {
+	if got := config.ProjectModelSource(cfg, "coder", config.ModelChoice{}); got != config.ProjectModelSourceOverride {
 		t.Errorf("model source = %q", got)
 	}
 }
@@ -203,7 +203,7 @@ func checkNoModelFlagsKeepAgent(t *testing.T, sessionOf func(watchAgentChoice) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := config.ProjectJobSpecs(cfg, "coder", nil); !slices.Equal(got, []string{"claude/opus", "gemini/flash"}) {
+	if got := config.ProjectJobSpecs(cfg, "coder", config.ModelChoice{}).Chain(); !slices.Equal(got, []string{"claude/opus", "gemini/flash"}) {
 		t.Errorf("no model flags ran jobs on %v, want the agent's own", got)
 	}
 	if got := cfg.Agents[0].Projects[0].Mode; got != "" {

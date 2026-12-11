@@ -13,26 +13,26 @@ import (
 
 func TestAgentToolPermitted(t *testing.T) {
 	setAgentToolDeps(t,
-		config.AgentConfig{Name: "plain", Model: "test/x"},
-		config.AgentConfig{Name: "full", Model: "test/x", Permissions: &config.PermissionsConfig{
+		config.AgentConfig{Name: "plain", Model: config.Models("test/x")},
+		config.AgentConfig{Name: "full", Model: config.Models("test/x"), Permissions: &config.PermissionsConfig{
 			Preset: config.PermissionsPresetFull,
 		}},
-		config.AgentConfig{Name: "allowlist", Model: "test/x", Permissions: &config.PermissionsConfig{
+		config.AgentConfig{Name: "allowlist", Model: config.Models("test/x"), Permissions: &config.PermissionsConfig{
 			Preset: config.PermissionsPresetFull,
 			Tools:  []string{"session_list"},
 		}},
-		config.AgentConfig{Name: "emptylist", Model: "test/x", Permissions: &config.PermissionsConfig{
+		config.AgentConfig{Name: "emptylist", Model: config.Models("test/x"), Permissions: &config.PermissionsConfig{
 			Preset: config.PermissionsPresetFull,
 			Tools:  []string{},
 		}},
-		config.AgentConfig{Name: "disabled", Model: "test/x", Permissions: &config.PermissionsConfig{
+		config.AgentConfig{Name: "disabled", Model: config.Models("test/x"), Permissions: &config.PermissionsConfig{
 			Preset:        config.PermissionsPresetFull,
 			DisabledTools: []string{"session_list"},
 		}},
-		config.AgentConfig{Name: "minimal", Model: "test/x", Permissions: &config.PermissionsConfig{
+		config.AgentConfig{Name: "minimal", Model: config.Models("test/x"), Permissions: &config.PermissionsConfig{
 			Preset: config.PermissionsPresetMinimal,
 		}},
-		config.AgentConfig{Name: "exec", Model: "test/x", Permissions: &config.PermissionsConfig{
+		config.AgentConfig{Name: "exec", Model: config.Models("test/x"), Permissions: &config.PermissionsConfig{
 			Preset: config.PermissionsPresetFull,
 			Exec:   &config.ExecPermissionsConfig{AllowedCommands: []string{"go *"}},
 		}},

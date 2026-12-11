@@ -38,7 +38,7 @@ func TestAgentRunner_EmitsFileChangeEventsForEdits(t *testing.T) {
 	}}
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_file_change", Name: "file-change", Model: "test/model"},
-		&config.AgentConfig{Name: "file-change", Model: "test/model", Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull}},
+		&config.AgentConfig{Name: "file-change", Model: config.Models("test/model"), Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull}},
 		provider,
 		nil,
 	)

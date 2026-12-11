@@ -27,6 +27,7 @@ const (
 	projKeyChangelog      = "changelog"
 	projKeyApprovalMode   = "approval_mode"
 	projKeyModel          = "model"
+	projKeyModelBalance   = "model_balance"
 	projKeyFallbacks      = "fallbacks"
 	projKeyFilter         = "filter"
 	projKeyAllIssues      = "all_issues"
@@ -45,6 +46,10 @@ var (
 	projectsModeChoices = []config.Choice{
 		{Value: config.ProjectModeWatch, Label: "watch"},
 		{Value: config.ProjectModeManual, Label: "manual"},
+	}
+	projectsModelBalanceChoices = []config.Choice{
+		{Value: config.ModelBalanceRoundRobin, Label: config.ModelBalanceRoundRobin},
+		{Value: config.ModelBalanceRandom, Label: config.ModelBalanceRandom},
 	}
 	projectsApprovalChoices = []config.Choice{
 		{Value: "", Label: "same as the general approval mode"},
@@ -94,7 +99,8 @@ func newProjectsFormModel(cfg *config.Config, cfgPath string) projectsFormModel 
 		toggle(projKeyMerge, "Merge PRs", "Merge pull requests when CI passes", !p.NoMerge),
 		toggle(projKeyChangelog, "Changelog", "Add a changelog entry to each pull request", !p.NoChangelog),
 		choice(projKeyApprovalMode, "Approval mode", "Approval-mode override for the CLI runs Code Loop launches", projectsApprovalChoices, approval),
-		text(projKeyModel, "Job model", "CLI provider model jobs run on in place of the owning agent's", "Each project's agent's model", p.Model),
+		text(projKeyModel, "Job model", "CLI provider model jobs run on in place of the owning agent's; several separated by commas are balanced across new jobs", "Each project's agent's model", p.Model.String()),
+		choice(projKeyModelBalance, "Model balance", "How a job model list is balanced across new jobs", projectsModelBalanceChoices, config.EffectiveModelBalance(p.ModelBalance)),
 		text(projKeyFallbacks, "Job fallbacks", "Comma-separated; applies only with a job model", "model-a, model-b", strings.Join(p.Fallbacks, ", ")),
 		text(projKeyFilter, "Issue filter", "GitHub issue search filter", config.DefaultProjectsFilter, config.JoinFilter(p.Filter)),
 		toggle(projKeyAllIssues, "All issues", "Every ready issue, not just filtered ones", p.AllIssues),
@@ -267,9 +273,14 @@ func applyProjectsForm(p config.ProjectsConfig, v map[string]string) (config.Pro
 	p.ApprovalMode, p.Yolo = clidefs.ApprovalMode(v[projKeyApprovalMode]), false
 
 	// Fallbacks apply only with a model, as projects.fallbacks does.
-	p.Model = v[projKeyModel]
+	model, err := config.ParseModelList(v[projKeyModel])
+	if err != nil {
+		return p, fmt.Errorf("job model: %w", err)
+	}
+	p.Model = model
+	p.ModelBalance = nonDefault(v[projKeyModelBalance], config.ModelBalanceRoundRobin)
 	p.Fallbacks = nil
-	if p.Model != "" {
+	if !p.Model.Empty() {
 		p.Fallbacks = splitCSV(v[projKeyFallbacks])
 	}
 

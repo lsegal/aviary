@@ -159,7 +159,7 @@ func newCLITestRunner(t *testing.T, id string, perms *config.PermissionsConfig) 
 	t.Helper()
 	runner := NewAgentRunner(
 		&domain.Agent{ID: id, Name: id, Model: "cli/claude/opus"},
-		&config.AgentConfig{Name: id, Model: "cli/claude/opus", Permissions: perms},
+		&config.AgentConfig{Name: id, Model: config.Models("cli/claude/opus"), Permissions: perms},
 		nil, nil,
 	)
 	t.Cleanup(runner.Stop)
@@ -324,7 +324,7 @@ func TestCLITurn_ChatApprovalModeReachesTheCLI(t *testing.T) {
 
 	m := newTestManager(t)
 	m.Reconcile(&config.Config{
-		Agents:   []config.AgentConfig{{Name: "agent_cli_approval", Model: "cli/claude/opus"}},
+		Agents:   []config.AgentConfig{{Name: "agent_cli_approval", Model: config.Models("cli/claude/opus")}},
 		Approval: config.ApprovalConfig{Mode: clidefs.ApprovalFull, Chat: clidefs.ApprovalReadOnly},
 	})
 	runner, ok := m.Get("agent_cli_approval")
@@ -337,7 +337,7 @@ func TestCLITurn_ChatApprovalModeReachesTheCLI(t *testing.T) {
 
 	// With no chat override the general mode applies, on a new CLI process.
 	m.Reconcile(&config.Config{
-		Agents:   []config.AgentConfig{{Name: "agent_cli_approval", Model: "cli/claude/opus"}},
+		Agents:   []config.AgentConfig{{Name: "agent_cli_approval", Model: config.Models("cli/claude/opus")}},
 		Approval: config.ApprovalConfig{Mode: clidefs.ApprovalFull},
 	})
 	runCLIPrompt(t, runner, "main", "again")
@@ -361,7 +361,7 @@ func TestCLITurn_GrantsTheAgentDirectory(t *testing.T) {
 
 	m := newTestManager(t)
 	m.Reconcile(&config.Config{
-		Agents:   []config.AgentConfig{{Name: "agent_cli_home", Model: "cli/claude/opus", WorkingDir: workDir}},
+		Agents:   []config.AgentConfig{{Name: "agent_cli_home", Model: config.Models("cli/claude/opus"), WorkingDir: workDir}},
 		Approval: config.ApprovalConfig{Chat: clidefs.ApprovalReadOnly},
 	})
 	runner, ok := m.Get("agent_cli_home")
@@ -378,7 +378,7 @@ func TestCLITurn_GrantsTheAgentDirectory(t *testing.T) {
 	assert.Equal(t, []string{"--permission-mode", "dontAsk"}, opts.Approval, "the grant does not widen read-only")
 
 	// In auto the agent may also edit its own directory, on a new process.
-	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "agent_cli_home", Model: "cli/claude/opus", WorkingDir: workDir}}})
+	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "agent_cli_home", Model: config.Models("cli/claude/opus"), WorkingDir: workDir}}})
 	runner, ok = m.Get("agent_cli_home")
 	require.True(t, ok)
 	runCLIPrompt(t, runner, "main", "auto")
@@ -390,7 +390,7 @@ func TestCLITurn_GrantsTheAgentDirectory(t *testing.T) {
 	assert.Equal(t, []string{"--permission-mode", "auto"}, fb.turns[1].opts.Approval)
 
 	// Without a working_dir the CLI already runs in the agent's directory.
-	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "agent_cli_home", Model: "cli/claude/opus"}}})
+	m.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "agent_cli_home", Model: config.Models("cli/claude/opus")}}})
 	runner, ok = m.Get("agent_cli_home")
 	require.True(t, ok)
 	runCLIPrompt(t, runner, "main", "again")
@@ -528,7 +528,7 @@ func TestCLITurn_FullModeEnforcesNarrowedRules(t *testing.T) {
 			}
 			m := newTestManager(t)
 			m.Reconcile(&config.Config{
-				Agents:   []config.AgentConfig{{Name: "agent_cli_full", Model: "cli/claude/opus", Permissions: perms}},
+				Agents:   []config.AgentConfig{{Name: "agent_cli_full", Model: config.Models("cli/claude/opus"), Permissions: perms}},
 				Approval: config.ApprovalConfig{Chat: clidefs.ApprovalFull},
 			})
 			runner, ok := m.Get("agent_cli_full")

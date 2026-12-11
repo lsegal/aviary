@@ -132,7 +132,7 @@ func TestInProcessClientWithRegisteredTools(t *testing.T) {
 	t.Cleanup(func() { SetDeps(old) })
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("x")}}})
 	SetDeps(&Deps{Agents: mgr})
 
 	c, err := NewInProcessClient(context.Background(), NewServer())
@@ -300,7 +300,7 @@ func TestAgentRun_StopCommand_NoActiveSession(t *testing.T) {
 	t.Cleanup(func() { SetDeps(old) })
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: "stub"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: config.Models("stub")}}})
 	SetDeps(&Deps{Agents: mgr})
 
 	c, err := NewInProcessClient(context.Background(), NewServer())
@@ -330,7 +330,7 @@ func TestAgentRun_UsesExactSessionID(t *testing.T) {
 	t.Cleanup(func() { SetDeps(old) })
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: "stub"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: config.Models("stub")}}})
 	SetDeps(&Deps{Agents: mgr})
 
 	sess, err := agent.NewSessionManager().CreateWithName("assistant", "signal:+15551234567")
@@ -376,8 +376,8 @@ func TestAgentRun_RejectsSessionIDAgentMismatch(t *testing.T) {
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{
-			{Name: "assistant", Model: "stub"},
-			{Name: "other", Model: "stub"},
+			{Name: "assistant", Model: config.Models("stub")},
+			{Name: "other", Model: config.Models("stub")},
 		},
 	})
 	useInProcessDispatch(t, &Deps{Agents: mgr})
@@ -436,7 +436,7 @@ func TestSessionList_IsProcessing(t *testing.T) {
 	t.Cleanup(func() { SetDeps(old) })
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: "stub"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "assistant", Model: config.Models("stub")}}})
 	SetDeps(&Deps{Agents: mgr})
 
 	c, err := NewInProcessClient(context.Background(), NewServer())
@@ -507,7 +507,7 @@ func TestParseDuration(t *testing.T) {
 func setupMCPDispatcher(t *testing.T) *Dispatcher {
 	t.Helper()
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	useInProcessDispatch(t, &Deps{Agents: mgr})
 	return NewDispatcher("https://localhost:16677", "")
 }
@@ -544,7 +544,7 @@ func TestTaskScheduleRecurringCreatesConfiguredTask(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 		}},
 	}
 	setupSchedulerDeps(t, cfg)
@@ -579,7 +579,7 @@ func TestTaskScheduleRecurringAcceptsStandardCron(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 		}},
 	}
 	setupSchedulerDeps(t, cfg)
@@ -605,7 +605,7 @@ func TestTaskListReturnsConfiguredTasks(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Tasks: []config.TaskConfig{{
 				Name:     "daily",
 				Schedule: "0 0 10 * * *",
@@ -694,7 +694,7 @@ func TestTaskSchedule_AutoCompileReceivesExplicitTaskTarget(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:     "bot",
-			Model:    "test/x",
+			Model:    config.Models("test/x"),
 			Channels: []config.ChannelConfig{{Type: "signal", ID: "+15550001111", Name: "Phone"}},
 		}},
 	}
@@ -782,7 +782,7 @@ func TestTaskSchedule_RejectsLegacyStructuredTaskPayload(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 		}},
 	}
 	setupSchedulerDeps(t, cfg)
@@ -823,7 +823,7 @@ func TestJobRunNowForceStartsPendingJob(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 		}},
 	}
 	s := setupSchedulerDeps(t, cfg)
@@ -842,7 +842,7 @@ func TestTaskScheduleRejectsMixedRecurringAndDelayArgs(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 		}},
 	}
 	setupSchedulerDeps(t, cfg)
@@ -869,7 +869,7 @@ func TestTaskSchedule_OneShotUsesBareNamedTaskID(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "Lobby",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 		}},
 	}
 	s := setupSchedulerDeps(t, cfg)
@@ -894,7 +894,7 @@ func TestTaskSchedule_OneShotGeneratedTaskIDIsNotAgentPrefixed(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "Lobby",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 		}},
 	}
 	s := setupSchedulerDeps(t, cfg)
@@ -918,7 +918,7 @@ func TestTaskRunTool(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Tasks: []config.TaskConfig{{Name: "daily", Prompt: "run now", Schedule: "0 9 * * *"}},
 		}},
 	}
@@ -934,7 +934,7 @@ func TestTaskStopTool(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Tasks: []config.TaskConfig{{Name: "daily", Prompt: "run now"}},
 		}},
 	}
@@ -1598,7 +1598,7 @@ func TestAgentFileWriteTool(t *testing.T) {
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}},
 	})
 	useInProcessDispatch(t, &Deps{Agents: mgr})
 
@@ -1651,7 +1651,7 @@ func setupMCPWithFilesystemAgent(t *testing.T, allowedPaths []string) (*Dispatch
 	mgr.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Permissions: &config.PermissionsConfig{
 				Filesystem: &config.FilesystemPermissionsConfig{AllowedPaths: allowedPaths},
 			},
@@ -1676,7 +1676,7 @@ func setupMCPWithExecAgent(t *testing.T, execPerms *config.ExecPermissionsConfig
 	mgr.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Permissions: &config.PermissionsConfig{
 				Exec: execPerms,
 			},
@@ -1794,7 +1794,7 @@ func TestFileToolsTakeBracketedPathsLiterally(t *testing.T) {
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{
 		Name:        "bot",
-		Model:       "test/x",
+		Model:       config.Models("test/x"),
 		WorkingDir:  workDir,
 		Permissions: &config.PermissionsConfig{Filesystem: &config.FilesystemPermissionsConfig{AllowedPaths: []string{"./**"}}},
 	}}})
@@ -1992,7 +1992,7 @@ func TestJobQueryTool(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Tasks: []config.TaskConfig{{Name: "daily", Prompt: "run now", Schedule: "0 9 * * *"}},
 		}},
 	}
@@ -2042,8 +2042,8 @@ func TestJobQueryTool(t *testing.T) {
 func TestAgentListWithAgents(t *testing.T) {
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{
-		{Name: "alpha", Model: "x"},
-		{Name: "beta", Model: "y"},
+		{Name: "alpha", Model: config.Models("x")},
+		{Name: "beta", Model: config.Models("y")},
 	}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
@@ -2344,7 +2344,7 @@ func TestSessionSendTool_DeliversToRegisteredTargets(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "main")
@@ -2386,8 +2386,8 @@ func TestSessionSendTool_RequiresAgent(t *testing.T) {
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{
-		{Name: "Coder", Model: "test/x"},
-		{Name: "Lobby", Model: "test/x"},
+		{Name: "Coder", Model: config.Models("test/x")},
+		{Name: "Lobby", Model: config.Models("test/x")},
 	}})
 	useInProcessDispatch(t, &Deps{Agents: mgr})
 
@@ -2590,7 +2590,7 @@ func TestAgentRulesGetSet_WithTempDir(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("x")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// agent_rules_set writes a rules file.
@@ -2620,7 +2620,7 @@ func TestAgentFileCRUD_WithTempDir(t *testing.T) {
 
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}},
 	})
 	old := GetDeps()
 	t.Cleanup(func() { SetDeps(old) })
@@ -2763,7 +2763,7 @@ func TestConfigSave_RenamesAgentDirWhenNameChanges(t *testing.T) {
 	assert.NoError(t, config.Save("", &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "anthropic/claude-sonnet-4-5",
+			Model: config.Models("anthropic/claude-sonnet-4-5"),
 		}},
 	}))
 

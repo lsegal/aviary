@@ -13,7 +13,7 @@ import (
 
 func TestMigrateDropsUnknownPrecompileNote(t *testing.T) {
 	off := false
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{
 		{Name: "odd", Type: "project", Project: "acme/app", Prompt: releaseShaPrompt, Every: "5m", Precompile: &off, CompiledKey: "k", ScriptFailures: 2,
 			PrecompileNote: "  Something a future version wrote  "},
 		{Name: "plain", Type: "project", Project: "acme/app", Prompt: releaseShaPrompt, Every: "5m", Precompile: &off, CompiledKey: "p", ScriptFailures: 1},

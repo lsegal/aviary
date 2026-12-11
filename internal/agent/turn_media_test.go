@@ -27,7 +27,7 @@ func TestPromptMedia_ToolsSeeTheTurnMedia(t *testing.T) {
 	t.Cleanup(func() { SetToolClientFactory(nil) })
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_turn_media", Name: "turn-media"},
-		&config.AgentConfig{Name: "turn-media", Model: "test/model"},
+		&config.AgentConfig{Name: "turn-media", Model: config.Models("test/model")},
 		&captureProvider{}, nil,
 	)
 	media := []string{"data:image/png;base64,Zmlyc3Q=", llm.FileURL("/tmp/clip.mp4")}
@@ -48,7 +48,7 @@ func TestPromptMedia_ToolsSeeEarlierChatImages(t *testing.T) {
 	t.Cleanup(func() { SetToolClientFactory(nil) })
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_chat_media", Name: "chat-media"},
-		&config.AgentConfig{Name: "chat-media", Model: "test/model"},
+		&config.AgentConfig{Name: "chat-media", Model: config.Models("test/model")},
 		&captureProvider{}, nil,
 	)
 	ctx := WithSessionID(context.Background(), "chat")

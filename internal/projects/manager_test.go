@@ -32,7 +32,7 @@ func newTestManager(t testing.TB) *Manager {
 		t.Fatal(err)
 	}
 	m.SetEngineEnabled(false)
-	m.agents = &config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex"}}}
+	m.agents = &config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex")}}}
 	return m
 }
 
@@ -45,7 +45,7 @@ func ownedBy(settings config.ProjectsConfig, targets ...string) *config.Config {
 		list = append(list, config.ProjectConfig{Target: target})
 	}
 	return &config.Config{
-		Agents:   []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: list}},
+		Agents:   []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: list}},
 		Projects: settings,
 	}
 }
@@ -54,9 +54,9 @@ func TestManagerSettingsMergeConfigAndWatches(t *testing.T) {
 	m := newTestManager(t)
 	m.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{
-			{Name: "shared", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
-			{Name: "opus", Model: "cli/claude/opus", Fallbacks: []string{"cli/codex"}, Projects: config.AgentProjectsConfig{{Target: "o/a"}}},
-			{Name: "high", Model: "cli/codex:high"},
+			{Name: "shared", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
+			{Name: "opus", Model: config.Models("cli/claude/opus"), Fallbacks: []string{"cli/codex"}, Projects: config.AgentProjectsConfig{{Target: "o/a"}}},
+			{Name: "high", Model: config.Models("cli/codex:high")},
 		},
 		Projects: config.ProjectsConfig{Concurrency: 2, Interval: "1m"},
 	})
@@ -176,9 +176,9 @@ func TestManagerAgentModelsDefaultFromModelsSection(t *testing.T) {
 	m.Reconcile(&config.Config{
 		Agents: []config.AgentConfig{
 			{Name: "plain", Projects: config.AgentProjectsConfig{{Target: "o/a"}}},
-			{Name: "api", Model: "anthropic/claude-sonnet-5-5", Fallbacks: []string{"cli/claude/opus"}, Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
+			{Name: "api", Model: config.Models("anthropic/claude-sonnet-5-5"), Fallbacks: []string{"cli/claude/opus"}, Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
 		},
-		Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/gemini/pro", Fallbacks: []string{"cli/codex"}}},
+		Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/gemini/pro"), Fallbacks: []string{"cli/codex"}}},
 	})
 	m.mu.Lock()
 	s, err := m.settingsLocked()
@@ -201,7 +201,7 @@ func TestManagerProjectModelOverride(t *testing.T) {
 	m := newTestManager(t)
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{
-			{Name: "Aviary", Model: "cli/claude/sonnet", Fallbacks: []string{"cli/gemini/pro"}, Projects: config.AgentProjectsConfig{{Target: "o/a"}}},
+			{Name: "Aviary", Model: config.Models("cli/claude/sonnet"), Fallbacks: []string{"cli/gemini/pro"}, Projects: config.AgentProjectsConfig{{Target: "o/a"}}},
 		},
 	}
 	m.Reconcile(cfg)
@@ -209,7 +209,7 @@ func TestManagerProjectModelOverride(t *testing.T) {
 		t.Fatalf("with no override the agent's models apply: %+v", got)
 	}
 
-	cfg.Projects = config.ProjectsConfig{Model: "claude/opus", Fallbacks: []string{"codex/gpt-5.6"}}
+	cfg.Projects = config.ProjectsConfig{Model: config.Models("claude/opus"), Fallbacks: []string{"codex/gpt-5.6"}}
 	m.Reconcile(cfg)
 	m.mu.Lock()
 	s, err := m.settingsLocked()
@@ -233,7 +233,7 @@ func TestManagerProjectModelOverride(t *testing.T) {
 	}
 
 	// A runtime watch's settings override the saved ones.
-	if err := m.AddWatch(Watch{Targets: []string{"o/b"}, Settings: config.ProjectsConfig{Model: "codex:gpt-5.6"}}); err != nil {
+	if err := m.AddWatch(Watch{Targets: []string{"o/b"}, Settings: config.ProjectsConfig{Model: config.Models("codex:gpt-5.6")}}); err != nil {
 		t.Fatal(err)
 	}
 	models := m.ProjectModels()
@@ -497,7 +497,7 @@ func TestManagerSettingsResolveApprovalMode(t *testing.T) {
 	general := config.ApprovalConfig{}
 	reconcile := func(p config.ProjectsConfig) {
 		cfg := ownedBy(p, "o/a")
-		cfg.Models = config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex"}}
+		cfg.Models = config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex")}}
 		cfg.Approval = general
 		m.Reconcile(cfg)
 	}
@@ -841,11 +841,11 @@ func TestProjectModelStringNamesItsSource(t *testing.T) {
 func TestManagerSavedProjectModel(t *testing.T) {
 	m := newTestManager(t)
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/sonnet", Projects: config.AgentProjectsConfig{
-			{Target: "o/own", Model: "codex/gpt-5", Fallbacks: []string{"gemini/pro"}},
+		Agents: []config.AgentConfig{{Name: "Aviary", Model: config.Models("cli/claude/sonnet"), Projects: config.AgentProjectsConfig{
+			{Target: "o/own", Model: config.Models("codex/gpt-5"), Fallbacks: []string{"gemini/pro"}},
 			{Target: "o/inherits"},
 		}}},
-		Projects: config.ProjectsConfig{Model: "claude/opus"},
+		Projects: config.ProjectsConfig{Model: config.Models("claude/opus")},
 	}
 	m.Reconcile(cfg)
 	m.mu.Lock()
@@ -904,7 +904,7 @@ func TestManagerSavedProjectModel(t *testing.T) {
 	}
 
 	// Clearing the override makes the project inherit again.
-	cfg.Agents[0].Projects[0].Model, cfg.Agents[0].Projects[0].Fallbacks = "", nil
+	cfg.Agents[0].Projects[0].Model, cfg.Agents[0].Projects[0].Fallbacks = config.Models(""), nil
 	m.Reconcile(cfg)
 	if got := m.ProjectModels()["o/own"]; got.String() != "claude/opus (project override)" {
 		t.Fatalf("after inherit = %+v", got)
@@ -917,11 +917,11 @@ func TestManagerSavedProjectModel(t *testing.T) {
 func TestManagerSavedProjectKindModels(t *testing.T) {
 	m := newTestManager(t)
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "Aviary", Model: "cli/claude/sonnet", Projects: config.AgentProjectsConfig{
-			{Target: "o/own", Model: "codex/gpt-5", MergeModel: "claude/haiku", MergeFallbacks: []string{"gemini/pro"}, DiscussModel: "gemini/flash", UnblockModel: "claude:opus"},
+		Agents: []config.AgentConfig{{Name: "Aviary", Model: config.Models("cli/claude/sonnet"), Projects: config.AgentProjectsConfig{
+			{Target: "o/own", Model: config.Models("codex/gpt-5"), MergeModel: config.Models("claude/haiku"), MergeFallbacks: []string{"gemini/pro"}, DiscussModel: config.Models("gemini/flash"), UnblockModel: config.Models("claude:opus")},
 			{Target: "o/inherits"},
 		}}},
-		Projects: config.ProjectsConfig{UnblockAgent: "codex", UnblockModel: "gpt-5.5"},
+		Projects: config.ProjectsConfig{UnblockAgent: "codex", UnblockModel: config.Models("gpt-5.5")},
 	}
 	m.Reconcile(cfg)
 	m.mu.Lock()
@@ -954,11 +954,11 @@ func TestManagerSavedProjectKindModels(t *testing.T) {
 	runner := CommandRunner{Agents: s.Agents, TargetAgents: s.TargetAgents, KindAgents: s.KindAgents, Quotas: func() map[string]string { return quotas }}
 	w := &Engine{Runner: runner}
 	for kind, want := range map[string]string{core.JobKindIssue: "codex/gpt-5", core.JobKindMerge: "claude/haiku", core.JobKindDiscuss: "gemini/flash", core.JobKindDiscussion: "gemini/flash", core.JobKindSchedule: "codex/gpt-5"} {
-		if got := w.newJobAgent("o/own", kind); got != want {
+		if got, _ := w.newJobAgent("o/own", kind); got != want {
 			t.Errorf("%s job agent = %q, want %q", kind, got, want)
 		}
 	}
-	if got := w.newJobAgent("o/inherits", core.JobKindMerge); got != "claude/sonnet" {
+	if got, _ := w.newJobAgent("o/inherits", core.JobKindMerge); got != "claude/sonnet" {
 		t.Errorf("a merge job without merge_model should inherit the job model, got %q", got)
 	}
 	quotas["claude"] = "week 0% left"
@@ -984,8 +984,8 @@ func TestManagerSavedProjectKindModels(t *testing.T) {
 	}
 
 	// Clearing the fields makes every kind inherit again.
-	cfg.Agents[0].Projects[0].MergeModel, cfg.Agents[0].Projects[0].MergeFallbacks = "", nil
-	cfg.Agents[0].Projects[0].DiscussModel, cfg.Agents[0].Projects[0].UnblockModel = "", ""
+	cfg.Agents[0].Projects[0].MergeModel, cfg.Agents[0].Projects[0].MergeFallbacks = config.Models(""), nil
+	cfg.Agents[0].Projects[0].DiscussModel, cfg.Agents[0].Projects[0].UnblockModel = config.Models(""), config.Models("")
 	cfg.Projects = config.ProjectsConfig{}
 	m.Reconcile(cfg)
 	kinds := m.ProjectKindModels()["o/own"]
