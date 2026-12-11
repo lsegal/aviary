@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -322,14 +323,14 @@ func TestSkillMgrRefreshInstalledClampsCursor(t *testing.T) {
 
 func TestSkillMgrRefreshInstalledError(t *testing.T) {
 	m, _ := newSkillMgrTestModel(t, map[string]string{"broken": "Body\n"})
-	// ~/.agents is a file, so the shared skills dir cannot be read at all.
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	require.NoError(t, os.WriteFile(filepath.Join(home, ".agents"), nil, 0o600))
+	orig := listInstalledSkills
+	t.Cleanup(func() { listInstalledSkills = orig })
+	listInstalledSkills = func(*config.Config) ([]skills.Definition, error) {
+		return nil, errors.New("skills dir unreadable")
+	}
 
 	m.refreshInstalled()
-	assert.NotEmpty(t, m.err)
+	assert.Equal(t, "skills dir unreadable", m.err)
 	assert.Empty(t, m.installed)
 }
 
