@@ -37,7 +37,7 @@ agents:
 
 It caps how many of this project's jobs run at once, under the shared `projects.concurrency`, which stays the ceiling across all projects (a value above it acts as it). Fix, merge (`gh-safe-merge`), discuss (`gh-discuss`) and scheduled-task runs all count toward it. Empty, or unset, uses the shared limit; a value must be at least `1`.
 
-A project at its limit leaves new issues for the poll after one of its jobs finishes, and its queued merge, discuss and scheduled jobs wait with a reason such as `waits for a free slot in owner/repo (3/3 running)`. Other projects keep using the free shared slots. `project_status` reports each project's use in `project_slots` (`running`, `limit`, and `own`, false when the limit is the shared one). A project's board shows it as a **Project slots** count, and the project pills on an agent's board show a running project as, for example, `3/4 running`, or `3/20 (global)` for a project without its own limit.
+A project at its limit leaves new issues for the poll after one of its jobs finishes, and its queued merge, discuss and scheduled jobs wait with a reason such as `waits for a free slot in owner/repo (3/3 running)`. Other projects keep using the free shared slots. `project_status` reports each project's use in `project_slots` (`running`, `limit`, and `own`, false when the limit is the shared one). A project's board shows it in its **Slots** count, and the project pills on an agent's board show a running project as, for example, `3/4 running`, or `3/20 (global)` for a project without its own limit.
 
 ### Watch sessions
 
