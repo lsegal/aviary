@@ -34,23 +34,16 @@ func (w *Engine) useSlots(sem *concurrencySemaphore) {
 	sem.setProjectLimits(w.projectConcurrency())
 }
 
-// projectSlotWait returns the wait reason of a queued job of project while
-// the project is at its own limit, or "" while it is not (issue #2696).
-func (w *Engine) projectSlotWait(project string) string {
-	sem := w.slots.Load()
-	if sem == nil {
-		return ""
+// markProjectSlotWaits gives every queued job in list whose project is at
+// its own limit that wait reason, so the board and project_job_explain tell
+// a wait on the project's limit from one on the global limit (issue #2696).
+func markProjectSlotWaits(list []JobSnapshot, sem *concurrencySemaphore) {
+	for i := range list {
+		if list[i].Status != "queued" || list[i].WaitReason != "" {
+			continue
+		}
+		if full, reason := sem.projectFull(list[i].Target); full {
+			list[i].WaitReason = reason
+		}
 	}
-	_, reason := sem.projectFull(project)
-	return reason
-}
-
-// projectSlots returns each of projects' slot use, or nil before the engine
-// runs.
-func (w *Engine) projectSlots(projects []string) map[string]projectUsage {
-	sem := w.slots.Load()
-	if sem == nil {
-		return nil
-	}
-	return sem.usage(projects)
 }
