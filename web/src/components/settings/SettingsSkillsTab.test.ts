@@ -17,6 +17,8 @@ interface InstalledSkill {
 	description?: string;
 	path: string;
 	source: string;
+	error?: string;
+	warnings?: string[];
 	settings_schema?: { properties?: Record<string, SchemaEntry> };
 }
 
@@ -167,6 +169,35 @@ describe("SettingsSkillsTab", () => {
 		const badges = w.findAll("span.rounded-full.px-2").map((s) => s.text());
 		expect(badges).toContain("enabled");
 		expect(badges).toContain("disabled");
+	});
+
+	it("shows load errors and name collisions on the skill", async () => {
+		const w = await mountTab(
+			makeContext([
+				{
+					name: "broken",
+					path: "/disk/broken/SKILL.md",
+					source: "disk",
+					error: "invalid frontmatter: yaml: line 1",
+				},
+				{
+					name: "himalaya",
+					path: "/disk/notes/SKILL.md",
+					source: "disk",
+					warnings: ["overrides builtin himalaya; keeps its runtime tool"],
+				},
+			]),
+		);
+
+		expect(w.get('[data-testid="skill-error"]').text()).toBe(
+			"Failed to load: invalid frontmatter: yaml: line 1",
+		);
+		expect(w.get('[data-testid="skill-warnings"]').text()).toBe(
+			"overrides builtin himalaya; keeps its runtime tool",
+		);
+		const boxes = w.findAll('input[type="checkbox"]');
+		expect(boxes[0].attributes("disabled")).toBeDefined();
+		expect(boxes[1].attributes("disabled")).toBeUndefined();
 	});
 
 	it("toggles a skill through its Enabled checkbox", async () => {
