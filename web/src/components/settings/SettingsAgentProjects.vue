@@ -83,9 +83,9 @@
 				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 					<label class="block">
 						<span :class="LABEL">Model</span>
-						<ModelSelector :model-value="selectedModels.model" :options="cliModelOptions" data-field="project_model"
+						<PrimaryModelSelector :model-value="selectedModels.models" :balance="selectedBalance" :options="cliModelOptions" data-field="project_model"
 							:placeholder="inheritedModel || 'No model'" empty-text="No installed, signed-in CLI provider has this model"
-							@update:model-value="setModels(String($event ?? ''), selectedModels.fallbacks)" />
+							@update:model-value="setModels(modelNames($event), selectedModels.fallbacks)" @update:balance="setBalance" />
 					</label>
 					<label class="block">
 						<span :class="LABEL">Fallbacks</span>
@@ -95,9 +95,10 @@
 					</label>
 				</div>
 				</div>
-				<p class="text-xs text-gray-500 dark:text-gray-400">Models of installed CLI providers, tried in order when
-					quota runs out or the provider fails. Leave the model empty to inherit. New jobs and retries use them;
-					running jobs keep the model they started on.</p>
+				<p class="text-xs text-gray-500 dark:text-gray-400">Models of installed CLI providers. Pick several models to
+					balance new jobs across them; fallbacks are tried in order once every model is out of quota or its
+					provider fails. Leave the model empty to inherit. New jobs and retries use them; running jobs keep the
+					model they started on.</p>
 				<div v-for="row in kindRows" :key="row.kind" class="border-t border-gray-200 pt-3 dark:border-gray-800"
 					:data-testid="`project-${row.kind}-models`">
 					<div :class="scopeClass(!!row.models.model)" :data-overridden="!!row.models.model">
@@ -115,9 +116,9 @@
 					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 						<label class="block">
 							<span :class="LABEL">Model</span>
-							<ModelSelector :model-value="row.models.model" :options="cliModelOptions" :data-field="`project_${row.kind}_model`"
+							<PrimaryModelSelector :model-value="row.models.models" :balance="selectedBalance" :options="cliModelOptions" :data-field="`project_${row.kind}_model`"
 								:placeholder="row.placeholder" empty-text="No installed, signed-in CLI provider has this model"
-								@update:model-value="setModels(String($event ?? ''), row.models.fallbacks, row.kind)" />
+								@update:model-value="setModels(modelNames($event), row.models.fallbacks, row.kind)" @update:balance="setBalance" />
 						</label>
 						<label v-if="row.kind !== 'unblock'" class="block">
 							<span :class="LABEL">Fallbacks</span>
@@ -293,6 +294,7 @@ import { useProjectCheck } from "../../composables/useProjectSettings";
 import { useProviderStatus } from "../../composables/useProviderAuth";
 import { useSidebarOrder } from "../../composables/useSidebarOrder";
 import { channelName, channelTarget } from "../../lib/channels";
+import { modelBalance, modelNames } from "../../lib/modelList";
 import {
 	type AgentProjectsSection,
 	agentProjectsYAML,
@@ -339,6 +341,7 @@ import {
 import { sidebarSection } from "../../lib/sidebarOrder";
 import { type AgentEntry, useSettingsStore } from "../../stores/settings";
 import ModelSelector from "../ModelSelector.vue";
+import PrimaryModelSelector from "../PrimaryModelSelector.vue";
 import DeleteProjectDialog from "../projects/DeleteProjectDialog.vue";
 import SessionSelect from "../SessionSelect.vue";
 import { AppSelect } from "../ui/select";
@@ -565,11 +568,35 @@ const cliModelOptions = computed(() =>
 		.flatMap((cli) => cli.models),
 );
 function setModels(
-	model: string,
+	model: string | readonly string[],
 	fallbacks: readonly string[],
 	kind: JobModelKind = "",
 ) {
-	store(withJobModels(section.value, selected.value, model, fallbacks, kind));
+	// An inherited list, such as the shared unblock models, arrives as one
+	// comma-separated line.
+	const list = typeof model === "string" ? model.split(/,\s*/) : model;
+	store(withJobModels(section.value, selected.value, list, fallbacks, kind));
+}
+// How the selected project's model lists balance new jobs (#2718); one
+// setting covers its job, merge, discuss and unblock models.
+const selectedBalance = computed(() =>
+	modelBalance(
+		(section.value ?? []).find(
+			(p) => p.target.trim().toLowerCase() === selected.value.toLowerCase(),
+		)?.model_balance,
+	),
+);
+function setBalance(value: string) {
+	store(
+		(section.value ?? []).map((p) => {
+			if (p.target.trim().toLowerCase() !== selected.value.toLowerCase())
+				return p;
+			const rest = { ...p };
+			if (modelBalance(value) === "round_robin") delete rest.model_balance;
+			else rest.model_balance = value;
+			return rest;
+		}),
+	);
 }
 // The selected project's own merge, discuss and unblock models (#1909): an
 // empty model inherits the project's job model, or for unblock the shared

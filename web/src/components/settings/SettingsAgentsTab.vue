@@ -24,7 +24,9 @@
 								</div>
 								<div>
 									<label class="field-label">Model</label>
-									<ModelSelector v-model="agent.model" :options="availableModelOptions" placeholder="Select a model…" />
+									<PrimaryModelSelector :model-value="agent.model" :balance="agent.model_balance" :options="availableModelOptions"
+										placeholder="Select a model…" @update:model-value="agent.model = $event"
+										@update:balance="agent.model_balance = $event === 'round_robin' ? undefined : $event" />
 								</div>
 								<div>
 									<label class="field-label">Fallbacks</label>
@@ -729,9 +731,10 @@
 </div>
 <div data-testid="task-model">
 <label class="field-label">Model override (optional)</label>
-<ModelSelector :model-value="selectedTask.model ?? ''" :options="availableModelOptions"
+<PrimaryModelSelector :model-value="selectedTask.model ?? ''" :balance="selectedTask.model_balance" :options="availableModelOptions"
 placeholder="Default project agent model"
-@update:model-value="selectedTask.model = typeof $event === 'string' ? ($event || undefined) : undefined" />
+@update:model-value="selectedTask.model = $event || undefined"
+@update:balance="selectedTask.model_balance = $event === 'round_robin' ? undefined : $event" />
 </div>
 <div data-testid="task-notify-on-finish">
 <label class="field-label">Notify when a run finishes</label>
@@ -784,10 +787,11 @@ placeholder="Default project agent model"
 	:trigger="isWorkflow(selectedTask) ? null : taskTrigger(selectedTask)" :trigger-type="isWorkflow(selectedTask) ? 'message' : 'schedule'"
 	:show-precompile="precompilesBesidePrompt(selectedTask)" :precompile="selectedTask.precompile === true"
 	:precompile-help="scheduledPromptPrecompileHelp(selectedTask)"
-	:show-model="selectedTask.type === 'project' || isWorkflow(selectedTask)" :model="selectedTask.model ?? ''"
+	:show-model="selectedTask.type === 'project' || isWorkflow(selectedTask)" :model="selectedTask.model ?? ''" :model-balance="selectedTask.model_balance ?? ''"
 	@update:prompt="selectedTask.prompt = $event" @update:precompile="selectedTask.precompile = $event"
 	:saved-task="savedTaskOf(agent.name, selectedTask.name)" :task-agent="agent.name"
-	@update:model="selectedTask.model = $event || undefined" />
+	@update:model="selectedTask.model = $event || undefined"
+	@update:model-balance="selectedTask.model_balance = $event === 'round_robin' ? undefined : $event" />
 <div class="flex gap-2 mt-3">
 <!-- Move task to file -->
 <button v-if="!selectedTask.from_file" type="button" class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800" :disabled="!selectedTask.name" :title="selectedTask.name ? 'Move this task out of aviary.yaml into a tasks/ file' : 'Task must have a name to be moved'" @click="moveTaskToFile(i, selectedTaskIdx ?? 0, agent.name, selectedTask.name)">Move to File</button>
@@ -839,6 +843,7 @@ import ChannelWorkflows from "../channels/ChannelWorkflows.vue";
 import FilePreviewSplit from "../files/FilePreviewSplit.vue";
 import MessagingLogo from "../MessagingLogo.vue";
 import ModelSelector from "../ModelSelector.vue";
+import PrimaryModelSelector from "../PrimaryModelSelector.vue";
 import SecretSelect from "../SecretSelect.vue";
 import SessionSelect from "../SessionSelect.vue";
 import TaskPromptSection from "../TaskPromptSection.vue";
@@ -857,6 +862,7 @@ export default defineComponent({
 		FilePreviewSplit,
 		MessagingLogo,
 		ModelSelector,
+		PrimaryModelSelector,
 		SecretSelect,
 		CodeLoopJobSelect,
 		SessionSelect,

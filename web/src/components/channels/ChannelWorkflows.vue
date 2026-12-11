@@ -127,7 +127,7 @@
 				</div>
 			</div>
 
-			<TaskPromptSection v-model:prompt="form.content" v-model:precompile="form.precompile" v-model:model="form.model"
+			<TaskPromptSection v-model:prompt="form.content" v-model:precompile="form.precompile" v-model:model="form.model" v-model:model-balance="form.modelBalance"
 				id-prefix="workflow" prompt-test-id="workflow-content" :agent="agent" :type="form.type" :target="target()"
 				trigger-type="message" :rows="10" prompt-class="min-h-[20vh]" :precompile-help="precompileHelp" show-model
 				:saved-task="saved"
@@ -172,6 +172,7 @@ import { useTaskPause } from "../../composables/useTaskPause";
 import { useToasts } from "../../composables/useToasts";
 import { channelName, channelTarget } from "../../lib/channels";
 import { scriptFailingStatus } from "../../lib/compiledStatus";
+import { type ModelListValue, modelListArg } from "../../lib/modelList";
 import {
 	codeLoopTargetLabel,
 	isCodeLoopTarget,
@@ -270,7 +271,8 @@ const form = reactive({
 	type: "prompt",
 	entry: "",
 	match: "",
-	model: "",
+	model: "" as ModelListValue,
+	modelBalance: "",
 	via: "reply",
 	session: "",
 	job: "",
@@ -327,6 +329,7 @@ function reset(w?: AgentTask) {
 	form.entry = w?.entry ?? "";
 	form.match = w?.match ?? "";
 	form.model = w?.model ?? "";
+	form.modelBalance = w?.model_balance ?? "";
 	form.overlap = w?.overlap ?? "queue";
 	form.content = w?.prompt ?? "";
 	form.enabled = w ? w.enabled !== false : true;
@@ -378,7 +381,8 @@ async function save() {
 				content: form.content,
 				entry: form.entry,
 				match: form.match,
-				model: form.model,
+				model: modelListArg(form.model),
+				model_balance: form.modelBalance,
 				target: target(),
 				overlap: form.overlap,
 				// Changing it starts the compiled script over, so an unchanged
@@ -397,7 +401,8 @@ async function save() {
 				channel: name.value,
 				entry: form.entry,
 				match: form.match,
-				model: form.model,
+				model: modelListArg(form.model),
+				model_balance: form.modelBalance,
 				target: target(),
 				overlap: form.overlap,
 				...(form.type === "prompt" ? { precompile: form.precompile } : {}),

@@ -10,6 +10,13 @@
 // depend on the raw payload shape.
 
 import type { ApprovalMode } from "../stores/settings";
+import {
+	type ModelListValue,
+	modelBalance,
+	modelListLabel,
+	modelListValue,
+	modelNames,
+} from "./modelList";
 import type { ProjectMode, ProjectModeChoice } from "./projects";
 
 export type Delivery = "browser" | "poll" | "webhook";
@@ -43,17 +50,19 @@ export interface ProjectEntry {
 	reserve?: number;
 	/** The project's own job model and fallbacks, CLI provider models such
 	 * as claude/opus, overriding the shared job model and the owning agent's
-	 * (#1905); unset inherits them. */
-	model?: string;
+	 * (#1905); unset inherits them. model may list several primaries that
+	 * new jobs are balanced across by model_balance (#2718). */
+	model?: ModelListValue;
+	model_balance?: string;
 	fallbacks?: string[];
 	/** The project's own models for its merge (gh-safe-merge) and discuss
 	 * (gh-discuss) jobs and for the watchdog's unblock call, in place of
 	 * model for those only (#1909); unset inherits. */
-	merge_model?: string;
+	merge_model?: ModelListValue;
 	merge_fallbacks?: string[];
-	discuss_model?: string;
+	discuss_model?: ModelListValue;
 	discuss_fallbacks?: string[];
-	unblock_model?: string;
+	unblock_model?: ModelListValue;
 }
 
 /** The job kinds a saved project can give models of their own (#1909):
@@ -102,8 +111,10 @@ export interface ProjectsSection {
 	approval_mode?: ApprovalMode;
 	/** The full approval mode, read when approval_mode is unset; saving folds it into approval_mode. */
 	yolo?: boolean;
-	/** CLI provider model every project's jobs run on in place of the owning agent's. */
-	model?: string;
+	/** CLI provider model every project's jobs run on in place of the owning
+	 * agent's, or several balanced across new jobs by model_balance. */
+	model?: ModelListValue;
+	model_balance?: string;
 	/** Fallbacks of model, in order; ignored without model. */
 	fallbacks?: string[];
 	unblock_interval?: string;
@@ -133,8 +144,11 @@ export interface ProjectSettings {
 	changelog: boolean;
 	/** Projects' approval-mode override; empty follows the general approval mode. */
 	approvalMode: ApprovalMode | "";
-	/** Jobs' model override; empty keeps each owning agent's model and fallbacks. */
-	model: string;
+	/** Jobs' model override, one or several primaries; empty keeps each
+	 * owning agent's model and fallbacks. */
+	model: string[];
+	/** How several primaries are balanced across new jobs. */
+	modelBalance: string;
 	fallbacks: string[];
 	unblockInterval: string;
 	tempDirs: string[];
@@ -200,19 +214,20 @@ export function projectTargets(
 export interface JobModelsConfig {
 	agents?: {
 		name: string;
-		model?: string;
+		model?: ModelListValue;
 		fallbacks?: string[];
 		projects?: AgentProjectsSection;
 	}[];
-	models?: { defaults?: { model?: string; fallbacks?: string[] } };
+	models?: { defaults?: { model?: ModelListValue; fallbacks?: string[] } };
 	projects?: {
-		model?: string;
+		model?: ModelListValue;
+		model_balance?: string;
 		fallbacks?: string[];
 		mode?: string;
 		finished_ttl?: string;
 		concurrency?: number;
 		unblock_agent?: string;
-		unblock_model?: string;
+		unblock_model?: ModelListValue;
 	};
 }
 
@@ -232,8 +247,8 @@ export function jobModelOverride(
 	);
 }
 
-/** A model then its fallbacks, normalized as jobModelOverride does; empty
- * when the model is unset. */
+/** A model's primaries then its fallbacks, normalized as jobModelOverride
+ * does; empty when the model is unset. */
 function normalizeModelList(
 	model: unknown,
 	fallbacks: unknown,
@@ -246,25 +261,26 @@ function normalizeModelList(
 			? `${provider}/${rest.join(":")}`
 			: v;
 	};
-	const first = normalize(typeof model === "string" ? model : "");
-	if (!first) return [];
-	return [first, ...strings(fallbacks).map(normalize).filter(Boolean)];
+	const primaries = modelNames(model).map(normalize).filter(Boolean);
+	if (!primaries.length) return [];
+	return [...primaries, ...strings(fallbacks).map(normalize).filter(Boolean)];
 }
 
 /** A saved project's own job model and fallbacks (#1905), or with kind its
  * own merge, discuss or unblock model (#1909); model is "" when the project
- * inherits. */
+ * inherits. model is the first primary; models lists every one (#2718). */
 export function projectJobModels(
 	section: AgentProjectsSection | undefined,
 	target: string,
 	kind: JobModelKind = "",
-): { model: string; fallbacks: string[] } {
+): { model: string; models: string[]; fallbacks: string[] } {
 	const fields = jobModelFields(kind);
 	const entry = (section ?? []).find((p) => sameTarget(p.target, target));
-	const raw = entry?.[fields.model];
-	const model = typeof raw === "string" ? raw.trim() : "";
+	const models = modelNames(entry?.[fields.model]);
+	const model = models[0] ?? "";
 	return {
 		model,
+		models,
 		fallbacks:
 			model && fields.fallbacks
 				? strings(entry?.[fields.fallbacks])
@@ -276,21 +292,25 @@ export function projectJobModels(
 
 /** The projects with target's own job model and fallbacks set, or with
  * kind its own merge, discuss or unblock model, or both removed when model
- * is empty, so the project inherits again. */
+ * is empty, so the project inherits again. model may list several
+ * primaries (#2718). */
 export function withJobModels(
 	section: AgentProjectsSection | undefined,
 	target: string,
-	model: string,
+	model: string | readonly string[],
 	fallbacks: readonly string[],
 	kind: JobModelKind = "",
 ): AgentProjectsSection {
 	const fields = jobModelFields(kind);
-	const value = model.trim();
 	const list = fields.fallbacks
 		? fallbacks.map((f) => f.trim()).filter(Boolean)
 		: [];
 	return (section ?? []).map((p) => {
 		if (!sameTarget(p.target, target)) return p;
+		const value = modelListValue(
+			typeof model === "string" ? [model] : model,
+			p[fields.model],
+		);
 		const rest: ProjectEntry = { ...p };
 		delete rest[fields.model];
 		if (fields.fallbacks) delete rest[fields.fallbacks];
@@ -405,9 +425,9 @@ export function jobModels(
 	if (!agent) return [];
 	const own = target
 		? projectJobModels("projects" in agent ? agent.projects : undefined, target)
-		: { model: "", fallbacks: [] };
+		: { model: "", models: [], fallbacks: [] };
 	const projectOverride = normalizeModelList(
-		own.model,
+		own.models,
 		own.fallbacks,
 		cliProviders,
 	);
@@ -427,12 +447,17 @@ export function jobModels(
 		return out;
 	}
 	const defaults = cfg?.models?.defaults;
-	const model = (agent.model ?? "").trim() || (defaults?.model ?? "").trim();
+	const agentModels = "model" in agent ? modelNames(agent.model) : [];
+	const primaries = agentModels.length
+		? agentModels
+		: modelNames(defaults?.model);
 	const fallbacks = agent.fallbacks?.length
 		? agent.fallbacks
 		: (defaults?.fallbacks ?? []);
 	const out: JobModel[] = [];
-	for (const m of [model, ...fallbacks].map((v) => v.trim()).filter(Boolean)) {
+	for (const m of [...primaries, ...fallbacks]
+		.map((v) => v.trim())
+		.filter(Boolean)) {
 		const spec = m.startsWith("cli/")
 			? m.slice("cli/".length)
 			: cliProviders.includes(m.split("/")[0])
@@ -485,7 +510,8 @@ export function settingsFromSection(
 		merge: s.no_merge !== true,
 		changelog: s.no_changelog !== true,
 		approvalMode: s.approval_mode ?? (s.yolo === true ? "full" : ""),
-		model: (s.model ?? "").trim(),
+		model: modelNames(s.model),
+		modelBalance: modelBalance(s.model_balance),
 		fallbacks: strings(s.fallbacks),
 		unblockInterval: (s.unblock_interval ?? "").trim(),
 		tempDirs: strings(s.temp_dirs),
@@ -633,9 +659,14 @@ export function withSettings(
 	set("approval_mode", s.approvalMode, !s.approvalMode);
 	set("yolo", true, true);
 	// Fallbacks apply only with a model, as projects.fallbacks does.
-	const model = s.model.trim();
+	const model = modelListValue(clean(s.model), section?.model);
 	const fallbacks = clean(s.fallbacks);
 	set("model", model, !model);
+	set(
+		"model_balance",
+		s.modelBalance,
+		modelBalance(s.modelBalance) === "round_robin",
+	);
 	set("fallbacks", fallbacks, !model || !fallbacks.length);
 	set("unblock_interval", s.unblockInterval.trim(), !s.unblockInterval.trim());
 	const dirs = clean(s.tempDirs);
@@ -1067,8 +1098,10 @@ export function sharedUnblockModel(
 	cfg: JobModelsConfig | null | undefined,
 ): string {
 	const agent = (cfg?.projects?.unblock_agent ?? "").trim();
-	const model = (cfg?.projects?.unblock_model ?? "").trim();
+	const model = modelListLabel(cfg?.projects?.unblock_model ?? "");
 	if (!agent) return model ? `the coding agent with ${model}` : "";
 	if (!model) return agent;
-	return `${agent.split("/")[0]}/${model}`;
+	return modelNames(cfg?.projects?.unblock_model)
+		.map((m) => `${agent.split("/")[0]}/${m}`)
+		.join(", ");
 }
