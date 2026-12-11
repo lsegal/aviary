@@ -31,6 +31,19 @@ export async function chooseValue(field: Locator, value: string) {
 	await expectClosed();
 }
 
+/** Opens a multiple-choice field, such as a model list (#2718), picks the
+ * options whose values are values, and closes it. */
+export async function chooseValues(field: Locator, ...values: string[]) {
+	await field.click();
+	for (const value of values) {
+		await listbox(field)
+			.locator(`[role="option"][data-value="${value}"]`)
+			.click();
+	}
+	await commands.keyPress("Escape");
+	await expectClosed();
+}
+
 /** Types term into a combobox's search input and picks the option labelled name. */
 export async function searchOption(
 	input: Locator,

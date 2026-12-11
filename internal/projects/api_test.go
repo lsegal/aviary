@@ -593,7 +593,7 @@ func TestTranscriptReturnsJobEvents(t *testing.T) {
 func TestIssueFilterUsesTargetOverride(t *testing.T) {
 	m := newTestManager(t)
 	m.Reconcile(&config.Config{
-		Agents:   []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/r", Filter: []string{"label:bug"}}, {Target: "o/s"}}}},
+		Agents:   []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/r", Filter: []string{"label:bug"}}, {Target: "o/s"}}}},
 		Projects: config.ProjectsConfig{Filter: []string{"label:ready"}},
 	})
 	if got := m.IssueFilter("o/r"); got != "label:bug" {

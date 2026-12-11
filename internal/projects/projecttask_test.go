@@ -271,8 +271,8 @@ func TestEngineRunsProjectTaskWithModelOverride(t *testing.T) {
 func TestManagerProjectAgentResolvesTheOwningAgent(t *testing.T) {
 	m := newTestManager(t)
 	m.Reconcile(&config.Config{Agents: []config.AgentConfig{
-		{Name: "opus", Model: "cli/claude/opus", Projects: config.AgentProjectsConfig{{Target: "o/a"}}},
-		{Name: "shared", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
+		{Name: "opus", Model: config.Models("cli/claude/opus"), Projects: config.AgentProjectsConfig{{Target: "o/a"}}},
+		{Name: "shared", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
 	}})
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -292,7 +292,7 @@ func TestManagerRunProjectTaskRefusesAProviderModelWithoutAnAgent(t *testing.T) 
 	if err := m.AddWatch(Watch{Targets: []string{"o/r"}}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := m.RunProjectTask(context.Background(), scheduler.ProjectRun{TaskID: "bot/x", Project: "o/r", Prompt: "x", Model: "anthropic/claude-opus-4-5"})
+	_, err := m.RunProjectTask(context.Background(), scheduler.ProjectRun{TaskID: "bot/x", Project: "o/r", Prompt: "x", Model: config.Models("anthropic/claude-opus-4-5")})
 	if err == nil || !strings.Contains(err.Error(), "owned by no agent") {
 		t.Fatalf("err = %v, want the unowned project refused", err)
 	}
@@ -454,8 +454,8 @@ func TestManagerWatchedProjects(t *testing.T) {
 		t.Fatalf("with nothing watched = %v, want none", got)
 	}
 	m.Reconcile(&config.Config{Agents: []config.AgentConfig{
-		{Name: "opus", Model: "cli/claude/opus", Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/manual", Mode: "manual"}, {Target: "  "}}},
-		{Name: "shared", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
+		{Name: "opus", Model: config.Models("cli/claude/opus"), Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/manual", Mode: "manual"}, {Target: "  "}}},
+		{Name: "shared", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
 	}})
 	m.mu.Lock()
 	m.watches = append(m.watches,
@@ -507,12 +507,12 @@ func TestManagerRunProjectTaskFailsOnBadSettings(t *testing.T) {
 func TestManagerRunProjectTaskWithoutAnEngine(t *testing.T) {
 	m := newTestManager(t)
 	m.Reconcile(&config.Config{
-		Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex"}},
-		Agents: []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/r"}}}},
+		Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex")}},
+		Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}},
 	})
 	for _, run := range []scheduler.ProjectRun{
 		{TaskID: "bot/x", Project: " o/r ", Prompt: "x"},
-		{TaskID: "bot/x", Project: "o/r", Prompt: "x", Model: "cli/claude/opus"},
+		{TaskID: "bot/x", Project: "o/r", Prompt: "x", Model: config.Models("cli/claude/opus")},
 	} {
 		if _, err := m.RunProjectTask(context.Background(), run); !errors.Is(err, ErrEngineNotRunning) {
 			t.Fatalf("run %+v err = %v, want ErrEngineNotRunning", run, err)

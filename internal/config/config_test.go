@@ -191,7 +191,7 @@ func TestSaveOmitsTasksLoadedFromFiles(t *testing.T) {
 
 	cfg := &Config{Agents: []AgentConfig{{
 		Name:  "bot",
-		Model: "test/x",
+		Model: Models("test/x"),
 		Tasks: []TaskConfig{{Name: "inline", Schedule: "0 9 * * *", Prompt: "Inline."}},
 	}}}
 	assert.NoError(t, Save("", cfg))
@@ -228,7 +228,7 @@ func TestLoadMergesTaskFiles(t *testing.T) {
 
 	// Write aviary.yaml with one agent, no tasks.
 	cfg := &Config{
-		Agents: []AgentConfig{{Name: "bot", Model: "test/x"}},
+		Agents: []AgentConfig{{Name: "bot", Model: Models("test/x")}},
 	}
 	assert.NoError(t, Save("", cfg))
 
@@ -420,7 +420,7 @@ func TestValidate(t *testing.T) {
 	})
 
 	t.Run("openai-codex model requires openai oauth credential", func(t *testing.T) {
-		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: "openai-codex/gpt-5.5"}}}
+		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("openai-codex/gpt-5.5")}}}
 		issues := Validate(cfg, func(key string) (string, error) {
 			if key == "openai:oauth" {
 				return "", os.ErrNotExist
@@ -432,7 +432,7 @@ func TestValidate(t *testing.T) {
 	})
 
 	t.Run("gemini oauth token satisfies credential check", func(t *testing.T) {
-		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: "google-gemini/gemini-3.5-flash"}}}
+		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("google-gemini/gemini-3.5-flash")}}}
 		issues := Validate(cfg, func(key string) (string, error) {
 			if key == "gemini:oauth" {
 				return `{"access_token":"tok"}`, nil
@@ -444,14 +444,14 @@ func TestValidate(t *testing.T) {
 	})
 
 	t.Run("google-gemini warns when oauth is not set", func(t *testing.T) {
-		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: "google-gemini/gemini-3.5-flash"}}}
+		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("google-gemini/gemini-3.5-flash")}}}
 		issues := Validate(cfg, func(string) (string, error) { return "", os.ErrNotExist })
 		assert.True(t, hasIssue(issues, `credential "gemini:oauth" not found`))
 
 	})
 
 	t.Run("SkipModelCredentials leaves model credentials unchecked", func(t *testing.T) {
-		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: "anthropic/claude-sonnet-4-5"}}}
+		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("anthropic/claude-sonnet-4-5")}}}
 		missing := func(string) (string, error) { return "", os.ErrNotExist }
 		require.True(t, hasIssue(Validate(cfg, missing), `credential "anthropic:default" not found`))
 		issues := ValidateWith(cfg, missing, ValidateOptions{SkipModelCredentials: true})
@@ -459,7 +459,7 @@ func TestValidate(t *testing.T) {
 	})
 
 	t.Run("anthropic oauth token satisfies credential check", func(t *testing.T) {
-		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: "anthropic/claude-sonnet-4-5"}}}
+		cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("anthropic/claude-sonnet-4-5")}}}
 		issues := Validate(cfg, func(key string) (string, error) {
 			if key == "anthropic:oauth" {
 				return `{"access_token":"tok"}`, nil
@@ -505,7 +505,7 @@ func TestSave(t *testing.T) {
 		path := filepath.Join(dir, "aviary.yaml")
 
 		cfg := Default()
-		cfg.Agents = []AgentConfig{{Name: "mybot", Model: "anthropic/claude-sonnet-4-5"}}
+		cfg.Agents = []AgentConfig{{Name: "mybot", Model: Models("anthropic/claude-sonnet-4-5")}}
 		err := Save(path, &cfg)
 		assert.NoError(t, err)
 
@@ -537,7 +537,7 @@ func TestSave(t *testing.T) {
 		cfg := Default()
 		cfg.Agents = []AgentConfig{{
 			Name:  "bot",
-			Model: "anthropic/claude-sonnet-4-5",
+			Model: Models("anthropic/claude-sonnet-4-5"),
 			Channels: []ChannelConfig{{
 				Type: "signal",
 				AllowFrom: []AllowFromEntry{{
@@ -564,7 +564,7 @@ func TestSave(t *testing.T) {
 		cfg := Default()
 		cfg.Agents = []AgentConfig{{
 			Name:  "bot",
-			Model: "anthropic/claude-sonnet-4-5",
+			Model: Models("anthropic/claude-sonnet-4-5"),
 			Rules: "This is a deliberately long rules string that should be emitted with folded YAML style once it exceeds eighty characters.",
 		}}
 		err := Save(path, &cfg)
@@ -588,7 +588,7 @@ func TestSave(t *testing.T) {
 		cfg := Default()
 		cfg.Agents = []AgentConfig{{
 			Name:  "bot",
-			Model: "anthropic/claude-sonnet-4-5",
+			Model: Models("anthropic/claude-sonnet-4-5"),
 			Tasks: []TaskConfig{{
 				Name:     "daily-briefing",
 				Schedule: "0 9 * * *",
@@ -980,7 +980,7 @@ func TestValidate_StdioProviderRejected(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{{
 			Name:  "bot",
-			Model: "stdio/claude",
+			Model: Models("stdio/claude"),
 		}},
 	}
 	issues := Validate(cfg, nil)
@@ -991,9 +991,9 @@ func TestValidate_StdioProviderRejected(t *testing.T) {
 func TestValidate_CLIModel(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "a", Model: "cli/nosuchcli/pro"},
-			{Name: "b", Model: "cli/claude"},
-			{Name: "c", Model: "cli/cline/pro"},
+			{Name: "a", Model: Models("cli/nosuchcli/pro")},
+			{Name: "b", Model: Models("cli/claude")},
+			{Name: "c", Model: Models("cli/cline/pro")},
 		},
 	}
 	issues := Validate(cfg, nil)
@@ -1022,8 +1022,8 @@ func fakeCLIOnPath(t *testing.T, name string) {
 func TestValidate_CLIProviderModel(t *testing.T) {
 	fakeCLIOnPath(t, "claude")
 	cfg := &Config{
-		Agents: []AgentConfig{{Name: "a", Model: "claude/opus", Fallbacks: []string{"cli/claude/opus"}}},
-		Models: ModelsConfig{Defaults: &ModelDefaults{Model: "claude/opus"}},
+		Agents: []AgentConfig{{Name: "a", Model: Models("claude/opus"), Fallbacks: []string{"cli/claude/opus"}}},
+		Models: ModelsConfig{Defaults: &ModelDefaults{Model: Models("claude/opus")}},
 	}
 	assert.Empty(t, Validate(cfg, nil))
 }
@@ -1031,7 +1031,7 @@ func TestValidate_CLIProviderModel(t *testing.T) {
 func TestValidate_CLIProviderModelNeedsInstalledCLI(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for _, model := range []string{"codex/gpt-6-sol", "cli/codex/gpt-6-sol"} {
-		issues := Validate(&Config{Agents: []AgentConfig{{Name: "a", Model: model}}}, nil)
+		issues := Validate(&Config{Agents: []AgentConfig{{Name: "a", Model: Models(model)}}}, nil)
 		assert.True(t, hasIssue(issues, "codex CLI not found in PATH"), model)
 		assert.False(t, hasIssue(issues, "unknown provider"), model)
 	}
@@ -1040,7 +1040,7 @@ func TestValidate_CLIProviderModelNeedsInstalledCLI(t *testing.T) {
 func TestValidate_ProjectsOnlyCLIProviderWarnsInBothForms(t *testing.T) {
 	for _, model := range []string{"cline/pro", "cli/cline/pro", "mycli/x", "cli/mycli/x"} {
 		cfg := &Config{
-			Agents: []AgentConfig{{Name: "a", Model: model}},
+			Agents: []AgentConfig{{Name: "a", Model: Models(model)}},
 			Models: ModelsConfig{CLIDefinitions: map[string]any{
 				"mycli": map[string]any{
 					"binary":  "mycli",
@@ -1061,7 +1061,7 @@ func TestValidate_ProjectsOnlyCLIProviderWarnsInBothForms(t *testing.T) {
 }
 
 func TestValidate_UnknownProviderListsTheRealProviderSet(t *testing.T) {
-	issues := Validate(&Config{Agents: []AgentConfig{{Name: "a", Model: "bogus/model"}}}, nil)
+	issues := Validate(&Config{Agents: []AgentConfig{{Name: "a", Model: Models("bogus/model")}}}, nil)
 	require.Len(t, issues, 1)
 	msg := issues[0].Message
 	assert.Contains(t, msg, `unknown provider "bogus" in model "bogus/model"`)
@@ -1074,7 +1074,7 @@ func TestValidate_UnknownProvider(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{{
 			Name:  "bot",
-			Model: "unknown-provider/model-x",
+			Model: Models("unknown-provider/model-x"),
 		}},
 	}
 	issues := Validate(cfg, nil)
@@ -1086,7 +1086,7 @@ func TestValidate_MetaModelNeedsItsAPIKey(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{{
 			Name:  "bot",
-			Model: "meta/muse-spark-1.3",
+			Model: Models("meta/muse-spark-1.3"),
 		}},
 	}
 	missing := Validate(cfg, func(string) (string, error) { return "", errors.New("not found") })
@@ -1116,7 +1116,7 @@ func TestValidate_LocalOpenAIProvidersAcceptBaseURI(t *testing.T) {
 			cfg := &Config{
 				Agents: []AgentConfig{{
 					Name:  "bot",
-					Model: p.model,
+					Model: Models(p.model),
 				}},
 			}
 			issues := Validate(cfg, nil)
@@ -1127,7 +1127,7 @@ func TestValidate_LocalOpenAIProvidersAcceptBaseURI(t *testing.T) {
 			cfg := &Config{
 				Agents: []AgentConfig{{
 					Name:  "bot",
-					Model: p.model,
+					Model: Models(p.model),
 				}},
 				Models: ModelsConfig{
 					Providers: map[string]ProviderConfig{
@@ -1147,7 +1147,7 @@ func TestValidate_InvalidModel(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{{
 			Name:  "bot",
-			Model: "noSlashModel",
+			Model: Models("noSlashModel"),
 		}},
 	}
 	issues := Validate(cfg, nil)
@@ -1158,8 +1158,8 @@ func TestValidate_InvalidModel(t *testing.T) {
 func TestValidate_DuplicateAgentName(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "bot", Model: "anthropic/claude-sonnet-4-5"},
-			{Name: "bot", Model: "anthropic/claude-sonnet-4-5"},
+			{Name: "bot", Model: Models("anthropic/claude-sonnet-4-5")},
+			{Name: "bot", Model: Models("anthropic/claude-sonnet-4-5")},
 		},
 	}
 	issues := Validate(cfg, nil)
@@ -1278,12 +1278,12 @@ func TestSchema(t *testing.T) {
 func TestUniqueProviderModels(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{
-			{Name: "a1", Model: "anthropic/claude-sonnet-4-5"},
-			{Name: "a2", Model: "openai/gpt-4"},
-			{Name: "a3", Model: "anthropic/claude-opus-4-5"}, // duplicate provider
-			{Name: "a4", Model: "cli/claude/opus"},           // excluded
-			{Name: "a5", Model: "claude/opus"},               // excluded
-			{Name: "a6", Model: "gemini/pro"},                // excluded
+			{Name: "a1", Model: Models("anthropic/claude-sonnet-4-5")},
+			{Name: "a2", Model: Models("openai/gpt-4")},
+			{Name: "a3", Model: Models("anthropic/claude-opus-4-5")}, // duplicate provider
+			{Name: "a4", Model: Models("cli/claude/opus")},           // excluded
+			{Name: "a5", Model: Models("claude/opus")},               // excluded
+			{Name: "a6", Model: Models("gemini/pro")},                // excluded
 		},
 	}
 	got := UniqueProviderModels(cfg)
@@ -1303,7 +1303,7 @@ func TestUniqueProviderModels_WithDefaults(t *testing.T) {
 	cfg := &Config{
 		Models: ModelsConfig{
 			Defaults: &ModelDefaults{
-				Model:     "google-gemini/gemini-3.5-flash",
+				Model:     Models("google-gemini/gemini-3.5-flash"),
 				Fallbacks: []string{"openai/gpt-4"},
 			},
 		},
@@ -1397,7 +1397,7 @@ func TestValidate_ChannelAuthRef(t *testing.T) {
 		cfg := &Config{
 			Agents: []AgentConfig{{
 				Name:  "bot",
-				Model: "anthropic/claude-sonnet-4-5",
+				Model: Models("anthropic/claude-sonnet-4-5"),
 				Permissions: &PermissionsConfig{
 					Exec: &ExecPermissionsConfig{},
 				},
@@ -1411,7 +1411,7 @@ func TestValidate_ChannelAuthRef(t *testing.T) {
 		cfg := &Config{
 			Agents: []AgentConfig{{
 				Name:  "bot",
-				Model: "anthropic/claude-sonnet-4-5",
+				Model: Models("anthropic/claude-sonnet-4-5"),
 				Permissions: &PermissionsConfig{
 					Preset: PermissionsPreset("locked-down"),
 				},
@@ -1426,7 +1426,7 @@ func TestValidate_ModelsWithDefaults(t *testing.T) {
 	cfg := &Config{
 		Models: ModelsConfig{
 			Defaults: &ModelDefaults{
-				Model:     "anthropic/claude-sonnet-4-5",
+				Model:     Models("anthropic/claude-sonnet-4-5"),
 				Fallbacks: []string{"openai/gpt-4"},
 			},
 		},
@@ -1691,8 +1691,8 @@ func TestCodingSkillsConfigKeepsOnlyNonDefaults(t *testing.T) {
 }
 
 func TestValidate_ProjectTask(t *testing.T) {
-	valid := &Config{Agents: []AgentConfig{{Name: "bot", Model: "anthropic/claude-sonnet-4-5", Tasks: []TaskConfig{{
-		Name: "triage", Type: "project", Every: "1h", Project: "o/r", Model: "ollama/llama3", Prompt: "Triage new issues",
+	valid := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("anthropic/claude-sonnet-4-5"), Tasks: []TaskConfig{{
+		Name: "triage", Type: "project", Every: "1h", Project: "o/r", Model: Models("ollama/llama3"), Prompt: "Triage new issues",
 	}}}}}
 	for _, issue := range Validate(valid, nil) {
 		assert.NotEqual(t, LevelError, issue.Level, issue.Message)
@@ -1707,14 +1707,14 @@ func TestValidate_ProjectTask(t *testing.T) {
 	assert.True(t, hasIssue(Validate(misplaced, nil), "project and model are only supported for project tasks"))
 
 	// The model override is checked as any model is.
-	badModel := &Config{Agents: []AgentConfig{{Name: "bot", Model: "ollama/llama3", Tasks: []TaskConfig{{
-		Name: "triage", Type: "project", Every: "1h", Project: "o/r", Model: "claude:opus", Prompt: "p",
+	badModel := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("ollama/llama3"), Tasks: []TaskConfig{{
+		Name: "triage", Type: "project", Every: "1h", Project: "o/r", Model: Models("claude:opus"), Prompt: "p",
 	}}}}}
 	assert.True(t, hasIssue(Validate(badModel, nil), "expected format <provider>/<model-name>"))
 
 	// A coding CLI only Code Loop jobs run on is fine for a project task.
-	projectsCLI := &Config{Agents: []AgentConfig{{Name: "bot", Model: "ollama/llama3", Tasks: []TaskConfig{{
-		Name: "triage", Type: "project", Every: "1h", Project: "o/r", Model: "cli/cline/some-model", Prompt: "p",
+	projectsCLI := &Config{Agents: []AgentConfig{{Name: "bot", Model: Models("ollama/llama3"), Tasks: []TaskConfig{{
+		Name: "triage", Type: "project", Every: "1h", Project: "o/r", Model: Models("cli/cline/some-model"), Prompt: "p",
 	}}}}}
 	for _, issue := range Validate(projectsCLI, nil) {
 		assert.NotContains(t, issue.Field, ".model", issue.Message)
@@ -1729,7 +1729,7 @@ func TestMarkdownTask_LegacyKeysLoadAndSaveAsModel(t *testing.T) {
 
 		task, err := LoadMarkdownTask(legacy)
 		require.NoError(t, err)
-		assert.Equal(t, "claude/opus", task.Model, key)
+		assert.Equal(t, "claude/opus", task.Model.String(), key)
 
 		_, err = SaveMarkdownTask(dir, task)
 		require.NoError(t, err)
@@ -1744,7 +1744,7 @@ func TestTaskConfig_LegacyKeysLoadAndSaveAsModel(t *testing.T) {
 	var cfg Config
 	require.NoError(t, yaml.Unmarshal([]byte("agents:\n  - name: bot\n    tasks:\n      - name: triage\n        type: project\n        project: o/r\n        cli: codex\n        every: 1h\n        prompt: Triage\n"), &cfg))
 	task := cfg.Agents[0].Tasks[0]
-	assert.Equal(t, "cli/codex", task.Model)
+	assert.Equal(t, "cli/codex", task.Model.String())
 	assert.Equal(t, "o/r", task.Project)
 	assert.Equal(t, "Triage", task.Prompt)
 
@@ -1755,14 +1755,14 @@ func TestTaskConfig_LegacyKeysLoadAndSaveAsModel(t *testing.T) {
 
 	var fromRunAgent TaskConfig
 	require.NoError(t, yaml.Unmarshal([]byte("name: t\nrun_agent: claude:opus\ncli: codex\n"), &fromRunAgent))
-	assert.Equal(t, "cli/claude:opus", fromRunAgent.Model, "run_agent wins over cli")
+	assert.Equal(t, "cli/claude:opus", fromRunAgent.Model.String(), "run_agent wins over cli")
 	out, err = yaml.Marshal(fromRunAgent)
 	require.NoError(t, err)
 	assert.NotContains(t, string(out), "run_agent")
 
 	var current TaskConfig
 	require.NoError(t, yaml.Unmarshal([]byte("name: t\nmodel: anthropic/claude-opus-4-5\nrun_agent: claude\ncli: codex\n"), &current))
-	assert.Equal(t, "anthropic/claude-opus-4-5", current.Model, "model wins over the legacy keys")
+	assert.Equal(t, "anthropic/claude-opus-4-5", current.Model.String(), "model wins over the legacy keys")
 }
 
 func TestProjectModelSpec(t *testing.T) {
@@ -2109,7 +2109,7 @@ func TestValidate_ServerDurations(t *testing.T) {
 }
 
 func TestValidate_AgentNameAndPermissions(t *testing.T) {
-	issues := Validate(&Config{Agents: []AgentConfig{{Name: "team/bot", Model: "anthropic/claude-opus-4-5"}}}, nil)
+	issues := Validate(&Config{Agents: []AgentConfig{{Name: "team/bot", Model: Models("anthropic/claude-opus-4-5")}}}, nil)
 	msgs := issueMessages(issues, "agents[0].name")
 	require.Len(t, msgs, 1)
 	assert.Contains(t, msgs[0], "must not contain '/'")

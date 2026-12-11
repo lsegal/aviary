@@ -87,7 +87,7 @@ func TestRunnerForAgentContext(t *testing.T) {
 	SetDeps(&Deps{})
 	assert.Nil(t, runnerForAgentContext(ctx), "nil agent manager")
 
-	setAgentToolDeps(t, config.AgentConfig{Name: "bot", Model: "test/x"})
+	setAgentToolDeps(t, config.AgentConfig{Name: "bot", Model: config.Models("test/x")})
 	assert.Nil(t, runnerForAgentContext(context.Background()), "no agent in context")
 	assert.Nil(t, runnerForAgentContext(agent.WithSessionAgentID(context.Background(), "ghost")), "unknown agent")
 
@@ -98,11 +98,11 @@ func TestRunnerForAgentContext(t *testing.T) {
 
 func TestAgentHasExecConfig(t *testing.T) {
 	setAgentToolDeps(t,
-		config.AgentConfig{Name: "plain", Model: "test/x"},
-		config.AgentConfig{Name: "empty", Model: "test/x", Permissions: &config.PermissionsConfig{
+		config.AgentConfig{Name: "plain", Model: config.Models("test/x")},
+		config.AgentConfig{Name: "empty", Model: config.Models("test/x"), Permissions: &config.PermissionsConfig{
 			Exec: &config.ExecPermissionsConfig{},
 		}},
-		config.AgentConfig{Name: "exec", Model: "test/x", Permissions: &config.PermissionsConfig{
+		config.AgentConfig{Name: "exec", Model: config.Models("test/x"), Permissions: &config.PermissionsConfig{
 			Exec: &config.ExecPermissionsConfig{AllowedCommands: []string{"git *"}},
 		}},
 	)

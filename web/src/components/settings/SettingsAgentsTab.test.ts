@@ -1121,8 +1121,9 @@ describe("tasks page", () => {
 		expect(task.model).toBe("a/m");
 		model.vm.$emit("update:modelValue", "");
 		expect(task.model).toBeUndefined();
-		model.vm.$emit("update:modelValue", ["a/m"]);
-		expect(task.model).toBeUndefined();
+		// Several models are a list balanced per run (#2718).
+		model.vm.$emit("update:modelValue", ["a/m", "b/n"]);
+		expect(task.model).toEqual(["a/m", "b/n"]);
 
 		const notify = w
 			.get('[data-testid="task-notify-on-finish"]')

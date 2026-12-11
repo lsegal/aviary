@@ -85,7 +85,7 @@ func TestCompileRejectsScriptThatNamesRepositoryThroughPlaceholders(t *testing.T
 // its compile key.
 func setupCompiledReleaseTask(t *testing.T, script string) string {
 	t.Helper()
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{
 		Name: "release", Type: "project", Project: "acme/app", Prompt: releaseShaPrompt, Trigger: "interval", Every: "5m", Precompile: new(true),
 	}}}}}
 	setupProjectTaskCompile(t, cfg, compiledScript(script))
@@ -192,7 +192,7 @@ func TestScriptStateSurvivesMarkdownTaskFile(t *testing.T) {
 }
 
 func TestTaskCompileQueryHonorsFilters(t *testing.T) {
-	setupProjectTaskCompile(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}, compiledScript(`print(1)`))
+	setupProjectTaskCompile(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}, compiledScript(`print(1)`))
 	big := strings.Repeat("x", 100_000)
 	write := func(id, agentName, task string, created time.Time) {
 		dir := filepath.Join(store.AgentDir(agentName), "task_compiles")
@@ -286,7 +286,7 @@ func TestRecompileRestartsFailingScript(t *testing.T) {
 
 func TestMigrateRestoresTasksChangedAfterScriptFailures(t *testing.T) {
 	off := false
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{
 		{Name: "release", Type: "project", Project: "acme/app", Prompt: releaseShaPrompt, Every: "5m", Precompile: &off, ScriptVerified: true, ScriptFailures: 3,
 			PrecompileNote: "Precompile was turned off after the compiled script failed 3 runs in a row (last: gh 403), so the task runs on the model. Use Recompile on the task page to compile it again."},
 		{Name: "aside", Type: "project", Project: "acme/app", Prompt: releaseShaPrompt, Every: "5m", Precompile: new(true), CompiledKey: "k", ScriptFailures: 1,

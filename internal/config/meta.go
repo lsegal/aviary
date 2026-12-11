@@ -156,7 +156,14 @@ func getReflectField(v reflect.Value, parts []string, idx int) string {
 	return ""
 }
 
+// modelListType is ModelList's type, which the general settings read and
+// write as models separated by commas (issue #2718).
+var modelListType = reflect.TypeFor[ModelList]()
+
 func reflectToString(v reflect.Value) string {
+	if v.Type() == modelListType {
+		return v.Interface().(ModelList).String()
+	}
 	switch v.Kind() {
 	case reflect.String:
 		return v.String()
@@ -214,6 +221,14 @@ func setReflectField(v reflect.Value, parts []string, idx int, value string) err
 }
 
 func setReflectValue(v reflect.Value, value string) error {
+	if v.Type() == modelListType {
+		list, err := ParseModelList(value)
+		if err != nil {
+			return err
+		}
+		v.Set(reflect.ValueOf(list))
+		return nil
+	}
 	switch v.Kind() {
 	case reflect.String:
 		v.SetString(value)

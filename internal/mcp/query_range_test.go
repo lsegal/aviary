@@ -46,7 +46,7 @@ func TestParseQueryRangeLocalDays(t *testing.T) {
 }
 
 func TestJobQueryRFC3339Bounds(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	s := setupSchedulerDeps(t, cfg)
 	job, err := s.Queue().Enqueue("bot/daily", "bot", "run", "", 1, "", "")
 	require.NoError(t, err)

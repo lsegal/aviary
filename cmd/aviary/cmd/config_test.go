@@ -124,7 +124,7 @@ func TestConfigSetKey_NestedModel(t *testing.T) {
 	err := configSetKey(&cfg, "models.defaults.model", "anthropic/claude-sonnet-4-5")
 	assert.NoError(t, err)
 
-	assert.Equal(t, "anthropic/claude-sonnet-4-5", cfg.Models.Defaults.Model)
+	assert.Equal(t, "anthropic/claude-sonnet-4-5", cfg.Models.Defaults.Model.String())
 
 }
 

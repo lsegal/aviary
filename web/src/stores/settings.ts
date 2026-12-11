@@ -3,6 +3,7 @@ import { ref } from "vue";
 import type { RouteLocationNormalizedLoaded } from "vue-router";
 import { useMCP } from "../composables/useMCP";
 import type { DataOwner } from "../lib/deleteData";
+import type { ModelListValue } from "../lib/modelList";
 import type {
 	AgentProjectsSection,
 	ProjectsSection,
@@ -76,7 +77,9 @@ export interface AgentPermissions {
 
 export interface AgentEntry {
 	name: string;
-	model: string;
+	/** One model, or several prompts are balanced across by model_balance (#2718). */
+	model: ModelListValue;
+	model_balance?: string;
 	verbose?: boolean;
 	working_dir?: string;
 	memory?: string;
@@ -117,8 +120,10 @@ export interface AgentTask {
 	target?: string;
 	/** The project of this agent's that a "project" task runs its prompt against. */
 	project?: string;
-	/** Overrides the project agent's model for a "project" task's runs; empty uses the agent's own. */
-	model?: string;
+	/** Overrides the project agent's model for a "project" task's runs; empty
+	 * uses the agent's own. Several are balanced per run by model_balance. */
+	model?: ModelListValue;
+	model_balance?: string;
 	/** Whether a "project" task's or prompt workflow's runs try its compiled script before the model. */
 	precompile?: boolean;
 	/** The "project" task's or prompt workflow's compiled script, written by Aviary. */
@@ -149,7 +154,8 @@ export interface ProviderConfig {
 }
 
 export interface ModelDefaults {
-	model: string;
+	model: ModelListValue;
+	model_balance?: string;
 	fallbacks: string[];
 }
 

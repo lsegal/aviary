@@ -27,7 +27,7 @@
 						<slot name="hint" />
 					</p>
 					<TaskCostFeedback :agent="agent" :prompt="prompt" :type="type" :target="target" :project="project"
-						:model="model" :trigger="trigger" :trigger-type="triggerType" :precompile="precompiles"
+						:model="primaryModel(model)" :trigger="trigger" :trigger-type="triggerType" :precompile="precompiles"
 						@analysis="analysis = $event" />
 				</div>
 				<CompiledScriptPanel v-if="showCompiled && panelOpen" :id="`${idPrefix}-compiled-panel`" :agent="taskAgent || agent"
@@ -52,8 +52,8 @@
 
 		<div v-if="showModel" :data-testid="`${idPrefix}-model`">
 			<span class="field-label">Model override (optional)</span>
-			<ModelSelector :model-value="model" :options="availableModelOptions" :placeholder="modelPlaceholder"
-				@update:model-value="model = typeof $event === 'string' ? $event : ''" />
+			<PrimaryModelSelector :model-value="model" :balance="modelBalance" :options="availableModelOptions" :placeholder="modelPlaceholder"
+				@update:model-value="model = $event" @update:balance="modelBalance = $event" />
 			<p v-if="modelHelp" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ modelHelp }}</p>
 		</div>
 	</div>
@@ -67,17 +67,20 @@ import {
 	useCompiledPanelOpen,
 	useTaskCompiles,
 } from "../composables/useTaskCompiles";
+import { type ModelListValue, primaryModel } from "../lib/modelList";
 import type { TaskAnalysis, TaskTriggerType } from "../lib/taskAnalysis";
 import type { TriggerFields } from "../lib/trigger";
 import { type AgentTask, precompilesBesidePrompt } from "../stores/settings";
-import ModelSelector from "./ModelSelector.vue";
+import PrimaryModelSelector from "./PrimaryModelSelector.vue";
 import TaskCostFeedback from "./TaskCostFeedback.vue";
 import CompiledScriptPanel from "./tasks/CompiledScriptPanel.vue";
 import CompiledStatusChip from "./tasks/CompiledStatusChip.vue";
 
 const prompt = defineModel<string>("prompt", { required: true });
 const precompile = defineModel<boolean>("precompile", { default: false });
-const model = defineModel<string>("model", { default: "" });
+// One model, or several balanced per run by modelBalance (#2718).
+const model = defineModel<ModelListValue>("model", { default: "" });
+const modelBalance = defineModel<string>("modelBalance", { default: "" });
 
 const props = withDefaults(
 	defineProps<{

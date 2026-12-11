@@ -26,8 +26,10 @@ import (
 
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/clidoctor"
+	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/llm"
+	"github.com/lsegal/aviary/internal/modelbalance"
 	"github.com/lsegal/aviary/internal/process"
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/store"
@@ -1426,6 +1428,16 @@ type CommandRunner struct {
 	// config.ProjectJobKindDiscuss) and then target, in fallback order. A
 	// target without an entry runs that kind as AgentNameFor picks.
 	KindAgents map[string]map[string][]string
+	// TargetPools and KindPools are the targets whose TargetAgents, or
+	// KindAgents of a kind, start with several interchangeable primaries,
+	// and how new jobs are balanced across them (issue #2718): each new job
+	// is assigned one primary with quota, which it keeps until it is
+	// restarted or its quota runs out.
+	TargetPools map[string]config.ModelChoice
+	KindPools   map[string]map[string]config.ModelChoice
+	// Balancer picks primaries from the pools; nil uses
+	// modelbalance.Default, whose cursors persist across restarts.
+	Balancer *modelbalance.Balancer
 	// Quotas reports the latest quota reading of each agent, keyed by agent
 	// name, so dispatch skips an agent with none left. Nil skips nothing.
 	Quotas func() map[string]string
@@ -1882,8 +1894,63 @@ func (r CommandRunner) specForSession(session AgentSession) agentSpec {
 // When every candidate is out of quota the first one is used anyway, so work
 // is never silently dropped.
 func (r CommandRunner) AgentNameFor(target string) string {
+	spec, _ := r.AssignAgent(target, "")
+	return spec
+}
+
+// AssignAgent returns the agent spec for a new job of kind ("" for a fix
+// job) on target and why it was chosen. When the job's specs start with
+// several primaries, one with quota is picked by the pool's strategy, such
+// as "round_robin 1/2"; otherwise the reason is empty and the spec is
+// AgentNameFor's or AgentNameForKind's pick.
+func (r CommandRunner) AssignAgent(target, kind string) (string, string) {
+	specs, pool := r.TargetAgents[target], r.TargetPools[target]
+	if kindSpecs := r.KindAgents[kind][target]; kind != "" && len(kindSpecs) > 0 {
+		specs, pool = kindSpecs, r.KindPools[kind][target]
+	}
+	if len(specs) > 0 && pool.Balanced() {
+		balancer := r.Balancer
+		if balancer == nil {
+			balancer = modelbalance.Default()
+		}
+		key := "project:" + target
+		if kind != "" {
+			key += ":" + kind
+		}
+		eligible := func(spec string) bool { return !r.quotaExhausted(spec) }
+		if pick, ok := balancer.Pick(key, pool.Balance, pool.Model, eligible); ok {
+			return pick.Model, pick.Reason
+		}
+		// No primary has quota: the first fallback with some, which
+		// follow the primaries in specs, else the first primary anyway.
+		for _, spec := range specs[min(len(pool.Model.Names()), len(specs)):] {
+			if !r.quotaExhausted(spec) {
+				return spec, ""
+			}
+		}
+		return specs[0], ""
+	}
+	if kind != "" && len(r.KindAgents[kind][target]) > 0 {
+		return r.firstWithQuota(specs...), ""
+	}
+	return r.agentNameFor(target), ""
+}
+
+// Balanced reports whether new jobs of kind ("" for a fix job) on target
+// are balanced across several primaries, so a restarted job picks its model
+// again rather than keeping the one it had (issue #2718).
+func (r CommandRunner) Balanced(target, kind string) bool {
+	pool := r.TargetPools[target]
+	if kind != "" && len(r.KindAgents[kind][target]) > 0 {
+		pool = r.KindPools[kind][target]
+	}
+	return pool.Balanced()
+}
+
+// agentNameFor is AgentNameFor without the primary pools.
+func (r CommandRunner) agentNameFor(target string) string {
 	if specs := r.TargetAgents[target]; len(specs) > 0 {
-		return r.firstWithQuota(specs)
+		return r.firstWithQuota(specs...)
 	}
 	if len(r.Agents) > 1 && r.Quotas != nil {
 		for range r.Agents {
@@ -1899,19 +1966,21 @@ func (r CommandRunner) AgentNameFor(target string) string {
 // the first of the target's own specs for that kind whose quota is not used
 // up, or AgentNameFor's pick when the target has none for it (issue #1909).
 func (r CommandRunner) AgentNameForKind(target, kind string) string {
-	if specs := r.KindAgents[kind][target]; len(specs) > 0 {
-		return r.firstWithQuota(specs)
-	}
-	return r.AgentNameFor(target)
+	spec, _ := r.AssignAgent(target, kind)
+	return spec
 }
 
 // firstWithQuota returns the first spec whose quota is not used up, or the
-// first spec when every one is, so work is never silently dropped.
-func (r CommandRunner) firstWithQuota(specs []string) string {
+// first spec when every one is, so work is never silently dropped. It
+// returns "" for no specs.
+func (r CommandRunner) firstWithQuota(specs ...string) string {
 	for _, spec := range specs {
 		if !r.quotaExhausted(spec) {
 			return spec
 		}
+	}
+	if len(specs) == 0 {
+		return ""
 	}
 	return specs[0]
 }

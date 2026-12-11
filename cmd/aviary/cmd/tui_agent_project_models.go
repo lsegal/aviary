@@ -17,17 +17,19 @@ type projectModelKind struct {
 	prefix    string // config field prefix, such as "merge_"
 	model     agentTextTarget
 	fallbacks agentTextTarget
-	fields    func(*config.ProjectConfig) (*string, *[]string)
+	fields    func(*config.ProjectConfig) (*config.ModelList, *[]string)
 }
 
 // hasFallbacks reports whether the kind has a fallbacks row; unblock has none.
 func (k projectModelKind) hasFallbacks() bool { return k.fallbacks != k.model }
 
 var projectModelKinds = []projectModelKind{
-	{"Job", "", projFieldModel, projFieldFallbacks, func(p *config.ProjectConfig) (*string, *[]string) { return &p.Model, &p.Fallbacks }},
-	{"Merge", "merge_", projFieldMergeModel, projFieldMergeFallbacks, func(p *config.ProjectConfig) (*string, *[]string) { return &p.MergeModel, &p.MergeFallbacks }},
-	{"Discuss", "discuss_", projFieldDiscussModel, projFieldDiscussFallbacks, func(p *config.ProjectConfig) (*string, *[]string) { return &p.DiscussModel, &p.DiscussFallbacks }},
-	{"Unblock", "unblock_", projFieldUnblockModel, projFieldUnblockModel, func(p *config.ProjectConfig) (*string, *[]string) { return &p.UnblockModel, nil }},
+	{"Job", "", projFieldModel, projFieldFallbacks, func(p *config.ProjectConfig) (*config.ModelList, *[]string) { return &p.Model, &p.Fallbacks }},
+	{"Merge", "merge_", projFieldMergeModel, projFieldMergeFallbacks, func(p *config.ProjectConfig) (*config.ModelList, *[]string) { return &p.MergeModel, &p.MergeFallbacks }},
+	{"Discuss", "discuss_", projFieldDiscussModel, projFieldDiscussFallbacks, func(p *config.ProjectConfig) (*config.ModelList, *[]string) {
+		return &p.DiscussModel, &p.DiscussFallbacks
+	}},
+	{"Unblock", "unblock_", projFieldUnblockModel, projFieldUnblockModel, func(p *config.ProjectConfig) (*config.ModelList, *[]string) { return &p.UnblockModel, nil }},
 }
 
 // projectModelRow is one job model row of the project editor.
@@ -69,7 +71,7 @@ func (r projectModelRow) value(p config.ProjectConfig) string {
 	if r.fallbacks {
 		return strings.Join(*fallbacks, ", ")
 	}
-	return *model
+	return model.String()
 }
 
 // inheritedModelSource names what an empty model row of kind inherits, like
@@ -78,17 +80,17 @@ func (m agentMgrModel) inheritedModelSource(kind projectModelKind) string {
 	shared := m.cfg.Projects
 	switch kind.model {
 	case projFieldModel:
-		if strings.TrimSpace(shared.Model) != "" {
+		if !shared.Model.Empty() {
 			return "shared job model"
 		}
 		return "agent's model"
 	case projFieldUnblockModel:
-		if strings.TrimSpace(shared.UnblockAgent) != "" || strings.TrimSpace(shared.UnblockModel) != "" {
+		if strings.TrimSpace(shared.UnblockAgent) != "" || !shared.UnblockModel.Empty() {
 			return "shared unblock settings"
 		}
 		return "coding agent"
 	default:
-		if strings.TrimSpace(m.project.Model) != "" {
+		if !m.project.Model.Empty() {
 			return "project job model"
 		}
 		return m.inheritedModelSource(projectModelKinds[0])
@@ -103,7 +105,7 @@ func (m agentMgrModel) displayModelRow(r projectModelRow) string {
 	if !r.fallbacks {
 		return m.inheritedModelSource(r.kind)
 	}
-	if model, _ := r.kind.fields(&m.project); strings.TrimSpace(*model) == "" {
+	if model, _ := r.kind.fields(&m.project); model.Empty() {
 		return "inherited with " + strings.ToLower(r.kind.name) + " model"
 	}
 	return "none"
@@ -114,7 +116,7 @@ func (m agentMgrModel) modelRowHint(r projectModelRow) string {
 	if r.fallbacks {
 		return "Comma-separated; applies only with " + strings.ToLower(r.kind.name) + " model set"
 	}
-	hint := "CLI provider model, such as claude/opus; empty inherits the " + m.inheritedModelSource(r.kind)
+	hint := "CLI provider model, such as claude/opus, or several separated by commas to balance across; empty inherits the " + m.inheritedModelSource(r.kind)
 	if r.kind.model == projFieldUnblockModel {
 		hint = "stuck-job watchdog model; empty inherits the " + m.inheritedModelSource(r.kind)
 	}
@@ -129,8 +131,8 @@ func (m *agentMgrModel) applyProjectModelEdit(value string) bool {
 		model, fallbacks := kind.fields(&m.project)
 		switch m.textTarget {
 		case kind.model:
-			*model = value
-			if value == "" && fallbacks != nil {
+			*model = modelListValue(value)
+			if model.Empty() && fallbacks != nil {
 				*fallbacks = nil
 			}
 			return true
@@ -158,7 +160,10 @@ func cloneProjectModels(p *config.ProjectConfig) {
 func (m agentMgrModel) checkedProjectModels(p *config.ProjectConfig) error {
 	for _, kind := range projectModelKinds {
 		model, fallbacks := kind.fields(p)
-		*model = strings.TrimSpace(*model)
+		if _, err := config.ParseModelList(model.String()); err != nil {
+			return err
+		}
+		*model = model.Normalized(nil)
 		var list []string
 		if fallbacks != nil {
 			*fallbacks = splitCSV(strings.Join(*fallbacks, ","))
@@ -169,4 +174,15 @@ func (m agentMgrModel) checkedProjectModels(p *config.ProjectConfig) error {
 		}
 	}
 	return nil
+}
+
+// modelListValue reads a model row's text: one model, or several separated
+// by commas, each optionally followed by *<weight> (issue #2718). Text that
+// does not parse is kept whole, so the save reports it.
+func modelListValue(value string) config.ModelList {
+	list, err := config.ParseModelList(value)
+	if err != nil {
+		return config.Models(value)
+	}
+	return list
 }

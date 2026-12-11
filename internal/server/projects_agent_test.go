@@ -31,8 +31,8 @@ func newProjectsAgentServer(t *testing.T) (*Server, *fakemodel.Model) {
 	modelURL := model.Serve(t)
 
 	cfg := &config.Config{
-		Agents:   []config.AgentConfig{{Name: "bot", Model: "vllm/test"}},
-		Projects: config.ProjectsConfig{ChatModel: "vllm/test"},
+		Agents:   []config.AgentConfig{{Name: "bot", Model: config.Models("vllm/test")}},
+		Projects: config.ProjectsConfig{ChatModel: config.Models("vllm/test")},
 	}
 	srv := New(cfg, "tok")
 	srv.agents.Stop()

@@ -2,6 +2,7 @@
 	"agent_add": [
 		"fallbacks",
 		"model",
+		"model_balance",
 		"name"
 	],
 	"agent_delete": [
@@ -74,6 +75,7 @@
 	"agent_update": [
 		"fallbacks",
 		"model",
+		"model_balance",
 		"name"
 	],
 	"auth_delete": [
@@ -327,6 +329,7 @@
 		"merge_model",
 		"mode",
 		"model",
+		"model_balance",
 		"reports",
 		"runtime",
 		"settings",
@@ -561,6 +564,7 @@
 		"merge_model",
 		"mode",
 		"model",
+		"model_balance",
 		"reserve",
 		"reset_concurrency",
 		"reset_filter",
@@ -717,6 +721,7 @@
 		"match",
 		"missed",
 		"model",
+		"model_balance",
 		"name",
 		"overlap",
 		"precompile",
@@ -755,6 +760,7 @@
 		"match",
 		"missed",
 		"model",
+		"model_balance",
 		"name",
 		"notify_on_finish",
 		"overlap",

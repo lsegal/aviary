@@ -86,8 +86,9 @@ agents:
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `name` | string | _(required)_ | Unique agent name |
-| `model` | string | | Model ID (e.g. `anthropic/claude-sonnet-4-6`). Falls back to `models.defaults.model`. |
-| `fallbacks` | []string | | Ordered fallback model IDs if the primary model is unavailable |
+| `model` | string or list | | Model ID (e.g. `anthropic/claude-sonnet-4-6`), or a list of interchangeable primary models that prompts are balanced across by `model_balance`; an entry may be `{model, weight}`. See [Model lists](#model-lists). Falls back to `models.defaults.model`. |
+| `model_balance` | string | `round_robin` | How a `model` list is balanced: `round_robin` or `random` |
+| `fallbacks` | []string | | Ordered fallback model IDs, tried only once every primary model is unavailable |
 | `memory` | string | | Memory pool: `"shared"`, `"private"`, or a named pool (e.g. `"team-memory"`) |
 | `memory_tokens` | int | | Maximum tokens of memory content injected into each prompt |
 | `compact_keep` | int | | Number of recent messages to retain during context compaction |
@@ -271,7 +272,8 @@ tasks:
 | `channel` | string | | Workflows: the agent's channel, by name or ID, whose messages run it |
 | `entry` | string | | Workflows: the conversation on the channel to watch; empty watches every conversation |
 | `match` | string | | Workflows: case-insensitive wildcard (`*`, `?`) the whole message must match; empty matches every message |
-| `model` | string | | Project tasks and workflows: a model override for the task's runs |
+| `model` | string or list | | Project tasks and workflows: a model override for the task's runs, or a list balanced per run by `model_balance` |
+| `model_balance` | string | `round_robin` | How a `model` list is balanced: `round_robin` or `random` |
 
 A [workflow](/guide/workflows) is a task with `trigger: message`. It takes `channel`, `entry` and `match` instead of a schedule, and its `target` may be `reply`:
 
@@ -317,13 +319,14 @@ agents:
 | `[].finished_ttl` | duration | the shared `projects.finished_ttl` | How long this project's done and failed jobs are kept in the [job history](/guide/projects#job-history), overriding the shared value; `inherit` or unset follows it |
 | `[].concurrency` | int | the shared `projects.concurrency` | Caps how many of this project's jobs run at once, under the shared `projects.concurrency`, which stays the ceiling across all projects (a value above it acts as it). Fix, merge (`gh-safe-merge`), discuss (`gh-discuss`) and scheduled-task runs all count toward it. At least `1`; unset uses only the shared limit ([Per-project concurrency](/guide/projects#per-project-concurrency)) |
 | `[].reserve` | int | none | Keeps this many of the shared `projects.concurrency` slots for this project alone: other projects never take them, even while it is idle. At least `1` and at most the project's own `concurrency`; every project's `reserve` together must fit under `projects.concurrency` ([Reserved slots](/guide/projects#reserved-slots)) |
-| `[].model` | string | the shared `projects.model`, else the agent's model | This project's own job model, a CLI provider model such as `codex/gpt-5`, overriding the shared `projects.model` and the agent's model for all of its jobs ([Per-project job models](/guide/projects#per-project-job-models)). The CLI must be installed. Unset inherits |
+| `[].model` | string or list | the shared `projects.model`, else the agent's model | This project's own job model, or a list of primaries new jobs are balanced across ([Several primary models](/guide/projects#several-primary-models)), a CLI provider model such as `codex/gpt-5`, overriding the shared `projects.model` and the agent's model for all of its jobs ([Per-project job models](/guide/projects#per-project-job-models)). The CLI must be installed. Unset inherits |
 | `[].fallbacks` | string[] | | This project's own fallback models, tried in order when `model`'s quota runs out; only with `model` set |
-| `[].merge_model` | string | `[].model`, as inherited | The model of this project's merge (`gh-safe-merge`) jobs only, a CLI provider model ([Per-skill models](/guide/projects#per-skill-models)). Unset inherits the project's job models |
+| `[].model_balance` | string | `round_robin` | How this project's `model`, `merge_model`, `discuss_model` and `unblock_model` lists are balanced: `round_robin` or `random` |
+| `[].merge_model` | string or list | `[].model`, as inherited | The model of this project's merge (`gh-safe-merge`) jobs only, a CLI provider model ([Per-skill models](/guide/projects#per-skill-models)). Unset inherits the project's job models |
 | `[].merge_fallbacks` | string[] | | Fallback models of this project's merge jobs; only with `merge_model` set |
-| `[].discuss_model` | string | `[].model`, as inherited | The model of this project's discuss (`gh-discuss`) jobs only, a CLI provider model. Unset inherits the project's job models |
+| `[].discuss_model` | string or list | `[].model`, as inherited | The model of this project's discuss (`gh-discuss`) jobs only, a CLI provider model. Unset inherits the project's job models |
 | `[].discuss_fallbacks` | string[] | | Fallback models of this project's discuss jobs; only with `discuss_model` set |
-| `[].unblock_model` | string | the shared `projects.unblock_agent` and `projects.unblock_model` | The CLI provider model, such as `claude/opus`, of the stuck-job watchdog's call for this project's jobs |
+| `[].unblock_model` | string or list | the shared `projects.unblock_agent` and `projects.unblock_model` | The CLI provider model, such as `claude/opus`, of the stuck-job watchdog's call for this project's jobs |
 | `[].mode` | string | the shared `projects.mode` | This project's own [mode](/guide/projects#manual-mode), `watch` or `manual`, overriding the shared `mode` for it alone. Leave it out to follow the shared mode. Changing it applies to the running engine in place |
 | `[].reports.agent` | string | | Aviary agent whose channels deliver this project's [reports](/guide/projects#reports); reports are off unless `agent` and `targets` are set |
 | `[].reports.targets` | string[] | | Where reports go, in a scheduled task's target form: `channel:<name>` (one of the reports agent's channels) or `session:<name>` |
@@ -363,7 +366,8 @@ models:
 | --- | --- | --- |
 | `providers.<name>.auth` | string | Credential reference in the form `auth:<key>` (see `aviary auth set`) |
 | `providers.<name>.base_uri` | string | Endpoint override for the `meta`, `vllm` and `ollama` providers; other providers ignore it. Defaults: `meta` `https://api.meta.ai/v1`, `vllm` `http://127.0.0.1:8000`, `ollama` `http://127.0.0.1:11434`. For `vllm` and `ollama`, `/v1` is added when the URI has no path |
-| `defaults.model` | string | Default model used by agents that do not specify one |
+| `defaults.model` | string or list | Default model used by agents that do not specify one, or a list balanced per prompt |
+| `defaults.model_balance` | string | How a `defaults.model` list is balanced: `round_robin` (default) or `random` |
 | `defaults.fallbacks` | []string | Default fallback models used by agents that do not specify their own |
 | `cli_definitions` | map | CLI definitions by agent name: field-by-field overrides of the built-ins (`codex`, `claude`, `gemini`, `muse`, `opencode`, `cline`, `agy`; `null` drops a field) and new CLIs. Settings → Providers & Authentication and Code Loop both read the CLIs from here; a `binary` override (a path, or a name looked up on `PATH`) is the executable the doctor reports and the one Code Loop jobs run. `wakeup` declares how a CLI signals a deferred turn; see [Deferred turns](/guide/projects#deferred-turns). The schema is in [CLI provider definitions](/reference/cli-definitions) |
 
@@ -385,6 +389,23 @@ models:
 `meta` serves the Muse models (`meta/muse-spark-1.3` and the rest of the lineup) straight from Meta's Model API with an API key, so they work without the `muse` CLI installed. Store the key with `aviary auth set meta:default <your-api-key>`; `models.providers.meta.base_uri` overrides the default `https://api.meta.ai/v1`.
 
 ---
+
+### Model lists
+
+Every agent, `models.defaults`, project, scheduled task and Code Loop `model` setting takes one model or a list of interchangeable primary models (issue #2718):
+
+```yaml
+model: claude/opus
+# or
+model: [claude/opus, codex/gpt-6.1-terra]
+# or, weighted
+model:
+  - claude/opus
+  - { model: codex/gpt-5, weight: 2 }
+model_balance: random   # round_robin (the default) or random
+```
+
+Each entry is validated as a single model is, with its index in errors (`agents[0].model[1]`). Work is spread across the primaries whose provider has quota: `round_robin` takes them in turn, each as many times in a row as its weight, and `random` draws them in proportion to their weights. The round-robin position is kept in Aviary's `state.json`, so it carries on after a restart. `fallbacks` keep their meaning and are tried only once every primary is out of quota or failing. Agent chats balance per prompt and scheduled tasks per run; Code Loop jobs are assigned a model when they start and keep it (see [Several primary models](/guide/projects#several-primary-models)). In tool arguments, `aviary configure` and the general settings, a list is written as models separated by commas, each optionally followed by `*<weight>`: `claude/opus,codex/gpt-5*2`.
 
 ## browser
 
@@ -562,7 +583,8 @@ projects:
 | `yolo` | bool | `false` | The `full` approval mode, used when `approval_mode` is unset |
 | `no_merge` | bool | `false` | Leave finished pull requests ready for a human to merge |
 | `no_changelog` | bool | `false` | Skip changelog entries in `gh-fix` pull requests |
-| `model`, `fallbacks` | string, string[] | the owning agent's | [Job model override](/guide/projects#job-model-override): CLI provider models, such as `claude/opus` or `claude:opus`, that every project's jobs run on in place of the owning agent's model and fallbacks. Each CLI must be installed; `fallbacks` applies only with `model` set |
+| `model`, `fallbacks` | string or list, string[] | the owning agent's | [Job model override](/guide/projects#job-model-override): CLI provider models, such as `claude/opus` or `claude:opus`, that every project's jobs run on in place of the owning agent's model and fallbacks. `model` may list [several primaries](/guide/projects#several-primary-models). Each CLI must be installed; `fallbacks` applies only with `model` set |
+| `model_balance` | string | `round_robin` | How the shared `model`, `chat_model` and `unblock_model` lists are balanced: `round_robin` or `random` |
 | `quota_low_water` | int | `0` | Percent of quota left below which new jobs start on the next of their models with quota, so they don't start on a provider about to run out. `0` moves new work only at 0% left; a job already running moves to a fallback as soon as its provider has 0% left and a fallback has quota, and otherwise keeps running until it fails with a quota error, when it moves or waits for the quota to reset |
 | `unblock_interval` | duration | `15m` | How often the stuck-job watchdog runs; `0` turns it off |
 | `unblock_agent`, `unblock_model` | string | the coding agent | Agent spec and model for the watchdog's unblock call; a saved project's own [`unblock_model`](#agents-projects) wins for its jobs |

@@ -362,6 +362,7 @@ import {
 	HEADER_COLLAPSE_ICON_CLS,
 	HEADER_COLLAPSE_LABEL_CLS,
 } from "../lib/headerActions";
+import { normalizedModelList } from "../lib/modelList";
 import { projectSaveNotice } from "../lib/projectSaveNotice";
 import { projectTargets } from "../lib/projectSettings";
 import { projectPath } from "../lib/projects";
@@ -3227,7 +3228,7 @@ function normalizedDraftConfig(): AppConfig {
 	normalized.agents = (normalized.agents ?? []).map((agent) => ({
 		...agent,
 		name: (agent.name ?? "").trim(),
-		model: (agent.model ?? "").trim(),
+		model: normalizedModelList(agent.model),
 		memory: (agent.memory ?? "").trim(),
 		rules: (agent.rules ?? "").trim() || undefined,
 		fallbacks: (agent.fallbacks ?? []).map((v) => v.trim()).filter(Boolean),
@@ -3290,7 +3291,7 @@ function normalizedDraftConfig(): AppConfig {
 					: undefined,
 			model:
 				agentTaskType(task.type) === "project" || isWorkflow(task)
-					? (task.model ?? "").trim() || undefined
+					? normalizedModelList(task.model) || undefined
 					: undefined,
 			schedule: (task.schedule ?? "").trim(),
 			watch: (task.watch ?? "").trim(),

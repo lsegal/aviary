@@ -322,6 +322,9 @@ export interface ProjectJob {
 	wakeAt: string;
 	/** The model switch quota forced on the job, or "" (#2132). */
 	quotaSwitch: string;
+	/** Which of several primary models the job was assigned and why, as
+	 * "assigned claude/opus (round_robin 1/2)", or "" (#2718). */
+	assignment: string;
 	progressDone: number;
 	progressTotal: number;
 	startedAt: string;
@@ -571,6 +574,7 @@ export function normalizeJob(v: unknown): ProjectJob {
 		waitingReason: str(raw.wait_reason),
 		wakeAt: str(raw.wake_at),
 		quotaSwitch: str(raw.quota_switch),
+		assignment: str(raw.assignment),
 		progressDone: num(progress.done),
 		progressTotal: num(progress.total),
 		startedAt: str(raw.started),

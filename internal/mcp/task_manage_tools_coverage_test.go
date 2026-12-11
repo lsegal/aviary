@@ -18,10 +18,10 @@ import (
 // task, and a paused task that task_upcoming must leave out.
 func upcomingConfig() *config.Config {
 	disabled := false
-	return &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{
+	return &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{
 		{Name: "hourly", Every: "1h", Prompt: "x"},
 		{Name: "bihourly", Every: "2h", Prompt: "x"},
-		{Name: "triage", Type: "project", Project: "o/r", Model: "test/x", Every: "30m", Prompt: "x"},
+		{Name: "triage", Type: "project", Project: "o/r", Model: config.Models("test/x"), Every: "30m", Prompt: "x"},
 		{Name: "paused", Every: "10m", Prompt: "x", Enabled: &disabled},
 	}}}}
 }
@@ -107,7 +107,7 @@ func TestTaskUpcoming_LimitsFiltersAndOrder(t *testing.T) {
 // A task that fires every 30 seconds or every minute takes one entry by
 // default, leaving room for slower tasks, soonest first.
 func TestTaskUpcoming_FrequentTasksOncePerTask(t *testing.T) {
-	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{
+	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{
 		{Name: "halfminute", Every: "30s", Prompt: "x"},
 		{Name: "minutely", Every: "1m", Prompt: "x"},
 		{Name: "hourly", Every: "1h", Prompt: "x"},
@@ -136,7 +136,7 @@ func TestPreviewKey(t *testing.T) {
 
 func TestTaskPreview_UnknownAndPausedTasks(t *testing.T) {
 	disabled := false
-	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{
+	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{
 		{Name: "paused", Every: "2h", Prompt: "x", Enabled: &disabled},
 	}}}})
 	d := NewDispatcher("https://localhost:16677", "")
@@ -159,8 +159,8 @@ func TestTaskPreview_UnknownAndPausedTasks(t *testing.T) {
 
 func TestFindConfiguredTask_Errors(t *testing.T) {
 	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{
-		{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{{Name: "dup", Every: "1h", Prompt: "x"}}},
-		{Name: "other", Model: "test/x", Tasks: []config.TaskConfig{{Name: "dup", Every: "1h", Prompt: "y"}}},
+		{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{Name: "dup", Every: "1h", Prompt: "x"}}},
+		{Name: "other", Model: config.Models("test/x"), Tasks: []config.TaskConfig{{Name: "dup", Every: "1h", Prompt: "y"}}},
 	}})
 	d := NewDispatcher("https://localhost:16677", "")
 
@@ -196,7 +196,7 @@ func TestFindConfiguredTask_Errors(t *testing.T) {
 
 func TestReloadTaskConfig_ReconcilesAvailableDeps(t *testing.T) {
 	s := setupSchedulerDeps(t, botConfig())
-	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{
+	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{
 		{Name: "added", Every: "1h", Prompt: "x"},
 	}}}}))
 
@@ -236,7 +236,7 @@ func loadBotTask(t *testing.T, name string) config.TaskConfig {
 
 func TestTaskUpdate_ValidationErrors(t *testing.T) {
 	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{{
-		Name: "bot", Model: "test/x",
+		Name: "bot", Model: config.Models("test/x"),
 		Channels: []config.ChannelConfig{{Type: "slack", ID: "ops", Name: "Ops"}},
 	}}})
 	writeTaskFile(t, "hourly.md", "---\nname: hourly\nevery: 1h\nprecompile: false\n---\nsay hi\n")
@@ -281,7 +281,7 @@ func TestTaskUpdate_ValidationErrors(t *testing.T) {
 
 func TestTaskUpdate_RunOnceAndWorkflowChannel(t *testing.T) {
 	s := setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{{
-		Name: "bot", Model: "test/x",
+		Name: "bot", Model: config.Models("test/x"),
 		Channels: []config.ChannelConfig{{Type: "slack", ID: "ops", Name: "Ops"}, {Type: "slack", ID: "dev"}},
 	}}})
 	writeTaskFile(t, "hourly.md", "---\nname: hourly\nevery: 1h\nprecompile: false\n---\nsay hi\n")
@@ -311,7 +311,7 @@ func TestTaskUpdate_RunOnceAndWorkflowChannel(t *testing.T) {
 }
 
 func TestTaskUpdate_TaskFileWriteFails(t *testing.T) {
-	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x", Tasks: []config.TaskConfig{
+	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x"), Tasks: []config.TaskConfig{
 		{Name: "inline", Every: "1h", Prompt: "x"},
 	}}}})
 	// A file where the tasks directory belongs keeps the task from saving.

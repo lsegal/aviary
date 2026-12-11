@@ -158,7 +158,7 @@ func TestProjectStatusAndJobsWithNothingWatched(t *testing.T) {
 
 func TestProjectAddAndRemoveSavedProject(t *testing.T) {
 	d, m := setupProjects(t)
-	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/claude/opus"}}}))
+	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/claude/opus")}}}))
 	toolCallContains(t, d, "project_add", map[string]any{"target": "o/r", "agent": "nobody"}, `agent "nobody" is not configured`)
 	added := callJSON(t, d, "project_add", map[string]any{"target": "o/r", "agent": "coder"})
 	assert.Equal(t, true, added["saved"])
@@ -195,7 +195,7 @@ func TestProjectAddAndRemoveSavedProject(t *testing.T) {
 // takes: a runtime watch is watched without touching aviary.yaml.
 func TestProjectAddRuntimeWritesNoConfig(t *testing.T) {
 	d, m := setupProjects(t)
-	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex/gpt-5.6-terra"}}})
+	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex/gpt-5.6-terra")}}})
 	path := config.DefaultPath()
 	before := readFile(t, path)
 	added := callJSON(t, d, "project_add", map[string]any{"target": "o/r", "runtime": true, "settings": map[string]any{"concurrency": 5, "no_merge": true}})
@@ -218,7 +218,7 @@ func TestProjectAddRuntimeModelOverride(t *testing.T) {
 	bin := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(bin, exeName("claude")), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", bin)
-	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex/gpt-5.6-terra"}}})
+	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex/gpt-5.6-terra")}}})
 	toolCallContains(t, d, "project_add", map[string]any{"target": "o/r", "runtime": true, "settings": map[string]any{"model": "nosuch/m"}}, `unknown provider "nosuch"`)
 	toolCallContains(t, d, "project_add", map[string]any{"target": "o/r", "runtime": true, "settings": map[string]any{"model": "claude/opus", "fallbacks": []string{"codex/gpt-5.6"}}}, "the codex CLI is not installed")
 	callJSON(t, d, "project_add", map[string]any{"target": "o/r", "runtime": true, "settings": map[string]any{"model": "claude:opus"}})
@@ -268,7 +268,7 @@ func TestProjectGitHubToolsWithoutBrowserDelivery(t *testing.T) {
 
 func TestProjectGitHubUsePollingSavesDelivery(t *testing.T) {
 	d, _ := setupProjects(t)
-	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/claude/opus"}}}))
+	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/claude/opus")}}}))
 	callJSON(t, d, "project_add", map[string]any{"target": "o/r", "agent": "coder"})
 	result := callJSON(t, d, "project_github_use_polling", map[string]any{})
 	assert.Equal(t, "poll", result["delivery"])
@@ -290,7 +290,7 @@ func readFile(t *testing.T, path string) string {
 
 func TestProjectAddWithReports(t *testing.T) {
 	d, _ := setupProjects(t)
-	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "m", Channels: []config.ChannelConfig{{Type: "slack", ID: "main", Name: "Main"}}}}}))
+	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("m"), Channels: []config.ChannelConfig{{Type: "slack", ID: "main", Name: "Main"}}}}}))
 	reports := map[string]any{"agent": "bot", "targets": []any{"channel:Main"}, "events": []any{"merged", "failed"}}
 
 	toolCallContains(t, d, "project_add", map[string]any{"target": "o/r", "reports": map[string]any{"agent": "ghost", "targets": []any{"channel:Main"}}}, `reports agent "ghost" is not configured`)
@@ -343,7 +343,7 @@ func fakeIssueSearch(m *projects.Manager, count int) *[]string {
 func TestProjectUpdateSetsAndResetsAProjectsOwnFilter(t *testing.T) {
 	d, m := setupProjects(t)
 	cfg := &config.Config{
-		Agents:   []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b"}}}},
+		Agents:   []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b"}}}},
 		Projects: config.ProjectsConfig{Filter: []string{"label:shared"}},
 	}
 	require.NoError(t, config.Save("", cfg))
@@ -385,7 +385,7 @@ func TestProjectUpdateSetsAndResetsAProjectsOwnFilter(t *testing.T) {
 
 func TestProjectUpdateRejectsAnInvalidFilter(t *testing.T) {
 	d, m := setupProjects(t)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 	before := readFile(t, config.DefaultPath())
@@ -401,7 +401,7 @@ func TestProjectUpdateRejectsAnInvalidFilter(t *testing.T) {
 
 func TestProjectUpdateRuntimeWatchKeepsConfig(t *testing.T) {
 	d, m := setupProjects(t)
-	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex/gpt-5.6-terra"}}})
+	m.Reconcile(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex/gpt-5.6-terra")}}})
 	before := readFile(t, config.DefaultPath())
 	fakeIssueSearch(m, 3)
 	callJSON(t, d, "project_add", map[string]any{"target": "o/r", "runtime": true})
@@ -415,7 +415,7 @@ func TestProjectUpdateRuntimeWatchKeepsConfig(t *testing.T) {
 
 func TestProjectUpdateSetsAndResetsFinishedTTL(t *testing.T) {
 	d, m := setupProjects(t)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/a"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 
@@ -440,7 +440,7 @@ func TestProjectUpdateSetsAndResetsFinishedTTL(t *testing.T) {
 
 func TestProjectJobClear(t *testing.T) {
 	d, m := setupProjects(t)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/codex", Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b"}}}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/codex"), Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/b"}}}}}
 	require.NoError(t, config.Save("", cfg))
 	m.Reconcile(cfg)
 	m.Snapshot(projectscore.Snapshot{

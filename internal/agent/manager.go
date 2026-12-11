@@ -109,12 +109,14 @@ func (m *Manager) Reconcile(cfg *config.Config) {
 // predecessor, or nil when predecessor already runs the agent's current
 // model, fallbacks and config. Called without m.mu held.
 func (m *Manager) buildRunner(name string, ac *config.AgentConfig, cfg *config.Config, predecessor *AgentRunner) *AgentRunner {
-	effectiveModel := config.EffectiveAgentModel(*ac, cfg.Models)
+	primaries, balance := config.EffectiveAgentModels(*ac, cfg.Models)
+	effectiveModel := primaries.Primary()
 	effectiveFallbacks := config.EffectiveAgentFallbacks(*ac, cfg.Models)
 	switch {
 	case predecessor == nil:
 		slog.Info("agent started", "name", name)
 	case predecessor.agent.Model == effectiveModel &&
+		predecessor.primaries.Equal(primaries) && predecessor.balance == balance &&
 		slices.Equal(predecessor.agent.Fallbacks, effectiveFallbacks) &&
 		reflect.DeepEqual(predecessor.cfg, ac):
 		return nil
@@ -134,6 +136,7 @@ func (m *Manager) buildRunner(name string, ac *config.AgentConfig, cfg *config.C
 		UpdatedAt: time.Now(),
 	}
 	runner := NewAgentRunner(a, ac, m.providerFor(name, effectiveModel), m.factory)
+	runner.setPrimaries(primaries, balance)
 	if predecessor != nil {
 		runner.succeed(predecessor)
 	}

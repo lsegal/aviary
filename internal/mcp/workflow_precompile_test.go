@@ -14,7 +14,7 @@ import (
 
 func workflowCompileConfig() *config.Config {
 	return &config.Config{Agents: []config.AgentConfig{{
-		Name: "bot", Model: "test/x",
+		Name: "bot", Model: config.Models("test/x"),
 		Channels: []config.ChannelConfig{{Type: "slack", ID: "team", Name: "Team"}},
 	}}}
 }

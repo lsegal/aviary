@@ -47,7 +47,7 @@ func TestApprovalConfigLoadsAndValidates(t *testing.T) {
 	assert.Equal(t, clidefs.ApprovalAuto, cfg.Projects.ApprovalMode)
 	assert.False(t, hasIssue(Validate(cfg, nil), "must be one of"))
 
-	bad := &Config{Approval: ApprovalConfig{Chat: "yolo"}, Agents: []AgentConfig{{Name: "coder", Model: "cli/claude/opus"}}, Projects: ProjectsConfig{ApprovalMode: "ask"}}
+	bad := &Config{Approval: ApprovalConfig{Chat: "yolo"}, Agents: []AgentConfig{{Name: "coder", Model: Models("cli/claude/opus")}}, Projects: ProjectsConfig{ApprovalMode: "ask"}}
 	issues := Validate(bad, nil)
 	var fields []string
 	for _, iss := range issues {

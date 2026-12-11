@@ -21,37 +21,38 @@ import (
 // The task body (below the closing "---") is always the content field:
 // the prompt text for prompt tasks, the Lua source for script tasks.
 type taskFileFrontmatter struct {
-	Name            string `yaml:"name,omitempty"`
-	Enabled         *bool  `yaml:"enabled,omitempty"`
-	Type            string `yaml:"type,omitempty"`
-	Schedule        string `yaml:"schedule,omitempty"`
-	StartAt         string `yaml:"start_at,omitempty"`
-	RunOnce         bool   `yaml:"run_once,omitempty"`
-	Trigger         string `yaml:"trigger,omitempty"`
-	Every           string `yaml:"every,omitempty"`
-	At              string `yaml:"at,omitempty"`
-	Days            string `yaml:"days,omitempty"`
-	Channel         string `yaml:"channel,omitempty"`
-	Entry           string `yaml:"entry,omitempty"`
-	Match           string `yaml:"match,omitempty"`
-	Timezone        string `yaml:"timezone,omitempty"`
-	Overlap         string `yaml:"overlap,omitempty"`
-	Missed          string `yaml:"missed,omitempty"`
-	Watch           string `yaml:"watch,omitempty"`
-	Target          string `yaml:"target,omitempty"`
-	Project         string `yaml:"project,omitempty"`
-	Model           string `yaml:"model,omitempty"`
-	IdleTimeout     string `yaml:"idle_timeout,omitempty"`
-	NotifyOnFinish  string `yaml:"notify_on_finish,omitempty"`
-	Precompile      *bool  `yaml:"precompile,omitempty"`
-	Compiled        string `yaml:"compiled,omitempty"`
-	CompiledKey     string `yaml:"compiled_key,omitempty"`
-	ScriptVerified  bool   `yaml:"script_verified,omitempty"`
-	ScriptFailures  int    `yaml:"script_failures,omitempty"`
-	ScriptLastError string `yaml:"script_last_error,omitempty"`
-	PrecompileNote  string `yaml:"precompile_note,omitempty"`
-	Summary         string `yaml:"summary,omitempty"`
-	SummaryKey      string `yaml:"summary_key,omitempty"`
+	Name            string    `yaml:"name,omitempty"`
+	Enabled         *bool     `yaml:"enabled,omitempty"`
+	Type            string    `yaml:"type,omitempty"`
+	Schedule        string    `yaml:"schedule,omitempty"`
+	StartAt         string    `yaml:"start_at,omitempty"`
+	RunOnce         bool      `yaml:"run_once,omitempty"`
+	Trigger         string    `yaml:"trigger,omitempty"`
+	Every           string    `yaml:"every,omitempty"`
+	At              string    `yaml:"at,omitempty"`
+	Days            string    `yaml:"days,omitempty"`
+	Channel         string    `yaml:"channel,omitempty"`
+	Entry           string    `yaml:"entry,omitempty"`
+	Match           string    `yaml:"match,omitempty"`
+	Timezone        string    `yaml:"timezone,omitempty"`
+	Overlap         string    `yaml:"overlap,omitempty"`
+	Missed          string    `yaml:"missed,omitempty"`
+	Watch           string    `yaml:"watch,omitempty"`
+	Target          string    `yaml:"target,omitempty"`
+	Project         string    `yaml:"project,omitempty"`
+	Model           ModelList `yaml:"model,omitempty"`
+	ModelBalance    string    `yaml:"model_balance,omitempty"`
+	IdleTimeout     string    `yaml:"idle_timeout,omitempty"`
+	NotifyOnFinish  string    `yaml:"notify_on_finish,omitempty"`
+	Precompile      *bool     `yaml:"precompile,omitempty"`
+	Compiled        string    `yaml:"compiled,omitempty"`
+	CompiledKey     string    `yaml:"compiled_key,omitempty"`
+	ScriptVerified  bool      `yaml:"script_verified,omitempty"`
+	ScriptFailures  int       `yaml:"script_failures,omitempty"`
+	ScriptLastError string    `yaml:"script_last_error,omitempty"`
+	PrecompileNote  string    `yaml:"precompile_note,omitempty"`
+	Summary         string    `yaml:"summary,omitempty"`
+	SummaryKey      string    `yaml:"summary_key,omitempty"`
 	// LegacyRunAgent and LegacyCLI read the old keys of Model (see
 	// LegacyTaskModel). They are never written: saving a task moves the
 	// value to model.
@@ -106,6 +107,7 @@ func ParseMarkdownTask(defaultName string, data []byte) (TaskConfig, error) {
 	task.Target = fm.Target
 	task.Project = fm.Project
 	task.Model = fm.Model
+	task.ModelBalance = fm.ModelBalance
 	task.IdleTimeout = fm.IdleTimeout
 	task.NotifyOnFinish = fm.NotifyOnFinish
 	task.Precompile = fm.Precompile
@@ -117,8 +119,8 @@ func ParseMarkdownTask(defaultName string, data []byte) (TaskConfig, error) {
 	task.PrecompileNote = fm.PrecompileNote
 	task.Summary = fm.Summary
 	task.SummaryKey = fm.SummaryKey
-	if task.Model == "" {
-		task.Model = LegacyTaskModel(fm.LegacyRunAgent, fm.LegacyCLI)
+	if task.Model.Empty() {
+		task.Model = Models(LegacyTaskModel(fm.LegacyRunAgent, fm.LegacyCLI))
 	}
 	task.Prompt = strings.TrimSpace(rest[idx+5:])
 	return task, nil
@@ -220,6 +222,7 @@ func renderMarkdownTask(task TaskConfig, stem string) ([]byte, error) {
 		Watch:           task.Watch,
 		Project:         task.Project,
 		Model:           task.Model,
+		ModelBalance:    task.ModelBalance,
 		IdleTimeout:     task.IdleTimeout,
 		NotifyOnFinish:  task.NotifyOnFinish,
 		Precompile:      task.Precompile,

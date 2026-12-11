@@ -41,7 +41,7 @@
 						</template>
 						<p v-if="form.model && taskType === 'project'" data-testid="task-model-override"
 							class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-							Model override: <span class="font-mono">{{ form.model }}</span>
+							Model override: <span class="font-mono">{{ modelListLabel(form.model) }}</span>
 						</p>
 						<div class="mt-3">
 							<TriggerEditor :key="editorKey" v-model="form.trigger" :preview="previewTrigger" :optional="form.targetKind !== 'project'" />
@@ -131,6 +131,7 @@ import { useMCP } from "../../composables/useMCP";
 import { useCompiledPanelOpen } from "../../composables/useTaskCompiles";
 import { useTriggerPreview } from "../../composables/useTriggerPreview";
 import { channelName, channelTarget } from "../../lib/channels";
+import { type ModelListValue, modelListLabel } from "../../lib/modelList";
 import { projectTargets } from "../../lib/projectSettings";
 import {
 	nextTaskName,
@@ -188,7 +189,7 @@ const form = reactive({
 	/** Where runs forward their output: "" or channel:<name>. */
 	target: "",
 	/** A project task's model override, kept from a duplicated task. */
-	model: "",
+	model: "" as ModelListValue,
 	/** Whether the new task starts enabled, kept from a duplicated task. */
 	enabled: true,
 });

@@ -85,17 +85,19 @@
 			<div class="grid gap-4 sm:grid-cols-2" data-testid="project-job-model">
 				<label class="block">
 					<span :class="LABEL">Job model <DefaultTag :on="isDefault('model')" /></span>
-					<ModelSelector v-model="form.model" :options="cliModelOptions" data-field="model"
-						placeholder="Each project's agent's model" empty-text="No installed CLI provider has this model" />
+					<PrimaryModelSelector :model-value="form.model" :balance="form.modelBalance" :options="cliModelOptions" data-field="model"
+						placeholder="Each project's agent's model" empty-text="No installed CLI provider has this model"
+						@update:model-value="form.model = modelNames($event)" @update:balance="form.modelBalance = $event" />
 				</label>
 				<label class="block">
 					<span :class="LABEL">Job fallbacks</span>
 					<ModelSelector v-model="form.fallbacks" :options="cliModelOptions" multiple data-field="fallbacks"
-						:placeholder="form.model ? 'Add fallbacks…' : 'Pick a job model first'" />
+						:placeholder="form.model.length ? 'Add fallbacks…' : 'Pick a job model first'" />
 				</label>
 				<span class="block text-xs text-gray-500 dark:text-gray-400 sm:col-span-2">Models of installed CLI
-					providers that every project's jobs run on, in order, in place of the owning agent's model and
-					fallbacks. Leave empty to use the agent's.</span>
+					providers that every project's jobs run on, in place of the owning agent's model and
+					fallbacks. Pick several to balance new jobs across them; each job keeps the model it started on, and
+					fallbacks are tried only once every one is out of quota. Leave empty to use the agent's.</span>
 			</div>
 			<details class="rounded-lg border border-gray-200 dark:border-gray-800" :open="advancedOpen">
 				<summary class="cursor-pointer px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300">Issue selection and checking</summary>
@@ -189,6 +191,7 @@ import {
 } from "../../composables/useProjectSettings";
 import { useProviderStatus } from "../../composables/useProviderAuth";
 import { APPROVAL_MODES } from "../../lib/approval";
+import { modelNames } from "../../lib/modelList";
 import {
 	cloneState,
 	DEFAULT_FINISHED_TTL,
@@ -207,6 +210,7 @@ import {
 import { PROJECT_MODES } from "../../lib/projects";
 import type { AppConfig } from "../../stores/settings";
 import ModelSelector from "../ModelSelector.vue";
+import PrimaryModelSelector from "../PrimaryModelSelector.vue";
 import { AppSelect } from "../ui/select";
 import { settingsViewContextKey } from "./context";
 import SettingsAgentProjects from "./SettingsAgentProjects.vue";

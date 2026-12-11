@@ -58,7 +58,7 @@ func TestSummarizeTasks_GeneratesOnceAndCachesByPromptHash(t *testing.T) {
 	releaseEdited := sync.OnceFunc(func() { close(release) })
 	setupSummaryTest(t, &config.Config{Agents: []config.AgentConfig{{
 		Name:  "bot",
-		Model: "test/x",
+		Model: config.Models("test/x"),
 		Tasks: []config.TaskConfig{
 			{Name: "codecs", Type: "project", Project: "o/r", Schedule: "0 0 * * 6", Prompt: "Find codecs we can't decode and add them."},
 			{Name: "lua", Type: "script", Schedule: "0 0 * * *", Prompt: "-- prints hi\nprint('hi')"},
@@ -114,7 +114,7 @@ func TestSummarizeTasks_StaleConfigReusesSavedSummary(t *testing.T) {
 	var calls atomic.Int32
 	setupSummaryTest(t, &config.Config{Agents: []config.AgentConfig{{
 		Name:  "bot",
-		Model: "test/x",
+		Model: config.Models("test/x"),
 		Tasks: []config.TaskConfig{{Name: "p", Schedule: "0 0 * * *", Prompt: "Say hi."}},
 	}}}, func(context.Context, string, string) (string, error) {
 		calls.Add(1)
@@ -184,7 +184,7 @@ func TestSummarizeTasks_FailureWaitsBeforeRetrying(t *testing.T) {
 	var calls atomic.Int32
 	setupSummaryTest(t, &config.Config{Agents: []config.AgentConfig{{
 		Name:  "bot",
-		Model: "test/x",
+		Model: config.Models("test/x"),
 		Tasks: []config.TaskConfig{{Name: "p", Schedule: "0 0 * * *", Prompt: "Say hi."}},
 	}}}, func(context.Context, string, string) (string, error) {
 		calls.Add(1)

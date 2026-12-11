@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -160,7 +161,7 @@ func (s *Scheduler) Reconcile(cfg *config.Config) {
 			key := taskKey(ac.Name, tc.Name)
 			desired[key] = struct{}{}
 
-			if existing, ok := s.tasks[key]; ok && existing == tc {
+			if existing, ok := s.tasks[key]; ok && reflect.DeepEqual(existing, tc) {
 				continue // unchanged
 			}
 			s.removeTriggersLocked(key)
@@ -551,7 +552,7 @@ func (s *Scheduler) ListTasks() []domain.ScheduledTask {
 			Entry:     tc.Entry,
 			Match:     tc.Match,
 			Project:   tc.Project,
-			Model:     tc.Model,
+			Model:     tc.Model.String(),
 			Enabled:   config.BoolOr(tc.Enabled, true),
 		}
 		if config.TaskSummaryCurrent(tc) {

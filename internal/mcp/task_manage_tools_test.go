@@ -176,7 +176,7 @@ func TestTaskSchedule_ProjectTask(t *testing.T) {
 	task := cfg.Agents[0].Tasks[0]
 	assert.Equal(t, "project", task.Type)
 	assert.Equal(t, "o/r", task.Project)
-	assert.Equal(t, "cli/claude/opus", task.Model)
+	assert.Equal(t, "cli/claude/opus", task.Model.String())
 	assert.Equal(t, "Triage new issues", task.Prompt)
 	tasks := s.ListTasks()
 	require.Len(t, tasks, 1)
@@ -203,7 +203,7 @@ func TestTaskSchedule_ProjectTask(t *testing.T) {
 func TestConfigSaveRegistersTaskTriggersImmediately(t *testing.T) {
 	d, s := setupDispatcherWithScheduler(t)
 
-	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku", Tasks: []config.TaskConfig{{
+	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku"), Tasks: []config.TaskConfig{{
 		Name:     "hourly-ci-watch",
 		Schedule: "0 * * * *",
 		Timezone: "America/Los_Angeles",

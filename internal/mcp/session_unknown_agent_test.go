@@ -30,8 +30,8 @@ func agentFiles(t *testing.T) []string {
 
 func sessionToolsConfig() *config.Config {
 	return &config.Config{Agents: []config.AgentConfig{
-		{Name: "Alpha", Model: "test/x"},
-		{Name: "beta", Model: "test/x"},
+		{Name: "Alpha", Model: config.Models("test/x")},
+		{Name: "beta", Model: config.Models("test/x")},
 	}}
 }
 

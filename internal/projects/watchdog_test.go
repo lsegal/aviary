@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/clidefs"
+	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -644,7 +645,7 @@ func TestWatchdogRunsAProjectsOwnUnblockModel(t *testing.T) {
 	}
 	w := watchdogEngine(newUnblockCalls(), &syncBuffer{})
 	w.SetUnblockAgent(unblockConfig{Agent: "codex", Model: "gpt-5.5"})
-	w.SetUnblockTargets(map[string]string{"o/own": "claude/haiku", "o/blank": " "})
+	w.SetUnblockTargets(map[string]config.ModelChoice{"o/own": {Model: config.Models("claude/haiku")}, "o/blank": {}})
 	var mu sync.Mutex
 	calls := map[string]string{}
 	w.unblockRun = func(_ context.Context, spec agentSpec, prompt string) (string, error) {

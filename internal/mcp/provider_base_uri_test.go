@@ -21,7 +21,7 @@ func saveBaseURIConfig(t *testing.T, baseURI string) {
 	t.Helper()
 	useTempStore(t)
 	require.NoError(t, config.Save("", &config.Config{
-		Agents: []config.AgentConfig{{Name: "beta", Model: "ollama/llama3"}},
+		Agents: []config.AgentConfig{{Name: "beta", Model: config.Models("ollama/llama3")}},
 		Models: config.ModelsConfig{Providers: map[string]config.ProviderConfig{
 			"ollama": {BaseURI: baseURI},
 		}},

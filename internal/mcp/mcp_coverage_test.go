@@ -62,7 +62,7 @@ func setupSchedulerDeps(t *testing.T, cfg *config.Config) *scheduler.Scheduler {
 func setupDispatcherWithScheduler(t *testing.T) (*Dispatcher, *scheduler.Scheduler) {
 	t.Helper()
 	s := setupSchedulerDeps(t, &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}},
 	})
 	return NewDispatcher("https://localhost:16677", ""), s
 }
@@ -80,7 +80,7 @@ func setupTaskScheduleCompile(t *testing.T, cfg *config.Config, compile func(ctx
 
 // botConfig is a config with the single agent "bot".
 func botConfig() *config.Config {
-	return &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	return &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 }
 
 // ── Agent tools ───────────────────────────────────────────────────────────────
@@ -118,7 +118,7 @@ func TestAgentStop_FoundAndStopped(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// stop known agent
@@ -134,7 +134,7 @@ func TestAgentGet_Tool(t *testing.T) {
 	useTempStore(t)
 
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "alpha", Model: "claude-3"}},
+		Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("claude-3")}},
 	}
 	err := config.Save("", cfg)
 	assert.NoError(t, err)
@@ -157,7 +157,7 @@ func TestAgentAdd_Update_Delete(t *testing.T) {
 	useTempStore(t)
 
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "existing", Model: "x"}},
+		Agents: []config.AgentConfig{{Name: "existing", Model: config.Models("x")}},
 	}
 	err := config.Save("", cfg)
 	assert.NoError(t, err)
@@ -252,7 +252,7 @@ func TestBrowserTools_WithManager_TabsAndErrors(t *testing.T) {
 // ── Job tools ─────────────────────────────────────────────────────────────────
 
 func TestJobLogsTool(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	s := setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
@@ -276,7 +276,7 @@ func TestJobLogsTool(t *testing.T) {
 }
 
 func TestJobLogsNoOutput(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	s := setupSchedulerDeps(t, cfg)
 
 	d := NewDispatcher("https://localhost:16677", "")
@@ -291,7 +291,7 @@ func TestJobLogsNoOutput(t *testing.T) {
 }
 
 func TestJobQueryWithDateRange(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	s := setupSchedulerDeps(t, cfg)
 
 	// Enqueue a job so there is something to query.
@@ -366,7 +366,7 @@ func TestReconcileAgents_NilAgentManager(t *testing.T) {
 func TestReconcileAgents_WithManager(t *testing.T) {
 	useTempStore(t)
 
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	err := config.Save("", cfg)
 	assert.NoError(t, err)
 
@@ -451,7 +451,7 @@ func TestConfigGetSaveValidateTools(t *testing.T) {
 	useTempStore(t)
 
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku")}},
 	}
 	err := config.Save("", cfg)
 	assert.NoError(t, err)
@@ -519,7 +519,7 @@ func TestConfigTaskMoveToFileTool(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "anthropic/claude-3-haiku",
+			Model: config.Models("anthropic/claude-3-haiku"),
 			Tasks: []config.TaskConfig{
 				{
 					Enabled:  &enabled,
@@ -647,7 +647,7 @@ func TestConfigTaskMoveToFileKeepsEarlierFileTasksOutOfYAML(t *testing.T) {
 
 	cfg := &config.Config{Agents: []config.AgentConfig{{
 		Name:  "bot",
-		Model: "anthropic/claude-3-haiku",
+		Model: config.Models("anthropic/claude-3-haiku"),
 		Tasks: []config.TaskConfig{
 			{Name: "mytask", Schedule: "0 11 * * *", Prompt: "say hi"},
 			{Name: "scr", Type: "script", Schedule: "0 13 * * *", Prompt: "print('hi')"},
@@ -690,7 +690,7 @@ func TestConfigSaveWritesFromFileTasks(t *testing.T) {
 	useTempStore(t)
 
 	// start with a minimal saved config so DefaultPath exists
-	initial := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}}}
+	initial := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku")}}}
 	err := config.Save("", initial)
 	assert.NoError(t, err)
 
@@ -706,7 +706,7 @@ func TestConfigSaveWritesFromFileTasks(t *testing.T) {
 		Prompt:   "Generate the daily report.",
 		FromFile: true,
 	}
-	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku", Tasks: []config.TaskConfig{task}}}}
+	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku"), Tasks: []config.TaskConfig{task}}}}
 	b, err := json.Marshal(incoming)
 	assert.NoError(t, err)
 
@@ -733,7 +733,7 @@ func TestConfigSaveDeletesRemovedFileTasks(t *testing.T) {
 	useTempStore(t)
 
 	// Save a base config and create a markdown task file for the agent.
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku")}}}
 	err := config.Save("", cfg)
 	assert.NoError(t, err)
 
@@ -753,7 +753,7 @@ func TestConfigSaveDeletesRemovedFileTasks(t *testing.T) {
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Incoming config omits the task entirely (no tasks listed).
-	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}}}
+	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku")}}}
 	b, err := json.Marshal(incoming)
 	assert.NoError(t, err)
 
@@ -774,7 +774,7 @@ func TestConfigTaskRenameTool(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "anthropic/claude-3-haiku",
+			Model: config.Models("anthropic/claude-3-haiku"),
 			Tasks: []config.TaskConfig{{
 				Enabled: &enabled,
 				Name:    "old-inline",
@@ -815,7 +815,7 @@ func TestConfigTaskRenameTool(t *testing.T) {
 	cfg2 := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "anthropic/claude-3-haiku",
+			Model: config.Models("anthropic/claude-3-haiku"),
 			Tasks: []config.TaskConfig{{
 				Enabled:  &enabled,
 				Name:     "daily-report",
@@ -863,7 +863,7 @@ func TestConfigSaveIgnoresMissingTaskFileOnDisk(t *testing.T) {
 	useTempStore(t)
 
 	// Save a base config and create a markdown task file for the agent.
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku")}}}
 	err := config.Save("", cfg)
 	assert.NoError(t, err)
 
@@ -887,7 +887,7 @@ func TestConfigSaveIgnoresMissingTaskFileOnDisk(t *testing.T) {
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Incoming config omits the task entirely (no tasks listed).
-	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}}}
+	incoming := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku")}}}
 	b, err := json.Marshal(incoming)
 	assert.NoError(t, err)
 
@@ -902,7 +902,7 @@ func TestSessionCreateTool(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Missing agent name
@@ -921,7 +921,7 @@ func TestSessionStop_ByAgentParam(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Stop by agent name (no active session, returns "no active work")
@@ -1227,7 +1227,7 @@ func TestValidateTaskSchedule(t *testing.T) {
 
 func TestAgentRun_AgentNotFound(t *testing.T) {
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	toolCallContains(t, d, "agent_run", map[string]any{"name": "unknown", "message": "hello"}, "not found")
@@ -1237,7 +1237,7 @@ func TestAgentRun_AgentNotFound(t *testing.T) {
 
 func TestJobStop_StopsPendingJob(t *testing.T) {
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}},
 	}
 	s := setupSchedulerDeps(t, cfg)
 
@@ -1253,7 +1253,7 @@ func TestJobStop_StopsPendingJob(t *testing.T) {
 
 func TestJobStop_NotFound(t *testing.T) {
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}},
 	}
 	setupSchedulerDeps(t, cfg)
 

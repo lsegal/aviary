@@ -196,7 +196,7 @@ func TestAgentRunner_PersistsToolMessagesSeparately(t *testing.T) {
 
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_tool_history", Name: "tool-history", Model: "test/model"},
-		&config.AgentConfig{Name: "tool-history", Model: "test/model"},
+		&config.AgentConfig{Name: "tool-history", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)
@@ -265,7 +265,7 @@ func TestAgentRunner_ToolCallIDsMatchFromStreamToHistory(t *testing.T) {
 	}}
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_tool_ids", Name: "tool-ids", Model: "test/model"},
-		&config.AgentConfig{Name: "tool-ids", Model: "test/model"},
+		&config.AgentConfig{Name: "tool-ids", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)
@@ -323,7 +323,7 @@ func TestAgentRunner_NormalizesSessionHistoryCurrentSessionID(t *testing.T) {
 
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_session_history", Name: "assistant", Model: "test/model"},
-		&config.AgentConfig{Name: "assistant", Model: "test/model"},
+		&config.AgentConfig{Name: "assistant", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)
@@ -361,7 +361,7 @@ func TestAgentRunner_BareOverrideClearsSystemPrompt(t *testing.T) {
 
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_bare", Name: "bare", Model: "test/model"},
-		&config.AgentConfig{Name: "bare", Model: "test/model"},
+		&config.AgentConfig{Name: "bare", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)
@@ -381,7 +381,7 @@ func TestLoadSessionConversation_IncludesChannelMetadataAndTimestamp(t *testing.
 
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_hist", Name: "hist", Model: "test/model"},
-		&config.AgentConfig{Name: "hist", Model: "test/model"},
+		&config.AgentConfig{Name: "hist", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)
@@ -465,7 +465,7 @@ func TestAgentRunner_HistoryOverride(t *testing.T) {
 			}}
 			runner := NewAgentRunner(
 				&domain.Agent{ID: tt.agentID, Name: "history", Model: "test/model"},
-				&config.AgentConfig{Name: "history", Model: "test/model"},
+				&config.AgentConfig{Name: "history", Model: config.Models("test/model")},
 				provider,
 				nil,
 			)
@@ -506,7 +506,7 @@ func TestAgentRunner_DefaultPromptIncludesSystemPreamble(t *testing.T) {
 
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_default", Name: "default", Model: "test/model"},
-		&config.AgentConfig{Name: "default", Model: "test/model"},
+		&config.AgentConfig{Name: "default", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)
@@ -545,7 +545,7 @@ func TestAgentRunner_NonInteractiveJobPrompt(t *testing.T) {
 
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_task", Name: "task", Model: "test/model"},
-		&config.AgentConfig{Name: "task", Model: "test/model"},
+		&config.AgentConfig{Name: "task", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)
@@ -577,7 +577,7 @@ func TestAgentRunner_RequestContextReachesTurnNotSession(t *testing.T) {
 	}}
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_ctx", Name: "ctx", Model: "test/model"},
-		&config.AgentConfig{Name: "ctx", Model: "test/model"},
+		&config.AgentConfig{Name: "ctx", Model: config.Models("test/model")},
 		provider,
 		nil,
 	)
@@ -838,7 +838,7 @@ func assertZeroTokenThrottleUsage(t *testing.T, sessionID string) {
 
 func TestAgentRunner_StopAndAccessors(t *testing.T) {
 	a := &domain.Agent{ID: "a1", Name: "myagent"}
-	cfg := &config.AgentConfig{Name: "myagent", Model: "anthropic/claude"}
+	cfg := &config.AgentConfig{Name: "myagent", Model: config.Models("anthropic/claude")}
 	runner := NewAgentRunner(a, cfg, nil, nil)
 
 	runner.Interrupt()
@@ -858,7 +858,7 @@ func TestAgentRunner_StopAndAccessors(t *testing.T) {
 func TestManager_ReconcileAndLookup(t *testing.T) {
 	mgr := newTestManager(t)
 
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot1", Model: "anthropic/claude"}, {Name: "bot2", Model: "openai/gpt-4"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot1", Model: config.Models("anthropic/claude")}, {Name: "bot2", Model: config.Models("openai/gpt-4")}}}
 	mgr.Reconcile(cfg)
 	_, ok := mgr.Get("bot1")
 	assert.True(t, ok)
@@ -872,12 +872,12 @@ func TestManager_ReconcileAndLookup(t *testing.T) {
 	_, ok = mgr.Get(config.ProjectsAgentName)
 	assert.True(t, ok)
 
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot1", Model: "anthropic/claude"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot1", Model: config.Models("anthropic/claude")}}})
 	_, ok = mgr.Get("bot2")
 	assert.False(t, ok)
 
 	r1, _ := mgr.Get("bot1")
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot1", Model: "openai/gpt-4.1"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot1", Model: config.Models("openai/gpt-4.1")}}})
 	r2, _ := mgr.Get("bot1")
 	assert.NotEqual(t, r2, r1)
 
@@ -888,7 +888,7 @@ func TestManager_Reconcile_ProjectsAgent(t *testing.T) {
 	mgr := newTestManager(t)
 	defer mgr.Stop()
 
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: "cli/claude/opus"}}, Projects: config.ProjectsConfig{ChatModel: "anthropic/claude-sonnet-5-5"}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "coder", Model: config.Models("cli/claude/opus")}}, Projects: config.ProjectsConfig{ChatModel: config.Models("anthropic/claude-sonnet-5-5")}})
 	runner, ok := mgr.Get(config.ProjectsAgentName)
 	require.True(t, ok)
 	assert.Equal(t, "anthropic/claude-sonnet-5-5", runner.Agent().Model)
@@ -900,7 +900,7 @@ func TestManager_Reconcile_ProjectsAgent(t *testing.T) {
 	assert.Equal(t, []string{"project_status", "project_issue_comment"}, names)
 
 	// An agent of the same name in aviary.yaml replaces the built-in one.
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: config.ProjectsAgentName, Model: "openai/gpt-5"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: config.ProjectsAgentName, Model: config.Models("openai/gpt-5")}}})
 	runner, ok = mgr.Get(config.ProjectsAgentName)
 	require.True(t, ok)
 	assert.Equal(t, "openai/gpt-5", runner.Agent().Model)
@@ -911,10 +911,10 @@ func TestManager_Reconcile_UsesGlobalDefaults(t *testing.T) {
 	mgr := newTestManager(t)
 
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: ""}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("")}},
 		Models: config.ModelsConfig{
 			Defaults: &config.ModelDefaults{
-				Model:     "google/gemini-3.5-flash",
+				Model:     config.Models("google/gemini-3.5-flash"),
 				Fallbacks: []string{"openai-codex/gpt-5.5"},
 			},
 		},
@@ -932,10 +932,10 @@ func TestManager_Reconcile_UsesGlobalDefaults(t *testing.T) {
 	assert.Equal(t, "openai-codex/gpt-5.5", fallbacks[0])
 
 	mgr.Reconcile(&config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: ""}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("")}},
 		Models: config.ModelsConfig{
 			Defaults: &config.ModelDefaults{
-				Model:     "openai/gpt-4.1",
+				Model:     config.Models("openai/gpt-4.1"),
 				Fallbacks: []string{"anthropic/claude-sonnet-4.5"},
 			},
 		},
@@ -958,7 +958,7 @@ func TestManager_Reconcile_UpdatesOnPermissionsChange(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Permissions: &config.PermissionsConfig{
 				Preset: config.PermissionsPresetFull,
 				Exec: &config.ExecPermissionsConfig{
@@ -979,7 +979,7 @@ func TestManager_Reconcile_UpdatesOnPermissionsChange(t *testing.T) {
 	cfg = &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Permissions: &config.PermissionsConfig{
 				Preset: config.PermissionsPresetStandard,
 			},
@@ -1957,7 +1957,7 @@ func TestLoadSessionConversation_PrimaryAnnotationApplied(t *testing.T) {
 	// Agent config includes a channel with Primary set to "bob".
 	cfg := &config.AgentConfig{
 		Name:     "hist-primary",
-		Model:    "test/model",
+		Model:    config.Models("test/model"),
 		Channels: []config.ChannelConfig{{Type: "slack", ID: "alerts", Primary: "bob"}},
 	}
 

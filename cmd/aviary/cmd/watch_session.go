@@ -183,9 +183,12 @@ func watchPortFree(port int) bool {
 // --agent, and the --model and --fallback models that override the jobs'
 // models.
 type watchAgentChoice struct {
-	Name      string
-	Model     string
-	Fallbacks []string
+	Name string
+	// Model is one model, or several balanced across new jobs by
+	// ModelBalance (issue #2718).
+	Model        config.ModelList
+	ModelBalance string
+	Fallbacks    []string
 }
 
 // watchSessionAgent picks the agent of the user's config the targets run
@@ -280,8 +283,11 @@ func startWatchSession(parent string, p watchSessionParams) (*watchSession, erro
 	}
 	// --model and --fallback are the session's job model override, laid
 	// over projects.model and projects.fallbacks, never the agent's own.
-	if choice.Model != "" {
+	if !choice.Model.Empty() {
 		p.settings.Model = choice.Model
+	}
+	if choice.ModelBalance != "" {
+		p.settings.ModelBalance = choice.ModelBalance
 	}
 	if len(choice.Fallbacks) > 0 {
 		p.settings.Fallbacks = slices.Clone(choice.Fallbacks)

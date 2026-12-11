@@ -8,7 +8,7 @@ import { page } from "vitest/browser";
 import { currentURL, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { useSidebarOrder } from "../composables/useSidebarOrder";
-import { chooseValue } from "./helpers/select";
+import { chooseValue, chooseValues } from "./helpers/select";
 import {
 	CONFIG,
 	count,
@@ -91,7 +91,7 @@ test("?project= opens that project's tab, and saves only touch it", async () => 
 		.element(page.getByRole("tab", { name: "lsegal/zvid", selected: true }))
 		.toBeVisible();
 	const models = page.getByTestId("agent-project-models");
-	await chooseValue(
+	await chooseValues(
 		models.locator('[data-field="project_model"]'),
 		"codex/gpt-5.5",
 	);

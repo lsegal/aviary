@@ -34,7 +34,7 @@ func startFallbackRun(t *testing.T, now *time.Time, overlap string) *fallbackRun
 	t.Helper()
 	setupSchedulerDataDir(t)
 	precompile := true
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: "m", Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "alpha", Model: config.Models("m"), Tasks: []config.TaskConfig{{
 		Name: "release", Type: "project", Every: "5m", Overlap: overlap, Project: "o/r",
 		Prompt: "Trigger release.yml when main moved", Precompile: &precompile,
 	}}}}}

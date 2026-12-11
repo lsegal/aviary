@@ -22,7 +22,7 @@ func setupProjectTasks(t *testing.T) (*Dispatcher, *scheduler.Scheduler) {
 	cfg, err := config.Load("")
 	require.NoError(t, err)
 	cfg.Agents[0].Projects = []config.ProjectConfig{{Target: "acme/app"}}
-	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "other", Model: "test/x"})
+	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "other", Model: config.Models("test/x")})
 	require.NoError(t, config.Save("", cfg))
 	cfg, err = config.Load("")
 	require.NoError(t, err)
@@ -158,7 +158,7 @@ func TestProjectTaskListGetUpdatePauseRunDelete(t *testing.T) {
 	}
 	assert.Equal(t, "daily", task.Trigger)
 	assert.Equal(t, "08:30", task.At)
-	assert.Equal(t, "test/y", task.Model)
+	assert.Equal(t, "test/y", task.Model.String())
 	assert.Equal(t, "silent", task.Target)
 	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "project_task_update", map[string]any{"name": "morning-triage", "at": "25:99"})), "invalid")
 	callJSON(t, d, "project_task_update", map[string]any{"name": "morning-triage", "notify_on_finish": "always"})

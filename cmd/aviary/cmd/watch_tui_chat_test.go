@@ -455,7 +455,7 @@ func TestWatchTUIChatSharesTheWebSession(t *testing.T) {
 	})
 	mgr := agent.NewManager(factory)
 	t.Cleanup(mgr.Stop)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: config.ProjectsAgentName, Model: "vllm/test"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: config.ProjectsAgentName, Model: config.Models("vllm/test")}}})
 	old := internalmcp.GetDeps()
 	t.Cleanup(func() { internalmcp.SetDeps(old) })
 	internalmcp.SetDeps(&internalmcp.Deps{Agents: mgr})

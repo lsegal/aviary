@@ -184,21 +184,21 @@ func TestWatchSessionAgent(t *testing.T) {
 	global := &config.Config{Agents: []config.AgentConfig{
 		{
 			Name:     "coder",
-			Model:    "claude/opus",
+			Model:    config.Models("claude/opus"),
 			Channels: []config.ChannelConfig{{Type: "slack"}},
 			Tasks:    []config.TaskConfig{{Name: "daily"}},
 			Projects: config.AgentProjectsConfig{{Target: "o/a"}, {Target: "o/other"}},
 		},
-		{Name: "helper", Model: "codex/gpt", Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
+		{Name: "helper", Model: config.Models("codex/gpt"), Projects: config.AgentProjectsConfig{{Target: "o/b"}}},
 	}}
 	agent, err := watchSessionAgent(global, "", []string{"o/a"})
-	if err != nil || agent.Name != "coder" || agent.Model != "claude/opus" {
+	if err != nil || agent.Name != "coder" || agent.Model.String() != "claude/opus" {
 		t.Fatalf("owner = %+v, %v", agent, err)
 	}
 	if len(agent.Channels) != 0 || len(agent.Tasks) != 0 || len(agent.Projects) != 0 {
 		t.Errorf("the session agent carries the user's channels, tasks or projects: %+v", agent)
 	}
-	if agent, _ := watchSessionAgent(global, "", []string{"o/a", "o/b"}); agent.Name != watchAgentName || agent.Model != "" {
+	if agent, _ := watchSessionAgent(global, "", []string{"o/a", "o/b"}); agent.Name != watchAgentName || agent.Model.String() != "" {
 		t.Errorf("targets of two agents ran under %+v, want the model-less watch agent", agent)
 	}
 	if agent, _ := watchSessionAgent(global, "", []string{"o/new"}); agent.Name != watchAgentName {

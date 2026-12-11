@@ -89,7 +89,7 @@ func TestAgentDeleteData(t *testing.T) {
 	t.Setenv("AVIARY_CONFIG_BASE_DIR", store.DataDir())
 	cfg, err := config.Load("")
 	require.NoError(t, err)
-	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "keeper", Model: "test/x"}, config.AgentConfig{Name: "goner", Model: "test/x"})
+	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "keeper", Model: config.Models("test/x")}, config.AgentConfig{Name: "goner", Model: config.Models("test/x")})
 	require.NoError(t, config.Save("", cfg))
 	for _, name := range []string{"keeper", "goner"} {
 		_, err := agent.NewSessionManager().Create(name)
@@ -127,7 +127,7 @@ func saveWithout(t *testing.T, d *Dispatcher, change func(*config.Config), delet
 	cfg, err := config.Load("")
 	require.NoError(t, err)
 	for i := range cfg.Agents {
-		cfg.Agents[i].Model = "anthropic/claude-sonnet-5-5"
+		cfg.Agents[i].Model = config.Models("anthropic/claude-sonnet-5-5")
 	}
 	change(cfg)
 	raw, err := json.Marshal(cfg)
@@ -176,7 +176,7 @@ func TestConfigSaveReleasesRemovedAgents(t *testing.T) {
 	t.Setenv("AVIARY_CONFIG_BASE_DIR", store.DataDir())
 	cfg, err := config.Load("")
 	require.NoError(t, err)
-	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "keeper", Model: "test/x"}, config.AgentConfig{Name: "goner", Model: "test/x"})
+	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "keeper", Model: config.Models("test/x")}, config.AgentConfig{Name: "goner", Model: config.Models("test/x")})
 	require.NoError(t, config.Save("", cfg))
 	for _, name := range []string{"keeper", "goner"} {
 		require.NoError(t, os.MkdirAll(store.AgentDir(name), 0o700))

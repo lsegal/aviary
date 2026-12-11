@@ -256,7 +256,7 @@ func TestManagerBrowserSettingsFollowAviarysBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.SetBrowser(config.BrowserConfig{Binary: "/opt/chrome", ProfileDir: "/data/profile"})
-	m.agents = &config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: "cli/codex"}}}
+	m.agents = &config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{Model: config.Models("cli/codex")}}}
 	m.cfg = config.ProjectsConfig{BrowserVision: true}
 	m.list = []config.ProjectConfig{{Target: "o/r"}}
 	m.mu.Lock()

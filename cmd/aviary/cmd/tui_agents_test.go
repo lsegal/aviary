@@ -173,8 +173,8 @@ func TestAgentMgrListNavigationAndView(t *testing.T) {
 	assert.Equal(t, agentModeList, m.mode)
 
 	m.cfg.Agents = []config.AgentConfig{
-		{Name: "alpha", Model: "p/a"},
-		{Name: "beta", Model: "p/b"},
+		{Name: "alpha", Model: config.Models("p/a")},
+		{Name: "beta", Model: config.Models("p/b")},
 	}
 	m, _ = pressAgent(t, m, "up")
 	assert.Equal(t, 0, m.cursor)
@@ -237,7 +237,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 
 	assert.Equal(t, config.AgentConfig{
 		Name:         "helper",
-		Model:        "anthropic/claude",
+		Model:        config.Models("anthropic/claude"),
 		Fallbacks:    []string{"a/one", "b/two"},
 		Memory:       "shared",
 		MemoryTokens: 1200,
@@ -262,7 +262,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, loaded.Agents, 1)
 	assert.Equal(t, "helper", loaded.Agents[0].Name)
-	assert.Equal(t, "anthropic/claude", loaded.Agents[0].Model)
+	assert.Equal(t, "anthropic/claude", loaded.Agents[0].Model.String())
 	assert.Equal(t, []string{"a/one", "b/two"}, loaded.Agents[0].Fallbacks)
 	assert.Equal(t, 1200, loaded.Agents[0].MemoryTokens)
 	assert.Equal(t, "~/work", loaded.Agents[0].WorkingDir)
@@ -282,8 +282,8 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 func TestAgentMgrEditExistingAgentSaves(t *testing.T) {
 	cfgPath, _ := agentMgrTestPaths(t)
 	cfg := &config.Config{Agents: []config.AgentConfig{
-		{Name: "alpha", Model: "p/a"},
-		{Name: "beta", Model: "p/b"},
+		{Name: "alpha", Model: config.Models("p/a")},
+		{Name: "beta", Model: config.Models("p/b")},
 	}}
 	m := newAgentMgrModel(cfg, cfgPath)
 	m, _ = pressAgent(t, m, "down", "enter")
@@ -300,19 +300,19 @@ func TestAgentMgrEditExistingAgentSaves(t *testing.T) {
 	assert.Equal(t, "", m.err)
 	assert.Equal(t, 1, m.cursor)
 	assert.Equal(t, "", m.pendingInit)
-	assert.Equal(t, "p/new", m.cfg.Agents[1].Model)
+	assert.Equal(t, "p/new", m.cfg.Agents[1].Model.String())
 	assert.Equal(t, savedMsg{}, cmd())
 
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
 	require.Len(t, loaded.Agents, 2)
-	assert.Equal(t, "p/new", loaded.Agents[1].Model)
+	assert.Equal(t, "p/new", loaded.Agents[1].Model.String())
 	_, statErr := os.Stat(store.AgentDir("beta"))
 	assert.True(t, os.IsNotExist(statErr), "editing an existing agent does not scaffold its directory")
 }
 
 func TestAgentMgrSaveValidation(t *testing.T) {
-	existing := []config.AgentConfig{{Name: "alpha", Model: "p/a"}, {Name: "beta", Model: "p/b"}}
+	existing := []config.AgentConfig{{Name: "alpha", Model: config.Models("p/a")}, {Name: "beta", Model: config.Models("p/b")}}
 	cases := []struct {
 		name    string
 		isNew   bool
@@ -320,10 +320,10 @@ func TestAgentMgrSaveValidation(t *testing.T) {
 		draft   config.AgentConfig
 		wantErr string
 	}{
-		{"empty name", true, 2, config.AgentConfig{Name: "  ", Model: "p/x"}, "Agent name cannot be empty"},
+		{"empty name", true, 2, config.AgentConfig{Name: "  ", Model: config.Models("p/x")}, "Agent name cannot be empty"},
 		{"empty model", true, 2, config.AgentConfig{Name: "gamma"}, "Agent model cannot be empty"},
-		{"duplicate new agent", true, 2, config.AgentConfig{Name: "alpha", Model: "p/x"}, `Agent "alpha" already exists`},
-		{"rename onto another agent", false, 1, config.AgentConfig{Name: "alpha", Model: "p/x"}, `Agent "alpha" already exists`},
+		{"duplicate new agent", true, 2, config.AgentConfig{Name: "alpha", Model: config.Models("p/x")}, `Agent "alpha" already exists`},
+		{"rename onto another agent", false, 1, config.AgentConfig{Name: "alpha", Model: config.Models("p/x")}, `Agent "alpha" already exists`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -360,7 +360,7 @@ func TestAgentMgrDeleteAgent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfgPath, _ := agentMgrTestPaths(t)
 			cfg := &config.Config{Agents: []config.AgentConfig{
-				{Name: "a", Model: "p/a"}, {Name: "b", Model: "p/b"}, {Name: "c", Model: "p/c"},
+				{Name: "a", Model: config.Models("p/a")}, {Name: "b", Model: config.Models("p/b")}, {Name: "c", Model: config.Models("p/c")},
 			}}
 			m := newAgentMgrModel(cfg, cfgPath)
 			m.cursor = tc.cursor
@@ -386,7 +386,7 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 	require.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600))
 
 	t.Run("config path under a file", func(t *testing.T) {
-		m := newAgentMgrModel(&config.Config{Agents: []config.AgentConfig{{Name: "a", Model: "p/a"}}},
+		m := newAgentMgrModel(&config.Config{Agents: []config.AgentConfig{{Name: "a", Model: config.Models("p/a")}}},
 			filepath.Join(blocker, "aviary.yaml"))
 		_, cmd := pressAgent(t, m, "d")
 		require.NotNil(t, cmd)
@@ -401,7 +401,7 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 		m := newAgentMgrModel(&config.Config{}, filepath.Join(tmp, "aviary.yaml"))
 		m.mode = agentModeEditMenu
 		m.isNew = true
-		m.draft = config.AgentConfig{Name: "n", Model: "p/n"}
+		m.draft = config.AgentConfig{Name: "n", Model: config.Models("p/n")}
 		m.editCursor = editItemSave
 		_, cmd := pressAgent(t, m, "enter")
 		require.NotNil(t, cmd)
@@ -527,7 +527,7 @@ func TestAgentMgrExecInterpolateToggle(t *testing.T) {
 func TestAgentMgrChannelEditing(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.mode = agentModeEditMenu
-	m.draft = config.AgentConfig{Name: "a", Model: "p/a"}
+	m.draft = config.AgentConfig{Name: "a", Model: config.Models("p/a")}
 	m.editCursor = editItemChannels
 	m, _ = pressAgent(t, m, "enter")
 	require.Equal(t, agentModeChannels, m.mode)
@@ -691,7 +691,7 @@ func TestSplitCSV(t *testing.T) {
 
 func TestAgentMgrChannelSettingsSaveUnderWebUIKeys(t *testing.T) {
 	cfgPath, _ := agentMgrTestPaths(t)
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "a", Model: "p/a"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "a", Model: config.Models("p/a")}}}
 	m := newAgentMgrModel(cfg, cfgPath)
 	m, _ = pressAgent(t, m, "enter")
 	m.editCursor = editItemChannels

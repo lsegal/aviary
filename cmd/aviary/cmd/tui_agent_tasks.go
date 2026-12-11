@@ -54,7 +54,8 @@ func (m agentMgrModel) taskFields() []taskField {
 		text("Entry", "entry", t.Entry, "conversation ID (empty watches all)"),
 		text("Match", "match", t.Match, "*deploy* (empty matches all)"),
 		text(contentLabel, "prompt", t.Prompt, contentPlaceholder),
-		text("Model", "model", t.Model, "provider/model"),
+		text("Model", "model", t.Model.String(), "provider/model, or several separated by commas to balance per run"),
+		text("Model balance", "model_balance", t.ModelBalance, "round_robin or random"),
 		text("Project", "project", t.Project, "watched Code Loop project"),
 		{label: "Precompile", value: boolLabel(config.BoolOr(t.Precompile, false)), toggle: toggleTaskPrecompile},
 		text("Notify on finish", "notify_on_finish", taskNotifyValue(t.NotifyOnFinish), "inherit, always or never"),
@@ -206,7 +207,9 @@ func (m *agentMgrModel) applyTaskTextEdit(value string) {
 	case "prompt":
 		t.Prompt = value
 	case "model":
-		t.Model = value
+		t.Model = modelListValue(value)
+	case "model_balance":
+		t.ModelBalance = strings.ToLower(value)
 	case "project":
 		t.Project = value
 	case "notify_on_finish":

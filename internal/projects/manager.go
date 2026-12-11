@@ -447,7 +447,12 @@ type engineSettings struct {
 	// config.ProjectJobKindDiscuss) and then target. A target without an
 	// entry runs that kind on TargetAgents.
 	KindAgents map[string]map[string][]string `json:"kind_agents,omitempty"`
-	Agents     []string                       `json:"agents"`
+	// TargetPools and KindPools are the targets whose job specs, or whose
+	// merge or discuss specs, start with several interchangeable primaries,
+	// and how new jobs are balanced across them (issue #2718).
+	TargetPools map[string]config.ModelChoice            `json:"target_pools,omitempty"`
+	KindPools   map[string]map[string]config.ModelChoice `json:"kind_pools,omitempty"`
+	Agents      []string                                 `json:"agents"`
 	// Definitions are core's cli_definitions when the settings were built, so
 	// a change to them restarts the run on the new CLI providers.
 	Definitions map[string]any `json:"definitions"`
@@ -481,12 +486,15 @@ type engineSettings struct {
 	NoChangelog     bool          `json:"-"`
 	UnblockInterval time.Duration `json:"-"`
 	UnblockAgent    string        `json:"-"`
-	UnblockModel    string        `json:"-"`
+	// UnblockModel is projects.unblock_model, models separated by commas
+	// when it lists several, balanced by UnblockBalance per call.
+	UnblockModel   string `json:"-"`
+	UnblockBalance string `json:"-"`
 	// UnblockTargets maps each saved project with its own unblock_model to
-	// that model's agent spec, which the watchdog's call for its stuck jobs
+	// that model's agent specs, which the watchdog's call for its stuck jobs
 	// runs on in place of UnblockAgent and UnblockModel.
-	UnblockTargets map[string]string `json:"-"`
-	TempDirs       []string          `json:"-"`
+	UnblockTargets map[string]config.ModelChoice `json:"-"`
+	TempDirs       []string                      `json:"-"`
 }
 
 // restartKey is the part of the settings a running engine cannot change; the
@@ -511,15 +519,33 @@ func (m *Manager) settingsLocked() (engineSettings, error) {
 			}
 		}
 	}
-	targetAgents, defaultSpecs, err := m.jobSpecsLocked(cfg, targets, watchAgents)
+	targetChoices, defaultSpecs, err := m.jobSpecsLocked(cfg, targets, watchAgents)
 	if err != nil {
 		return engineSettings{}, err
 	}
-	kindAgents, unblockTargets := m.kindSpecsLocked(cfg, targets)
+	kindChoices, unblockTargets := m.kindSpecsLocked(cfg, targets)
+	targetAgents, targetPools := splitPools(targetChoices)
+	var kindAgents map[string]map[string][]string
+	var kindPools map[string]map[string]config.ModelChoice
+	for kind, choices := range kindChoices {
+		chains, pools := splitPools(choices)
+		if kindAgents == nil {
+			kindAgents = map[string]map[string][]string{}
+		}
+		kindAgents[kind] = chains
+		if len(pools) > 0 {
+			if kindPools == nil {
+				kindPools = map[string]map[string]config.ModelChoice{}
+			}
+			kindPools[kind] = pools
+		}
+	}
 	s := engineSettings{
 		Targets:            targets,
 		TargetAgents:       targetAgents,
 		KindAgents:         kindAgents,
+		TargetPools:        targetPools,
+		KindPools:          kindPools,
 		Agents:             defaultSpecs,
 		Definitions:        llm.CLIProviderDefinitions(),
 		Interval:           cfg.EffectiveInterval(),
@@ -540,7 +566,8 @@ func (m *Manager) settingsLocked() (engineSettings, error) {
 		QuotaLowWater:      cfg.QuotaLowWater,
 		UnblockInterval:    defaultUnblockInterval,
 		UnblockAgent:       strings.TrimSpace(cfg.UnblockAgent),
-		UnblockModel:       strings.TrimSpace(cfg.UnblockModel),
+		UnblockModel:       cfg.UnblockModel.String(),
+		UnblockBalance:     config.EffectiveModelBalance(cfg.ModelBalance),
 		UnblockTargets:     unblockTargets,
 		TempDirs:           cfg.TempDirs,
 	}
@@ -719,14 +746,31 @@ func setWatchOverrideLocked[V any](watches []Watch, target string, field func(*W
 	return found
 }
 
-// jobSpecsLocked resolves each target's job specs, in fallback order, from
-// the saved project's own model override, else the settings' model
-// override, else the Aviary agent that owns it, and
-// the spec of jobs no target owns: the first target's first.
-func (m *Manager) jobSpecsLocked(settings config.ProjectsConfig, targets []string, watchAgents map[string]string) (map[string][]string, []string, error) {
+// splitPools returns each choice's specs, primaries then fallbacks, and the
+// choices with several primaries to balance new jobs across.
+func splitPools(choices map[string]config.ModelChoice) (map[string][]string, map[string]config.ModelChoice) {
+	chains := make(map[string][]string, len(choices))
+	var pools map[string]config.ModelChoice
+	for target, choice := range choices {
+		chains[target] = choice.Chain()
+		if choice.Balanced() {
+			if pools == nil {
+				pools = map[string]config.ModelChoice{}
+			}
+			pools[target] = choice
+		}
+	}
+	return chains, pools
+}
+
+// jobSpecsLocked resolves each target's job specs, primaries then
+// fallbacks, from the saved project's own model override, else the
+// settings' model override, else the Aviary agent that owns it, and the
+// spec of jobs no target owns: the first target's first.
+func (m *Manager) jobSpecsLocked(settings config.ProjectsConfig, targets []string, watchAgents map[string]string) (map[string]config.ModelChoice, []string, error) {
 	agents := m.modelConfigLocked(settings)
 	saved := config.AgentProjectsConfig(m.list).Models()
-	targetAgents := map[string][]string{}
+	targetAgents := map[string]config.ModelChoice{}
 	for _, target := range targets {
 		name := watchAgents[target]
 		if name == "" {
@@ -736,21 +780,21 @@ func (m *Manager) jobSpecsLocked(settings config.ProjectsConfig, targets []strin
 			// Like any Aviary agent without a model, a runtime watch no agent
 			// owns takes models.defaults; only its CLI models can run a job.
 			specs := config.ProjectJobSpecs(agents, "", saved[target])
-			if len(specs) == 0 {
+			if specs.Empty() {
 				return nil, nil, fmt.Errorf("projects: %s is owned by no agent and models.defaults names no cli/ model; watch it with an agent", target)
 			}
 			targetAgents[target] = specs
 			continue
 		}
 		specs := config.ProjectJobSpecs(agents, name, saved[target])
-		if len(specs) == 0 {
+		if specs.Empty() {
 			return nil, nil, fmt.Errorf("projects: %s belongs to agent %q, which is not configured or has no model", target, name)
 		}
 		targetAgents[target] = specs
 	}
 	var defaultSpecs []string
 	if len(targets) > 0 {
-		defaultSpecs = targetAgents[targets[0]][:1]
+		defaultSpecs = targetAgents[targets[0]].Chain()[:1]
 	}
 	return targetAgents, defaultSpecs, nil
 }
@@ -760,10 +804,10 @@ func (m *Manager) jobSpecsLocked(settings config.ProjectsConfig, targets []strin
 // saved project's own unblock_model, keyed by target (issue #1909). A
 // project without its own model for a kind has no entry, so that kind
 // inherits its job specs.
-func (m *Manager) kindSpecsLocked(settings config.ProjectsConfig, targets []string) (map[string]map[string][]string, map[string]string) {
+func (m *Manager) kindSpecsLocked(settings config.ProjectsConfig, targets []string) (map[string]map[string]config.ModelChoice, map[string]config.ModelChoice) {
 	cfg := m.modelConfigLocked(settings)
 	saved := config.AgentProjectsConfig(m.list)
-	var kindAgents map[string]map[string][]string
+	var kindAgents map[string]map[string]config.ModelChoice
 	for _, kind := range config.ProjectJobKinds {
 		models := saved.KindModels(kind)
 		for _, target := range targets {
@@ -772,30 +816,30 @@ func (m *Manager) kindSpecsLocked(settings config.ProjectsConfig, targets []stri
 				continue
 			}
 			specs := config.ModelOverrideSpecs(cfg.Models, list)
-			if len(specs) == 0 {
+			if specs.Empty() {
 				continue
 			}
 			if kindAgents == nil {
-				kindAgents = map[string]map[string][]string{}
+				kindAgents = map[string]map[string]config.ModelChoice{}
 			}
 			if kindAgents[kind] == nil {
-				kindAgents[kind] = map[string][]string{}
+				kindAgents[kind] = map[string]config.ModelChoice{}
 			}
 			kindAgents[kind][target] = specs
 		}
 	}
-	var unblock map[string]string
+	var unblock map[string]config.ModelChoice
 	models := saved.UnblockModels()
 	for _, target := range targets {
 		model, ok := models[target]
 		if !ok {
 			continue
 		}
-		if specs := config.ModelOverrideSpecs(cfg.Models, []string{model}); len(specs) > 0 {
+		if specs := config.ModelOverrideSpecs(cfg.Models, model); !specs.Empty() {
 			if unblock == nil {
-				unblock = map[string]string{}
+				unblock = map[string]config.ModelChoice{}
 			}
-			unblock[target] = specs[0]
+			unblock[target] = specs
 		}
 	}
 	return kindAgents, unblock
@@ -827,16 +871,43 @@ func (m *Manager) effectiveSettingsLocked() config.ProjectsConfig {
 // order and where they come from, "from project", "project override",
 // "from agent <name>", or "from models.defaults".
 type ProjectModel struct {
-	Model     string   `json:"model"`
+	// Model is the first primary.
+	Model string `json:"model"`
+	// Primaries are every primary new jobs are balanced across, and Balance
+	// how (issue #2718); both are empty for a single model.
+	Primaries []string `json:"primaries,omitempty"`
+	Balance   string   `json:"balance,omitempty"`
 	Fallbacks []string `json:"fallbacks"`
 	Source    string   `json:"source"`
 }
 
+// newProjectModel is the project model of chain, whose primaries are
+// pool's when it has several, else its first spec alone.
+func newProjectModel(chain []string, pool config.ModelChoice, source string) ProjectModel {
+	model := ProjectModel{Fallbacks: []string{}, Source: source}
+	if len(chain) == 0 {
+		return model
+	}
+	primaries := 1
+	if pool.Balanced() {
+		primaries = min(len(pool.Model.Names()), len(chain))
+		model.Balance = config.EffectiveModelBalance(pool.Balance)
+		model.Primaries = append([]string{}, chain[:primaries]...)
+	}
+	model.Model = chain[0]
+	model.Fallbacks = append(model.Fallbacks, chain[primaries:]...)
+	return model
+}
+
 // String renders the model as project status shows it, such as
-// "claude/opus (project override)".
+// "claude/opus (project override)", or for several primaries
+// "claude/opus, codex/gpt-5 (round_robin, project override)".
 func (p ProjectModel) String() string {
 	if p.Model == "" {
 		return ""
+	}
+	if len(p.Primaries) > 1 {
+		return strings.Join(p.Primaries, ", ") + " (" + p.Balance + ", " + p.Source + ")"
 	}
 	return p.Model + " (" + p.Source + ")"
 }
@@ -890,12 +961,8 @@ func (m *Manager) projectModelsLocked(settings engineSettings) map[string]Projec
 	saved := config.AgentProjectsConfig(m.list).Models()
 	models := make(map[string]ProjectModel, len(settings.Targets))
 	for _, target := range settings.Targets {
-		specs := settings.TargetAgents[target]
-		model := ProjectModel{Fallbacks: []string{}, Source: config.ProjectModelSource(cfg, m.projectAgentLocked(target), saved[target])}
-		if len(specs) > 0 {
-			model.Model, model.Fallbacks = specs[0], append(model.Fallbacks, specs[1:]...)
-		}
-		models[target] = model
+		source := config.ProjectModelSource(cfg, m.projectAgentLocked(target), saved[target])
+		models[target] = newProjectModel(settings.TargetAgents[target], settings.TargetPools[target], source)
 	}
 	return models
 }
@@ -920,10 +987,10 @@ func (m *Manager) projectKindModelsLocked(settings engineSettings, models map[st
 				entry[kind] = models[target]
 				continue
 			}
-			entry[kind] = ProjectModel{Model: specs[0], Fallbacks: append([]string{}, specs[1:]...), Source: config.ProjectKindModelSource(kind)}
+			entry[kind] = newProjectModel(specs, settings.KindPools[kind][target], config.ProjectKindModelSource(kind))
 		}
-		if spec, ok := settings.UnblockTargets[target]; ok {
-			entry[unblockModelKind] = ProjectModel{Model: spec, Fallbacks: []string{}, Source: config.ProjectKindModelSource(unblockModelKind)}
+		if choice, ok := settings.UnblockTargets[target]; ok {
+			entry[unblockModelKind] = newProjectModel(choice.Chain(), choice, config.ProjectKindModelSource(unblockModelKind))
 		} else {
 			entry[unblockModelKind] = shared
 		}
@@ -958,10 +1025,19 @@ func sharedUnblockModel(s engineSettings) ProjectModel {
 		model.Model = base
 		return model
 	}
-	if s.UnblockModel != "" {
-		spec.Model = s.UnblockModel
+	names := []string{spec.Model}
+	if list, err := config.ParseModelList(s.UnblockModel); err == nil && !list.Empty() {
+		names = list.Names()
 	}
-	model.Model = spec.String()
+	var specs []string
+	for _, name := range names {
+		spec.Model = name
+		specs = append(specs, spec.String())
+	}
+	model.Model = specs[0]
+	if len(specs) > 1 {
+		model.Primaries, model.Balance = specs, config.EffectiveModelBalance(s.UnblockBalance)
+	}
 	return model
 }
 
@@ -980,7 +1056,7 @@ func (m *Manager) ProjectKindModels() map[string]map[string]ProjectModel {
 // runsOn reports whether a job running agent with model runs on one of the
 // project model's specs.
 func (p ProjectModel) runsOn(agent, model string) bool {
-	for _, value := range append([]string{p.Model}, p.Fallbacks...) {
+	for _, value := range append(append([]string{p.Model}, p.Primaries...), p.Fallbacks...) {
 		spec, err := parseAgentSpec(value)
 		if err == nil && spec.Name == agent && (model == "" || spec.Model == model) {
 			return true
@@ -1196,7 +1272,7 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 			return nil, fmt.Errorf("agent %q: name the Aviary agent to run, as aviary/<agent>", spec)
 		}
 	}
-	unblock := unblockConfig{Agent: s.UnblockAgent, Model: s.UnblockModel}
+	unblock := unblockConfig{Agent: s.UnblockAgent, Model: s.UnblockModel, Balance: s.UnblockBalance}
 	if err := validateUnblockAgent(registry, unblock); err != nil {
 		return nil, err
 	}
@@ -1239,6 +1315,8 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 		Agent:             s.Agents[0],
 		TargetAgents:      s.TargetAgents,
 		KindAgents:        s.KindAgents,
+		TargetPools:       s.TargetPools,
+		KindPools:         s.KindPools,
 		Repo:              s.Targets[0],
 		Identity:          m.identity,
 		Approval:          s.Approval,

@@ -98,6 +98,10 @@ type JobSnapshot struct {
 	// "switched codex/gpt-6.1 → claude/opus (codex 5h quota 0%)", and is
 	// empty for a job on the model it was dispatched with (#2132).
 	QuotaSwitch string
+	// Assignment says which of several primary models the job was assigned
+	// and why, as "assigned claude/opus (round_robin 1/2)", and is empty for
+	// a job whose models list a single primary (issue #2718).
+	Assignment string
 }
 
 // Job kinds.

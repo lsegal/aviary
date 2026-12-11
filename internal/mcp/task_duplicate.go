@@ -216,7 +216,7 @@ func duplicateProjectTask(ctx context.Context, args projectTaskDuplicateArgs) (m
 	precompile := EffectiveTaskPrecompile(src.task)
 	tc := src.task
 	result, err := createProjectTask(ctx, projectTaskCreateArgs{
-		Project: dest, Name: name, Content: prompt, Model: tc.Model, SendTo: tc.Target,
+		Project: dest, Name: name, Content: prompt, Model: tc.Model.String(), SendTo: tc.Target,
 		Precompile: &precompile, DryRun: args.DryRun,
 		projectTaskTriggerArgs: projectTaskTriggerArgs{
 			Schedule: tc.Schedule, Trigger: tc.Trigger, Every: tc.Every, At: tc.At, Days: tc.Days,

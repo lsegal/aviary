@@ -148,7 +148,7 @@ func cfpWriteTaskFile(t *testing.T, a config.AgentConfig, file, content string) 
 func TestCFPCovChannelRenameAndRemoveRetargetWorkflowsAndReports(t *testing.T) {
 	bot := config.AgentConfig{
 		Name:     "bot",
-		Model:    "test/x",
+		Model:    config.Models("test/x"),
 		Channels: []config.ChannelConfig{{Type: "slack", ID: "ops", Name: "Ops"}},
 		Projects: []config.ProjectConfig{
 			{Target: "acme/app", Reports: &config.ProjectReportsConfig{Agent: "bot", Targets: []string{"channel:Ops", "session:main"}}},
@@ -157,7 +157,7 @@ func TestCFPCovChannelRenameAndRemoveRetargetWorkflowsAndReports(t *testing.T) {
 		},
 		Tasks: []config.TaskConfig{{Name: "greeter", Trigger: config.TriggerMessage, Channel: "Ops", Prompt: "Say hi"}},
 	}
-	other := config.AgentConfig{Name: "other", Model: "test/x", Channels: []config.ChannelConfig{{Type: "slack", ID: "ops", Name: "Ops"}}}
+	other := config.AgentConfig{Name: "other", Model: config.Models("test/x"), Channels: []config.ChannelConfig{{Type: "slack", ID: "ops", Name: "Ops"}}}
 	setupSchedulerDeps(t, &config.Config{Agents: []config.AgentConfig{bot, other}})
 	d := NewDispatcher("https://localhost:16677", "")
 
@@ -408,7 +408,7 @@ func TestCFPCovFileToolsResolveAgentAndWorkingDir(t *testing.T) {
 	mgr := agent.NewManager(nil)
 	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{
 		Name:        "bot",
-		Model:       "test/x",
+		Model:       config.Models("test/x"),
 		WorkingDir:  workDir,
 		Permissions: &config.PermissionsConfig{Filesystem: &config.FilesystemPermissionsConfig{AllowedPaths: []string{"./**"}}},
 	}}})
@@ -438,7 +438,7 @@ func cfpSetupWatchedProjects(t *testing.T) (*Dispatcher, *projects.Manager) {
 	cfg.Agents[0].Projects = append(cfg.Agents[0].Projects, config.ProjectConfig{Target: "acme/web"})
 	cfg.Agents[1].Projects = []config.ProjectConfig{{Target: "other/lib"}}
 	// A runtime watch no agent owns runs on models.defaults, which needs a CLI model.
-	cfg.Models.Defaults = &config.ModelDefaults{Model: "cli/codex"}
+	cfg.Models.Defaults = &config.ModelDefaults{Model: config.Models("cli/codex")}
 	require.NoError(t, config.Save("", cfg))
 	cfg = cfpLoadConfig(t)
 	deps := GetDeps()

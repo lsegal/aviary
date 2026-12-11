@@ -63,7 +63,7 @@ func tcSetupModelAgent(t *testing.T) (*Dispatcher, *fakemodel.Model) {
 	t.Helper()
 	cfg := &config.Config{Agents: []config.AgentConfig{{
 		Name:        "bot",
-		Model:       "vllm/test",
+		Model:       config.Models("vllm/test"),
 		Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull},
 	}}}
 	s := setupSchedulerDeps(t, cfg)
@@ -292,7 +292,7 @@ func TestToolsCoreAgentUpdateFallbacksPersist(t *testing.T) {
 	cfg, err := config.Load("")
 	require.NoError(t, err)
 	require.Len(t, cfg.Agents, 1)
-	assert.Equal(t, "test/x", cfg.Agents[0].Model, "an empty model leaves the model alone")
+	assert.Equal(t, "test/x", cfg.Agents[0].Model.String(), "an empty model leaves the model alone")
 	assert.Equal(t, []string{"test/y", "test/z"}, cfg.Agents[0].Fallbacks)
 }
 
@@ -319,7 +319,7 @@ func TestToolsCoreAgentToolsReportUnreadableConfig(t *testing.T) {
 func TestToolsCoreAgentRulesRoundTripAndErrors(t *testing.T) {
 	cfg := botConfig()
 	for _, name := range []string{"norules", "odd", "blocked"} {
-		cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: name, Model: "test/x"})
+		cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: name, Model: config.Models("test/x")})
 	}
 	d := tcSetup(t, cfg)
 
@@ -650,7 +650,7 @@ func TestToolsCoreModelsListIntrospectsEndpoints(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	d := tcSetup(t, &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}},
 		Models: config.ModelsConfig{Providers: map[string]config.ProviderConfig{
 			"ollama": {BaseURI: srv.URL + "/v1", Auth: "auth:ollama:key"},
 		}},
@@ -700,7 +700,7 @@ func TestToolsCoreConfigRestoreLatestBackupErrors(t *testing.T) {
 }
 
 func TestToolsCoreConfigSaveKeepsRetainedFileTasks(t *testing.T) {
-	d := tcSetup(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku"}}})
+	d := tcSetup(t, &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku")}}})
 	cfg, err := config.Load("")
 	require.NoError(t, err)
 	dir := config.AgentTasksDir(cfg.Agents[0])
@@ -711,7 +711,7 @@ func TestToolsCoreConfigSaveKeepsRetainedFileTasks(t *testing.T) {
 	brokenPath := filepath.Join(dir, "broken.md")
 	require.NoError(t, os.WriteFile(brokenPath, []byte("---\nschedule: [unclosed\n---\nbody\n"), 0o600))
 
-	next := config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "anthropic/claude-3-haiku", Tasks: []config.TaskConfig{
+	next := config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("anthropic/claude-3-haiku"), Tasks: []config.TaskConfig{
 		{Name: "keep", Prompt: "kept", Schedule: "0 0 9 * * *", FromFile: true},
 	}}}}
 	raw, err := json.Marshal(next)
@@ -725,7 +725,7 @@ func TestToolsCoreConfigSaveKeepsRetainedFileTasks(t *testing.T) {
 
 func TestToolsCoreConfigTaskFileToolErrors(t *testing.T) {
 	d := tcSetup(t, &config.Config{Agents: []config.AgentConfig{{
-		Name: "bot", Model: "test/x",
+		Name: "bot", Model: config.Models("test/x"),
 		Tasks: []config.TaskConfig{{Name: "inline", Prompt: "hi", Schedule: "0 0 9 * * *"}},
 	}}})
 	cfg, err := config.Load("")
@@ -746,7 +746,7 @@ func TestToolsCoreConfigTaskFileToolErrors(t *testing.T) {
 
 func TestToolsCoreRenameTaskValidation(t *testing.T) {
 	d := tcSetup(t, &config.Config{Agents: []config.AgentConfig{{
-		Name: "bot", Model: "test/x",
+		Name: "bot", Model: config.Models("test/x"),
 		Tasks: []config.TaskConfig{
 			{Name: "a", Prompt: "a", Schedule: "0 0 9 * * *"},
 			{Name: "b", Prompt: "b", Schedule: "0 0 9 * * *"},
@@ -850,7 +850,7 @@ func TestToolsCoreScheduleTaskScripts(t *testing.T) {
 
 func TestToolsCoreScheduleTaskGeneratedNames(t *testing.T) {
 	d := tcSetup(t, &config.Config{Agents: []config.AgentConfig{{
-		Name: "bot", Model: "test/x",
+		Name: "bot", Model: config.Models("test/x"),
 		Tasks: []config.TaskConfig{
 			{Name: "other-schedule", Prompt: "x", Schedule: "0 0 8 * * *"},
 			{Name: "scheduled-elsewhere", Prompt: "x", Schedule: "0 0 9 * * *", Target: "session:abc"},
@@ -872,8 +872,8 @@ func TestToolsCoreScheduleTaskGeneratedNames(t *testing.T) {
 
 func TestToolsCoreScheduleTaskDefaultRoutes(t *testing.T) {
 	d := tcSetup(t, &config.Config{Agents: []config.AgentConfig{
-		{Name: "helper", Model: "test/x"},
-		{Name: "bot", Model: "test/x"},
+		{Name: "helper", Model: config.Models("test/x")},
+		{Name: "bot", Model: config.Models("test/x")},
 	}})
 	taskTarget := func(name string) string {
 		cfg, err := config.Load("")

@@ -42,7 +42,7 @@ func projectScriptRuntimeContext(agentName, checkout string) context.Context {
 func setupProjectScriptAgent(t *testing.T, model string) {
 	t.Helper()
 	on := true
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: model, Tasks: []config.TaskConfig{{
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models(model), Tasks: []config.TaskConfig{{
 		Name: "release", Type: "project", Project: "acme/app", Prompt: releaseCheckPrompt, Trigger: "daily", At: "09:00", Precompile: &on,
 	}}}}}
 	setupProjectTaskCompile(t, cfg, compiledScript(`print("unused")`))

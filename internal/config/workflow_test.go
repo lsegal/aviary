@@ -47,7 +47,7 @@ func TestValidateWorkflows(t *testing.T) {
 
 func TestWorkflowMarkdownRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	in := TaskConfig{Name: "triage", Trigger: TriggerMessage, Channel: "Team", Entry: "C1", Match: "*crash*", Prompt: "Triage it.", Target: ReplyTarget, Model: "anthropic/claude-sonnet-5-5"}
+	in := TaskConfig{Name: "triage", Trigger: TriggerMessage, Channel: "Team", Entry: "C1", Match: "*crash*", Prompt: "Triage it.", Target: ReplyTarget, Model: Models("anthropic/claude-sonnet-5-5")}
 	path, err := SaveMarkdownTask(dir, in)
 	require.NoError(t, err)
 	out, err := LoadMarkdownTask(path)
@@ -57,5 +57,5 @@ func TestWorkflowMarkdownRoundTrip(t *testing.T) {
 	assert.Equal(t, "C1", out.Entry)
 	assert.Equal(t, "*crash*", out.Match)
 	assert.Equal(t, ReplyTarget, out.Target)
-	assert.Equal(t, "anthropic/claude-sonnet-5-5", out.Model)
+	assert.Equal(t, "anthropic/claude-sonnet-5-5", out.Model.String())
 }

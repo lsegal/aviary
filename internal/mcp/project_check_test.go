@@ -32,7 +32,7 @@ func stubProjectCheck(t *testing.T, onPath []string, responses map[string]string
 		projectGH, projectLookPath, projectHomeDir, projectConfig = oldGH, oldLook, oldHome, oldConfig
 	})
 	stubProjectConfig(&config.Config{Models: config.ModelsConfig{Defaults: &config.ModelDefaults{
-		Model: "cli/claude", Fallbacks: []string{"cli/codex", "cli/opencode"},
+		Model: config.Models("cli/claude"), Fallbacks: []string{"cli/codex", "cli/opencode"},
 	}}})
 	projectGH = func(_ context.Context, args ...string) ([]byte, error) {
 		if out, ok := responses[strings.Join(args, " ")]; ok {
@@ -146,7 +146,7 @@ func TestProjectCheckIgnoresSkillsOfUnusedCLIs(t *testing.T) {
 		"api repos/lsegal/aviary": `{"permissions":{"push":true}}`,
 	})
 	stubProjectConfig(&config.Config{Agents: []config.AgentConfig{
-		{Name: "Aviary", Model: "claude/opus", Projects: config.AgentProjectsConfig{{Target: "lsegal/aviary"}}},
+		{Name: "Aviary", Model: config.Models("claude/opus"), Projects: config.AgentProjectsConfig{{Target: "lsegal/aviary"}}},
 	}})
 	installSkill(t, home, ".claude/skills", "1.6.0")
 
@@ -167,8 +167,8 @@ func TestProjectCheckFailsForUsedCLIsMissingSkills(t *testing.T) {
 	home := stubProjectCheck(t, []string{"gh", "claude", "codex", "gemini", "cline"}, map[string]string{"auth status": ""})
 	installSkill(t, home, ".claude/skills", "")
 	cfg := &config.Config{
-		Agents:   []config.AgentConfig{{Name: "coder", Model: "claude/opus", Projects: config.AgentProjectsConfig{{Target: "users/lsegal/projects/4"}}}},
-		Projects: config.ProjectsConfig{ChatModel: "claude/opus"},
+		Agents:   []config.AgentConfig{{Name: "coder", Model: config.Models("claude/opus"), Projects: config.AgentProjectsConfig{{Target: "users/lsegal/projects/4"}}}},
+		Projects: config.ProjectsConfig{ChatModel: config.Models("claude/opus")},
 	}
 	stubProjectConfig(cfg)
 	check := func(args projectCheckArgs) ProjectCheck {
@@ -192,7 +192,7 @@ func TestProjectCheckFailsForUsedCLIsMissingSkills(t *testing.T) {
 	cfg.Projects.UnblockAgent = "codex"
 	assert.Equal(t, "gh-fix is not installed for codex", check(projectCheckArgs{}).Message, "the unblock agent is checked")
 	cfg.Projects.UnblockAgent = ""
-	cfg.Agents[0].Tasks = []config.TaskConfig{{Name: "nightly", Project: "users/lsegal/projects/4", Model: "gemini/m"}}
+	cfg.Agents[0].Tasks = []config.TaskConfig{{Name: "nightly", Project: "users/lsegal/projects/4", Model: config.Models("gemini/m")}}
 	assert.Equal(t, "gh-fix is not installed for gemini", check(projectCheckArgs{}).Message, "a scheduled project task is checked")
 }
 

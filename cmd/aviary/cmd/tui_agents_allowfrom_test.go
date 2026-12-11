@@ -49,7 +49,7 @@ func TestAgentMgrAllowFromRoundTripIsByteIdentical(t *testing.T) {
 	cfgPath, _ := agentMgrTestPaths(t)
 	require.NoError(t, config.Save(cfgPath, &config.Config{Agents: []config.AgentConfig{{
 		Name:     "alpha",
-		Model:    "p/a",
+		Model:    config.Models("p/a"),
 		Channels: []config.ChannelConfig{{Type: "signal", ID: "+1", AllowFrom: fullAllowFromEntries()}},
 	}}}))
 	cfg, err := config.Load(cfgPath)
@@ -93,7 +93,7 @@ func TestAgentMgrAllowFromRoundTripIsByteIdentical(t *testing.T) {
 func TestAgentMgrAllowFromEditsEveryField(t *testing.T) {
 	cfg := &config.Config{Agents: []config.AgentConfig{{
 		Name:     "alpha",
-		Model:    "p/a",
+		Model:    config.Models("p/a"),
 		Channels: []config.ChannelConfig{{Type: "slack", AllowFrom: []config.AllowFromEntry{{From: "*"}}}},
 	}}}
 	m := openAllowFromForChannel(t, newAgentMgrModel(cfg, ""))

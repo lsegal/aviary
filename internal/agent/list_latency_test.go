@@ -42,13 +42,13 @@ func TestManager_ListDoesNotWaitOnReconcile(t *testing.T) {
 	var releaseOnce sync.Once
 	releaseAll := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(releaseAll)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "openai/gpt-5"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("openai/gpt-5")}}})
 
 	block.Store(true)
 	reconciled := make(chan struct{})
 	go func() {
 		defer close(reconciled)
-		mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "openai/gpt-5.5"}}})
+		mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("openai/gpt-5.5")}}})
 	}()
 	select {
 	case <-entered:

@@ -21,7 +21,7 @@ func TestSessionStop_ViaContextSessionID(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Create a session and inject its ID into context
@@ -43,7 +43,7 @@ func TestSessionStop_ViaContextSessionID(t *testing.T) {
 // ── job_query date filter exclusion paths ────────────────────────────────────
 
 func TestJobQuery_DateFilterExclusion(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	s := setupSchedulerDeps(t, cfg)
 
 	// Enqueue a job
@@ -90,14 +90,14 @@ func TestJobQuery_DateFilterExclusion(t *testing.T) {
 func TestTaskSchedule_AgentNotInConfig(t *testing.T) {
 	// Save a config without the "ghost" agent
 	cfg := &config.Config{
-		Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}},
+		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}},
 	}
 	setupSchedulerDeps(t, cfg)
 
 	// Give the manager a "ghost" agent that the saved config doesn't have
 	GetDeps().Agents.Reconcile(&config.Config{Agents: []config.AgentConfig{
-		{Name: "bot", Model: "test/x"},
-		{Name: "ghost", Model: "test/x"},
+		{Name: "bot", Model: config.Models("test/x")},
+		{Name: "ghost", Model: config.Models("test/x")},
 	}})
 
 	d := NewDispatcher("https://localhost:16677", "")
@@ -116,7 +116,7 @@ func TestTaskSchedule_RecurringUpdate(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "test/x",
+			Model: config.Models("test/x"),
 			Tasks: []config.TaskConfig{{
 				Name:     "daily",
 				Schedule: "0 0 10 * * *",
@@ -143,7 +143,7 @@ func TestTaskSchedule_RecurringUpdate(t *testing.T) {
 // ── job_query with matching jobs ──────────────────────────────────────────────
 
 func TestJobQuery_MatchingJobs(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	s := setupSchedulerDeps(t, cfg)
 
 	// Enqueue a job
@@ -172,7 +172,7 @@ func TestJobQuery_MatchingJobs(t *testing.T) {
 // ── task_stop with job_id ─────────────────────────────────────────────────────
 
 func TestTaskStop_ByJobID(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	s := setupSchedulerDeps(t, cfg)
 
 	job, err := s.Queue().Enqueue("bot/task", "bot", "run", "", 1, "", "")
@@ -190,7 +190,7 @@ func TestTaskStop_ByJobID(t *testing.T) {
 // ── task_stop all jobs (multiple stopped) ────────────────────────────────────
 
 func TestTaskStop_AllJobs(t *testing.T) {
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}}
 	s := setupSchedulerDeps(t, cfg)
 
 	// Enqueue two jobs
@@ -233,7 +233,7 @@ func TestSessionMessages_WithData(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	// Create a session and list its messages
@@ -253,7 +253,7 @@ func TestSessionHistory_ReversePaging(t *testing.T) {
 	useTempStore(t)
 
 	mgr := agent.NewManager(nil)
-	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "test/x"}}})
+	mgr.Reconcile(&config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("test/x")}}})
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
 	agentID := "bot"
@@ -315,7 +315,7 @@ func TestConfigValidate_WithProviders(t *testing.T) {
 	cfg := &config.Config{
 		Agents: []config.AgentConfig{{
 			Name:  "bot",
-			Model: "anthropic/claude-3-haiku",
+			Model: config.Models("anthropic/claude-3-haiku"),
 		}},
 	}
 	err := config.Save("", cfg)

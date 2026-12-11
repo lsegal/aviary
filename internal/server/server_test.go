@@ -1631,7 +1631,7 @@ func TestHandleIncomingChannelMessage_PersistsIncomingMedia(t *testing.T) {
 	setupServerDataDir(t)
 	resetSlogForTest()
 
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "stub"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("stub")}}}
 	srv := New(cfg, "tok")
 	srv.agents.Reconcile(cfg)
 	t.Cleanup(func() {
@@ -1696,7 +1696,7 @@ func TestHandleIncomingChannelMessage_SendsAssistantStatus(t *testing.T) {
 	setupServerDataDir(t)
 	resetSlogForTest()
 
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "stub"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("stub")}}}
 	srv := New(cfg, "tok")
 	srv.agents.Reconcile(cfg)
 	t.Cleanup(func() {
@@ -1746,7 +1746,7 @@ func TestHandleIncomingChannelMessage_PlatformStopCancelsRun(t *testing.T) {
 	setupServerDataDir(t)
 	resetSlogForTest()
 
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "stub"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("stub")}}}
 	srv := New(cfg, "tok")
 	srv.agents.Reconcile(cfg)
 	t.Cleanup(func() {
@@ -2624,7 +2624,7 @@ func scriptedChannelServer(t *testing.T, model *fakemodel.Model) *Server {
 	cfg := &config.Config{
 		Models: config.ModelsConfig{Providers: map[string]config.ProviderConfig{"vllm": {BaseURI: modelURL + "/v1"}}},
 		Agents: []config.AgentConfig{{
-			Name: "bot", Model: "vllm/test", Verbose: &verbose,
+			Name: "bot", Model: config.Models("vllm/test"), Verbose: &verbose,
 			// file_read needs a preset that enables file tools.
 			Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull},
 		}},
@@ -2750,7 +2750,7 @@ func TestHandleIncomingChannelMessage_SlackThreadReportsModelError(t *testing.T)
 func TestHandleIncomingChannelMessage_QuotedMessageJoinsThePrompt(t *testing.T) {
 	setupServerDataDir(t)
 	resetSlogForTest()
-	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: "stub"}}}
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("stub")}}}
 	srv := New(cfg, "tok")
 
 	srv.handleIncomingChannelMessage(context.Background(), "bot", "signal", "+100", stubChannel{}, channels.IncomingMessage{

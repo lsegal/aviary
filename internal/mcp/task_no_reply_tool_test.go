@@ -32,7 +32,7 @@ func TestTaskNoReplySkipsDelivery(t *testing.T) {
 		mgr := GetDeps().Agents
 		cfg := &config.Config{Agents: []config.AgentConfig{{
 			Name:        "bot",
-			Model:       "vllm/test",
+			Model:       config.Models("vllm/test"),
 			Permissions: &config.PermissionsConfig{Preset: config.PermissionsPresetFull},
 			Tasks: []config.TaskConfig{
 				{Name: "be-nice", Trigger: config.TriggerMessage, Channel: "team", Prompt: "Reply only to positive messages.", Target: config.ReplyTarget},

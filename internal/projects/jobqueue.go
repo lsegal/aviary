@@ -536,14 +536,15 @@ func (l *queueLoop) run(runCtx context.Context, item queuedJob, waiter *slotWait
 			default:
 			}
 		}()
-		session := AgentSession{Agent: w.newJobAgent(item.Target, item.kind())}
+		agentSpec, assigned := w.newJobAgent(item.Target, item.kind())
+		session := AgentSession{Agent: agentSpec}
 		if agentAssignsSessionID(session.Agent) {
 			session.ID, runErr = newSessionID()
 		}
 		spec, _ := parseAgentSpec(session.Agent)
 		l.jobMu.Lock()
 		job := l.jobs[key]
-		job.Status, job.SessionID, job.Agent, job.Model, job.Effort = "active", session.ID, spec.Name, spec.Model, spec.Level
+		job.Status, job.SessionID, job.Agent, job.Model, job.Effort, job.Assignment = "active", session.ID, spec.Name, spec.Model, spec.Level, assigned
 		job.Started, job.Finished, job.QueuePosition = time.Now(), time.Time{}, 0
 		l.jobs[key] = job
 		l.jobMu.Unlock()
@@ -551,6 +552,7 @@ func (l *queueLoop) run(runCtx context.Context, item queuedJob, waiter *slotWait
 			// The merges still waiting move up a place.
 			l.nudge()
 		}
+		w.noteAssignment(key, assigned)
 		w.jobSystem(key, item.Skill+" started on "+session.Agent)
 		l.publish()
 		issue := Issue{Number: item.Number, Target: item.Target, Repository: item.Repository, Title: item.Title, Skill: item.Skill}
