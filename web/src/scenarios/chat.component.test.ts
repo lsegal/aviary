@@ -1,8 +1,10 @@
+import { getActivePinia } from "pinia";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { commands, type Locator, page } from "vitest/browser";
 import { reload, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { mockMCP, webSockets } from "../component-test/server";
+import { useDisplayPrefs } from "../composables/useDisplayPrefs";
 import { CHAT_AGENT, MAIN_SESSION } from "./data/chat";
 
 // The pages this file renders (see component-test/routes.ts).
@@ -76,6 +78,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.useRealTimers();
+	if (getActivePinia()) useDisplayPrefs().prefs.value.toolCalls = "verbose";
 });
 
 test("up arrow recalls previous chat messages", async () => {
@@ -489,10 +492,9 @@ test("a streamed tool call and its result share one block", async () => {
 	await input.fill("check visibility");
 	await press(input, "Enter");
 
-	const blocks = page.locator("details").filter({
-		has: page.locator("summary").filter({ hasText: "exec" }),
-	});
+	const blocks = page.getByTestId("chat-tool-call").filter({ hasText: "exec" });
 	await expect.poll(() => count(blocks)).toBe(2);
+	await openToolGroup();
 	await blocks.nth(0).locator("summary").click();
 	await expect.element(blocks.nth(0)).toMatchTextContent("public");
 	await expect.element(blocks.nth(0)).not.toMatchTextContent("Running…");
@@ -531,10 +533,19 @@ async function sendChat() {
 	await press(input, "Enter");
 }
 
+// Each call's own row; consecutive calls to one tool share a group (#2720).
 function jobListBlocks() {
-	return page.locator("details").filter({
-		has: page.locator("summary").filter({ hasText: "project_job_list" }),
-	});
+	return page
+		.getByTestId("chat-tool-call")
+		.filter({ hasText: "project_job_list" });
+}
+
+/** Expands the group consecutive calls to one tool are shown in (#2720). */
+async function openToolGroup() {
+	const group = page.getByTestId("chat-tool-group");
+	await expect.poll(() => count(group)).toBe(1);
+	if (!(group.element() as HTMLDetailsElement).open)
+		await page.getByTestId("chat-tool-group-summary").click();
 }
 
 test("parallel calls to the same tool show one block each", async () => {
@@ -558,6 +569,7 @@ test("parallel calls to the same tool show one block each", async () => {
 
 	const blocks = jobListBlocks();
 	await expect.poll(() => count(blocks)).toBe(2);
+	await openToolGroup();
 	await blocks.nth(0).locator("summary").click();
 	await expect.element(blocks.nth(0)).toMatchTextContent('"filter"');
 	await expect.element(blocks.nth(0)).toMatchTextContent('"total": 0');
@@ -591,6 +603,7 @@ test("a re-delivered tool event does not add a block", async () => {
 
 	const blocks = jobListBlocks();
 	await expect.poll(() => count(blocks)).toBe(2);
+	await openToolGroup();
 	await blocks.nth(0).locator("summary").click();
 	await expect.element(blocks.nth(0)).toMatchTextContent('"total": 0');
 	await expect.element(blocks.nth(0)).not.toMatchTextContent("Running…");
@@ -645,6 +658,7 @@ test("reloading after a turn shows the same tool blocks as the live view", async
 	await reload();
 	await expect.poll(() => count(reply)).toBe(1);
 	await expect.poll(() => count(blocks)).toBe(2);
+	await openToolGroup();
 	await blocks.nth(0).locator("summary").click();
 	await expect.element(blocks.nth(0)).toMatchTextContent('"filter"');
 	await blocks.nth(1).locator("summary").click();
@@ -961,6 +975,11 @@ test("finished tool chips show a check or a warning with the error", async () =>
 
 	const blocks = jobListBlocks();
 	await expect.poll(() => count(blocks)).toBe(2);
+	// The group's pill shows the failure without expanding it.
+	await expect
+		.element(page.getByTestId("chat-tool-group-detail"))
+		.toHaveText("· 1 failed");
+	await openToolGroup();
 	await expect
 		.element(blocks.nth(0).getByTestId("tool-call-check"))
 		.toBeVisible();
@@ -1066,4 +1085,76 @@ test("channel file attachments show their placeholder, not a broken link", async
 	await expect.poll(() => count(message.locator("img"))).toBe(1);
 	await expect.poll(() => count(message.getByText("Open attachment"))).toBe(0);
 	await expect.poll(() => count(message.locator('a[href^="file:"]'))).toBe(0);
+});
+
+// #2720: consecutive calls to one tool share a pill with a count.
+test("consecutive calls to one tool show as one group that expands", async () => {
+	mockToolChat(
+		[
+			jobList(filterCall),
+			jobList({ ...filterCall, result: '{"total": 0}', done: true }),
+			jobList(indicatorCall),
+		],
+		holdReload(),
+	);
+	await sendChat();
+
+	const group = page.getByTestId("chat-tool-group");
+	await expect.element(group).toHaveAttribute("data-state", "running");
+	await expect
+		.element(page.getByTestId("chat-tool-group-count"))
+		.toHaveText("×2");
+	await expect
+		.element(page.getByTestId("chat-tool-group-detail"))
+		.toHaveText("· running");
+	await expect.element(jobListBlocks().nth(0)).not.toBeVisible();
+	await page.getByTestId("chat-tool-group-summary").click();
+	await expect.element(jobListBlocks().nth(0)).toBeVisible();
+	await expect.element(jobListBlocks().nth(1)).toBeVisible();
+});
+
+// #2720: compact mode puts the turn's calls behind one disclosure.
+test("compact mode shows one Thinking disclosure, still under reduced motion", async () => {
+	await commands.emulateMedia({ reducedMotion: "reduce" });
+	mockToolChat(
+		[
+			jobList(filterCall),
+			jobList({ ...filterCall, error: "timed out", done: true }),
+			`[tool]${JSON.stringify({ id: "call_c", name: "mcp__aviary__project_github_read" })}`,
+		],
+		holdReload(),
+	);
+	await renderApp("/agents/assistant/chat");
+	useDisplayPrefs().prefs.value.toolCalls = "compact";
+	const input = page.getByPlaceholder("Describe a task or ask a question");
+	await input.fill("hi");
+	await press(input, "Enter");
+
+	const turn = page.getByTestId("chat-tool-turn");
+	await expect.element(turn).toHaveAttribute("data-state", "running");
+	await expect
+		.element(page.getByTestId("chat-tool-turn-label"))
+		.toHaveText("Reading GitHub…");
+	await expect
+		.element(page.getByTestId("chat-tool-turn-failed"))
+		.toHaveText("· 1 failed");
+	await expect.element(page.getByTestId("chat-tool-turn-timer")).toBeVisible();
+	await expect.poll(() => count(page.getByTestId("chat-tool-call"))).toBe(2);
+	await expect
+		.element(page.getByTestId("chat-tool-call").nth(0))
+		.not.toBeVisible();
+	// Nothing spins or pulses with reduced motion.
+	const animations = [
+		page.getByTestId("chat-tool-turn-label").element(),
+		page
+			.getByTestId("chat-tool-turn-summary")
+			.getByTestId("tool-call-spinner")
+			.element(),
+	].map((el) => getComputedStyle(el).animationName);
+	expect(animations).toEqual(["none", "none"]);
+	// No typing bubble repeats the disclosure.
+	await expect.poll(() => count(page.getByTestId("chat-typing"))).toBe(0);
+
+	await page.getByTestId("chat-tool-turn-summary").click();
+	await expect.element(page.getByTestId("chat-tool-call").nth(0)).toBeVisible();
 });
