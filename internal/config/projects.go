@@ -114,6 +114,12 @@ type ProjectConfig struct {
 	// FinishedTTL overrides the shared finished_ttl for this project only.
 	// Empty uses the shared value.
 	FinishedTTL string `yaml:"finished_ttl,omitempty" json:"finished_ttl,omitempty"`
+	// Concurrency is the most jobs of this project that run at once, under
+	// the shared projects.concurrency, which stays the ceiling across every
+	// project: a value above it acts as it. Fix, merge, discuss and
+	// scheduled-task runs all count toward it. Unset uses the shared limit
+	// alone; zero and negative values are invalid.
+	Concurrency *int `yaml:"concurrency,omitempty" json:"concurrency,omitempty"`
 	// Model and Fallbacks override the job models for this project only:
 	// CLI provider models such as claude/opus, tried in order. They take
 	// precedence over the shared projects.model and the owning agent's
@@ -327,6 +333,31 @@ func (p AgentProjectsConfig) FinishedTTLs() map[string]string {
 		}
 	}
 	return ttls
+}
+
+// ValidateProjectConcurrency checks a project's own concurrency: unset, or
+// a whole number of at least 1.
+func ValidateProjectConcurrency(limit *int) error {
+	if limit != nil && *limit < 1 {
+		return fmt.Errorf("concurrency must be at least 1, got %d; leave it out to use the shared projects.concurrency", *limit)
+	}
+	return nil
+}
+
+// Concurrencies maps every project with a valid concurrency of its own to
+// it.
+func (p AgentProjectsConfig) Concurrencies() map[string]int {
+	limits := map[string]int{}
+	for _, project := range p {
+		target := strings.TrimSpace(project.Target)
+		if target == "" || project.Concurrency == nil || ValidateProjectConcurrency(project.Concurrency) != nil {
+			continue
+		}
+		if _, ok := limits[target]; !ok {
+			limits[target] = *project.Concurrency
+		}
+	}
+	return limits
 }
 
 // EffectiveConcurrency returns the job limit.

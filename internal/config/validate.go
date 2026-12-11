@@ -757,6 +757,9 @@ func (v *validator) checkProjects(agents []AgentConfig) {
 				v.errorf(fmt.Sprintf("agents[%d].projects[%d].finished_ttl", i, j), "%v", err)
 			}
 			path := fmt.Sprintf("agents[%d].projects[%d]", i, j)
+			if err := ValidateProjectConcurrency(project.Concurrency); err != nil {
+				v.errorf(path+".concurrency", "%v", err)
+			}
 			v.checkProjectEntryModels(path, "", project.Model, project.Fallbacks)
 			v.checkProjectEntryModels(path, "merge_", project.MergeModel, project.MergeFallbacks)
 			v.checkProjectEntryModels(path, "discuss_", project.DiscussModel, project.DiscussFallbacks)

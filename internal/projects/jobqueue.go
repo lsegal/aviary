@@ -455,9 +455,7 @@ func (l *queueLoop) dispatch() {
 // mergeLimit is how many merges one repository may have started at once: the
 // engine's job slots, so a busy repository's merges verify side by side.
 func (l *queueLoop) mergeLimit() int {
-	l.sem.mu.Lock()
-	defer l.sem.mu.Unlock()
-	return max(l.sem.limit, 1)
+	return max(l.sem.globalLimit(), 1)
 }
 
 // numberQueuedMerges gives each merge still waiting for a slot its place among
@@ -518,7 +516,7 @@ func (l *queueLoop) start(item queuedJob) {
 // its place, or, when the owner stopped it before it started, off the board.
 func (l *queueLoop) run(runCtx context.Context, item queuedJob) {
 	w, key := l.w, item.key()
-	acquired := l.sem.acquire(runCtx) == nil
+	acquired := l.sem.acquire(runCtx, item.Target) == nil
 	l.tasks.mu.Lock()
 	l.tasks.queued--
 	if acquired {
@@ -528,7 +526,7 @@ func (l *queueLoop) run(runCtx context.Context, item queuedJob) {
 	var runErr error
 	if acquired {
 		defer func() {
-			l.sem.release()
+			l.sem.release(item.Target)
 			select {
 			case l.workFinished <- struct{}{}:
 			default:
