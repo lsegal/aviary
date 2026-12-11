@@ -374,6 +374,28 @@ describe("ProjectsView header", () => {
 		expect(w.findAllComponents(JobCard)).toHaveLength(2);
 	});
 
+	it("counts a project's running jobs against its limit (#2696)", async () => {
+		window.matchMedia("(min-width: 768px)");
+		media["(min-width: 768px)"].matches = true;
+		board.status.value = makeStatus({
+			targets: [
+				{
+					name: "o/r",
+					issues: 0,
+					slots: { running: 2, limit: 20, own: false },
+				},
+			],
+		});
+		const { w } = await render("/agents/bot/projects/o%2Fr");
+		const cards = w.findAll('[data-testid="stat-card"]');
+		expect(cards[1].find('[data-testid="stat-label"]').text()).toBe(
+			"Project slots",
+		);
+		expect(cards[1].find('[data-testid="stat-value"]').text()).toBe(
+			"2of 20 running (global)",
+		);
+	});
+
 	it("marks a manual project and an offline delivery", async () => {
 		board.status.value = makeStatus({
 			deliveryOnline: false,

@@ -13,6 +13,8 @@ func (w *Engine) SetProjectConcurrency(limits map[string]int) {
 			copied[target] = limit
 		}
 	}
+	w.slotsMu.Lock()
+	defer w.slotsMu.Unlock()
 	w.projectLimits.Store(&copied)
 	if sem := w.slots.Load(); sem != nil {
 		sem.setProjectLimits(copied)
@@ -30,6 +32,8 @@ func (w *Engine) projectConcurrency() map[string]int {
 // useSlots makes sem the engine's slot semaphore, with the projects' own
 // limits applied.
 func (w *Engine) useSlots(sem *concurrencySemaphore) {
+	w.slotsMu.Lock()
+	defer w.slotsMu.Unlock()
 	w.slots.Store(sem)
 	sem.setProjectLimits(w.projectConcurrency())
 }

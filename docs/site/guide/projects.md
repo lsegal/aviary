@@ -23,6 +23,22 @@ A target is one of:
 
 Every target of every agent shares one concurrency limit, and work is drawn from them in turn.
 
+### Per-project concurrency
+
+A project can also cap how many of its own jobs run at once, so one busy repository cannot take every slot. Set it as `concurrency` on the project's entry in `aviary.yaml` (`agents[].projects[].concurrency`), as **Max running jobs** on the project's **Concurrency** settings card in the web UI or in the `aviary configure` agent project editor, or with `aviary project update --concurrency N` (`--reset_concurrency` removes it) or [`project_update`](/reference/mcp/projects#project-update):
+
+```yaml
+agents:
+  - name: assistant
+    projects:
+      - target: owner/repo
+        concurrency: 2   # at most 2 of owner/repo's jobs at once
+```
+
+It caps how many of this project's jobs run at once, under the shared `projects.concurrency`, which stays the ceiling across all projects (a value above it acts as it). Fix, merge (`gh-safe-merge`), discuss (`gh-discuss`) and scheduled-task runs all count toward it. Empty, or unset, uses the shared limit; a value must be at least `1`.
+
+A project at its limit leaves new issues for the poll after one of its jobs finishes, and its queued merge, discuss and scheduled jobs wait with a reason such as `waits for a free slot in owner/repo (3/3 running)`. Other projects keep using the free shared slots. `project_status` reports each project's use in `project_slots` (`running`, `limit`, and `own`, false when the limit is the shared one). A project's board shows it as a **Project slots** count, and the project pills on an agent's board show a running project as, for example, `3/4 running`, or `3/20 (global)` for a project without its own limit.
+
 ### Watch sessions
 
 `aviary watch` runs its own Aviary server against a temporary config and data directory, `aviary-watch-<PID>-*` in the system temp directory. The session's config, state, sessions, jobs and clone bookkeeping all live there, and nothing is written to your Aviary config directory, even when an Aviary server is already running.

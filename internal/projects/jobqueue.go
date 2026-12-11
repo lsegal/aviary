@@ -488,10 +488,14 @@ func (l *queueLoop) start(item queuedJob) {
 	l.cancellations[key] = cancelRun
 	l.runExits[key] = exited
 	l.workMu.Unlock()
+	// The run joins the slot queue here, on the Run loop, so jobs take
+	// slots in the order they start rather than as their goroutines happen
+	// to run.
+	waiter := l.sem.wait(item.Target)
 	l.wg.Add(1)
 	go func() {
 		defer l.wg.Done()
-		l.run(runCtx, item)
+		l.run(runCtx, item, waiter)
 		cancelRun(nil)
 		l.workMu.Lock()
 		delete(l.cancellations, key)
@@ -511,12 +515,12 @@ func (l *queueLoop) start(item queuedJob) {
 	}()
 }
 
-// run waits for a slot, runs item's skill as a board job, and records how it
+// run waits for waiter's slot, runs item's skill as a board job, and records how it
 // ended: complete or failed with its last line as the card's reason, paused in
 // its place, or, when the owner stopped it before it started, off the board.
-func (l *queueLoop) run(runCtx context.Context, item queuedJob) {
+func (l *queueLoop) run(runCtx context.Context, item queuedJob, waiter *slotWaiter) {
 	w, key := l.w, item.key()
-	acquired := l.sem.acquire(runCtx, item.Target) == nil
+	acquired := l.sem.await(runCtx, waiter) == nil
 	l.tasks.mu.Lock()
 	l.tasks.queued--
 	if acquired {

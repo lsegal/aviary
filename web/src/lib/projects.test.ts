@@ -30,6 +30,7 @@ import {
 	type ProjectSchedule,
 	parseIssueNumbers,
 	projectPath,
+	projectSlotsLabel,
 	pullRequestStateLabel,
 	rateLimitSummary,
 	runResultClass,
@@ -39,6 +40,7 @@ import {
 	scheduleNext,
 	scheduleRunDot,
 	shortProjectName,
+	summarizeProjects,
 	summarizePrompt,
 	targetLink,
 	toolCallSummary,
@@ -845,6 +847,43 @@ describe("normalizeStatus GitHub session and fallbacks", () => {
 			{ target: "o/r", number: 4, title: "Fix", quotaSwitch: "codex" },
 		]);
 		expect(normalizeStatus({}).github).toBeNull();
+	});
+});
+
+describe("project slots (#2696)", () => {
+	it("reads each project's running jobs against its limit", () => {
+		const status = normalizeStatus({
+			targets: ["o/own", "o/shared", "o/none", "o/bad"],
+			project_slots: {
+				"o/own": { running: 3, limit: 4, own: true },
+				"o/shared": { running: 1, limit: 20, own: false },
+				"o/bad": { running: 1, limit: 0 },
+			},
+		});
+		const slots = Object.fromEntries(
+			status.targets.map((t) => [t.name, t.slots]),
+		);
+		expect(slots).toEqual({
+			"o/own": { running: 3, limit: 4, own: true },
+			"o/shared": { running: 1, limit: 20, own: false },
+			"o/none": undefined,
+			"o/bad": undefined,
+		});
+		expect(summarizeProjects(status)[0].slots).toEqual({
+			running: 3,
+			limit: 4,
+			own: true,
+		});
+		expect("slots" in summarizeProjects(status)[2]).toBe(false);
+	});
+
+	it("labels own and shared limits", () => {
+		expect(projectSlotsLabel({ running: 3, limit: 4, own: true })).toBe(
+			"3/4 running",
+		);
+		expect(projectSlotsLabel({ running: 3, limit: 20, own: false })).toBe(
+			"3/20 (global)",
+		);
 	});
 });
 

@@ -663,6 +663,42 @@ describe("SettingsAgentProjects", () => {
 		expect(agent.projects?.[0].finished_ttl).toBeUndefined();
 	});
 
+	it("sets the project's max running jobs and resets it (#2696)", async () => {
+		const agent = agentEntry({ projects: [{ target: "acme/one" }] });
+		await mountView(agent, { agents: [agent], projects: { concurrency: 6 } });
+		const source = () => byTestId("project-concurrency-source");
+		expect(source().text()).toContain("Uses the shared limit: 6");
+		expect(field("project_concurrency").attributes("placeholder")).toBe(
+			"Inherit (shared: 6)",
+		);
+		expect(byTestId("agent-project-concurrency").text()).toContain(
+			"Fix, merge, discuss and scheduled-task runs all count.",
+		);
+
+		await setField("project_concurrency", "2");
+		expect(agent.projects?.[0].concurrency).toBe(2);
+		expect(source().text()).toContain(
+			"Limited for this project: 2 (shared: 6)",
+		);
+
+		for (const bad of ["0", "1.5", "-3"]) {
+			await setField("project_concurrency", bad);
+			expect(byTestId("project-concurrency-error").text()).toContain(
+				"whole number of at least 1",
+			);
+			expect(agent.projects?.[0].concurrency).toBe(2);
+		}
+
+		await setField("project_concurrency", "");
+		expect(agent.projects?.[0].concurrency).toBeUndefined();
+		expect(byTestId("project-concurrency-error").exists()).toBe(false);
+
+		await setField("project_concurrency", "3");
+		await byTestId("project-concurrency-reset").trigger("click");
+		expect(agent.projects?.[0].concurrency).toBeUndefined();
+		expect(source().text()).toContain("Uses the shared limit: 6");
+	});
+
 	it("edits job reports and saves them only while valid", async () => {
 		const agent = agentEntry({
 			projects: [{ target: "acme/one" }],

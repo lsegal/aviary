@@ -196,3 +196,46 @@ func TestProjectSlotsUsesOwnLimitOrGlobalFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestFreedSlotsGoToWaitersInOrderPassingOverFullProjects(t *testing.T) {
+	sem := newConcurrencySemaphore(2)
+	sem.setProjectLimits(map[string]int{"o/busy": 1})
+	mustAcquire(t, sem, "o/busy", 1)
+	mustAcquire(t, sem, "o/quiet", 1)
+	busy := sem.wait("o/busy")
+	first := sem.wait("o/quiet")
+	second := sem.wait("o/quiet")
+	isReady := func(w *slotWaiter) bool {
+		select {
+		case <-w.ready:
+			return true
+		default:
+			return false
+		}
+	}
+	// o/quiet's slot frees: the busy project's older waiter is passed over
+	// for the oldest o/quiet one.
+	sem.release("o/quiet")
+	if isReady(busy) || !isReady(first) || isReady(second) {
+		t.Fatalf("ready busy=%v first=%v second=%v", isReady(busy), isReady(first), isReady(second))
+	}
+	// A fresh tryAcquire does not jump the queue.
+	sem.release("o/quiet")
+	if sem.tryAcquire("o/other") {
+		t.Fatal("tryAcquire took a slot a waiter could use")
+	}
+	if !isReady(second) {
+		t.Fatal("the second waiter did not get the freed slot")
+	}
+	sem.release("o/busy")
+	sem.release("o/quiet")
+	if !isReady(busy) {
+		t.Fatal("the busy project's waiter did not start once its slot freed")
+	}
+	// A waiter given up on returns any slot it was granted.
+	late := sem.wait("o/late")
+	sem.cancel(late)
+	if sem.free() != 1 || len(sem.waiters) != 0 {
+		t.Fatalf("free = %d, waiters = %d", sem.free(), len(sem.waiters))
+	}
+}

@@ -577,3 +577,37 @@ func TestStoppingAPausedMergeTakesItOffTheBoard(t *testing.T) {
 	}
 	runner.finish <- nil
 }
+
+// Merge and discuss jobs count toward their project's own concurrency limit:
+// past it they stay queued, naming the project's use as the wait reason,
+// even with global slots free, and start as its slots free (issue #2696).
+func TestQueuedJobsWaitOnProjectLimit(t *testing.T) {
+	runner := newQueueRunner()
+	w, _ := startQueueEngine(t, runner, t.TempDir(), 5)
+	w.SetProjectConcurrency(map[string]int{"o/r": 2})
+	queueJob(t, w, SkillSafeMerge, 1, 2, 3)
+	queueJob(t, w, SkillDiscuss, 4)
+	waitStarted(t, runner)
+	waitStarted(t, runner)
+	const reason = "waits for a free slot in o/r (2/2 running)"
+	waitForJob(t, w, 3, func(j JobSnapshot) bool { return j.Status == "queued" && j.WaitReason == reason })
+	waitForJob(t, w, 4, func(j JobSnapshot) bool { return j.Status == "queued" && j.WaitReason == reason })
+	select {
+	case issue := <-runner.started:
+		t.Fatalf("#%d started past its project's limit", issue.Number)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if slots := w.published.Load().ProjectSlots["o/r"]; slots != (core.ProjectSlots{Running: 2, Limit: 2, Own: true}) {
+		t.Fatalf("project slots = %+v", slots)
+	}
+	runner.finish <- nil
+	waitStarted(t, runner)
+	runner.finish <- nil
+	waitStarted(t, runner)
+	for range 2 {
+		runner.finish <- nil
+	}
+	for _, number := range []int{1, 2, 3, 4} {
+		waitForJob(t, w, number, func(j JobSnapshot) bool { return j.Status == "complete" })
+	}
+}

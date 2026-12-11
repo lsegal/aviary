@@ -143,6 +143,32 @@ describe("ProjectNavRow", () => {
 		).not.toContain("animate-pulse");
 	});
 
+	it("counts running jobs against each project's limit (#2696)", async () => {
+		state.projects.value = [
+			{ name: "o/own", running: 3, slots: { running: 3, limit: 4, own: true } },
+			{
+				name: "o/shared",
+				running: 1,
+				slots: { running: 1, limit: 20, own: false },
+			},
+			{ name: "o/idle", slots: { running: 0, limit: 2, own: true } },
+		];
+		const w = await render({
+			agent: "",
+			targets: ["o/own", "o/shared", "o/idle"],
+		});
+		const count = (name: string) =>
+			item(w, name).find('[data-testid="project-nav-count"]').text();
+		expect(count("o/own")).toBe("· 3/4 running");
+		expect(count("o/shared")).toBe("· 1/20 (global)");
+		expect(count("o/idle")).toBe("· 0");
+		expect(
+			item(w, "o/own")
+				.find('[data-testid="project-nav-link"]')
+				.attributes("title"),
+		).toBe("Open o/own: 3 running jobs (3/4 running)");
+	});
+
 	it("links each project to its agent's page, carrying the board's state filter", async () => {
 		state.projects.value = [{ name: "o/r", running: 1 }];
 		const w = await render(

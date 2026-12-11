@@ -26,9 +26,10 @@ const maxConcurrencyPermits = 256
 // and per project. Its global limit can change while acquire and release
 // calls are in flight, so live settings changes grow or shrink the number of
 // concurrently dispatched agents without restarting aviary. Each project may
-// also have its own limit under the global one (issue #2696): a project at
-// its own limit waits without holding a slot, so other projects' jobs still
-// take the free global slots.
+// also have its own limit under the global one (issue #2696). Waiters take
+// freed slots in the order they started waiting, except that a waiter whose
+// project is at its own limit is passed over, so it never holds up another
+// project's jobs while global slots are free.
 type concurrencySemaphore struct {
 	mu    sync.Mutex
 	limit int
@@ -37,23 +38,24 @@ type concurrencySemaphore struct {
 	running map[string]int
 	// projectLimits are the projects with a limit of their own.
 	projectLimits map[string]int
-	// changed is closed, and replaced, whenever a slot frees or a limit
-	// changes, waking every waiter to try again.
-	changed chan struct{}
+	// waiters are the acquires still waiting, oldest first.
+	waiters []*slotWaiter
 	// freed is signalled whenever a slot returns to the pool, so a poll that
 	// left new work unclaimed for lack of a slot can run again as soon as one
 	// is free (issue #652).
 	freed chan struct{}
 }
 
-func newConcurrencySemaphore(limit int) *concurrencySemaphore {
-	return &concurrencySemaphore{limit: limit, running: map[string]int{}, changed: make(chan struct{}), freed: make(chan struct{}, 1)}
+// slotWaiter is one acquire waiting for a slot. ready is closed once it holds
+// one.
+type slotWaiter struct {
+	project string
+	ready   chan struct{}
+	granted bool
 }
 
-// broadcastLocked wakes every waiter. s.mu must be held.
-func (s *concurrencySemaphore) broadcastLocked() {
-	close(s.changed)
-	s.changed = make(chan struct{})
+func newConcurrencySemaphore(limit int) *concurrencySemaphore {
+	return &concurrencySemaphore{limit: limit, running: map[string]int{}, freed: make(chan struct{}, 1)}
 }
 
 // projectLimitLocked returns project's effective limit and whether it is the
@@ -66,40 +68,76 @@ func (s *concurrencySemaphore) projectLimitLocked(project string) (int, bool) {
 	return s.limit, false
 }
 
-// tryAcquireLocked takes a slot for project when both the global limit and
-// project's own have room. s.mu must be held.
-func (s *concurrencySemaphore) tryAcquireLocked(project string) bool {
+// roomLocked reports whether project may take a slot now. s.mu must be held.
+func (s *concurrencySemaphore) roomLocked(project string) bool {
 	if s.used >= s.limit {
 		return false
 	}
-	if limit, own := s.projectLimitLocked(project); own && s.running[project] >= limit {
-		return false
-	}
+	limit, own := s.projectLimitLocked(project)
+	return !own || s.running[project] < limit
+}
+
+// takeLocked counts a slot as project's. s.mu must be held.
+func (s *concurrencySemaphore) takeLocked(project string) {
 	s.used++
 	if project != "" {
 		s.running[project]++
 	}
-	return true
+}
+
+// grantLocked hands free slots to the waiters, oldest first, passing over
+// those whose project is at its own limit. s.mu must be held.
+func (s *concurrencySemaphore) grantLocked() {
+	kept := s.waiters[:0]
+	for _, waiter := range s.waiters {
+		if s.roomLocked(waiter.project) {
+			s.takeLocked(waiter.project)
+			waiter.granted = true
+			close(waiter.ready)
+			continue
+		}
+		kept = append(kept, waiter)
+	}
+	clear(s.waiters[len(kept):])
+	s.waiters = kept
 }
 
 // tryAcquire takes a free slot for project without waiting, and reports
-// whether it did.
+// whether it did. Waiters that can use a free slot get it first.
 func (s *concurrencySemaphore) tryAcquire(project string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.tryAcquireLocked(project)
+	s.grantLocked()
+	if !s.roomLocked(project) {
+		return false
+	}
+	s.takeLocked(project)
+	return true
 }
 
-// acquireOrWait takes a slot for project, or returns a channel that is
-// closed the next time one may be free. Taking the channel under the same
-// lock as the attempt means no release between the two is missed.
-func (s *concurrencySemaphore) acquireOrWait(project string) (bool, <-chan struct{}) {
+// wait queues an acquire for project. Its ready channel is closed once it
+// holds a slot, which may be at once; a waiter that is given up on must be
+// passed to cancel.
+func (s *concurrencySemaphore) wait(project string) *slotWaiter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.tryAcquireLocked(project) {
-		return true, nil
+	waiter := &slotWaiter{project: project, ready: make(chan struct{})}
+	s.waiters = append(s.waiters, waiter)
+	s.grantLocked()
+	return waiter
+}
+
+// cancel gives up waiter: it leaves the queue, or, when it was granted a
+// slot after all, returns the slot.
+func (s *concurrencySemaphore) cancel(waiter *slotWaiter) {
+	s.mu.Lock()
+	if !waiter.granted {
+		s.waiters = slices.DeleteFunc(s.waiters, func(w *slotWaiter) bool { return w == waiter })
+		s.mu.Unlock()
+		return
 	}
-	return false, s.changed
+	s.mu.Unlock()
+	s.release(waiter.project)
 }
 
 // signalFreed notes that a slot became free.
@@ -112,16 +150,18 @@ func (s *concurrencySemaphore) signalFreed() {
 
 // acquire blocks until a slot for project is available or ctx is done.
 func (s *concurrencySemaphore) acquire(ctx context.Context, project string) error {
-	for {
-		ok, wait := s.acquireOrWait(project)
-		if ok {
-			return nil
-		}
-		select {
-		case <-wait:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	return s.await(ctx, s.wait(project))
+}
+
+// await blocks until waiter holds its slot or ctx is done, when it gives
+// waiter up.
+func (s *concurrencySemaphore) await(ctx context.Context, waiter *slotWaiter) error {
+	select {
+	case <-waiter.ready:
+		return nil
+	case <-ctx.Done():
+		s.cancel(waiter)
+		return ctx.Err()
 	}
 }
 
@@ -134,7 +174,7 @@ func (s *concurrencySemaphore) release(project string) {
 			delete(s.running, project)
 		}
 	}
-	s.broadcastLocked()
+	s.grantLocked()
 	s.mu.Unlock()
 	s.signalFreed()
 }
@@ -146,7 +186,7 @@ func (s *concurrencySemaphore) resize(newLimit int) {
 	s.mu.Lock()
 	grew := newLimit > s.limit
 	s.limit = newLimit
-	s.broadcastLocked()
+	s.grantLocked()
 	s.mu.Unlock()
 	if grew {
 		s.signalFreed()
@@ -157,7 +197,7 @@ func (s *concurrencySemaphore) resize(newLimit int) {
 func (s *concurrencySemaphore) setProjectLimits(limits map[string]int) {
 	s.mu.Lock()
 	s.projectLimits = maps.Clone(limits)
-	s.broadcastLocked()
+	s.grantLocked()
 	s.mu.Unlock()
 	s.signalFreed()
 }

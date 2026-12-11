@@ -282,6 +282,7 @@ import {
 	jobStates,
 	type ProjectJob,
 	type ProjectSchedule,
+	type ProjectStatus,
 	parseBoardStates,
 	projectPath,
 	type QueueSkill,
@@ -652,6 +653,9 @@ const statCards = computed<StatChip[]>(() => {
 			chipLabel: "slots",
 			cls: "border-gray-200 text-gray-900 dark:border-gray-800 dark:text-white",
 		},
+		// A project's board also counts its own running jobs against its
+		// limit, or the shared one when it has none (#2696).
+		...projectSlotCards(s),
 		...BOARD_STATES.map((state) => ({
 			label: stateLabel(state),
 			value: s.states[state],
@@ -668,6 +672,23 @@ const statCards = computed<StatChip[]>(() => {
 		},
 	];
 });
+function projectSlotCards(s: ProjectStatus): StatChip[] {
+	const slots = project.value
+		? s.targets.find((t) => t.name === project.value)?.slots
+		: undefined;
+	if (!slots) return [];
+	const scope = slots.own ? "" : " (global)";
+	return [
+		{
+			label: "Project slots",
+			value: slots.running,
+			suffix: `of ${slots.limit} running${scope}`,
+			chip: `${slots.running}/${slots.limit}${scope}`,
+			chipLabel: "project slots",
+			cls: "border-gray-200 text-gray-900 dark:border-gray-800 dark:text-white",
+		},
+	];
+}
 // The counts default to the compact row below md and to the cards from md
 // up, following the viewport until the user picks one; the pick survives
 // reloads.

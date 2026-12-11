@@ -498,6 +498,9 @@ type Engine struct {
 	// #2696).
 	projectLimits atomic.Pointer[map[string]int]
 	slots         atomic.Pointer[concurrencySemaphore]
+	// slotsMu orders setting the limits against starting to use slots, so
+	// neither misses the other.
+	slotsMu sync.Mutex
 	// unblockRun replaces the unblock agent call in tests.
 	unblockRun func(context.Context, agentSpec, string) (string, error)
 	// unblockTrigger carries unblock rounds the prompt agent asks for into
@@ -553,16 +556,15 @@ func (w *Engine) issueHandled(issue Issue) bool {
 // sem.acquire here would block that goroutine and deadlock the very request
 // meant to free it.
 func (w *Engine) acquireSlot(ctx context.Context, sem *concurrencySemaphore, project string) error {
+	waiter := sem.wait(project)
 	for {
-		ok, wait := sem.acquireOrWait(project)
-		if ok {
-			return nil
-		}
 		select {
-		case <-wait:
+		case <-waiter.ready:
+			return nil
 		case request := <-w.settingsRequestsChan():
 			request.done <- w.applySettingsRequest(request.update, sem)
 		case <-ctx.Done():
+			sem.cancel(waiter)
 			return ctx.Err()
 		}
 	}
@@ -2581,13 +2583,11 @@ func (w *Engine) Run(ctx context.Context) error {
 	// pause the queued job or stop a running one to free its slot (issue
 	// #771). It reports whether the queued job was paused instead.
 	acquireDispatchSlot := func(key, project string) (bool, error) {
+		waiter := sem.wait(project)
 		for {
-			ok, wait := sem.acquireOrWait(project)
-			if ok {
-				return false, nil
-			}
 			select {
-			case <-wait:
+			case <-waiter.ready:
+				return false, nil
 			case request := <-w.settingsRequestsChan():
 				request.done <- w.applySettingsRequest(request.update, sem)
 				// More slots let more queued merges start.
@@ -2604,9 +2604,11 @@ func (w *Engine) Run(ctx context.Context) error {
 				paused := work[key].Status == "paused"
 				workMu.Unlock()
 				if paused {
+					sem.cancel(waiter)
 					return true, nil
 				}
 			case <-ctx.Done():
+				sem.cancel(waiter)
 				return false, ctx.Err()
 			}
 		}
@@ -3008,7 +3010,8 @@ func (w *Engine) Run(ctx context.Context) error {
 				// is for the poll after one of the project's jobs finishes,
 				// rather than queued behind them, where it would hold up
 				// other projects' work (issue #2696).
-				_, reason := sem.projectFull(issue.Target)
+				use := sem.usage([]string{issue.Target})[issue.Target]
+				reason := projectSlotWaitReason(issue.Target, use.Running, use.Limit)
 				w.logChanged("project-capacity-"+key, reason, "issue #%d not dispatched yet: it %s", issue.Number, reason)
 				projectDeferred = true
 				continue
@@ -4572,6 +4575,9 @@ func (w *Engine) Run(ctx context.Context) error {
 		tasks.mu.Unlock()
 		w.logf("scheduled run %s queued for schedule %s", key, run.TaskID)
 		publish()
+		// It joins the slot queue before its goroutine starts, so runs take
+		// slots in the order they were queued.
+		waiter := sem.wait(target)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -4586,7 +4592,7 @@ func (w *Engine) Run(ctx context.Context) error {
 				close(exited)
 				request.done <- result
 			}()
-			acquired := sem.acquire(runCtx, target) == nil
+			acquired := sem.await(runCtx, waiter) == nil
 			tasks.mu.Lock()
 			tasks.queued--
 			if acquired {
