@@ -1,7 +1,6 @@
 package skills
 
 import (
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -90,17 +89,40 @@ func TestListInstalledReturnsEmbeddedError(t *testing.T) {
 	assert.Nil(t, list)
 }
 
-func TestListInstalledReturnsDiskError(t *testing.T) {
-	aviaryDir, _ := isolateSkillDirs(t)
-	useBuiltinFS(t, fstest.MapFS{})
-	dir := filepath.Join(aviaryDir, "broken")
-	writeSkillFile(t, dir, "SKILL.md", "body")
-	writeSkillFile(t, dir, "aviary-skill.json", "{not json")
+func TestListInstalledIsolatesMalformedManifest(t *testing.T) {
+	aviaryDir, agentsDir := isolateSkillDirs(t)
+	useBuiltinFS(t, fstest.MapFS{
+		"tool/SKILL.md":          {Data: []byte("Builtin body\n")},
+		"tool/aviary-skill.json": {Data: []byte(`{"runtime":{"type":"command","binary":"tool"}}`)},
+	})
+	brokenDir := filepath.Join(agentsDir, "broken")
+	writeSkillFile(t, brokenDir, "SKILL.md", "---\nname: broken\ndescription: Broken skill\n---\nbody\n")
+	writeSkillFile(t, brokenDir, "aviary-skill.json", `{"settings": `)
+	fineDir := filepath.Join(aviaryDir, "fine")
+	writeSkillFile(t, fineDir, "SKILL.md", "fine body")
+	writeSkillFile(t, fineDir, "aviary-skill.json", `{"runtime":{"type":"command","binary":"fine"}}`)
 
-	list, err := ListInstalled(&config.Config{})
-	var syntaxErr *json.SyntaxError
-	assert.ErrorAs(t, err, &syntaxErr)
-	assert.Nil(t, list)
+	list, err := ListInstalled(&config.Config{Skills: map[string]config.SkillConfig{"tool": {Enabled: true}}})
+	require.NoError(t, err, "one bad manifest must not fail the whole list")
+	require.Len(t, list, 3)
+
+	broken, fine, tool := list[0], list[1], list[2]
+	assert.Equal(t, "broken", broken.Name)
+	assert.Equal(t, "Broken skill", broken.Description, "SKILL.md still loads beside the bad manifest")
+	assert.Nil(t, broken.Runtime)
+	assert.Nil(t, broken.SettingsSchema)
+	assert.Equal(t, "invalid aviary-skill.json: unexpected end of JSON input", broken.Error)
+	assert.Equal(t, filepath.Join(brokenDir, "SKILL.md"), broken.Path)
+
+	assert.Equal(t, "fine", fine.Name)
+	assert.Empty(t, fine.Error)
+	require.NotNil(t, fine.Runtime)
+	assert.Equal(t, "fine", fine.Runtime.Binary)
+
+	assert.Equal(t, "tool", tool.Name)
+	assert.Empty(t, tool.Error)
+	assert.True(t, tool.Enabled)
+	require.NotNil(t, tool.Runtime)
 }
 
 func TestLoadEmbeddedReadsManifestAndFrontmatter(t *testing.T) {
@@ -170,7 +192,7 @@ func TestLoadDiskMissingOrFileRootReturnsNothing(t *testing.T) {
 	assert.Nil(t, list)
 }
 
-func TestLoadDiskSkipsNonSkillAndInvalidFiles(t *testing.T) {
+func TestLoadDiskSkipsNonSkillFilesAndKeepsInvalidOnes(t *testing.T) {
 	root := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "good"), "skill.md", "---\ndescription: Good\n---\nGood body\n")
 	writeSkillFile(t, filepath.Join(root, "good"), "README.md", "not a skill")
@@ -186,12 +208,17 @@ func TestLoadDiskSkipsNonSkillAndInvalidFiles(t *testing.T) {
 
 	list, err := loadDisk(root)
 	require.NoError(t, err)
-	require.Len(t, list, 1)
-	assert.Equal(t, "good", list[0].Name)
-	assert.Equal(t, "Good", list[0].Description)
-	assert.Equal(t, "Good body", list[0].Content)
-	assert.Equal(t, "disk", list[0].Source)
-	assert.Equal(t, filepath.Join(root, "good", "skill.md"), list[0].Path)
+	require.Len(t, list, 2)
+	// A skill whose frontmatter does not parse is kept, with its error.
+	assert.Equal(t, "badyaml", list[0].Name)
+	assert.Contains(t, list[0].Error, "invalid frontmatter")
+	assert.Empty(t, list[0].Content)
+	assert.Equal(t, "good", list[1].Name)
+	assert.Equal(t, "Good", list[1].Description)
+	assert.Equal(t, "Good body", list[1].Content)
+	assert.Equal(t, "disk", list[1].Source)
+	assert.Empty(t, list[1].Error)
+	assert.Equal(t, filepath.Join(root, "good", "skill.md"), list[1].Path)
 }
 
 func TestLoadDiskReadsManifest(t *testing.T) {

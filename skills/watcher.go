@@ -314,11 +314,8 @@ func addWatchTree(fw *fsnotify.Watcher, watched map[string]struct{}, root string
 	if !info.IsDir() {
 		return nil
 	}
-	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if !info.IsDir() {
+	return walkFollowingSymlinks(root, map[string]struct{}{}, func(path string, isDir bool) error {
+		if !isDir {
 			return nil
 		}
 		if err := addWatchDir(fw, watched, path); err != nil {

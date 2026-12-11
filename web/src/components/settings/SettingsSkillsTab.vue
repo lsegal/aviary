@@ -19,7 +19,9 @@
 								<p class="mt-1 leading-6">
 									Bundled skills come from the Aviary binary. Aviary discovers disk-installed skills from
 									<code class="font-mono">~/.config/aviary/skills</code> and
-									<code class="font-mono">~/.agents/skills</code>. <br> You can search from the terminal with
+									<code class="font-mono">~/.agents/skills</code>, including symlinked folders. When two skills share a
+									name, <code class="font-mono">~/.config/aviary/skills</code> wins over
+									<code class="font-mono">~/.agents/skills</code>, which wins over bundled skills. <br> You can search from the terminal with
 									<code class="font-mono">npx skills find</code>, or browse
 									<a href="https://skills.sh/" target="_blank" rel="noreferrer"
 										class="font-medium underline underline-offset-2">skills.sh</a>
@@ -115,11 +117,19 @@
 									{{ skill.description }}
 								</p>
 								<p class="mt-1 font-mono text-[11px] text-gray-400 dark:text-gray-500">{{ skill.path }}</p>
+								<p v-if="skill.error" data-testid="skill-error" role="alert"
+									class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+									Failed to load: {{ skill.error }}
+								</p>
+								<ul v-if="skill.warnings?.length" data-testid="skill-warnings"
+									class="mt-2 space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+									<li v-for="warning in skill.warnings" :key="warning" class="break-words">{{ warning }}</li>
+								</ul>
 							</div>
 
 							<label
 								class="inline-flex cursor-pointer items-center gap-2 self-start pt-0.5 text-sm text-gray-700 md:justify-self-end dark:text-gray-300">
-								<input v-model="skillConfig(skill.name).enabled" type="checkbox"
+								<input v-model="skillConfig(skill.name).enabled" type="checkbox" :disabled="!!skill.error"
 									class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 								Enabled
 							</label>
@@ -156,6 +166,8 @@ interface Skill {
 	description?: string;
 	path: string;
 	source: string;
+	error?: string;
+	warnings?: string[];
 }
 
 type StatusFilter = "all" | "enabled" | "disabled";

@@ -1,9 +1,11 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -362,4 +364,32 @@ func TestRegisterSkillRuntimeToolCallsCommand(t *testing.T) {
 	require.True(t, res.IsError)
 	require.Len(t, res.Content, 1)
 	assert.Contains(t, res.Content[0].(*sdkmcp.TextContent).Text, "broken failed: boom from helper")
+}
+
+func TestSyncSkillToolsKeepsToolsBesideMalformedManifest(t *testing.T) {
+	setupSkillRuntimeConfig(t, nil)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	dir := filepath.Join(home, ".agents", "skills", "badjson")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("body"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "aviary-skill.json"), []byte(`{"settings": `), 0o600))
+
+	var logs bytes.Buffer
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(orig) })
+
+	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test"}, nil)
+	syncSkillTools(srv, enabledSkillsConfig())
+
+	names := liveServerToolNames(t, srv)
+	assert.Contains(t, names, himalayaToolName, "a bad manifest in another skill keeps enabled skill tools registered")
+	assert.Contains(t, names, gogcliToolName)
+	assert.Contains(t, logs.String(), "skill=badjson")
+	assert.Contains(t, logs.String(), "unexpected end of JSON input")
+
+	skill, err := builtinSkillDefinition("himalaya")
+	require.NoError(t, err)
+	assert.NotNil(t, skill.Runtime)
 }
