@@ -18,6 +18,7 @@ import {
 } from "./agents.fixtures";
 import {
 	chooseOption,
+	chooseValues,
 	expectValue,
 	optionLabels,
 	searchOption,
@@ -279,16 +280,20 @@ test("a task can target one of its agent's projects and keeps it when saved", as
 	await expectValue(project, "o/gone");
 	expect(await optionLabels(project)).toEqual(["o/r", "o/other", "o/gone"]);
 	const model = page.getByTestId("task-model");
-	await expect.element(model.getByRole("combobox")).toHaveValue("cli/codex");
+	await expect
+		.element(model.getByRole("button", { name: "Remove cli/codex" }))
+		.toBeVisible();
 	await expect
 		.poll(() => count(page.getByPlaceholder("./docs/**/*.md")))
 		.toBe(0);
 
 	await chooseOption(project, "o/r");
-	await searchOption(model.getByRole("combobox"), "cli/claude/opus");
+	// The model picker takes a list (#2718): drop the old model, add one.
+	await model.getByRole("button", { name: "Remove cli/codex" }).click();
+	await chooseValues(model.getByRole("combobox"), "cli/claude/opus");
 	await expect
-		.element(model.getByRole("combobox"))
-		.toHaveValue("cli/claude/opus");
+		.element(model.getByRole("button", { name: "Remove cli/claude/opus" }))
+		.toBeVisible();
 	// A project task can override whether its finished runs notify (#1720).
 	const notifyOnFinish = page.getByRole("combobox", {
 		name: "Notify when a run finishes",

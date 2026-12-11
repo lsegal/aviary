@@ -70,7 +70,7 @@ func (b *Balancer) Pick(key, strategy string, list config.ModelList, eligible fu
 		eligible = func(string) bool { return true }
 	}
 	strategy = config.EffectiveModelBalance(strategy)
-	index := -1
+	var index int
 	if strategy == config.ModelBalanceRandom {
 		index = b.random(names, weights, eligible)
 	} else {
@@ -92,12 +92,12 @@ func (b *Balancer) roundRobin(key string, names []string, weights []int, eligibl
 		}
 	}
 	ok := make([]bool, len(names))
-	any := false
+	someEligible := false
 	for i, name := range names {
 		ok[i] = eligible(name)
-		any = any || ok[i]
+		someEligible = someEligible || ok[i]
 	}
-	if !any {
+	if !someEligible {
 		return -1
 	}
 	picked := -1

@@ -14,7 +14,7 @@ const AppSelectStub = {
 	template: `<div class="balance" :data-value="modelValue"></div>`,
 };
 
-function mountSelector(props: Record<string, unknown>) {
+function mountSelector(props: { modelValue: unknown; balance?: string }) {
 	return mount(PrimaryModelSelector, {
 		props,
 		attrs: { "data-field": "model" },

@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { commands, page } from "vitest/browser";
 import { currentURL, goto, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
-import { chooseValue, expectValue } from "./helpers/select";
+import { chooseValue, chooseValues, expectValue } from "./helpers/select";
 import {
 	CODER_PROJECTS,
 	CONFIG,
@@ -356,7 +356,7 @@ test("a job model override replaces every agent's models for its projects' jobs"
 
 	// The picker offers the installed CLI providers' models.
 	const model = page.locator('[data-field="model"]');
-	await chooseValue(model, "claude/sonnet");
+	await chooseValues(model, "claude/sonnet");
 	const fallbacks = page.locator('[data-field="fallbacks"]');
 	await fallbacks.click();
 	await page
@@ -510,7 +510,7 @@ test("a project's own job models override its agent's and can inherit again", as
 		.toMatchTextContent("Inherited from coder: claude/opus");
 
 	// The picker offers installed, signed-in CLI providers' models (#1905).
-	await chooseValue(
+	await chooseValues(
 		card.locator('[data-field="project_model"]'),
 		"codex/gpt-5.5",
 	);
@@ -556,7 +556,7 @@ test("a project's own job models override its agent's and can inherit again", as
 
 	// No inherit option (#1905): clearing the model inherits again.
 	expect(card.getByText("Inherit from agent").elements()).toHaveLength(0);
-	await card.getByRole("button", { name: "Clear selection" }).click();
+	await card.getByRole("button", { name: "Remove codex/gpt-5.5" }).click();
 	await expect.element(source).toMatchTextContent("Inherited from coder");
 	await expect
 		.element(models.nth(0))
@@ -582,11 +582,11 @@ test("a project's merge, discuss and unblock models override its job model and c
 		unblock.locator('[data-field="project_unblock_fallbacks"]').elements(),
 	).toHaveLength(0);
 
-	await chooseValue(
+	await chooseValues(
 		merge.locator('[data-field="project_merge_model"]'),
 		"codex/gpt-5.5",
 	);
-	await chooseValue(
+	await chooseValues(
 		unblock.locator('[data-field="project_unblock_model"]'),
 		"claude/sonnet",
 	);
@@ -611,7 +611,7 @@ test("a project's merge, discuss and unblock models override its job model and c
 	]);
 
 	// Clearing a kind's model inherits again; there is no inherit option.
-	await merge.getByRole("button", { name: "Clear selection" }).click();
+	await merge.getByRole("button", { name: "Remove codex/gpt-5.5" }).click();
 	await expect
 		.element(page.getByTestId("project-merge-models-source"))
 		.toMatchTextContent("Inherited from coder");
