@@ -438,7 +438,7 @@ func (m *Manager) ListJobsPage(q JobListQuery) map[string]any {
 	if len(slotTargets) == 0 {
 		slotTargets = display.Snapshot.Targets
 	}
-	list["project_slots"] = m.ProjectSlots(display.Snapshot, slotTargets)
+	list["project_slots"] = m.projectSlotsIn(display.Snapshot, slotTargets)
 	if !display.CachedAt.IsZero() {
 		list["cached_at"] = display.CachedAt
 	}
@@ -1059,9 +1059,13 @@ func projectSlots(global int, own map[string]int, snapshot core.Snapshot, target
 }
 
 // ProjectSlots maps each of targets to its slot use, with the running jobs
-// snapshot last published and the limits of the current settings. The board
-// shows it as each project's running/limit count.
-func (m *Manager) ProjectSlots(snapshot core.Snapshot, targets []string) map[string]core.ProjectSlots {
+// the engine last published and the limits of the current settings.
+func (m *Manager) ProjectSlots(targets []string) map[string]core.ProjectSlots {
+	return m.projectSlotsIn(m.display().Snapshot, targets)
+}
+
+// projectSlotsIn is ProjectSlots with the running jobs of snapshot.
+func (m *Manager) projectSlotsIn(snapshot core.Snapshot, targets []string) map[string]core.ProjectSlots {
 	m.mu.Lock()
 	global := m.effectiveSettingsLocked().EffectiveConcurrency()
 	own := config.AgentProjectsConfig(m.list).Concurrencies()

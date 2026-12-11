@@ -66,6 +66,7 @@ const (
 	projFieldTarget
 	projFieldFilter
 	projFieldFinishedTTL
+	projFieldConcurrency
 	projFieldReportsAgent
 	projFieldReportsTargets
 	projFieldReportsEvents
@@ -413,7 +414,7 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 		return agentModeChannelEdit
 	case taskFieldText:
 		return agentModeTaskEdit
-	case projFieldTarget, projFieldFilter, projFieldFinishedTTL, projFieldReportsAgent, projFieldReportsTargets, projFieldReportsEvents,
+	case projFieldTarget, projFieldFilter, projFieldFinishedTTL, projFieldConcurrency, projFieldReportsAgent, projFieldReportsTargets, projFieldReportsEvents,
 		projFieldModel, projFieldFallbacks, projFieldMergeModel, projFieldMergeFallbacks,
 		projFieldDiscussModel, projFieldDiscussFallbacks, projFieldUnblockModel:
 		return agentModeProjectEdit

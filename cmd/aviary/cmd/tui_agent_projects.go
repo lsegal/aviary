@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -19,6 +20,7 @@ const (
 	projFieldIdxFilter
 	projFieldIdxMode
 	projFieldIdxFinishedTTL
+	projFieldIdxConcurrency
 	projFieldIdxReportsAgent
 	projFieldIdxReportsTargets
 	projFieldIdxReportsEvents
@@ -36,7 +38,7 @@ var (
 var projectModeChoices = []string{"", config.ProjectModeWatch, config.ProjectModeManual}
 
 func (m agentMgrModel) projectFieldLabels() []string {
-	labels := []string{"Target", "Issue filter", "Mode", "Keep finished", "Reports agent", "Reports targets", "Reports events"}
+	labels := []string{"Target", "Issue filter", "Mode", "Keep finished", "Max running jobs", "Reports agent", "Reports targets", "Reports events"}
 	for _, row := range projectModelRows() {
 		labels = append(labels, row.label())
 	}
@@ -57,6 +59,7 @@ func (m agentMgrModel) projectFieldValues() []string {
 		fallback(strings.Join(m.project.Filter, " "), "shared filter"),
 		fallback(m.project.Mode, "shared mode"),
 		fallback(m.project.FinishedTTL, "shared value"),
+		fallback(projectConcurrencyText(m.project.Concurrency), "shared limit"),
 		reports.Agent,
 		strings.Join(reports.Targets, ", "),
 		events,
@@ -136,6 +139,8 @@ func (m agentMgrModel) activateProjectField() (tea.Model, tea.Cmd) {
 		m.project.Mode = projectModeChoices[next]
 	case projFieldIdxFinishedTTL:
 		return m.openTextEditor(projFieldFinishedTTL, m.project.FinishedTTL, "empty uses the shared value; 14d, 2w, 0")
+	case projFieldIdxConcurrency:
+		return m.openTextEditor(projFieldConcurrency, projectConcurrencyText(m.project.Concurrency), "most of its jobs (fix, merge, discuss, scheduled) running at once, under the shared concurrency; empty uses the shared limit")
 	case projFieldIdxReportsAgent:
 		return m.openTextEditor(projFieldReportsAgent, reports.Agent, "agent whose channels send reports")
 	case projFieldIdxReportsTargets:
@@ -170,6 +175,13 @@ func (m *agentMgrModel) applyProjectTextEdit(value string) bool {
 		}
 	case projFieldFinishedTTL:
 		m.project.FinishedTTL = value
+	case projFieldConcurrency:
+		limit, err := parseProjectConcurrency(value)
+		if err != nil {
+			m.err = err.Error()
+			return true
+		}
+		m.project.Concurrency = limit
 	case projFieldReportsAgent:
 		reports().Agent = value
 	case projFieldReportsTargets:
@@ -313,4 +325,30 @@ func (m agentMgrModel) viewProjectEditor() string {
 	}
 	b.WriteString("\n" + tuiHelpStyle.Render("Enter edit/cycle · ↑/↓ navigate · Esc back"))
 	return b.String()
+}
+
+// projectConcurrencyText renders a project's own concurrency, empty when it
+// has none.
+func projectConcurrencyText(limit *int) string {
+	if limit == nil {
+		return ""
+	}
+	return strconv.Itoa(*limit)
+}
+
+// parseProjectConcurrency reads a project's own concurrency: empty for none,
+// else a whole number of at least 1.
+func parseProjectConcurrency(value string) (*int, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	limit, err := strconv.Atoi(value)
+	if err != nil {
+		return nil, fmt.Errorf("max running jobs must be a whole number of at least 1, got %q", value)
+	}
+	if err := config.ValidateProjectConcurrency(&limit); err != nil {
+		return nil, err
+	}
+	return &limit, nil
 }
