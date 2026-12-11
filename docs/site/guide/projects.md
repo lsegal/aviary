@@ -191,6 +191,28 @@ They take the same CLI provider models as the shared override, and win over it a
 
 Set them on the project's **Job models** card in the agent's Code Loop settings, which offers the models of installed, signed-in CLI providers (**Override for this project** starts from the inherited models; **Reset to inherited**, or clearing the model, inherits again), in `aviary configure` → agents → Projects (see [`aviary configure agents`](/reference/cli#aviary-configure-agents)), with [`project_update`](/reference/mcp/projects#project-update) `model`, `fallbacks` and `inherit`, or with `model` and `fallbacks` on [`project_add`](/reference/mcp/projects#project-add). The tools refuse an unknown provider or a CLI that is not installed or is signed out, and warn when the provider lacks the `gh-fix` skill. `project_status` names the source as `from project`, such as `codex/gpt-5 (from project)`, and the project board's details list the models and quota of the providers that project's jobs run on. Quota and agent slots stay per provider. A change applies to new jobs and retries; a running job keeps the model it started on.
 
+### Several primary models
+
+Any job model setting, the agent's `model`, the shared `projects.model`, a project's own `model`, `merge_model`, `discuss_model` or `unblock_model`, a scheduled task's `model`, and `aviary watch --model`, can list several interchangeable primaries instead of one. New jobs are balanced across them by `model_balance`, `round_robin` (the default) or `random`, optionally weighted:
+
+```yaml
+agents:
+  - name: coder
+    projects:
+      - target: owner/zvidlib
+        model: [claude/opus, { model: codex/gpt-6.1-terra, weight: 2 }]
+        model_balance: round_robin
+        fallbacks: [gemini/gemini-3.5-pro]
+```
+
+```sh
+aviary watch owner/zvidlib --model claude:opus --model codex:gpt-6.1-terra --model-balance random
+```
+
+The pick is sticky per job. When a job (an issue's `gh-fix`, a merge, a discussion, or a scheduled project run) first starts, it is assigned one primary whose provider has quota, honoring `quota_low_water`, and spreads concurrent jobs across the primaries; the round-robin position survives an Aviary restart. Every resume, keepalive resume, wakeup, comment relay and restart after an Aviary restart keeps that model and session. The job card and job log say which model it got and why, such as `assigned claude/opus (round_robin 1/2)`. A job picks again only when it is restarted on purpose: a user retry or restart, or a pull request closed without merging, which starts the work over in a fresh session. When its provider runs out of quota, the job moves as before to the next primary with quota, and to `fallbacks` only once every primary is out; the new model becomes the job's own and the switch is logged. Agent slots and quota stay per provider.
+
+`project_status` and a job's detail report the whole list, its strategy and its source, such as `claude/opus, codex/gpt-6.1-terra (round_robin, from project)`. The Code Loop settings job model, the **Job models** card, the agent settings and scheduled tasks pick several models and show a **Balance across them** choice once more than one is picked; `aviary configure` takes them separated by commas, with a **Model balance** row.
+
 #### Per-skill models
 
 A saved project can also give its merge jobs, its discuss jobs and the stuck-job watchdog models of their own, such as a cheaper model for `gh-safe-merge`:
