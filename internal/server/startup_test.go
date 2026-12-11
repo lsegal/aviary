@@ -32,6 +32,15 @@ func freeTCPPort(t *testing.T) int {
 	return port
 }
 
+// holdTCPPort returns a loopback port that stays in use until the test ends.
+func holdTCPPort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
 // stubBootSideEffects keeps a test boot from installing skills into the
 // CLIs' directories or checking for updates.
 func stubBootSideEffects(t *testing.T, install func(context.Context)) {
@@ -66,32 +75,10 @@ func TestTimeToMCPReady(t *testing.T) {
 	cfg := &config.Config{Server: config.ServerConfig{Port: port, NoTLS: true}}
 	trace := startup.Begin()
 	srv := New(cfg, "tok")
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- srv.ListenAndServe(ctx) }()
-	defer func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(15 * time.Second):
-			t.Error("server did not stop")
-		}
-	}()
+	startTestServer(t, srv, port)
 
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	client := &http.Client{Timeout: time.Second}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		resp, err := client.Get(base + "/healthz")
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				break
-			}
-		}
-		require.True(t, time.Now().Before(deadline), "server never answered /healthz")
-		time.Sleep(10 * time.Millisecond)
-	}
 
 	report := trace.Snapshot()
 	require.Positive(t, report.MCPReadyMS, "/mcp ready was never recorded")
@@ -150,22 +137,14 @@ func TestShutdownWaitsForSkillSync(t *testing.T) {
 	cfg := &config.Config{Server: config.ServerConfig{Port: freeTCPPort(t), NoTLS: true}}
 	startup.Begin()
 	srv := New(cfg, "tok")
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- srv.ListenAndServe(ctx) }()
+	_, stop := launchTestServer(t, srv)
 
 	select {
 	case <-started:
 	case <-time.After(10 * time.Second):
 		t.Fatal("skill sync never started")
 	}
-	cancel()
-	select {
-	case err := <-done:
-		require.NoError(t, err)
-	case <-time.After(15 * time.Second):
-		t.Fatal("server did not stop")
-	}
+	require.NoError(t, stop())
 	assert.True(t, synced.Load(), "ListenAndServe returned before skill sync finished")
 }
 
@@ -294,39 +273,67 @@ func TestServerListen(t *testing.T) {
 
 	for _, noTLS := range []bool{true, false} {
 		t.Run(fmt.Sprintf("port in use notls=%v", noTLS), func(t *testing.T) {
-			busy, err := net.Listen("tcp", "127.0.0.1:0")
-			require.NoError(t, err)
-			defer func() { _ = busy.Close() }()
-			port := busy.Addr().(*net.TCPAddr).Port
+			port := holdTCPPort(t)
 			srv := &Server{cfg: &config.Config{Server: config.ServerConfig{Port: port, NoTLS: noTLS}}}
-			_, err = srv.listen()
+			_, err := srv.listen()
 			assert.ErrorContains(t, err, fmt.Sprintf("listening on 127.0.0.1:%d", port))
 		})
 	}
 }
 
-// startTestServer boots srv on a free port and waits until it answers.
-func startTestServer(t *testing.T, srv *Server, port int) (<-chan error, context.CancelFunc) {
+// launchTestServer runs srv.ListenAndServe in the background without waiting
+// for it to answer. done receives ListenAndServe's result. stop cancels the
+// server, waits for ListenAndServe to return, and returns its result; the
+// test's cleanup calls it too, so every server is stopped before the test's
+// other cleanups run.
+func launchTestServer(t *testing.T, srv *Server) (done <-chan error, stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- srv.ListenAndServe(ctx) }()
-	t.Cleanup(cancel)
-	waitHealthy(t, port)
-	return done, cancel
+	result := make(chan error, 1)
+	stopped := make(chan struct{})
+	var err error
+	go func() {
+		err = srv.ListenAndServe(ctx)
+		result <- err
+		close(stopped)
+	}()
+	stop = func() error {
+		cancel()
+		select {
+		case <-stopped:
+			return err
+		case <-time.After(15 * time.Second):
+			t.Error("server did not stop")
+			return nil
+		}
+	}
+	t.Cleanup(func() { _ = stop() })
+	return result, stop
 }
 
+// startTestServer boots srv on port and waits until it answers /healthz.
+func startTestServer(t *testing.T, srv *Server, port int) (done <-chan error, stop func() error) {
+	t.Helper()
+	done, stop = launchTestServer(t, srv)
+	waitHealthy(t, port)
+	return done, stop
+}
+
+// waitHealthy waits until the server on port answers /healthz.
 func waitHealthy(t *testing.T, port int) {
 	t.Helper()
+	require.Eventually(t, func() bool { return isHealthy(port) }, 10*time.Second, 10*time.Millisecond, "server never answered /healthz")
+}
+
+// isHealthy reports whether the server on port answers /healthz right now.
+func isHealthy(port int) bool {
 	client := &http.Client{Timeout: time.Second}
-	require.Eventually(t, func() bool {
-		resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
-		if err != nil {
-			return false
-		}
-		_ = resp.Body.Close()
-		return resp.StatusCode == http.StatusOK
-	}, 10*time.Second, 10*time.Millisecond, "server never answered /healthz")
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 func TestListenAndServe_RestartRequests(t *testing.T) {
@@ -374,15 +381,12 @@ func TestListenAndServe_RestartRequests(t *testing.T) {
 func TestListenAndServe_PortInUse(t *testing.T) {
 	stubBootSideEffects(t, skipShippedSkills)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	busy, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = busy.Close() }()
-	port := busy.Addr().(*net.TCPAddr).Port
+	port := holdTCPPort(t)
 
 	srv := New(&config.Config{Server: config.ServerConfig{Port: port, NoTLS: true}}, "tok")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	err = srv.ListenAndServe(ctx)
+	err := srv.ListenAndServe(ctx)
 	assert.ErrorContains(t, err, fmt.Sprintf("listening on 127.0.0.1:%d", port))
 }
 
@@ -393,10 +397,7 @@ func TestListenAndServe_PortInUse(t *testing.T) {
 func TestListenAndServe_ListenerRotationToBusyAddress(t *testing.T) {
 	stubBootSideEffects(t, skipShippedSkills)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	busy, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = busy.Close() }()
-	busyPort := busy.Addr().(*net.TCPAddr).Port
+	busyPort := holdTCPPort(t)
 
 	port := freeTCPPort(t)
 	srv := New(&config.Config{Server: config.ServerConfig{Port: port, NoTLS: true}}, "tok")
