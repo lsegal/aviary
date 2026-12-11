@@ -1267,6 +1267,16 @@ func (w *Engine) pollDiscussions(ctx context.Context, n int, targets []string, d
 	pending = balanceAcrossTargets(pending, counts)
 	for index, candidate := range pending {
 		issue := candidate.issue
+		if full, reason := sem.projectFull(issue.Target); full {
+			// Its project is at its own limit: hand the claim back for a
+			// later poll rather than block other projects behind it (issue
+			// #2696).
+			w.logChanged("project-capacity-"+discussionWorkKey(issue.Target, issue.Number), reason, "discussion #%d not dispatched yet: it %s", issue.Number, reason)
+			workMu.Lock()
+			delete(active, discussionWorkKey(issue.Target, issue.Number))
+			workMu.Unlock()
+			continue
+		}
 		if err := w.acquireSlot(ctx, sem, issue.Target); err != nil {
 			// Hand back this candidate's claim and every one still behind it;
 			// they were never dispatched, so a later poll must see them as

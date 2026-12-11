@@ -550,6 +550,7 @@
 		"target"
 	],
 	"project_update": [
+		"concurrency",
 		"discuss_fallbacks",
 		"discuss_model",
 		"fallbacks",
@@ -560,6 +561,7 @@
 		"merge_model",
 		"mode",
 		"model",
+		"reset_concurrency",
 		"reset_filter",
 		"target",
 		"unblock_model"

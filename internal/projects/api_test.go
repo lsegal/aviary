@@ -200,7 +200,7 @@ func TestExplainJobDescribesEachStatus(t *testing.T) {
 		3:  "so Code Loop stopped resuming it.",
 		4:  "The owner paused it.",
 		5:  "It is paused, holding no agent slot: blocked by #4. Code Loop wakes it",
-		6:  "It is queued for an agent slot; 1 of 3 slots are running.",
+		6:  "It is queued for an agent slot under the global limit; 1 of 3 slots are running.",
 		7:  "It was stopped and Code Loop is waiting for its agent to exit.",
 		8:  "Its status is failed: the agent crashed.",
 		9:  "Its status is complete.",

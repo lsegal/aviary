@@ -436,7 +436,7 @@ func (m *Manager) ListJobsPage(q JobListQuery) map[string]any {
 	list := map[string]any{"jobs": page, "total": total, "offset": offset, "limit": limit, "stale": display.anyStale(q.Targets)}
 	slotTargets := q.Targets
 	if len(slotTargets) == 0 {
-		slotTargets = display.Snapshot.Targets
+		slotTargets = display.Targets
 	}
 	list["project_slots"] = m.projectSlotsIn(display.Snapshot, slotTargets)
 	if !display.CachedAt.IsZero() {
