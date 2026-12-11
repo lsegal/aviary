@@ -10,7 +10,7 @@
   <a href="https://github.com/lsegal/aviary/blob/main/LICENSE"><img src="https://img.shields.io/github/license/lsegal/aviary" alt="License" /></a>
 </p>
 
-Aviary is a full AI assistant platform. Connect your AI models to Slack, Signal, Discord, and more. Have conversations, set up scheduled tasks, and let your agents work for you, all managed from a CLI or a web-based control panel.
+Aviary is where your AI agents live. Hook them up to Slack, Signal, or Discord. Talk by text or voice, give them recurring jobs, turn a chat into a workflow, and let them get on with it. You can run the whole thing from your terminal or a browser tab.
 
 [Website](https://aviary.bot) | Docs: [Getting Started](https://aviary.bot/guide/getting-started) · [Configuration](https://aviary.bot/guide/configuration) · [CLI Reference](https://aviary.bot/reference/cli) · [MCP Tools](https://aviary.bot/reference/mcp/)
 
@@ -27,7 +27,7 @@ brew tap lsegal/aviary https://github.com/lsegal/aviary
 brew install aviary
 ```
 
-This tap works with Homebrew on macOS and Linux.
+The tap works with Homebrew on both macOS and Linux.
 
 #### Manual (cURL)
 
@@ -35,7 +35,7 @@ This tap works with Homebrew on macOS and Linux.
 curl -fsSL https://github.com/lsegal/aviary/releases/latest/download/install.sh | sh
 ```
 
-The install script is published with every release. It downloads the latest release binary for your OS and architecture, verifies it against the release's `checksums.txt`, installs it to `~/.local/bin/`, adds that directory to your `PATH`, and then runs `aviary install-skills` to install Aviary's `gh-*` skills (this step needs Node.js for `npx`). Re-running it upgrades in place. Pass `--skip-skills` (`curl -fsSL https://github.com/lsegal/aviary/releases/latest/download/install.sh | sh -s -- --skip-skills`) or set `AVIARY_SKIP_SKILLS=1` to skip the skills, and `--version <tag>` or `AVIARY_VERSION` to install a specific release.
+Every release ships this install script. It grabs the latest release binary for your OS and architecture, verifies it against the release's `checksums.txt`, installs it to `~/.local/bin/`, adds that directory to your `PATH`, and then runs `aviary install-skills` to install Aviary's `gh-*` skills (that step needs Node.js for `npx`). Run it again any time to upgrade in place. Don't want the skills? Pass `--skip-skills` (`curl -fsSL https://github.com/lsegal/aviary/releases/latest/download/install.sh | sh -s -- --skip-skills`) or set `AVIARY_SKIP_SKILLS=1`. Use `--version <tag>` or `AVIARY_VERSION` if you want a specific release.
 
 ### Windows
 
@@ -54,7 +54,7 @@ Scoop installs Aviary into Scoop's managed package directory and shims `aviary.e
 irm https://github.com/lsegal/aviary/releases/latest/download/install.ps1 | iex
 ```
 
-The install script is published with every release. It downloads and verifies the latest release binary, installs it to `~/.local/bin/`, adds that directory to your `PATH`, and then runs `aviary install-skills`. Set `$env:AVIARY_SKIP_SKILLS = 1` to skip the skills, or `$env:AVIARY_VERSION` to install a specific release.
+Every release ships this install script too. It downloads and verifies the latest release binary, installs it to `~/.local/bin/`, adds that directory to your `PATH`, and then runs `aviary install-skills`. Set `$env:AVIARY_SKIP_SKILLS = 1` to skip the skills, or `$env:AVIARY_VERSION` to install a specific release.
 
 ### Docker
 
@@ -68,17 +68,17 @@ docker run --rm -it \
   ghcr.io/lsegal/aviary:latest
 ```
 
-The image runs `aviary serve` by default. With the bind mount above, Aviary stores its config, TLS certs, and login token in your host `~/.config/aviary/` directory.
+The image runs `aviary serve` by default. With the bind mount above, Aviary keeps its config, TLS certs, and login token in `~/.config/aviary/` on your host.
 
-The Docker image also includes a working Chrome/Chromium browser, so browser tasks run in headless mode out of the box without extra setup.
+The Docker image comes with a working Chrome/Chromium browser, so browser tasks just run headless. There's nothing extra to set up.
 
-[Voice message transcription](https://aviary.bot/guide/voice) also works out of the box in Docker: the image bundles whisper.cpp's `whisper-cli`, `ffmpeg`, and the whisper `base.en` model, so nothing is installed or downloaded at runtime.
+[Voice message transcription](https://aviary.bot/guide/voice) works in Docker right away, too. The image bundles whisper.cpp's `whisper-cli`, `ffmpeg`, and the whisper `base.en` model, so nothing gets installed or downloaded at runtime.
 
-> Tip: `-p 1455:1455` is only needed for OpenAI Codex OAuth, and `-p 45289:45289` is only needed for Gemini OAuth. If you are using API keys or other providers, you can omit those extra port mappings.
+> Tip: you only need `-p 1455:1455` for OpenAI Codex OAuth and `-p 45289:45289` for Gemini OAuth. Using API keys or other providers? Leave those two port mappings out.
 
 ### Binary Release
 
-Download the latest release for your platform from the [Releases page](https://github.com/lsegal/aviary/releases), place the binary in your `$PATH`, and make it executable.
+Grab the latest release for your OS from the [Releases page](https://github.com/lsegal/aviary/releases), drop the binary somewhere on your `$PATH`, and make it executable.
 
 ### Go Install
 
@@ -101,9 +101,9 @@ aviary configure
 aviary agent run assistant "Hello!"
 ```
 
-Open the web control panel at `https://localhost:16677` and log in with the token from `~/.config/aviary/token`.
+Then open the control panel at `https://localhost:16677` and log in with the token from `~/.config/aviary/token`.
 
-Using Docker, run one-off CLI commands against the same mounted config directory by overriding the container command:
+On Docker? Run one-off CLI commands against the same mounted config directory by overriding the container command:
 
 ```shell
 docker run --rm -it \
@@ -112,7 +112,7 @@ docker run --rm -it \
   aviary configure
 ```
 
-For a full walkthrough see the [Getting Started guide](https://aviary.bot/guide/getting-started).
+Want the full walkthrough? See the [Getting Started guide](https://aviary.bot/guide/getting-started).
 
 ---
 
