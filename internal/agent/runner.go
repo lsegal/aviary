@@ -41,8 +41,8 @@ type AgentRunner struct {
 	// is the first.
 	primaries config.ModelList
 	balance   string
-	provider llm.Provider    // nil until Phase 5 wiring; falls back to stub
-	factory  providerFactory // used to create fallback providers on demand
+	provider  llm.Provider    // nil until Phase 5 wiring; falls back to stub
+	factory   providerFactory // used to create fallback providers on demand
 	// stopSig is closed to stop the prompts that started under it. A stop
 	// request replaces it with a fresh one so later prompts still run;
 	// Aviary's own shutdown leaves it closed. Guarded by mu.

@@ -125,7 +125,7 @@ type projectUpdateArgs struct {
 	Fallbacks []string `json:"fallbacks,omitempty" jsonschema:"This saved project's own fallback models, tried in order when model's quota runs out or its provider fails; only with model, and replacing the saved list"`
 	// ModelBalance sets how the project's model lists are balanced.
 	ModelBalance string `json:"model_balance,omitempty" jsonschema:"How this saved project's model lists with several primaries are balanced across new jobs: round_robin (the default) or random; inherit removes it"`
-	Inherit   bool     `json:"inherit,omitempty" jsonschema:"Remove this saved project's own model and fallbacks so its jobs inherit the shared projects model or the owning agent's again. Leaves merge_model, discuss_model and unblock_model alone"`
+	Inherit      bool   `json:"inherit,omitempty" jsonschema:"Remove this saved project's own model and fallbacks so its jobs inherit the shared projects model or the owning agent's again. Leaves merge_model, discuss_model and unblock_model alone"`
 	// MergeModel and the like set or clear the saved project's per-kind
 	// models; inherit as a model clears it.
 	MergeModel       string   `json:"merge_model,omitempty" jsonschema:"This saved project's own model for its merge (gh-safe-merge) jobs, a CLI provider model such as claude/haiku, in place of model for those jobs only; inherit removes it and merge_fallbacks so merge jobs run on the project's job models again. The provider must be installed and signed in"`

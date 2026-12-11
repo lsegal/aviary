@@ -26,7 +26,9 @@ func (k projectModelKind) hasFallbacks() bool { return k.fallbacks != k.model }
 var projectModelKinds = []projectModelKind{
 	{"Job", "", projFieldModel, projFieldFallbacks, func(p *config.ProjectConfig) (*config.ModelList, *[]string) { return &p.Model, &p.Fallbacks }},
 	{"Merge", "merge_", projFieldMergeModel, projFieldMergeFallbacks, func(p *config.ProjectConfig) (*config.ModelList, *[]string) { return &p.MergeModel, &p.MergeFallbacks }},
-	{"Discuss", "discuss_", projFieldDiscussModel, projFieldDiscussFallbacks, func(p *config.ProjectConfig) (*config.ModelList, *[]string) { return &p.DiscussModel, &p.DiscussFallbacks }},
+	{"Discuss", "discuss_", projFieldDiscussModel, projFieldDiscussFallbacks, func(p *config.ProjectConfig) (*config.ModelList, *[]string) {
+		return &p.DiscussModel, &p.DiscussFallbacks
+	}},
 	{"Unblock", "unblock_", projFieldUnblockModel, projFieldUnblockModel, func(p *config.ProjectConfig) (*config.ModelList, *[]string) { return &p.UnblockModel, nil }},
 }
 

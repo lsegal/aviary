@@ -494,7 +494,7 @@ type engineSettings struct {
 	// that model's agent specs, which the watchdog's call for its stuck jobs
 	// runs on in place of UnblockAgent and UnblockModel.
 	UnblockTargets map[string]config.ModelChoice `json:"-"`
-	TempDirs       []string          `json:"-"`
+	TempDirs       []string                      `json:"-"`
 }
 
 // restartKey is the part of the settings a running engine cannot change; the
