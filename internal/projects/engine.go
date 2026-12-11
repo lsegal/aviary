@@ -497,7 +497,10 @@ type Engine struct {
 	// slots is the running engine's slot semaphore they apply to (issue
 	// #2696).
 	projectLimits atomic.Pointer[map[string]int]
-	slots         atomic.Pointer[concurrencySemaphore]
+	// projectReserves maps each project with slots reserved for it to how
+	// many (issue #2698).
+	projectReserves atomic.Pointer[map[string]int]
+	slots           atomic.Pointer[concurrencySemaphore]
 	// slotsMu orders setting the limits against starting to use slots, so
 	// neither misses the other.
 	slotsMu sync.Mutex
@@ -3232,7 +3235,13 @@ func (w *Engine) Run(ctx context.Context) error {
 					key := issueKey(issue)
 					deferredForCapacity = true
 					unclaimed++
-					w.logChanged("capacity-"+key, "full", "issue #%d not claimed: every agent slot is busy; leaving it for a later poll or another instance", issue.Number)
+					why := "every agent slot is busy"
+					if held, reason := sem.heldForOthers(issue.Target); held {
+						// The free slots are other projects' reservations
+						// (issue #2698).
+						why = "it " + reason
+					}
+					w.logChanged("capacity-"+key, why, "issue #%d not claimed: %s; leaving it for a later poll or another instance", issue.Number, why)
 					if pending.fresh {
 						// Unseen, the next poll finds it as new work again.
 						delete(seen, key)

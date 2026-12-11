@@ -61,6 +61,9 @@ func ValidateWith(cfg *Config, authGet func(key string) (string, error), opts Va
 	v.checkScheduler(cfg.Scheduler)
 	v.checkTranscription(cfg.Transcription)
 	v.checkProjects(cfg.Agents)
+	if err := cfg.ReservedTotalError(); err != nil {
+		v.errorf("agents[].projects[].reserve", "%v", err)
+	}
 	v.checkProjectModels(cfg.Projects)
 	v.checkApproval(cfg.Approval, cfg.Projects.ApprovalMode)
 	return v.issues
@@ -759,6 +762,9 @@ func (v *validator) checkProjects(agents []AgentConfig) {
 			path := fmt.Sprintf("agents[%d].projects[%d]", i, j)
 			if err := ValidateProjectConcurrency(project.Concurrency); err != nil {
 				v.errorf(path+".concurrency", "%v", err)
+			}
+			if err := ValidateProjectReserve(project.Reserve, project.Concurrency); err != nil {
+				v.errorf(path+".reserve", "%v", err)
 			}
 			v.checkProjectEntryModels(path, "", project.Model, project.Fallbacks)
 			v.checkProjectEntryModels(path, "merge_", project.MergeModel, project.MergeFallbacks)

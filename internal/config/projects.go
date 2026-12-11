@@ -120,6 +120,13 @@ type ProjectConfig struct {
 	// scheduled-task runs all count toward it. Unset uses the shared limit
 	// alone; zero and negative values are invalid.
 	Concurrency *int `yaml:"concurrency,omitempty" json:"concurrency,omitempty"`
+	// Reserve is how many of the shared projects.concurrency slots are kept
+	// for this project alone (issue #2698): other projects never take them,
+	// so the project starts work as soon as it has some, even while busier
+	// projects fill every other slot. It is at most Concurrency when that is
+	// set, and every project's Reserve together is at most the shared
+	// limit. Unset reserves nothing; zero and negative values are invalid.
+	Reserve *int `yaml:"reserve,omitempty" json:"reserve,omitempty"`
 	// Model and Fallbacks override the job models for this project only:
 	// CLI provider models such as claude/opus, tried in order. They take
 	// precedence over the shared projects.model and the owning agent's
@@ -358,6 +365,64 @@ func (p AgentProjectsConfig) Concurrencies() map[string]int {
 		}
 	}
 	return limits
+}
+
+// ValidateProjectReserve checks a project's reserved slots: unset, or a
+// whole number of at least 1 and at most the project's own concurrency when
+// it has one.
+func ValidateProjectReserve(reserve, concurrency *int) error {
+	if reserve == nil {
+		return nil
+	}
+	if *reserve < 1 {
+		return fmt.Errorf("reserve must be at least 1, got %d; leave it out to reserve no slots", *reserve)
+	}
+	if concurrency != nil && *concurrency >= 1 && *reserve > *concurrency {
+		return fmt.Errorf("reserve %d is above the project's own concurrency %d; a project cannot hold more slots than it may run", *reserve, *concurrency)
+	}
+	return nil
+}
+
+// Reserves maps every project with valid reserved slots to how many.
+func (p AgentProjectsConfig) Reserves() map[string]int {
+	reserves := map[string]int{}
+	for _, project := range p {
+		target := strings.TrimSpace(project.Target)
+		if target == "" || project.Reserve == nil || ValidateProjectReserve(project.Reserve, project.Concurrency) != nil {
+			continue
+		}
+		if _, ok := reserves[target]; !ok {
+			reserves[target] = *project.Reserve
+		}
+	}
+	return reserves
+}
+
+// ValidateReservedTotal checks that the projects' reserved slots together
+// fit under the shared limit, so every reservation can be held at once.
+func ValidateReservedTotal(reserves map[string]int, global int) error {
+	total := 0
+	for _, reserve := range reserves {
+		total += reserve
+	}
+	if total > global {
+		return fmt.Errorf("projects reserve %d slots in total, above the shared projects.concurrency of %d; lower a project's reserve or raise projects.concurrency", total, global)
+	}
+	return nil
+}
+
+// ReservedTotalError is ValidateReservedTotal for every agent's projects in
+// cfg against its shared projects.concurrency.
+func (c *Config) ReservedTotalError() error {
+	reserves := map[string]int{}
+	for _, agent := range c.Agents {
+		for target, reserve := range agent.Projects.Reserves() {
+			if _, ok := reserves[target]; !ok {
+				reserves[target] = reserve
+			}
+		}
+	}
+	return ValidateReservedTotal(reserves, c.Projects.EffectiveConcurrency())
 }
 
 // EffectiveConcurrency returns the job limit.

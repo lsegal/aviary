@@ -471,7 +471,10 @@ type engineSettings struct {
 	// ProjectConcurrency maps each saved project with a job limit of its own
 	// to it (issue #2696).
 	ProjectConcurrency map[string]int `json:"-"`
-	AllowedCommenters  []string       `json:"-"`
+	// ProjectReserve maps each saved project with slots reserved for it to
+	// how many (issue #2698).
+	ProjectReserve    map[string]int `json:"-"`
+	AllowedCommenters []string       `json:"-"`
 	// QuotaLowWater is projects.quota_low_water (#2132).
 	QuotaLowWater   int           `json:"quota_low_water,omitempty"`
 	NoMerge         bool          `json:"-"`
@@ -530,6 +533,7 @@ func (m *Manager) settingsLocked() (engineSettings, error) {
 		Approval:           cfg.EffectiveApprovalMode(m.generalApprovalLocked()),
 		Concurrency:        cfg.EffectiveConcurrency(),
 		ProjectConcurrency: config.AgentProjectsConfig(m.list).Concurrencies(),
+		ProjectReserve:     config.AgentProjectsConfig(m.list).Reserves(),
 		AllowedCommenters:  cfg.AllowedCommenters,
 		NoMerge:            cfg.NoMerge,
 		NoChangelog:        cfg.NoChangelog,
@@ -1164,6 +1168,7 @@ func (m *Manager) applyLive(run *engineRun, s engineSettings) error {
 	run.filters.Set(s.TargetFilters)
 	run.engine.SetUnblockTargets(s.UnblockTargets)
 	run.engine.SetProjectConcurrency(s.ProjectConcurrency)
+	run.engine.SetProjectReserves(s.ProjectReserve)
 	// A project switched back to watch mode is searched for work at once.
 	if left := run.manual.Set(s.ManualTargets); len(left) > 0 {
 		m.logf("%s switched to watch mode; checking for issues now", strings.Join(left, ", "))
@@ -1312,6 +1317,7 @@ func (m *Manager) startRun(s engineSettings) (*engineRun, error) {
 	engine.SetUnblockAgent(unblock)
 	engine.SetUnblockTargets(s.UnblockTargets)
 	engine.SetProjectConcurrency(s.ProjectConcurrency)
+	engine.SetProjectReserves(s.ProjectReserve)
 	run.engine = engine
 	// Once a run's work is checkpointed, its issue's ownership is handed back
 	// so the next instance can pick it up at once (issue #420).

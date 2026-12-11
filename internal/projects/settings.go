@@ -29,7 +29,10 @@ const maxConcurrencyPermits = 256
 // also have its own limit under the global one (issue #2696). Waiters take
 // freed slots in the order they started waiting, except that a waiter whose
 // project is at its own limit is passed over, so it never holds up another
-// project's jobs while global slots are free.
+// project's jobs while global slots are free. A project may also reserve
+// slots (issue #2698): while it runs fewer jobs than it reserves, the
+// difference stays free for it alone, and other projects' waiters are
+// passed over rather than take it.
 type concurrencySemaphore struct {
 	mu    sync.Mutex
 	limit int
@@ -38,6 +41,8 @@ type concurrencySemaphore struct {
 	running map[string]int
 	// projectLimits are the projects with a limit of their own.
 	projectLimits map[string]int
+	// reserves are the projects with slots reserved for them.
+	reserves map[string]int
 	// waiters are the acquires still waiting, oldest first.
 	waiters []*slotWaiter
 	// freed is signalled whenever a slot returns to the pool, so a poll that
@@ -68,13 +73,50 @@ func (s *concurrencySemaphore) projectLimitLocked(project string) (int, bool) {
 	return s.limit, false
 }
 
+// reserveLocked returns how many slots are reserved for project: its
+// reserve, capped at its effective limit. s.mu must be held.
+func (s *concurrencySemaphore) reserveLocked(project string) int {
+	reserve, ok := s.reserves[project]
+	if !ok || project == "" || reserve <= 0 {
+		return 0
+	}
+	limit, _ := s.projectLimitLocked(project)
+	return min(reserve, limit)
+}
+
+// heldLocked returns how many free slots are held back for projects other
+// than project, by their reservations, and the project holding the most.
+// s.mu must be held.
+func (s *concurrencySemaphore) heldLocked(project string) (int, string) {
+	held, most, mostHeld := 0, "", 0
+	for other := range s.reserves {
+		if other == project {
+			continue
+		}
+		unused := max(s.reserveLocked(other)-s.running[other], 0)
+		held += unused
+		if unused > mostHeld || (unused == mostHeld && unused > 0 && other < most) {
+			most, mostHeld = other, unused
+		}
+	}
+	return held, most
+}
+
 // roomLocked reports whether project may take a slot now. s.mu must be held.
 func (s *concurrencySemaphore) roomLocked(project string) bool {
 	if s.used >= s.limit {
 		return false
 	}
 	limit, own := s.projectLimitLocked(project)
-	return !own || s.running[project] < limit
+	if own && s.running[project] >= limit {
+		return false
+	}
+	if s.running[project] < s.reserveLocked(project) {
+		// One of its own reserved slots.
+		return true
+	}
+	held, _ := s.heldLocked(project)
+	return s.used+held < s.limit
 }
 
 // takeLocked counts a slot as project's. s.mu must be held.
@@ -202,6 +244,16 @@ func (s *concurrencySemaphore) setProjectLimits(limits map[string]int) {
 	s.signalFreed()
 }
 
+// setProjectReserves replaces the projects' reserved slots, keyed by
+// target.
+func (s *concurrencySemaphore) setProjectReserves(reserves map[string]int) {
+	s.mu.Lock()
+	s.reserves = maps.Clone(reserves)
+	s.grantLocked()
+	s.mu.Unlock()
+	s.signalFreed()
+}
+
 // globalLimit returns the global limit.
 func (s *concurrencySemaphore) globalLimit() int {
 	s.mu.Lock()
@@ -240,7 +292,7 @@ func (s *concurrencySemaphore) usage(projects []string) map[string]projectUsage 
 	usage := make(map[string]projectUsage, len(projects))
 	for _, project := range projects {
 		limit, own := s.projectLimitLocked(project)
-		usage[project] = projectUsage{Running: s.running[project], Limit: limit, Own: own}
+		usage[project] = projectUsage{Running: s.running[project], Limit: limit, Own: own, Reserved: s.reserveLocked(project)}
 	}
 	return usage
 }
@@ -258,6 +310,31 @@ func (s *concurrencySemaphore) projectFull(project string) (bool, string) {
 	}
 	return true, projectSlotWaitReason(project, running, limit)
 }
+
+// heldForOthers reports whether project cannot take a free global slot only
+// because the free slots are reserved for other projects, with the wait
+// reason a job of it shows while it waits (issue #2698).
+func (s *concurrencySemaphore) heldForOthers(project string) (bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used >= s.limit || s.roomLocked(project) {
+		return false, ""
+	}
+	if limit, own := s.projectLimitLocked(project); own && s.running[project] >= limit {
+		return false, ""
+	}
+	_, most := s.heldLocked(project)
+	return true, reservedSlotWaitReason(s.limit-s.used, most)
+}
+
+// reservedSlotWaitReason is the wait reason of a job whose project could
+// run more, but whose free global slots are reserved for other projects.
+func reservedSlotWaitReason(free int, project string) string {
+	return fmt.Sprintf("%sthe %d free slot(s) are reserved for other projects, such as %s", reservedSlotWaitPrefix, free, project)
+}
+
+// reservedSlotWaitPrefix starts every reservedSlotWaitReason.
+const reservedSlotWaitPrefix = "waits for a free slot: "
 
 // projectSlotWaitReason is the wait reason of a job waiting on its project's
 // own limit.
