@@ -178,8 +178,7 @@ describe("SettingsSkillsTab", () => {
 					name: "broken",
 					path: "/disk/broken/SKILL.md",
 					source: "disk",
-					error:
-						"/disk/broken/aviary-skill.json: unexpected end of JSON input",
+					error: "/disk/broken/aviary-skill.json: unexpected end of JSON input",
 				},
 			]),
 		);
