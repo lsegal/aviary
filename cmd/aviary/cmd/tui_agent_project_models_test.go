@@ -170,3 +170,58 @@ func TestAgentProjectJobModelsSaveErrors(t *testing.T) {
 		})
 	}
 }
+
+func setProjectModelBalance(t *testing.T, m agentMgrModel, value string) agentMgrModel {
+	t.Helper()
+	m.fieldCursor = projFieldIdxModelBalance
+	m, _ = pressAgent(t, m, "enter")
+	m = typeAgentText(t, m, value)
+	require.Equal(t, agentModeProjectEdit, m.mode)
+	return m
+}
+
+func TestAgentProjectModelBalanceRoundTrip(t *testing.T) {
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
+	m := openAgentProjects(t, cfg, 0)
+	m, _ = pressAgent(t, m, "enter")
+	assert.Contains(t, m.View(), "Model balance")
+	assert.Equal(t, config.ModelBalanceRoundRobin, m.projectFieldValues()[projFieldIdxModelBalance], "round_robin is shown as the default")
+
+	m = setProjectModelBalance(t, m, " Random ")
+	assert.Equal(t, "Random", m.projectFieldValues()[projFieldIdxModelBalance])
+	assert.Empty(t, cfg.Agents[0].Projects[0].ModelBalance, "nothing reaches the config before Save")
+
+	loaded := saveProjectAndAgent(t, m)
+	assert.Equal(t, config.ModelBalanceRandom, loaded.Agents[0].Projects[0].ModelBalance)
+	data, err := os.ReadFile(m.cfgPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "model_balance: random")
+}
+
+func TestAgentProjectModelBalanceRoundRobinRemovesKey(t *testing.T) {
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{
+		Target: "o/r", ModelBalance: config.ModelBalanceRandom,
+	}}}}}
+	m := openAgentProjects(t, cfg, 0)
+	m, _ = pressAgent(t, m, "enter")
+	assert.Equal(t, config.ModelBalanceRandom, m.projectFieldValues()[projFieldIdxModelBalance])
+
+	m = setProjectModelBalance(t, m, "round_robin")
+	got := saveProjectAndAgent(t, m).Agents[0].Projects[0]
+	assert.Equal(t, config.ProjectConfig{Target: "o/r"}, got)
+	data, err := os.ReadFile(m.cfgPath)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "model_balance")
+}
+
+func TestAgentProjectModelBalanceInvalidRefused(t *testing.T) {
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
+	m := openAgentProjects(t, cfg, 0)
+	m, _ = pressAgent(t, m, "enter")
+	m = setProjectModelBalance(t, m, "weighted")
+	m.fieldCursor = projFieldIdxSave
+	m, _ = pressAgent(t, m, "enter")
+	assert.Equal(t, agentModeProjectEdit, m.mode)
+	assert.Contains(t, m.err, `model_balance "weighted" must be one of round_robin, random`)
+	assert.Equal(t, config.ProjectConfig{Target: "o/r"}, m.draft.Projects[0], "nothing is saved")
+}
