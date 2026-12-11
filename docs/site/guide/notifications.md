@@ -43,6 +43,8 @@ On a Mac, **macOS Notification Center when no browser is open** has the server s
 
 Each can be turned off, given another style, or given its own sound. The **Notifications** switch at the top turns everything off at once.
 
+The server raises a **Server settings not applied** error notification, under the **Agents & API** event, when a [config reload](./configuration#live-reload) changes the port, address or TLS and the new settings can't be applied, so it keeps serving on its current address. It links to Settings.
+
 Scheduled project task runs have their own event, so a schedule that runs every few minutes doesn't bury issue jobs and merges. With it on, a run whose summary says nothing changed, such as "main sha unchanged, no release", still stays quiet; a run that opened a pull request or says it published, merged, opened or filed something notifies. A failed scheduled run notifies as **A job failed**. A project task's **Notify when a run finishes** setting (`notify_on_finish`) overrides the event for that task: **Always** notifies every finished run even with the event off, and **Never** stays quiet even with it on.
 
 A burst of events, such as many jobs failing together, doesn't arrive one by one: the same event repeated within a minute counts up on one notification, and after three notifications of one type within 30 seconds the rest arrive together as a single notification that lists them.
