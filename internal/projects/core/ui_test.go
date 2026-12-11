@@ -167,3 +167,61 @@ func TestQueuedJobActions(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectSlotsString(t *testing.T) {
+	tests := []struct {
+		name  string
+		slots ProjectSlots
+		want  string
+	}{
+		{name: "global limit", slots: ProjectSlots{Running: 3, Limit: 20}, want: "3/20 (global)"},
+		{name: "own limit", slots: ProjectSlots{Running: 3, Limit: 4, Own: true}, want: "3/4 running"},
+		{name: "global limit with reserved", slots: ProjectSlots{Running: 3, Limit: 20, Reserved: 1}, want: "3/20 (global), 1 reserved"},
+		{name: "own limit with reserved", slots: ProjectSlots{Running: 3, Limit: 4, Own: true, Reserved: 1}, want: "3/4 running, 1 reserved"},
+		{name: "idle", slots: ProjectSlots{Limit: 4, Own: true}, want: "0/4 running"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.slots.String(); got != tt.want {
+				t.Fatalf("String() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInferJobKind(t *testing.T) {
+	tests := []struct {
+		name string
+		job  JobSnapshot
+		want string
+	}{
+		{name: "explicit kind", job: JobSnapshot{Kind: JobKindMerge, ScheduleID: "nightly"}, want: JobKindMerge},
+		{name: "schedule ID only", job: JobSnapshot{ScheduleID: "nightly"}, want: JobKindSchedule},
+		{name: "neither", job: JobSnapshot{}, want: JobKindIssue},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := InferJobKind(tt.job); got != tt.want {
+				t.Fatalf("InferJobKind() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestJobSnapshotSetPullRequestDraft(t *testing.T) {
+	var job JobSnapshot
+	draft := OriginatingWorkState{PullRequests: []PullRequestWorkState{{Number: 42, State: "OPEN", IsDraft: true}}}
+	if !job.SetPullRequest(draft, "o/r") {
+		t.Fatal("setting a draft pull request reported no change")
+	}
+	if job.PullRequest != 42 || job.PullRequestState != PullRequestDraft {
+		t.Fatalf("job pull request = #%d %q, want #42 %q", job.PullRequest, job.PullRequestState, PullRequestDraft)
+	}
+	ready := OriginatingWorkState{PullRequests: []PullRequestWorkState{{Number: 42, State: "OPEN"}}}
+	if !job.SetPullRequest(ready, "o/r") {
+		t.Fatal("marking the draft ready reported no change")
+	}
+	if job.PullRequestState != PullRequestOpen {
+		t.Fatalf("state after ready = %q, want %q", job.PullRequestState, PullRequestOpen)
+	}
+}
