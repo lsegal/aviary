@@ -22,6 +22,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/clidoctor"
+	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/scheduler"
@@ -233,6 +234,10 @@ type AgentSession struct {
 	QuotaSwitch   string `json:"-"`
 	QuotaWait     string `json:"-"`
 	QuotaWaitOver bool   `json:"-"`
+	// Assignment is the job card line of a new job assigned one of several
+	// primary models, such as "assigned claude/opus (round_robin 1/2)"
+	// (issue #2718). It is never saved.
+	Assignment string `json:"-"`
 }
 
 // SessionAgentRunner runs a coding agent in a session it can resume.
@@ -260,6 +265,33 @@ type TargetAgentIdentifier interface {
 // merge or discuss job, on one target.
 type KindAgentIdentifier interface {
 	AgentNameForKind(target, kind string) string
+}
+
+// AgentAssigner picks the agent for a new job of one kind ("" for a fix job)
+// on one target and says why, such as "round_robin 1/2" when it balanced
+// several primaries, or "" when it did not (issue #2718).
+type AgentAssigner interface {
+	AssignAgent(target, kind string) (string, string)
+}
+
+// assignment is the job card and log line for a job assigned spec for
+// reason, such as "assigned claude/opus (round_robin 1/2)", or "" with no
+// reason.
+func assignment(spec, reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return "assigned " + spec + " (" + reason + ")"
+}
+
+// noteAssignment records a new job's balanced model assignment in its log
+// and the Code Loop log. It does nothing for an empty assigned.
+func (w *Engine) noteAssignment(key, assigned string) {
+	if assigned == "" {
+		return
+	}
+	w.logf("%s %s", key, assigned)
+	w.jobSystem(key, assigned)
 }
 
 // UIReporter receives the engine's published state and log lines.
@@ -492,7 +524,7 @@ type Engine struct {
 	unblockOverride  atomic.Pointer[unblockConfig]
 	// unblockTargets maps each project with its own unblock_model to that
 	// model's agent spec (issue #1909).
-	unblockTargets atomic.Pointer[map[string]string]
+	unblockTargets atomic.Pointer[map[string]config.ModelChoice]
 	// projectLimits maps each project with a job limit of its own to it, and
 	// slots is the running engine's slot semaphore they apply to (issue
 	// #2696).
@@ -2007,9 +2039,12 @@ func (w *Engine) watchForCompetingClaim(ctx context.Context, target ownershipTar
 }
 
 type workState struct {
-	Status            string `json:"status"`
-	SessionID         string `json:"sessionId,omitempty"`
-	Agent             string `json:"agent,omitempty"`
+	Status    string `json:"status"`
+	SessionID string `json:"sessionId,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	// Assignment is why the work runs on Agent when it was balanced across
+	// several primaries (issue #2718), kept so a resumed job shows it.
+	Assignment        string `json:"assignment,omitempty"`
 	CheckoutDirectory string `json:"checkoutDirectory,omitempty"`
 	// Owner is the identity of the aviary instance that most recently claimed
 	// this ticket through the handoff protocol, cached to help future reaps
@@ -3257,9 +3292,14 @@ func (w *Engine) Run(ctx context.Context) error {
 					sem.release(issue.Target)
 				}
 			}
+			assigned := ""
 			if !session.Resume {
 				session.Agent = ""
-				if identified, ok := w.runner().(TargetAgentIdentifier); ok {
+				if assigner, ok := w.runner().(AgentAssigner); ok {
+					var reason string
+					session.Agent, reason = assigner.AssignAgent(issue.Target, "")
+					assigned = assignment(session.Agent, reason)
+				} else if identified, ok := w.runner().(TargetAgentIdentifier); ok {
 					session.Agent = identified.AgentNameFor(issue.Target)
 				} else if identified, ok := w.runner().(AgentIdentifier); ok {
 					session.Agent = identified.AgentName()
@@ -3345,10 +3385,14 @@ func (w *Engine) Run(ctx context.Context) error {
 			active[key] = session.ID
 			spec, _ := parseAgentSpec(session.Agent)
 			jobMu.Lock()
-			jobs[key] = JobSnapshot{Kind: core.JobKindIssue, Number: issue.Number, Target: issue.Target, Repository: issueRepository(issue.Target, issue), Title: issue.Title, Status: "queued", CheckoutDirectory: session.CheckoutDirectory, SessionID: session.ID, Agent: spec.Name, Model: spec.Model, Effort: spec.Level, Started: time.Now()}
-			jobMu.Unlock()
 			previous := work[key]
-			work[key] = workState{Status: "active", SessionID: session.ID, Agent: session.Agent, CheckoutDirectory: session.CheckoutDirectory, Owner: string(w.Identity)}
+			if assigned == "" && session.Resume && previous.SessionID == session.ID {
+				// A resumed job keeps its model, and the reason it got it.
+				assigned = previous.Assignment
+			}
+			jobs[key] = JobSnapshot{Kind: core.JobKindIssue, Number: issue.Number, Target: issue.Target, Repository: issueRepository(issue.Target, issue), Title: issue.Title, Status: "queued", CheckoutDirectory: session.CheckoutDirectory, SessionID: session.ID, Agent: spec.Name, Model: spec.Model, Effort: spec.Level, Assignment: assigned, Started: time.Now()}
+			jobMu.Unlock()
+			work[key] = workState{Status: "active", SessionID: session.ID, Agent: session.Agent, Assignment: assigned, CheckoutDirectory: session.CheckoutDirectory, Owner: string(w.Identity)}
 			// A session resumed after a daemon restart continues its watch, so
 			// comments relayed before the restart are not relayed again and
 			// ones posted while it was down are not lost.
@@ -3411,6 +3455,7 @@ func (w *Engine) Run(ctx context.Context) error {
 			if session.Resume {
 				w.jobSystem(issueKey(issue), "resumed session "+session.ID+" on "+session.Agent)
 			} else {
+				w.noteAssignment(issueKey(issue), assigned)
 				w.jobSystem(issueKey(issue), "claimed and started on "+session.Agent)
 			}
 			publish()
@@ -4468,7 +4513,8 @@ func (w *Engine) Run(ctx context.Context) error {
 	// (issue #1007). pollDiscussions holds the thread's slot and claim.
 	runDiscussion = func(runCtx context.Context, i Issue) error {
 		key := issueKey(i)
-		session := AgentSession{Agent: w.newJobAgent(i.Target, core.JobKindDiscussion)}
+		agentSpec, assigned := w.newJobAgent(i.Target, core.JobKindDiscussion)
+		session := AgentSession{Agent: agentSpec}
 		if agentAssignsSessionID(session.Agent) {
 			id, err := newSessionID()
 			if err != nil {
@@ -4498,11 +4544,12 @@ func (w *Engine) Run(ctx context.Context) error {
 		}()
 		spec, _ := parseAgentSpec(session.Agent)
 		jobMu.Lock()
-		jobs[key] = JobSnapshot{Kind: core.JobKindDiscussion, Number: i.Number, Target: i.Target, Repository: issueRepository(i.Target, i), Title: i.Title, Status: "active", SessionID: session.ID, Agent: spec.Name, Model: spec.Model, Effort: spec.Level, Started: time.Now()}
+		jobs[key] = JobSnapshot{Kind: core.JobKindDiscussion, Number: i.Number, Target: i.Target, Repository: issueRepository(i.Target, i), Title: i.Title, Status: "active", SessionID: session.ID, Agent: spec.Name, Model: spec.Model, Effort: spec.Level, Assignment: assigned, Started: time.Now()}
 		jobMu.Unlock()
 		tasks.mu.Lock()
 		tasks.running++
 		tasks.mu.Unlock()
+		w.noteAssignment(key, assigned)
 		w.jobSystem(key, "started answering the discussion on "+session.Agent)
 		publish()
 		output := jobOutputWriter{write: func(text string) {
@@ -4565,11 +4612,12 @@ func (w *Engine) Run(ctx context.Context) error {
 		}
 		key := target + "#" + strconv.Itoa(number)
 		session := AgentSession{Agent: request.session.Agent, Model: request.session.Model}
+		assigned := request.session.Assignment
 		if session.Agent == "" {
-			session.Agent = w.newJobAgent(target, core.JobKindSchedule)
+			session.Agent, assigned = w.newJobAgent(target, core.JobKindSchedule)
 		}
 		spec, _ := parseAgentSpec(session.Agent)
-		jobs[key] = JobSnapshot{Kind: core.JobKindSchedule, ScheduleID: run.TaskID, RunID: run.JobID, Number: number, Target: target, Repository: request.repository, Title: run.Name, Status: "queued", Agent: spec.Name, Model: spec.Model, Effort: spec.Level, Started: time.Now()}
+		jobs[key] = JobSnapshot{Kind: core.JobKindSchedule, ScheduleID: run.TaskID, RunID: run.JobID, Number: number, Target: target, Repository: request.repository, Title: run.Name, Status: "queued", Agent: spec.Name, Model: spec.Model, Effort: spec.Level, Assignment: assigned, Started: time.Now()}
 		jobMu.Unlock()
 		issue := Issue{Number: number, Target: target, Repository: request.repository, Title: run.Name, Prompt: run.Prompt, ScheduleID: run.TaskID}
 		runCtx, cancelRun := context.WithCancelCause(ctx)
@@ -4626,6 +4674,7 @@ func (w *Engine) Run(ctx context.Context) error {
 				job.Status, job.SessionID = "active", session.ID
 				jobs[key] = job
 				jobMu.Unlock()
+				w.noteAssignment(key, assigned)
 				w.jobSystem(key, "scheduled run started on "+session.Agent)
 				publish()
 				output := jobOutputWriter{write: func(text string) {
@@ -5385,19 +5434,26 @@ func workStateMatchesRemote(target string, issue Issue, state workState) bool {
 // on when nothing names one: a merge job on the project's merge models, a
 // discuss or Discussion job on its discuss models, and any other on its job
 // models.
-func (w *Engine) newJobAgent(target, kind string) string {
-	if skillKind := projectModelKind(kind); skillKind != "" {
+// It also returns the job's assignment line when the spec was balanced
+// across several primaries (issue #2718), else "".
+func (w *Engine) newJobAgent(target, kind string) (string, string) {
+	skillKind := projectModelKind(kind)
+	if assigner, ok := w.runner().(AgentAssigner); ok {
+		spec, reason := assigner.AssignAgent(target, skillKind)
+		return spec, assignment(spec, reason)
+	}
+	if skillKind != "" {
 		if identified, ok := w.runner().(KindAgentIdentifier); ok {
-			return identified.AgentNameForKind(target, skillKind)
+			return identified.AgentNameForKind(target, skillKind), ""
 		}
 	}
 	if identified, ok := w.runner().(TargetAgentIdentifier); ok {
-		return identified.AgentNameFor(target)
+		return identified.AgentNameFor(target), ""
 	}
 	if identified, ok := w.runner().(AgentIdentifier); ok {
-		return identified.AgentName()
+		return identified.AgentName(), ""
 	}
-	return ""
+	return "", ""
 }
 
 func newSessionID() (string, error) {

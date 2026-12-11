@@ -23,11 +23,17 @@ var projectProviderAuth = func(ctx context.Context, models config.ModelsConfig, 
 // each of those providers that lacks a skill project jobs run, such as
 // gh-fix, since the project's jobs would fail on it.
 // prefix names the fields in errors, such as "merge_" for merge_model.
+// model may list several primaries separated by commas, as
+// config.ParseModelList reads them (issue #2718).
 func validateProjectModelOverride(ctx context.Context, cfg *config.Config, prefix, model string, fallbacks []string) ([]string, error) {
-	if err := config.ValidateModelOverride(cfg.Models, prefix, model, fallbacks); err != nil {
+	list, err := config.ParseModelList(model)
+	if err != nil {
+		return nil, fmt.Errorf("%smodel: %w", prefix, err)
+	}
+	if err := config.ValidateModelOverride(cfg.Models, prefix, list, fallbacks); err != nil {
 		return nil, err
 	}
-	providers := config.ModelOverrideProviders(cfg.Models, append([]string{model}, fallbacks...))
+	providers := config.ModelOverrideProviders(cfg.Models, config.NewModelChoice(list, "", fallbacks))
 	for _, provider := range providers {
 		if projectProviderAuth(ctx, cfg.Models, provider) == clidoctor.SignedOut {
 			return nil, fmt.Errorf("the %s CLI is not signed in; sign in to it before running project jobs on it", provider)
@@ -148,9 +154,10 @@ func validateProjectKindModels(ctx context.Context, cfg *config.Config, changes 
 
 // applyProjectKindModel writes one change to a saved project's entry.
 func applyProjectKindModel(project *config.ProjectConfig, change projectKindModel) {
-	model, fallbacks := change.Model, change.Fallbacks
+	model, _ := config.ParseModelList(change.Model)
+	fallbacks := change.Fallbacks
 	if change.Clear {
-		model, fallbacks = "", nil
+		model, fallbacks = nil, nil
 	}
 	switch change.Kind {
 	case config.ProjectJobKindMerge:

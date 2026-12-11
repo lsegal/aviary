@@ -251,7 +251,7 @@ func writeDoctorAgents(cfg *config.Config, wd string) {
 		_, _ = fmt.Fprintln(os.Stdout, "  (none)")
 	}
 	for _, a := range cfg.Agents {
-		model := cmp.Or(a.Model, "(default)")
+		model := cmp.Or(a.Model.String(), "(default)")
 		perm := "standard"
 		if a.Permissions != nil && a.Permissions.Preset != "" {
 			perm = string(a.Permissions.Preset)

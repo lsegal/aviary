@@ -34,8 +34,13 @@ func extractProvider(model string) string {
 //
 //nolint:revive
 type AgentRunner struct {
-	agent    *domain.Agent
-	cfg      *config.AgentConfig
+	agent *domain.Agent
+	cfg   *config.AgentConfig
+	// primaries are the agent's interchangeable primary models, balanced per
+	// prompt by balance when there is more than one (issue #2718); agent.Model
+	// is the first.
+	primaries config.ModelList
+	balance   string
 	provider llm.Provider    // nil until Phase 5 wiring; falls back to stub
 	factory  providerFactory // used to create fallback providers on demand
 	// stopSig is closed to stop the prompts that started under it. A stop
@@ -1276,3 +1281,12 @@ func (r *AgentRunner) Snapshot() *domain.Agent {
 
 // Config returns the agent's config snapshot.
 func (r *AgentRunner) Config() *config.AgentConfig { return r.cfg }
+
+// Fallbacks returns the agent's fallback models.
+func (r *AgentRunner) Fallbacks() []string { return slices.Clone(r.agent.Fallbacks) }
+
+// setPrimaries records the agent's primary models and how prompts balance
+// across them.
+func (r *AgentRunner) setPrimaries(primaries config.ModelList, balance string) {
+	r.primaries, r.balance = primaries, config.EffectiveModelBalance(balance)
+}

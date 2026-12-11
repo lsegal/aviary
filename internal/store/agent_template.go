@@ -282,7 +282,8 @@ func agentConfigRenameKey(agent config.AgentConfig) (string, error) {
 	// normalizes empty slices/maps so logically-identical configs compare equal
 	// even when zero-valued fields differ (nil vs empty slice).
 	type canonAgent struct {
-		Model        string                    `json:"model,omitempty"`
+		Model        config.ModelList          `json:"model,omitempty"`
+		ModelBalance string                    `json:"model_balance,omitempty"`
 		Fallbacks    []string                  `json:"fallbacks,omitempty"`
 		Memory       string                    `json:"memory,omitempty"`
 		MemoryTokens int                       `json:"memory_tokens,omitempty"`
@@ -296,6 +297,7 @@ func agentConfigRenameKey(agent config.AgentConfig) (string, error) {
 
 	c := canonAgent{
 		Model:        agent.Model,
+		ModelBalance: agent.ModelBalance,
 		Fallbacks:    agent.Fallbacks,
 		Memory:       agent.Memory,
 		MemoryTokens: agent.MemoryTokens,

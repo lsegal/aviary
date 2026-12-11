@@ -46,6 +46,10 @@ type AppState struct {
 	// kept so the instance signs its Code Loop claims with the same identity
 	// across restarts.
 	InstanceID string `json:"instance_id,omitempty"`
+	// ModelCursors are the round-robin positions of model lists, keyed by
+	// list, so balancing carries on where it left off after a restart
+	// (issue #2718).
+	ModelCursors map[string]uint64 `json:"model_cursors,omitempty"`
 }
 
 // instanceIDMu serializes the read-generate-write of the instance ID so two
@@ -73,6 +77,32 @@ func InstanceID() (string, error) {
 		return "", err
 	}
 	return state.InstanceID, nil
+}
+
+// modelCursorMu serializes the read-advance-write of model cursors.
+var modelCursorMu sync.Mutex
+
+// AdvanceModelCursor returns the round-robin cursor of the model list key
+// and saves step's result as its next value. On a read error the cursor
+// starts at zero and nothing is saved.
+func AdvanceModelCursor(key string, step func(cursor uint64) uint64) (uint64, error) {
+	modelCursorMu.Lock()
+	defer modelCursorMu.Unlock()
+	state, err := ReadAppState()
+	if err != nil {
+		step(0)
+		return 0, err
+	}
+	cursor := state.ModelCursors[key]
+	next := step(cursor)
+	if next == cursor {
+		return cursor, nil
+	}
+	if state.ModelCursors == nil {
+		state.ModelCursors = map[string]uint64{}
+	}
+	state.ModelCursors[key] = next
+	return cursor, WriteAppState(state)
 }
 
 // StatePath returns the on-disk location for Aviary runtime metadata.

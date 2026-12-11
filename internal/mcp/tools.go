@@ -639,9 +639,10 @@ func registerAgentTools(s *sdkmcp.Server) {
 	})
 
 	type agentUpsertArgs struct {
-		Name      string   `json:"name"`
-		Model     string   `json:"model,omitempty"`
-		Fallbacks []string `json:"fallbacks,omitempty"`
+		Name         string   `json:"name"`
+		Model        string   `json:"model,omitempty" jsonschema:"The agent's model, such as anthropic/claude-opus-5-5, or several interchangeable primaries separated by commas, each optionally followed by *<weight>, that prompts are balanced across"`
+		ModelBalance string   `json:"model_balance,omitempty" jsonschema:"How a model list is balanced across prompts: round_robin (the default) or random"`
+		Fallbacks    []string `json:"fallbacks,omitempty"`
 	}
 
 	addTool(s, &sdkmcp.Tool{
@@ -661,10 +662,18 @@ func registerAgentTools(s *sdkmcp.Server) {
 				return nil, struct{}{}, fmt.Errorf("agent %q already exists", args.Name)
 			}
 		}
+		model, err := config.ParseModelList(args.Model)
+		if err != nil {
+			return nil, struct{}{}, fmt.Errorf("model: %w", err)
+		}
+		if _, err := config.NormalizeModelBalance(args.ModelBalance); err != nil {
+			return nil, struct{}{}, err
+		}
 		cfg.Agents = append(cfg.Agents, config.AgentConfig{
-			Name:      args.Name,
-			Model:     args.Model,
-			Fallbacks: args.Fallbacks,
+			Name:         args.Name,
+			Model:        model,
+			ModelBalance: strings.TrimSpace(args.ModelBalance),
+			Fallbacks:    args.Fallbacks,
 		})
 		if err := config.Save("", cfg); err != nil {
 			return nil, struct{}{}, err
@@ -714,7 +723,17 @@ func registerAgentTools(s *sdkmcp.Server) {
 		for i := range cfg.Agents {
 			if cfg.Agents[i].Name == args.Name {
 				if args.Model != "" {
-					cfg.Agents[i].Model = args.Model
+					model, err := config.ParseModelList(args.Model)
+					if err != nil {
+						return nil, struct{}{}, fmt.Errorf("model: %w", err)
+					}
+					cfg.Agents[i].Model = model
+				}
+				if args.ModelBalance != "" {
+					if _, err := config.NormalizeModelBalance(args.ModelBalance); err != nil {
+						return nil, struct{}{}, err
+					}
+					cfg.Agents[i].ModelBalance = strings.TrimSpace(args.ModelBalance)
 				}
 				if args.Fallbacks != nil {
 					cfg.Agents[i].Fallbacks = args.Fallbacks
@@ -1333,17 +1352,18 @@ type taskStopArgs struct {
 }
 
 type taskScheduleArgs struct {
-	Agent       string `json:"agent"`
-	Name        string `json:"name,omitempty"`
-	Type        string `json:"type,omitempty" schema:"enum=prompt|script|project"`
-	Project     string `json:"project,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Content     string `json:"content"`
-	In          string `json:"in,omitempty"`
-	Schedule    string `json:"schedule,omitempty"`
-	Target      string `json:"target,omitempty"`
-	TriggerType string `json:"trigger_type,omitempty" schema:"enum=cron|watch"`
-	Precompile  *bool  `json:"precompile,omitempty"`
+	Agent        string `json:"agent"`
+	Name         string `json:"name,omitempty"`
+	Type         string `json:"type,omitempty" schema:"enum=prompt|script|project"`
+	Project      string `json:"project,omitempty"`
+	Model        string `json:"model,omitempty" jsonschema:"Model override for a project task's or workflow's runs; several separated by commas are balanced per run"`
+	ModelBalance string `json:"model_balance,omitempty" jsonschema:"How a model list is balanced per run: round_robin (the default) or random"`
+	Content      string `json:"content"`
+	In           string `json:"in,omitempty"`
+	Schedule     string `json:"schedule,omitempty"`
+	Target       string `json:"target,omitempty"`
+	TriggerType  string `json:"trigger_type,omitempty" schema:"enum=cron|watch"`
+	Precompile   *bool  `json:"precompile,omitempty"`
 	taskTriggerArgs
 }
 
@@ -3160,22 +3180,23 @@ func scheduleTask(ctx context.Context, _ *sdkmcp.CallToolRequest, args taskSched
 			body = scriptText
 		}
 		nextTask := config.TaskConfig{
-			Type:     taskType,
-			Name:     taskName,
-			Prompt:   body,
-			Schedule: normalizedSchedule,
-			Target:   taskTarget,
-			Trigger:  strings.ToLower(strings.TrimSpace(args.Trigger)),
-			Every:    strings.TrimSpace(args.Every),
-			At:       strings.TrimSpace(args.At),
-			Days:     strings.TrimSpace(args.Days),
-			Timezone: strings.TrimSpace(args.Timezone),
-			StartAt:  strings.TrimSpace(args.StartAt),
-			RunOnce:  args.RunOnce,
-			Overlap:  strings.ToLower(strings.TrimSpace(args.Overlap)),
-			Missed:   strings.ToLower(strings.TrimSpace(args.Missed)),
-			Project:  strings.TrimSpace(args.Project),
-			Model:    strings.TrimSpace(args.Model),
+			Type:         taskType,
+			Name:         taskName,
+			Prompt:       body,
+			Schedule:     normalizedSchedule,
+			Target:       taskTarget,
+			Trigger:      strings.ToLower(strings.TrimSpace(args.Trigger)),
+			Every:        strings.TrimSpace(args.Every),
+			At:           strings.TrimSpace(args.At),
+			Days:         strings.TrimSpace(args.Days),
+			Timezone:     strings.TrimSpace(args.Timezone),
+			StartAt:      strings.TrimSpace(args.StartAt),
+			RunOnce:      args.RunOnce,
+			Overlap:      strings.ToLower(strings.TrimSpace(args.Overlap)),
+			Missed:       strings.ToLower(strings.TrimSpace(args.Missed)),
+			Project:      strings.TrimSpace(args.Project),
+			Model:        modelArg(args.Model),
+			ModelBalance: strings.TrimSpace(args.ModelBalance),
 		}
 		if nextTask.PrecompilesBesidePrompt() {
 			nextTask.Precompile = &shouldPrecompute
@@ -3424,4 +3445,15 @@ func agentRunStoppedResult(partial string) *sdkmcp.CallToolResult {
 		IsError: true,
 		Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: msg}},
 	}
+}
+
+// modelArg reads a model argument: one model, or several separated by
+// commas, each optionally followed by *<weight> (issue #2718). An argument
+// that does not parse is kept whole, so validation reports it.
+func modelArg(value string) config.ModelList {
+	list, err := config.ParseModelList(value)
+	if err != nil {
+		return config.Models(value)
+	}
+	return list
 }

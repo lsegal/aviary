@@ -170,14 +170,15 @@ func (v *validator) checkAgents(agents []AgentConfig, models ModelsConfig) {
 		}
 
 		effectiveModel := a.Model
-		if effectiveModel == "" && models.Defaults != nil {
+		if effectiveModel.Empty() && models.Defaults != nil {
 			effectiveModel = models.Defaults.Model
 		}
-		if effectiveModel == "" {
+		if effectiveModel.Empty() {
 			v.warnf(f+".model", "no model configured; agent will not respond to prompts")
 		} else {
-			v.checkModel(f+".model", effectiveModel)
+			v.checkModelList(f+".model", effectiveModel, v.checkModel)
 		}
+		v.checkModelBalance(f+".model_balance", a.ModelBalance)
 		if a.Permissions != nil && !IsValidPermissionsPreset(a.Permissions.Preset) {
 			v.errorf(f+".permissions.preset", "invalid permissions preset %q; must be full, standard, or minimal", a.Permissions.Preset)
 		}
@@ -307,18 +308,19 @@ func (v *validator) checkAgents(agents []AgentConfig, models ModelsConfig) {
 			if taskType == "project" && workflow {
 				v.errorf(tf+".type", "workflows run prompt or script content, not project tasks")
 			}
-			if taskType != "project" && (t.Project != "" || (t.Model != "" && !workflow)) {
+			if taskType != "project" && (t.Project != "" || (!t.Model.Empty() && !workflow)) {
 				v.errorf(tf, "project and model are only supported for project tasks and workflows")
 			}
 			if !t.PrecompilesBesidePrompt() && (t.Precompile != nil || t.Compiled != "" || t.CompiledKey != "") {
 				v.errorf(tf, "precompile, compiled and compiled_key only apply to prompt and project tasks, which compile their prompt into a script; %s tasks have no prompt to compile", taskType)
 			}
-			if model := strings.TrimSpace(t.Model); model != "" && workflow {
-				v.checkModel(tf+".model", model)
+			if !t.Model.Empty() && workflow {
+				v.checkModelList(tf+".model", t.Model, v.checkModel)
 			}
-			if model := strings.TrimSpace(t.Model); model != "" && taskType == "project" {
-				v.checkProjectTaskModel(tf+".model", model)
+			if !t.Model.Empty() && taskType == "project" {
+				v.checkModelList(tf+".model", t.Model, v.checkProjectTaskModel)
 			}
+			v.checkModelBalance(tf+".model_balance", t.ModelBalance)
 
 			if it := strings.TrimSpace(t.IdleTimeout); it != "" && it != "0" {
 				if d, err := time.ParseDuration(it); err != nil {
@@ -471,13 +473,17 @@ func CLIBackends(cfg *Config) []cliagent.Backend {
 		}
 	}
 	if cfg.Models.Defaults != nil {
-		add(cfg.Models.Defaults.Model)
+		for _, model := range cfg.Models.Defaults.Model.Names() {
+			add(model)
+		}
 		for _, fb := range cfg.Models.Defaults.Fallbacks {
 			add(fb)
 		}
 	}
 	for _, a := range cfg.Agents {
-		add(a.Model)
+		for _, model := range a.Model.Names() {
+			add(model)
+		}
 		for _, fb := range a.Fallbacks {
 			add(fb)
 		}
@@ -587,9 +593,8 @@ func (v *validator) checkChannel(field string, ch ChannelConfig) {
 // checkModels validates ModelsConfig provider auth refs and default model strings.
 func (v *validator) checkModels(m ModelsConfig) {
 	if m.Defaults != nil {
-		if m.Defaults.Model != "" {
-			v.checkModel("models.defaults.model", m.Defaults.Model)
-		}
+		v.checkModelList("models.defaults.model", m.Defaults.Model, v.checkModel)
+		v.checkModelBalance("models.defaults.model_balance", m.Defaults.ModelBalance)
 		for i, fb := range m.Defaults.Fallbacks {
 			v.checkModel(fmt.Sprintf("models.defaults.fallbacks[%d]", i), fb)
 		}
@@ -685,13 +690,17 @@ func UniqueProviderModels(cfg *Config) map[string]string {
 		}
 	}
 	if cfg.Models.Defaults != nil {
-		add(cfg.Models.Defaults.Model)
+		for _, model := range cfg.Models.Defaults.Model.Names() {
+			add(model)
+		}
 		for _, fb := range cfg.Models.Defaults.Fallbacks {
 			add(fb)
 		}
 	}
 	for _, a := range cfg.Agents {
-		add(a.Model)
+		for _, model := range a.Model.Names() {
+			add(model)
+		}
 		for _, fb := range a.Fallbacks {
 			add(fb)
 		}
@@ -702,12 +711,11 @@ func UniqueProviderModels(cfg *Config) map[string]string {
 // checkProjectModels validates the job model override, projects.model and
 // projects.fallbacks.
 func (v *validator) checkProjectModels(p ProjectsConfig) {
-	if strings.TrimSpace(p.Model) == "" && len(p.Fallbacks) > 0 {
+	if p.Model.Empty() && len(p.Fallbacks) > 0 {
 		v.errorf("projects.fallbacks", "fallbacks apply only with projects.model set")
 	}
-	if err := ValidateProjectModel(v.models, p.Model); err != nil {
-		v.errorf("projects.model", "%v", err)
-	}
+	v.checkModelList("projects.model", p.Model, v.checkProjectModel)
+	v.checkModelBalance("projects.model_balance", p.ModelBalance)
 	for i, fallback := range p.Fallbacks {
 		if err := ValidateProjectModel(v.models, fallback); err != nil {
 			v.errorf(fmt.Sprintf("projects.fallbacks[%d]", i), "%v", err)
@@ -730,13 +738,11 @@ func (v *validator) checkProjectModels(p ProjectsConfig) {
 // exactly one parent agent.
 // checkProjectEntryModels checks a project entry's <prefix>model and
 // <prefix>fallbacks, such as merge_model and merge_fallbacks.
-func (v *validator) checkProjectEntryModels(path, prefix, model string, fallbacks []string) {
-	if strings.TrimSpace(model) == "" && len(fallbacks) > 0 {
+func (v *validator) checkProjectEntryModels(path, prefix string, model ModelList, fallbacks []string) {
+	if model.Empty() && len(fallbacks) > 0 {
 		v.errorf(path+"."+prefix+"fallbacks", "%sfallbacks apply only with %smodel set", prefix, prefix)
 	}
-	if err := ValidateProjectModel(v.models, model); err != nil {
-		v.errorf(path+"."+prefix+"model", "%v", err)
-	}
+	v.checkModelList(path+"."+prefix+"model", model, v.checkProjectModel)
 	for k, fallback := range fallbacks {
 		if err := ValidateProjectModel(v.models, fallback); err != nil {
 			v.errorf(fmt.Sprintf("%s.%sfallbacks[%d]", path, prefix, k), "%v", err)
@@ -769,9 +775,8 @@ func (v *validator) checkProjects(agents []AgentConfig) {
 			v.checkProjectEntryModels(path, "", project.Model, project.Fallbacks)
 			v.checkProjectEntryModels(path, "merge_", project.MergeModel, project.MergeFallbacks)
 			v.checkProjectEntryModels(path, "discuss_", project.DiscussModel, project.DiscussFallbacks)
-			if err := ValidateProjectModel(v.models, project.UnblockModel); err != nil {
-				v.errorf(path+".unblock_model", "%v", err)
-			}
+			v.checkModelList(path+".unblock_model", project.UnblockModel, v.checkProjectModel)
+			v.checkModelBalance(path+".model_balance", project.ModelBalance)
 			if owner, ok := owners[target]; ok && owner != agent.Name {
 				v.errorf(fmt.Sprintf("agents[%d].projects[%d]", i, j), "%s is already owned by agent %q; a project belongs to exactly one agent", target, owner)
 				continue
@@ -790,5 +795,42 @@ func (v *validator) checkProjects(agents []AgentConfig) {
 				v.warnf(fmt.Sprintf("agents[%d].tasks[%d].project", i, j), "%s belongs to agent %q, not %q; its runs use %q's models", project, owner, agent.Name, owner)
 			}
 		}
+	}
+}
+
+// checkModelList checks every model of list with check, naming a single
+// model field and each entry of a list ("field[i]") in errors, and rejects
+// empty entries and negative weights.
+func (v *validator) checkModelList(field string, list ModelList, check func(field, model string)) {
+	if len(list) == 1 {
+		if model := strings.TrimSpace(list[0].Model); model != "" {
+			check(field, model)
+		}
+		return
+	}
+	for i, entry := range list {
+		f := fmt.Sprintf("%s[%d]", field, i)
+		if strings.TrimSpace(entry.Model) == "" {
+			v.errorf(f, "empty model in model list")
+			continue
+		}
+		if entry.Weight < 0 {
+			v.errorf(f+".weight", "weight must be positive, got %d", entry.Weight)
+		}
+		check(f, strings.TrimSpace(entry.Model))
+	}
+}
+
+// checkModelBalance rejects a model_balance that names no strategy.
+func (v *validator) checkModelBalance(field, balance string) {
+	if _, err := NormalizeModelBalance(balance); err != nil {
+		v.errorf(field, "%v", err)
+	}
+}
+
+// checkProjectModel reports a model ValidateProjectModel rejects.
+func (v *validator) checkProjectModel(field, model string) {
+	if err := ValidateProjectModel(v.models, model); err != nil {
+		v.errorf(field, "%v", err)
 	}
 }

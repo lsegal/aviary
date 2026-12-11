@@ -182,7 +182,7 @@ func createWorkflow(args taskScheduleArgs) (*sdkmcp.CallToolResult, struct{}, er
 		Match:   strings.TrimSpace(args.Match),
 		Target:  target,
 		Overlap: strings.ToLower(strings.TrimSpace(args.Overlap)),
-		Model:   strings.TrimSpace(args.Model),
+		Model:   modelArg(args.Model),
 	}
 	if task.PrecompilesBesidePrompt() {
 		// A prompt workflow keeps its prompt and, when precompiled, runs a

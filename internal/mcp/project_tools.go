@@ -95,8 +95,10 @@ type projectAddArgs struct {
 	// Mode sets or clears the project's own mode override.
 	Mode string `json:"mode,omitempty" jsonschema:"This project's own mode, overriding the shared projects mode: watch picks up open issues matching the filter; manual never searches for issues, so only work queued on demand, scheduled project tasks and agent tools start jobs. Empty or inherit follows the shared projects mode"`
 	// Model and Fallbacks set the project's own job models.
-	Model     string   `json:"model,omitempty" jsonschema:"This project's own job model, a CLI provider model such as claude/opus or codex/gpt-5, overriding the shared projects model and the owning agent's model for its jobs. The provider must be installed and signed in. Empty inherits"`
-	Fallbacks []string `json:"fallbacks,omitempty" jsonschema:"This project's own fallback models, tried in order when model's quota runs out or its provider fails; only with model"`
+	Model     string   `json:"model,omitempty" jsonschema:"This project's own job model, a CLI provider model such as claude/opus or codex/gpt-5, overriding the shared projects model and the owning agent's model for its jobs; several interchangeable primaries, separated by commas and each optionally followed by *<weight> (claude/opus,codex/gpt-5*2), are balanced across new jobs by model_balance, each job keeping the model it started on. The provider must be installed and signed in. Empty inherits"`
+	Fallbacks []string `json:"fallbacks,omitempty" jsonschema:"This project's own fallback models, tried in order once every model's quota runs out or its provider fails; only with model"`
+	// ModelBalance sets how the project's model lists are balanced.
+	ModelBalance string `json:"model_balance,omitempty" jsonschema:"How this saved project's model lists with several primaries are balanced across new jobs: round_robin (the default) or random"`
 	// MergeModel and the like set the saved project's per-kind models.
 	MergeModel       string   `json:"merge_model,omitempty" jsonschema:"This saved project's own model for its merge (gh-safe-merge) jobs, a CLI provider model such as claude/haiku, in place of model for those jobs only. The provider must be installed and signed in. Empty inherits model"`
 	MergeFallbacks   []string `json:"merge_fallbacks,omitempty" jsonschema:"Fallback models of this saved project's merge jobs; only with merge_model"`
@@ -119,8 +121,10 @@ type projectUpdateArgs struct {
 	FinishedTTL string `json:"finished_ttl,omitempty" jsonschema:"How long this project's done and failed jobs stay on the board and in the job store before they expire, overriding the shared projects.finished_ttl for this project only: a duration such as 336h, 14d or 2w, 0 to keep them until cleared, or inherit to follow the shared value again"`
 	// Model, Fallbacks and Inherit set or clear the saved project's own job
 	// models.
-	Model     string   `json:"model,omitempty" jsonschema:"This saved project's own job model, a CLI provider model such as claude/opus or codex/gpt-5, overriding the shared projects model and the owning agent's model for its new jobs and retries; running jobs keep theirs. The provider must be installed and signed in"`
+	Model     string   `json:"model,omitempty" jsonschema:"This saved project's own job model, a CLI provider model such as claude/opus or codex/gpt-5, overriding the shared projects model and the owning agent's model for its new jobs and retries; running jobs keep theirs; several interchangeable primaries, separated by commas and each optionally followed by *<weight> (claude/opus,codex/gpt-5*2), are balanced across new jobs by model_balance, each job keeping the model it started on. The provider must be installed and signed in"`
 	Fallbacks []string `json:"fallbacks,omitempty" jsonschema:"This saved project's own fallback models, tried in order when model's quota runs out or its provider fails; only with model, and replacing the saved list"`
+	// ModelBalance sets how the project's model lists are balanced.
+	ModelBalance string `json:"model_balance,omitempty" jsonschema:"How this saved project's model lists with several primaries are balanced across new jobs: round_robin (the default) or random; inherit removes it"`
 	Inherit   bool     `json:"inherit,omitempty" jsonschema:"Remove this saved project's own model and fallbacks so its jobs inherit the shared projects model or the owning agent's again. Leaves merge_model, discuss_model and unblock_model alone"`
 	// MergeModel and the like set or clear the saved project's per-kind
 	// models; inherit as a model clears it.
@@ -523,10 +527,20 @@ func registerProjectTools(s *sdkmcp.Server) {
 					if args.Settings == nil {
 						args.Settings = &config.ProjectsConfig{}
 					}
-					if strings.TrimSpace(args.Settings.Model) != "" || len(args.Settings.Fallbacks) > 0 {
+					if !args.Settings.Model.Empty() || len(args.Settings.Fallbacks) > 0 {
 						return nil, errors.New("pass model and fallbacks or settings.model and settings.fallbacks, not both")
 					}
-					args.Settings.Model, args.Settings.Fallbacks = args.Model, args.Fallbacks
+					list, err := config.ParseModelList(args.Model)
+					if err != nil {
+						return nil, fmt.Errorf("model: %w", err)
+					}
+					args.Settings.Model, args.Settings.Fallbacks = list, args.Fallbacks
+				}
+				if balance := strings.TrimSpace(args.ModelBalance); balance != "" {
+					if args.Settings == nil {
+						args.Settings = &config.ProjectsConfig{}
+					}
+					args.Settings.ModelBalance = balance
 				}
 				if args.Settings != nil {
 					cfg, err := config.Load("")
@@ -586,7 +600,12 @@ func registerProjectTools(s *sdkmcp.Server) {
 					warnings = append(warnings, warning)
 				}
 			}
-			project := config.ProjectConfig{Target: target, Reports: args.Reports, Mode: mode, Model: model, Fallbacks: fallbacks}
+			balance, err := projectModelBalance(args.ModelBalance)
+			if err != nil {
+				return nil, err
+			}
+			list, _ := config.ParseModelList(model)
+			project := config.ProjectConfig{Target: target, Reports: args.Reports, Mode: mode, Model: list, ModelBalance: balance, Fallbacks: fallbacks}
 			for _, change := range kindChanges {
 				applyProjectKindModel(&project, change)
 			}
@@ -829,6 +848,15 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	setTTL := strings.TrimSpace(args.FinishedTTL) != ""
 	model, fallbacks := strings.TrimSpace(args.Model), trimModels(args.Fallbacks)
 	setModel := args.Inherit || model != "" || len(fallbacks) > 0
+	setBalance := strings.TrimSpace(args.ModelBalance) != ""
+	balance, err := projectModelBalance(args.ModelBalance)
+	if err != nil {
+		return nil, err
+	}
+	modelList, err := config.ParseModelList(model)
+	if err != nil {
+		return nil, fmt.Errorf("model: %w", err)
+	}
 	setConcurrency := args.ResetConcurrency || args.Concurrency != 0
 	setReserve := args.ResetReserve || args.Reserve != 0
 	switch {
@@ -844,8 +872,11 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 		return nil, errors.New("pass filter or reset_filter, not both")
 	case args.Inherit && (model != "" || len(fallbacks) > 0):
 		return nil, errors.New("pass model and fallbacks or inherit, not both")
-	case !anyProjectUpdateArg(setFilter, setMode, setTTL, setModel, setConcurrency || setReserve, args.kindModelArgs().passed()):
-		return nil, errors.New("nothing to change: pass filter, reset_filter, mode, finished_ttl, concurrency, reset_concurrency, reserve, reset_reserve, model, fallbacks, inherit, merge_model, discuss_model or unblock_model")
+	case !anyProjectUpdateArg(setFilter, setMode, setTTL, setModel, setBalance, setConcurrency || setReserve, args.kindModelArgs().passed()):
+		return nil, errors.New("nothing to change: pass filter, reset_filter, mode, finished_ttl, concurrency, reset_concurrency, reserve, reset_reserve, model, fallbacks, model_balance, inherit, merge_model, discuss_model or unblock_model")
+	}
+	if setBalance && !m.IsSavedProject(target) {
+		return nil, fmt.Errorf("%s is not a saved project; a runtime watch takes model_balance from project_add", target)
 	}
 	if setConcurrency && !m.IsSavedProject(target) {
 		return nil, fmt.Errorf("%s is not a saved project; concurrency applies to saved projects only", target)
@@ -872,7 +903,7 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	if err != nil {
 		return nil, err
 	}
-	setKindModels := len(kindChanges) > 0
+	setKindModels := len(kindChanges) > 0 || setBalance
 	if setKindModels {
 		if !m.IsSavedProject(target) {
 			return nil, fmt.Errorf("%s is not a saved project; merge_model, discuss_model and unblock_model apply to saved projects only", target)
@@ -953,7 +984,10 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 				found = true
 				if setModel {
 					// Inherit clears both.
-					cfg.Agents[i].Projects[j].Model, cfg.Agents[i].Projects[j].Fallbacks = model, fallbacks
+					cfg.Agents[i].Projects[j].Model, cfg.Agents[i].Projects[j].Fallbacks = modelList, fallbacks
+				}
+				if setBalance {
+					cfg.Agents[i].Projects[j].ModelBalance = balance
 				}
 				for _, change := range kindChanges {
 					applyProjectKindModel(&cfg.Agents[i].Projects[j], change)
@@ -1027,6 +1061,9 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	if setModel {
 		if model, ok := m.ProjectModels()[target]; ok {
 			result["model"], result["fallbacks"], result["model_source"] = model.Model, model.Fallbacks, model.Source
+			if len(model.Primaries) > 1 {
+				result["primaries"], result["model_balance"] = model.Primaries, model.Balance
+			}
 		}
 	}
 	if setModel || setKindModels {
@@ -1038,6 +1075,16 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 		result["warnings"] = warnings
 	}
 	return result, nil
+}
+
+// projectModelBalance reads a model_balance argument: "" or inherit is no
+// balance of the project's own, else round_robin or random.
+func projectModelBalance(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.EqualFold(value, "inherit") {
+		return "", nil
+	}
+	return config.NormalizeModelBalance(value)
 }
 
 // anyProjectUpdateArg reports whether project_update was asked to change

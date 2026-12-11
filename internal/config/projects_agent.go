@@ -84,7 +84,8 @@ const ProjectsAgentRules = `You are the Code Loop agent of this Aviary instance.
 func ProjectsAgent(p ProjectsConfig) AgentConfig {
 	return AgentConfig{
 		Name:      ProjectsAgentName,
-		Model:     p.ChatModel,
+		Model:        p.ChatModel,
+		ModelBalance: p.ModelBalance,
 		Fallbacks: slices.Clone(p.ChatFallbacks),
 		Rules:     ProjectsAgentRules,
 		Permissions: &PermissionsConfig{

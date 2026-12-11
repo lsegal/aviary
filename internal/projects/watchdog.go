@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/clidefs"
+	cfgpkg "github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/llm"
+	"github.com/lsegal/aviary/internal/modelbalance"
 	"github.com/lsegal/aviary/internal/process"
 	"github.com/lsegal/aviary/internal/projects/core"
 )
@@ -42,7 +44,11 @@ const unblockHistoryLines = 5
 // fall back to the coding agent and its model.
 type unblockConfig struct {
 	Agent string
-	Model string
+	// Model is one model, or several separated by commas (as
+	// config.ParseModelList reads them) that each call is balanced across
+	// by Balance (issue #2718).
+	Model   string
+	Balance string
 }
 
 // stuckJob is one job a watchdog round found stuck, with what was already
@@ -97,9 +103,15 @@ func validateUnblockAgent(registry *clidefs.Registry, config unblockConfig) erro
 	if config.Model == "" {
 		return nil
 	}
+	models, err := cfgpkg.ParseModelList(config.Model)
+	if err != nil {
+		return err
+	}
 	definition, _ := registry.Lookup(spec.Name)
-	if !definition.AcceptsModel(config.Model) {
-		return definition.ModelError()
+	for _, model := range models.Names() {
+		if !definition.AcceptsModel(model) {
+			return definition.ModelError()
+		}
 	}
 	return nil
 }
@@ -138,12 +150,12 @@ func (w *Engine) SetUnblockAgent(config unblockConfig) {
 }
 
 // SetUnblockTargets sets the projects whose stuck jobs the unblock call runs
-// on their own agent spec, such as claude/opus, keyed by target.
-func (w *Engine) SetUnblockTargets(targets map[string]string) {
-	copied := make(map[string]string, len(targets))
-	for target, spec := range targets {
-		if spec = strings.TrimSpace(spec); spec != "" {
-			copied[target] = spec
+// on their own agent specs, such as claude/opus, keyed by target.
+func (w *Engine) SetUnblockTargets(targets map[string]cfgpkg.ModelChoice) {
+	copied := make(map[string]cfgpkg.ModelChoice, len(targets))
+	for target, choice := range targets {
+		if !choice.Empty() {
+			copied[target] = choice
 		}
 	}
 	w.unblockTargets.Store(&copied)
@@ -161,7 +173,11 @@ func (w *Engine) unblockSpec() (agentSpec, error) {
 // unblockSpec's.
 func (w *Engine) unblockSpecFor(target string) (agentSpec, error) {
 	if targets := w.unblockTargets.Load(); targets != nil {
-		if spec, ok := (*targets)[target]; ok {
+		if choice, ok := (*targets)[target]; ok {
+			spec, _, reason := modelbalance.Default().Choose("unblock:"+target, choice, nil)
+			if reason != "" {
+				w.logf("watchdog: unblock call for %s assigned %s (%s)", target, spec, reason)
+			}
 			return parseAgentSpecIn(w.registry(), spec)
 		}
 	}
@@ -191,10 +207,19 @@ func (w *Engine) oneShotSpec(config unblockConfig) (agentSpec, error) {
 		if !ok {
 			return agentSpec{}, llm.UnknownCLIProviderError(registry, spec.Name)
 		}
-		if !definition.AcceptsModel(config.Model) {
+		models, err := cfgpkg.ParseModelList(config.Model)
+		if err != nil {
+			return agentSpec{}, err
+		}
+		// A list is balanced per call (issue #2718).
+		model, _, reason := modelbalance.Default().Choose("unblock", cfgpkg.NewModelChoice(models, config.Balance, nil), nil)
+		if reason != "" {
+			w.logf("watchdog: unblock call assigned %s (%s)", model, reason)
+		}
+		if !definition.AcceptsModel(model) {
 			return agentSpec{}, definition.ModelError()
 		}
-		spec.Model = config.Model
+		spec.Model = model
 	}
 	return spec, nil
 }

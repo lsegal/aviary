@@ -55,7 +55,9 @@ type taskUpdateArgs struct {
 	Missed   *string `json:"missed,omitempty" schema:"enum=skip|run_once|"`
 	Watch    *string `json:"watch,omitempty"`
 	Project  *string `json:"project,omitempty"`
-	Model    *string `json:"model,omitempty"`
+	Model    *string `json:"model,omitempty" jsonschema:"Model override for a project task's or workflow's runs; several separated by commas are balanced per run"`
+	// ModelBalance sets how a model list is balanced per run.
+	ModelBalance *string `json:"model_balance,omitempty" schema:"enum=round_robin|random|"`
 	// Precompile turns a prompt or project task's precompiled script on or
 	// off.
 	Precompile *bool `json:"precompile,omitempty"`
@@ -298,7 +300,19 @@ func updateTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskUpdateArg
 		task.Match = strings.TrimSpace(*args.Match)
 	}
 	set(&task.Project, args.Project)
-	set(&task.Model, args.Model)
+	if args.Model != nil {
+		model, err := config.ParseModelList(*args.Model)
+		if err != nil {
+			return nil, struct{}{}, fmt.Errorf("model: %w", err)
+		}
+		task.Model = model
+	}
+	if args.ModelBalance != nil {
+		if _, err := config.NormalizeModelBalance(*args.ModelBalance); err != nil {
+			return nil, struct{}{}, err
+		}
+		task.ModelBalance = strings.TrimSpace(*args.ModelBalance)
+	}
 	if args.NotifyOnFinish != nil {
 		value := strings.ToLower(strings.TrimSpace(*args.NotifyOnFinish))
 		switch {
@@ -336,7 +350,7 @@ func updateTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskUpdateArg
 		return nil, struct{}{}, fmt.Errorf("project tasks require a project")
 	}
 	workflow := task.IsWorkflow()
-	if !strings.EqualFold(task.Type, "project") && (task.Project != "" || (task.Model != "" && !workflow)) {
+	if !strings.EqualFold(task.Type, "project") && (task.Project != "" || (!task.Model.Empty() && !workflow)) {
 		return nil, struct{}{}, fmt.Errorf("project and model are only supported for project tasks and workflows")
 	}
 	if config.IsReplyTarget(task.Target) && !workflow {

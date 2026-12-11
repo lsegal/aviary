@@ -59,8 +59,12 @@ type ProjectsConfig struct {
 	// Model and Fallbacks override the owning agent's model and fallbacks
 	// for every project's jobs: CLI provider models such as claude/opus,
 	// tried in order. Empty Model keeps the agent's.
-	Model     string   `yaml:"model,omitempty" json:"model,omitempty"`
-	Fallbacks []string `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
+	// Model may list several interchangeable primaries, which new jobs are
+	// balanced across by ModelBalance (issue #2718); Fallbacks are tried
+	// only once every primary is out of quota.
+	Model        ModelList `yaml:"model,omitempty" json:"model,omitempty"`
+	ModelBalance string    `yaml:"model_balance,omitempty" json:"model_balance,omitempty"`
+	Fallbacks    []string  `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
 	// QuotaLowWater is the percent of quota left below which new jobs start
 	// on the next model with quota rather than one about to run out. Zero,
 	// the default, moves new work only once a provider has 0% left.
@@ -70,13 +74,13 @@ type ProjectsConfig struct {
 	UnblockInterval string `yaml:"unblock_interval,omitempty" json:"unblock_interval,omitempty"`
 	// UnblockAgent and UnblockModel pick the watchdog's agent call. Empty
 	// means the coding agent.
-	UnblockAgent string `yaml:"unblock_agent,omitempty" json:"unblock_agent,omitempty"`
-	UnblockModel string `yaml:"unblock_model,omitempty" json:"unblock_model,omitempty"`
+	UnblockAgent string    `yaml:"unblock_agent,omitempty" json:"unblock_agent,omitempty"`
+	UnblockModel ModelList `yaml:"unblock_model,omitempty" json:"unblock_model,omitempty"`
 	// ChatModel and ChatFallbacks pick the model of the built-in Code Loop
 	// agent behind the board's prompt chat. Empty uses models.defaults, as
 	// for any Aviary agent.
-	ChatModel     string   `yaml:"chat_model,omitempty" json:"chat_model,omitempty"`
-	ChatFallbacks []string `yaml:"chat_fallbacks,omitempty" json:"chat_fallbacks,omitempty"`
+	ChatModel     ModelList `yaml:"chat_model,omitempty" json:"chat_model,omitempty"`
+	ChatFallbacks []string  `yaml:"chat_fallbacks,omitempty" json:"chat_fallbacks,omitempty"`
 	// TempDirs are where job clones go, tried in order. Empty means the
 	// system temp directory.
 	TempDirs []string `yaml:"temp_dirs,omitempty" json:"temp_dirs,omitempty"`
@@ -131,20 +135,23 @@ type ProjectConfig struct {
 	// CLI provider models such as claude/opus, tried in order. They take
 	// precedence over the shared projects.model and the owning agent's
 	// model. Empty Model inherits them.
-	Model     string   `yaml:"model,omitempty" json:"model,omitempty"`
-	Fallbacks []string `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
+	// Each model setting may list several interchangeable primaries, which
+	// new jobs are balanced across by ModelBalance (issue #2718).
+	Model        ModelList `yaml:"model,omitempty" json:"model,omitempty"`
+	ModelBalance string    `yaml:"model_balance,omitempty" json:"model_balance,omitempty"`
+	Fallbacks    []string  `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
 	// MergeModel and MergeFallbacks override Model and Fallbacks for this
 	// project's merge (gh-safe-merge) jobs only, and DiscussModel and
 	// DiscussFallbacks for its discuss (gh-discuss) jobs only. An empty
 	// model inherits the project's job models.
-	MergeModel       string   `yaml:"merge_model,omitempty" json:"merge_model,omitempty"`
-	MergeFallbacks   []string `yaml:"merge_fallbacks,omitempty" json:"merge_fallbacks,omitempty"`
-	DiscussModel     string   `yaml:"discuss_model,omitempty" json:"discuss_model,omitempty"`
-	DiscussFallbacks []string `yaml:"discuss_fallbacks,omitempty" json:"discuss_fallbacks,omitempty"`
+	MergeModel       ModelList `yaml:"merge_model,omitempty" json:"merge_model,omitempty"`
+	MergeFallbacks   []string  `yaml:"merge_fallbacks,omitempty" json:"merge_fallbacks,omitempty"`
+	DiscussModel     ModelList `yaml:"discuss_model,omitempty" json:"discuss_model,omitempty"`
+	DiscussFallbacks []string  `yaml:"discuss_fallbacks,omitempty" json:"discuss_fallbacks,omitempty"`
 	// UnblockModel is the CLI provider model, such as claude/opus, of the
 	// stuck-job watchdog's call for this project's jobs. Empty inherits the
 	// shared projects.unblock_agent and projects.unblock_model.
-	UnblockModel string `yaml:"unblock_model,omitempty" json:"unblock_model,omitempty"`
+	UnblockModel ModelList `yaml:"unblock_model,omitempty" json:"unblock_model,omitempty"`
 	// Reports sends this project's job lifecycle events through an Aviary
 	// agent's channels. Unset means no reports.
 	Reports *ProjectReportsConfig `yaml:"reports,omitempty" json:"reports,omitempty"`
@@ -567,17 +574,17 @@ func (p AgentProjectsConfig) Filters() map[string]string {
 	return filters
 }
 
-// Models maps every project with its own model override to that model
-// followed by its fallbacks, as written.
-func (p AgentProjectsConfig) Models() map[string][]string {
-	models := map[string][]string{}
+// Models maps every project with its own model override to its primaries,
+// balance and fallbacks, as written.
+func (p AgentProjectsConfig) Models() map[string]ModelChoice {
+	models := map[string]ModelChoice{}
 	for _, project := range p {
 		target := strings.TrimSpace(project.Target)
-		if target == "" || strings.TrimSpace(project.Model) == "" {
+		if target == "" || project.Model.Empty() {
 			continue
 		}
 		if _, ok := models[target]; !ok {
-			models[target] = append([]string{project.Model}, project.Fallbacks...)
+			models[target] = NewModelChoice(project.Model, project.ModelBalance, project.Fallbacks)
 		}
 	}
 	return models
@@ -593,11 +600,11 @@ const (
 // ProjectJobKinds lists the job kinds with per-kind model overrides.
 var ProjectJobKinds = []string{ProjectJobKindMerge, ProjectJobKindDiscuss}
 
-// KindModels returns the project's own model followed by its fallbacks for
-// jobs of kind, as written, or nil when that kind's model is empty, so its
-// jobs inherit the project's job models.
-func (p ProjectConfig) KindModels(kind string) []string {
-	var model string
+// KindModels returns the project's own primaries, balance and fallbacks for
+// jobs of kind, as written, or an empty choice when that kind's model is
+// empty, so its jobs inherit the project's job models.
+func (p ProjectConfig) KindModels(kind string) ModelChoice {
+	var model ModelList
 	var fallbacks []string
 	switch kind {
 	case ProjectJobKindMerge:
@@ -605,20 +612,20 @@ func (p ProjectConfig) KindModels(kind string) []string {
 	case ProjectJobKindDiscuss:
 		model, fallbacks = p.DiscussModel, p.DiscussFallbacks
 	}
-	if strings.TrimSpace(model) == "" {
-		return nil
+	if model.Empty() {
+		return ModelChoice{}
 	}
-	return append([]string{model}, fallbacks...)
+	return NewModelChoice(model, p.ModelBalance, fallbacks)
 }
 
-// KindModels maps every project with its own model for jobs of kind to that
-// model followed by its fallbacks, as written.
-func (p AgentProjectsConfig) KindModels(kind string) map[string][]string {
-	models := map[string][]string{}
+// KindModels maps every project with its own model for jobs of kind to its
+// primaries, balance and fallbacks, as written.
+func (p AgentProjectsConfig) KindModels(kind string) map[string]ModelChoice {
+	models := map[string]ModelChoice{}
 	for _, project := range p {
 		target := strings.TrimSpace(project.Target)
 		list := project.KindModels(kind)
-		if target == "" || list == nil {
+		if target == "" || list.Empty() {
 			continue
 		}
 		if _, ok := models[target]; !ok {
@@ -628,18 +635,17 @@ func (p AgentProjectsConfig) KindModels(kind string) map[string][]string {
 	return models
 }
 
-// UnblockModels maps every project with its own unblock_model to it, as
-// written.
-func (p AgentProjectsConfig) UnblockModels() map[string]string {
-	models := map[string]string{}
+// UnblockModels maps every project with its own unblock_model to it and the
+// project's balance, as written.
+func (p AgentProjectsConfig) UnblockModels() map[string]ModelChoice {
+	models := map[string]ModelChoice{}
 	for _, project := range p {
 		target := strings.TrimSpace(project.Target)
-		model := strings.TrimSpace(project.UnblockModel)
-		if target == "" || model == "" {
+		if target == "" || project.UnblockModel.Empty() {
 			continue
 		}
 		if _, ok := models[target]; !ok {
-			models[target] = model
+			models[target] = NewModelChoice(project.UnblockModel, project.ModelBalance, nil)
 		}
 	}
 	return models
@@ -671,9 +677,9 @@ func (p ProjectsConfig) IsZero() bool {
 		p.ReadyState == "" && len(p.Filter) == 0 && !p.AllIssues &&
 		len(p.AllowedCommenters) == 0 && p.Mode == "" &&
 		p.ApprovalMode == "" && !p.Yolo && !p.NoMerge && !p.NoChangelog &&
-		p.Model == "" && len(p.Fallbacks) == 0 && p.QuotaLowWater == 0 &&
-		p.UnblockInterval == "" && p.UnblockAgent == "" && p.UnblockModel == "" &&
-		p.ChatModel == "" && len(p.ChatFallbacks) == 0 && len(p.TempDirs) == 0 && p.Webhook == nil
+		p.Model.Empty() && p.ModelBalance == "" && len(p.Fallbacks) == 0 && p.QuotaLowWater == 0 &&
+		p.UnblockInterval == "" && p.UnblockAgent == "" && p.UnblockModel.Empty() &&
+		p.ChatModel.Empty() && len(p.ChatFallbacks) == 0 && len(p.TempDirs) == 0 && p.Webhook == nil
 }
 
 // Override returns p with a runtime watch's non-zero settings laid over it.
@@ -712,8 +718,11 @@ func (p ProjectsConfig) Override(overlay ProjectsConfig) ProjectsConfig {
 	merged.BrowserVisible = merged.BrowserVisible || overlay.BrowserVisible
 	merged.NoMerge = merged.NoMerge || overlay.NoMerge
 	merged.NoChangelog = merged.NoChangelog || overlay.NoChangelog
-	if overlay.Model != "" {
+	if !overlay.Model.Empty() {
 		merged.Model = overlay.Model
+	}
+	if overlay.ModelBalance != "" {
+		merged.ModelBalance = overlay.ModelBalance
 	}
 	if len(overlay.Fallbacks) > 0 {
 		merged.Fallbacks = overlay.Fallbacks
@@ -727,10 +736,10 @@ func (p ProjectsConfig) Override(overlay ProjectsConfig) ProjectsConfig {
 	if overlay.UnblockAgent != "" {
 		merged.UnblockAgent = overlay.UnblockAgent
 	}
-	if overlay.UnblockModel != "" {
+	if !overlay.UnblockModel.Empty() {
 		merged.UnblockModel = overlay.UnblockModel
 	}
-	if overlay.ChatModel != "" {
+	if !overlay.ChatModel.Empty() {
 		merged.ChatModel = overlay.ChatModel
 	}
 	if len(overlay.ChatFallbacks) > 0 {

@@ -173,8 +173,13 @@ type PermissionsConfig struct {
 
 // AgentConfig describes a single agent.
 type AgentConfig struct {
-	Name         string   `yaml:"name"                    json:"name"`
-	Model        string   `yaml:"model"                   json:"model"`
+	Name string `yaml:"name"                    json:"name"`
+	// Model is the agent's model, or a list of interchangeable primary
+	// models balanced per request by ModelBalance (issue #2718).
+	Model ModelList `yaml:"model" json:"model"`
+	// ModelBalance is how a Model list is balanced: round_robin (the
+	// default) or random.
+	ModelBalance string   `yaml:"model_balance,omitempty" json:"model_balance,omitempty"`
 	Fallbacks    []string `yaml:"fallbacks,omitempty"     json:"fallbacks,omitempty"`
 	Memory       string   `yaml:"memory,omitempty"        json:"memory,omitempty"`
 	MemoryTokens int      `yaml:"memory_tokens,omitempty" json:"memory_tokens,omitempty"`
@@ -408,8 +413,10 @@ type TaskConfig struct {
 	// against as a board job.
 	Project string `yaml:"project,omitempty"  json:"project,omitempty"`
 	// Model overrides the project agent's default model for a project task's
-	// runs; empty runs them with the agent's own model.
-	Model string `yaml:"model,omitempty"    json:"model,omitempty"`
+	// runs, or a list of models balanced per run by ModelBalance; empty runs
+	// them with the agent's own model.
+	Model        ModelList `yaml:"model,omitempty"    json:"model,omitempty"`
+	ModelBalance string    `yaml:"model_balance,omitempty" json:"model_balance,omitempty"`
 	// Precompile asks for a prompt or project task's prompt to be compiled
 	// into a script that runs without the model, falling back to the model
 	// when the script fails; the task keeps its prompt. See
@@ -504,8 +511,8 @@ func (t *TaskConfig) UnmarshalYAML(value *yaml.Node) error {
 	if err := value.Decode(&legacy); err != nil {
 		return err
 	}
-	if t.Model == "" {
-		t.Model = LegacyTaskModel(legacy.RunAgent, legacy.CLI)
+	if t.Model.Empty() {
+		t.Model = Models(LegacyTaskModel(legacy.RunAgent, legacy.CLI))
 	}
 	return nil
 }
@@ -556,8 +563,9 @@ func (c *Config) ProviderOptions(provider string) (llm.ProviderOptions, bool) {
 
 // ModelDefaults holds default model settings.
 type ModelDefaults struct {
-	Model     string   `yaml:"model,omitempty"     json:"model,omitempty"`
-	Fallbacks []string `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
+	Model        ModelList `yaml:"model,omitempty"     json:"model,omitempty"`
+	ModelBalance string    `yaml:"model_balance,omitempty" json:"model_balance,omitempty"`
+	Fallbacks    []string  `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
 }
 
 // BrowserConfig holds browser control settings.
@@ -770,16 +778,25 @@ func ExpandHomePath(path string) string {
 }
 
 // EffectiveAgentModel returns the runtime model for an agent, preferring the
-// agent-specific value and falling back to models.defaults.model.
+// agent-specific value and falling back to models.defaults.model. For a list
+// of primaries it is the first, the model single-model uses such as one-off
+// summaries run on; EffectiveAgentModels returns the whole list.
 func EffectiveAgentModel(agent AgentConfig, models ModelsConfig) string {
-	model := strings.TrimSpace(agent.Model)
-	if model != "" {
-		return model
+	list, _ := EffectiveAgentModels(agent, models)
+	return list.Primary()
+}
+
+// EffectiveAgentModels returns an agent's primary models and how they are
+// balanced, preferring the agent-specific value and falling back to
+// models.defaults.
+func EffectiveAgentModels(agent AgentConfig, models ModelsConfig) (ModelList, string) {
+	if list := agent.Model.Normalized(nil); len(list) > 0 {
+		return list, EffectiveModelBalance(agent.ModelBalance)
 	}
 	if models.Defaults == nil {
-		return ""
+		return nil, ModelBalanceRoundRobin
 	}
-	return strings.TrimSpace(models.Defaults.Model)
+	return models.Defaults.Model.Normalized(nil), EffectiveModelBalance(models.Defaults.ModelBalance)
 }
 
 // EffectiveAgentFallbacks returns the runtime fallback list for an agent,
@@ -875,7 +892,7 @@ func normalize(cfg *Config) {
 			cfg.CodingSkills = nil
 		}
 	}
-	if cfg.Models.Defaults != nil && cfg.Models.Defaults.Model == "" && len(cfg.Models.Defaults.Fallbacks) == 0 {
+	if cfg.Models.Defaults != nil && cfg.Models.Defaults.Model.Empty() && cfg.Models.Defaults.ModelBalance == "" && len(cfg.Models.Defaults.Fallbacks) == 0 {
 		cfg.Models.Defaults = nil
 	}
 	for name, sk := range cfg.Skills {

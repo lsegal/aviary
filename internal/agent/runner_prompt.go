@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/cliagent"
+	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/llm"
+	"github.com/lsegal/aviary/internal/modelbalance"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -128,12 +130,21 @@ func (p *promptRun) run(parent context.Context) {
 // resolveModel picks the run's model, fallbacks, and provider.
 func (p *promptRun) resolveModel() {
 	p.model = p.overrides.Model
-	if p.model == "" {
-		p.model = p.r.agent.Model
-	}
 	fallbacks := p.overrides.Fallbacks
 	if len(fallbacks) == 0 {
 		fallbacks = p.r.agent.Fallbacks
+	}
+	if p.model == "" && p.r.primaries.Multiple() {
+		// Several primaries: this prompt runs on the next one by the
+		// agent's model_balance, the others ahead of its fallbacks
+		// (issue #2718).
+		choice := config.NewModelChoice(p.r.primaries, p.r.balance, fallbacks)
+		var reason string
+		p.model, fallbacks, reason = modelbalance.Default().Choose("agent:"+p.r.agent.Name, choice, nil)
+		slog.Debug("agent: model assigned", "agent", p.r.agent.Name, "model", p.model, "reason", reason)
+	}
+	if p.model == "" {
+		p.model = p.r.agent.Model
 	}
 	p.remainingFallbacks = make([]string, len(fallbacks))
 	copy(p.remainingFallbacks, fallbacks)

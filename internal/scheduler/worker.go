@@ -15,6 +15,7 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/modelbalance"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -67,10 +68,12 @@ type ProjectRun struct {
 	Name    string
 	Project string
 	// Model overrides the project agent's model for the run; empty runs it
-	// with the agent's own.
-	Model  string
-	Prompt string
-	Fire   time.Time
+	// with the agent's own. A list is balanced per run by ModelBalance
+	// (issue #2718), and the run keeps the model it was given.
+	Model        config.ModelList
+	ModelBalance string
+	Prompt       string
+	Fire         time.Time
 	// RecordLog, when set, receives the board job's whole output once the
 	// run finishes, so the scheduler job can keep it (issue #1694).
 	RecordLog func(log string)
@@ -399,7 +402,7 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *domain.Job) error {
 	live := &liveJobOutput{jobID: job.ID, agentID: job.AgentID}
 	startedAt := time.Now().UTC()
 	idle := taskIdleTimeout(job, runner.Config())
-	overrides := agent.RunOverrides{Model: workflowModel(job, runner.Config())}
+	overrides := workflowOverrides(job, runner.Config(), runner.Fallbacks())
 	runErr := runPromptWatched(ctx, idle, func(ctx context.Context, consume agent.StreamConsumer) {
 		runner.PromptWithOverrides(ctx, prompt, overrides, consume)
 	}, func(e agent.StreamEvent) {
@@ -520,7 +523,7 @@ func (p *WorkerPool) executeProjectJob(ctx context.Context, job *domain.Job, cfg
 	if cfg != nil {
 		for _, task := range cfg.Tasks {
 			if task.Name == run.Name {
-				run.Project, run.Model = strings.TrimSpace(task.Project), strings.TrimSpace(task.Model)
+				run.Project, run.Model, run.ModelBalance = strings.TrimSpace(task.Project), task.Model.Normalized(nil), task.ModelBalance
 				if strings.TrimSpace(run.Prompt) == "" {
 					run.Prompt = task.Prompt
 				}
@@ -832,18 +835,27 @@ func (p *WorkerPool) deliverFor(job *domain.Job) func(agentName, route, text str
 	}
 }
 
-// workflowModel is the model override of the workflow job runs, or "".
-func workflowModel(job *domain.Job, cfg *config.AgentConfig) string {
+// workflowOverrides is the model override of the workflow job runs, none
+// when its task sets no model. A list of models is balanced per run
+// (issue #2718): the run gets one of them, the others ahead of the agent's
+// fallbacks.
+func workflowOverrides(job *domain.Job, cfg *config.AgentConfig, agentFallbacks []string) agent.RunOverrides {
 	if job.TriggerContext == nil || cfg == nil {
-		return ""
+		return agent.RunOverrides{}
 	}
 	name := jobSessionName(job)
 	for _, task := range cfg.Tasks {
-		if task.Name == name && task.IsWorkflow() {
-			return strings.TrimSpace(task.Model)
+		if task.Name != name || !task.IsWorkflow() || task.Model.Empty() {
+			continue
 		}
+		choice := config.NewModelChoice(task.Model, task.ModelBalance, agentFallbacks)
+		model, fallbacks, reason := modelbalance.Default().Choose("task:"+cfg.Name+"/"+name, choice, nil)
+		if reason != "" {
+			slog.Info("scheduler: workflow model assigned", "task", name, "model", model, "reason", reason)
+		}
+		return agent.RunOverrides{Model: model, Fallbacks: fallbacks}
 	}
-	return ""
+	return agent.RunOverrides{}
 }
 
 // recordWorkflowAfter records the messages that followed a workflow run's

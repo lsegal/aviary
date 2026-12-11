@@ -14,6 +14,7 @@ import (
 	"github.com/lsegal/aviary/internal/clidoctor"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/modelbalance"
 	"github.com/lsegal/aviary/internal/process"
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/scheduler"
@@ -43,17 +44,25 @@ func (m *Manager) RunProjectTask(ctx context.Context, run scheduler.ProjectRun) 
 	if !slices.Contains(settings.Targets, run.Project) {
 		return "", fmt.Errorf("project %q is not watched; add it with project_add first", run.Project)
 	}
+	engine := m.engine()
+	if engine == nil {
+		return "", m.notRunning()
+	}
 	var session AgentSession
-	if model := strings.TrimSpace(run.Model); model != "" {
+	if !run.Model.Empty() {
+		// A list of models is balanced per run (issue #2718), among those
+		// whose provider has quota; the run keeps the one it gets.
+		eligible := func(model string) bool {
+			spec, _, ok := config.ProjectModelSpec(agents, agentName, model)
+			runner, isCommand := engine.runner().(CommandRunner)
+			return !ok || !isCommand || !runner.quotaExhausted(spec)
+		}
+		model, _, reason := modelbalance.Default().Choose("task:"+run.TaskID, config.NewModelChoice(run.Model, run.ModelBalance, nil), eligible)
 		spec, override, ok := config.ProjectModelSpec(agents, agentName, model)
 		if !ok {
 			return "", fmt.Errorf("model override %q: project %q is owned by no agent to run a model of an API provider on", model, run.Project)
 		}
-		session = AgentSession{Agent: spec, Model: override}
-	}
-	engine := m.engine()
-	if engine == nil {
-		return "", m.notRunning()
+		session = AgentSession{Agent: spec, Model: override, Assignment: assignment(spec, reason)}
 	}
 	return engine.runProjectTask(ctx, run, issueRepository(run.Project, Issue{}), session)
 }
