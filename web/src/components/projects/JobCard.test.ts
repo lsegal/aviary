@@ -70,6 +70,21 @@ describe("JobCard quota switch", () => {
 	});
 });
 
+// #2718: a job assigned one of several primary models says which and why,
+// unless a quota switch has since moved it.
+describe("JobCard model assignment", () => {
+	it("names the assigned model and its strategy", () => {
+		const assigned = "assigned claude/opus (round_robin 1/2)";
+		const w = mountCard(job({ assignment: assigned }), "");
+		expect(w.find('[data-testid="job-assignment"]').text()).toBe(assigned);
+		const moved = mountCard(
+			job({ assignment: assigned, quotaSwitch: "switched a → b (x)" }),
+			"",
+		);
+		expect(moved.find('[data-testid="job-assignment"]').exists()).toBe(false);
+	});
+});
+
 describe("JobCard action buttons", () => {
 	it("emits retry, summarize, stop and clear with the job", async () => {
 		const j = job({

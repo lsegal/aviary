@@ -45,15 +45,15 @@ func (m *Manager) RunProjectTask(ctx context.Context, run scheduler.ProjectRun) 
 		return "", fmt.Errorf("project %q is not watched; add it with project_add first", run.Project)
 	}
 	engine := m.engine()
-	if engine == nil {
-		return "", m.notRunning()
-	}
 	var session AgentSession
 	if !run.Model.Empty() {
 		// A list of models is balanced per run (issue #2718), among those
 		// whose provider has quota; the run keeps the one it gets.
 		eligible := func(model string) bool {
 			spec, _, ok := config.ProjectModelSpec(agents, agentName, model)
+			if engine == nil {
+				return true
+			}
 			runner, isCommand := engine.runner().(CommandRunner)
 			return !ok || !isCommand || !runner.quotaExhausted(spec)
 		}
@@ -63,6 +63,9 @@ func (m *Manager) RunProjectTask(ctx context.Context, run scheduler.ProjectRun) 
 			return "", fmt.Errorf("model override %q: project %q is owned by no agent to run a model of an API provider on", model, run.Project)
 		}
 		session = AgentSession{Agent: spec, Model: override, Assignment: assignment(spec, reason)}
+	}
+	if engine == nil {
+		return "", m.notRunning()
 	}
 	return engine.runProjectTask(ctx, run, issueRepository(run.Project, Issue{}), session)
 }

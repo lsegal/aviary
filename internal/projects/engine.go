@@ -284,6 +284,34 @@ func assignment(spec, reason string) string {
 	return "assigned " + spec + " (" + reason + ")"
 }
 
+// balancedChecker reports whether new jobs of a kind on a target are
+// balanced across several primary models.
+type balancedChecker interface {
+	Balanced(target, kind string) bool
+}
+
+// reassignAgent picks a new model for a job on target that is explicitly
+// restarted, by a user retry or a pull request closed without merging, when
+// its models balance several primaries (issue #2718). It reports false when
+// they do not, so the job keeps its model and session.
+func (w *Engine) reassignAgent(target string) (spec, assigned string, ok bool) {
+	balanced, isBalanced := w.runner().(balancedChecker)
+	assigner, isAssigner := w.runner().(AgentAssigner)
+	if !isBalanced || !isAssigner || !balanced.Balanced(target, "") {
+		return "", "", false
+	}
+	spec, reason := assigner.AssignAgent(target, "")
+	return spec, assignment(spec, reason), true
+}
+
+// reselects reports whether a user retry of the job on target starts it on
+// a newly picked model in a fresh session rather than resuming its own,
+// which it does when its models balance several primaries (issue #2718).
+func (w *Engine) reselects(target string) bool {
+	balanced, ok := w.runner().(balancedChecker)
+	return ok && balanced.Balanced(target, "")
+}
+
 // noteAssignment records a new job's balanced model assignment in its log
 // and the Code Loop log. It does nothing for an empty assigned.
 func (w *Engine) noteAssignment(key, assigned string) {
@@ -3837,6 +3865,37 @@ func (w *Engine) Run(ctx context.Context) error {
 						// launch is resumed with that one rather than the
 						// placeholder it was dispatched with.
 						sessionLost := state.SessionID == "" || state.Agent == ""
+						if next, assigned, ok := w.reassignAgent(i.Target); ok && update.restart && ctx.Err() == nil {
+							// A rejected pull request restarts the work, which
+							// picks its model again from the balanced primaries
+							// (issue #2718), in a fresh session told why.
+							fresh := AgentSession{Agent: next, Update: update.instruction}
+							if agentAssignsSessionID(next) {
+								fresh.ID, _ = newSessionID()
+							}
+							workMu.Lock()
+							state := work[key]
+							state.Agent, state.SessionID, state.Assignment, state.CheckoutDirectory = next, fresh.ID, assigned, ""
+							work[key] = state
+							active[key] = fresh.ID
+							saveErr := saveScopedWorkState(w.StatePath, work, targets)
+							workMu.Unlock()
+							if saveErr != nil {
+								w.logf("issue #%d failed to save agent session: %v", i.Number, saveErr)
+							}
+							spec, _ := parseAgentSpec(next)
+							jobMu.Lock()
+							job := jobs[key]
+							job.Agent, job.Model, job.Effort, job.SessionID, job.Assignment, job.QuotaSwitch = spec.Name, spec.Model, spec.Level, fresh.ID, assigned, ""
+							jobs[key] = job
+							jobMu.Unlock()
+							w.logf("issue #%d restarting on a newly assigned model for a fresh attempt", i.Number)
+							w.noteAssignment(key, assigned)
+							agentSession = fresh
+							runErr = nil
+							publish()
+							continue
+						}
 						if sessionLost && update.restart {
 							// A rejected pull request leaves the issue open, so
 							// the work starts over in a fresh session rather
@@ -4341,6 +4400,10 @@ func (w *Engine) Run(ctx context.Context) error {
 				workMu.Lock()
 				state := work[key]
 				state.Status = "failed"
+				if w.reselects(job.Target) {
+					// A retry picks the job's model again (issue #2718).
+					state.SessionID, state.Agent, state.Assignment = "", "", ""
+				}
 				work[key] = state
 				workMu.Unlock()
 				jobMu.Lock()
@@ -4358,6 +4421,9 @@ func (w *Engine) Run(ctx context.Context) error {
 				paused := work[key]
 				state := paused
 				state.Status, state.Paused = "failed", nil
+				if w.reselects(job.Target) {
+					state.SessionID, state.Agent, state.Assignment = "", "", ""
+				}
 				work[key] = state
 				workMu.Unlock()
 				pausedJob := job
@@ -5085,6 +5151,14 @@ func (w *Engine) Run(ctx context.Context) error {
 					continue
 				}
 				delete(retryAfterStop, key)
+				if i := strings.LastIndex(key, "#"); i > 0 && w.reselects(key[:i]) {
+					// A retry picks the job's model again (issue #2718).
+					workMu.Lock()
+					state := work[key]
+					state.SessionID, state.Agent, state.Assignment = "", "", ""
+					work[key] = state
+					workMu.Unlock()
+				}
 				if err := poll(nil); err != nil && ctx.Err() == nil {
 					reportPollError("retry", err)
 				}

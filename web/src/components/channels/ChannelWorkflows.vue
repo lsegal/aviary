@@ -382,7 +382,7 @@ async function save() {
 				entry: form.entry,
 				match: form.match,
 				model: modelListArg(form.model),
-				model_balance: form.modelBalance,
+				...(form.modelBalance ? { model_balance: form.modelBalance } : {}),
 				target: target(),
 				overlap: form.overlap,
 				// Changing it starts the compiled script over, so an unchanged
@@ -402,7 +402,7 @@ async function save() {
 				entry: form.entry,
 				match: form.match,
 				model: modelListArg(form.model),
-				model_balance: form.modelBalance,
+				...(form.modelBalance ? { model_balance: form.modelBalance } : {}),
 				target: target(),
 				overlap: form.overlap,
 				...(form.type === "prompt" ? { precompile: form.precompile } : {}),

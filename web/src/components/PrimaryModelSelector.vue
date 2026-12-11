@@ -1,6 +1,6 @@
 <template>
 	<div class="space-y-2" data-testid="primary-model-selector">
-		<ModelSelector :model-value="names" :options="options" multiple :placeholder="placeholder"
+		<ModelSelector v-bind="$attrs" :model-value="names" :options="options" multiple :placeholder="placeholder"
 			:empty-text="emptyText" @update:model-value="update" />
 		<label v-if="names.length > 1" class="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
 			data-testid="model-balance">
@@ -25,6 +25,9 @@ import {
 } from "../lib/modelList";
 import ModelSelector from "./ModelSelector.vue";
 import { AppSelect } from "./ui/select";
+
+// Attributes such as data-field go to the picker itself.
+defineOptions({ inheritAttrs: false });
 
 const props = defineProps<{
 	modelValue: unknown;

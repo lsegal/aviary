@@ -1729,7 +1729,7 @@ func TestMarkdownTask_LegacyKeysLoadAndSaveAsModel(t *testing.T) {
 
 		task, err := LoadMarkdownTask(legacy)
 		require.NoError(t, err)
-		assert.Equal(t, "claude/opus", task.Model, key)
+		assert.Equal(t, "claude/opus", task.Model.String(), key)
 
 		_, err = SaveMarkdownTask(dir, task)
 		require.NoError(t, err)
@@ -1744,7 +1744,7 @@ func TestTaskConfig_LegacyKeysLoadAndSaveAsModel(t *testing.T) {
 	var cfg Config
 	require.NoError(t, yaml.Unmarshal([]byte("agents:\n  - name: bot\n    tasks:\n      - name: triage\n        type: project\n        project: o/r\n        cli: codex\n        every: 1h\n        prompt: Triage\n"), &cfg))
 	task := cfg.Agents[0].Tasks[0]
-	assert.Equal(t, "cli/codex", task.Model)
+	assert.Equal(t, "cli/codex", task.Model.String())
 	assert.Equal(t, "o/r", task.Project)
 	assert.Equal(t, "Triage", task.Prompt)
 
@@ -1755,14 +1755,14 @@ func TestTaskConfig_LegacyKeysLoadAndSaveAsModel(t *testing.T) {
 
 	var fromRunAgent TaskConfig
 	require.NoError(t, yaml.Unmarshal([]byte("name: t\nrun_agent: claude:opus\ncli: codex\n"), &fromRunAgent))
-	assert.Equal(t, "cli/claude:opus", fromRunAgent.Model, "run_agent wins over cli")
+	assert.Equal(t, "cli/claude:opus", fromRunAgent.Model.String(), "run_agent wins over cli")
 	out, err = yaml.Marshal(fromRunAgent)
 	require.NoError(t, err)
 	assert.NotContains(t, string(out), "run_agent")
 
 	var current TaskConfig
 	require.NoError(t, yaml.Unmarshal([]byte("name: t\nmodel: anthropic/claude-opus-4-5\nrun_agent: claude\ncli: codex\n"), &current))
-	assert.Equal(t, "anthropic/claude-opus-4-5", current.Model, "model wins over the legacy keys")
+	assert.Equal(t, "anthropic/claude-opus-4-5", current.Model.String(), "model wins over the legacy keys")
 }
 
 func TestProjectModelSpec(t *testing.T) {

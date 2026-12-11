@@ -942,7 +942,7 @@ func TestManagerSavedProjectKindModels(t *testing.T) {
 	if _, ok := s.KindAgents[config.ProjectJobKindMerge]["o/inherits"]; ok {
 		t.Fatal("a project without merge_model should have no merge specs of its own")
 	}
-	if !reflect.DeepEqual(s.UnblockTargets, map[string]string{"o/own": "claude/opus"}) {
+	if want := map[string]config.ModelChoice{"o/own": {Model: config.Models("claude/opus"), Balance: config.ModelBalanceRoundRobin}}; !reflect.DeepEqual(s.UnblockTargets, want) {
 		t.Fatalf("unblock targets = %v", s.UnblockTargets)
 	}
 	if got := quotaAgentNames(s); !reflect.DeepEqual(got, []string{"codex", "claude", "gemini"}) {

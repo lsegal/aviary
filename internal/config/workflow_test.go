@@ -57,5 +57,5 @@ func TestWorkflowMarkdownRoundTrip(t *testing.T) {
 	assert.Equal(t, "C1", out.Entry)
 	assert.Equal(t, "*crash*", out.Match)
 	assert.Equal(t, ReplyTarget, out.Target)
-	assert.Equal(t, "anthropic/claude-sonnet-5-5", out.Model)
+	assert.Equal(t, "anthropic/claude-sonnet-5-5", out.Model.String())
 }

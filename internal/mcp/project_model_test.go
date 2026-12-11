@@ -58,7 +58,7 @@ func TestProjectUpdateSetsAndInheritsAProjectsOwnModel(t *testing.T) {
 
 	saved, err := config.Load("")
 	require.NoError(t, err)
-	assert.Equal(t, "codex/gpt-5", saved.Agents[0].Projects[0].Model)
+	assert.Equal(t, "codex/gpt-5", saved.Agents[0].Projects[0].Model.String())
 	assert.Equal(t, []string{"claude/opus"}, saved.Agents[0].Projects[0].Fallbacks)
 	assert.Empty(t, saved.Agents[0].Projects[1].Model, "other projects keep inheriting")
 	status := callJSON(t, d, "project_status", map[string]any{})
@@ -134,11 +134,11 @@ func TestProjectUpdateSetsAndInheritsPerKindModels(t *testing.T) {
 	saved, err := config.Load("")
 	require.NoError(t, err)
 	project := saved.Agents[0].Projects[0]
-	assert.Equal(t, "claude/sonnet", project.Model, "model is left alone")
-	assert.Equal(t, "codex:gpt-5", project.MergeModel)
+	assert.Equal(t, "claude/sonnet", project.Model.String(), "model is left alone")
+	assert.Equal(t, "codex:gpt-5", project.MergeModel.String())
 	assert.Equal(t, []string{"claude/haiku"}, project.MergeFallbacks)
-	assert.Equal(t, "claude/haiku", project.DiscussModel)
-	assert.Equal(t, "claude/opus", project.UnblockModel)
+	assert.Equal(t, "claude/haiku", project.DiscussModel.String())
+	assert.Equal(t, "claude/opus", project.UnblockModel.String())
 
 	status := callJSON(t, d, "project_status", map[string]any{})
 	labels := status["kind_model_labels"].(map[string]any)
@@ -154,13 +154,13 @@ func TestProjectUpdateSetsAndInheritsPerKindModels(t *testing.T) {
 	project = saved.Agents[0].Projects[0]
 	assert.Empty(t, project.MergeModel)
 	assert.Empty(t, project.MergeFallbacks)
-	assert.Equal(t, "claude/haiku", project.DiscussModel, "inheriting one kind leaves the others")
+	assert.Equal(t, "claude/haiku", project.DiscussModel.String(), "inheriting one kind leaves the others")
 
 	callJSON(t, d, "project_update", map[string]any{"target": "o/a", "inherit": true})
 	saved, err = config.Load("")
 	require.NoError(t, err)
 	assert.Empty(t, saved.Agents[0].Projects[0].Model)
-	assert.Equal(t, "claude/opus", saved.Agents[0].Projects[0].UnblockModel, "inherit leaves the per-kind models alone")
+	assert.Equal(t, "claude/opus", saved.Agents[0].Projects[0].UnblockModel.String(), "inherit leaves the per-kind models alone")
 }
 
 func TestProjectUpdateRejectsAnUnusablePerKindModel(t *testing.T) {

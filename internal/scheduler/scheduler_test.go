@@ -1038,7 +1038,7 @@ func TestWorkerPool_ExecuteProjectJob(t *testing.T) {
 	assert.Equal(t, "alpha/triage", got.TaskID)
 	assert.Equal(t, "triage", got.Name)
 	assert.Equal(t, "o/r", got.Project)
-	assert.Equal(t, "cli/claude/opus", got.Model)
+	assert.Equal(t, "cli/claude/opus", got.Model.String())
 	assert.Equal(t, "Triage new issues", got.Prompt)
 	persisted, err := store.ReadJSON[domain.Job](store.FindJobPath(job.ID))
 	require.NoError(t, err)

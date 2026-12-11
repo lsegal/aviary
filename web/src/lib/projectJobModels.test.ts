@@ -38,15 +38,17 @@ describe("project job models", () => {
 		const section = config().agents?.[0].projects;
 		expect(projectJobModels(section, "o/own")).toEqual({
 			model: "codex:gpt-5",
+			models: ["codex:gpt-5"],
 			fallbacks: ["claude/opus"],
 		});
 		expect(projectJobModels(section, "o/inherits")).toEqual({
 			model: "",
+			models: [],
 			fallbacks: [],
 		});
 		expect(
 			projectJobModels([{ target: "o/x", fallbacks: ["claude/opus"] }], "o/x"),
-		).toEqual({ model: "", fallbacks: [] });
+		).toEqual({ model: "", models: [], fallbacks: [] });
 	});
 
 	it("resolves the project's own models over the shared and agent ones", () => {
@@ -118,18 +120,22 @@ describe("project per-kind job models", () => {
 	it("reads each kind's own model and fallbacks", () => {
 		expect(projectJobModels(section, "o/own", "merge")).toEqual({
 			model: "claude/haiku",
+			models: ["claude/haiku"],
 			fallbacks: ["codex/gpt-5"],
 		});
 		expect(projectJobModels(section, "o/own", "discuss")).toEqual({
 			model: "",
+			models: [],
 			fallbacks: [],
 		});
 		expect(projectJobModels(section, "o/own", "unblock")).toEqual({
 			model: "claude/opus",
+			models: ["claude/opus"],
 			fallbacks: [],
 		});
 		expect(projectJobModels(section, "o/own")).toEqual({
 			model: "codex/gpt-5",
+			models: ["codex/gpt-5"],
 			fallbacks: [],
 		});
 	});

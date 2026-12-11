@@ -142,16 +142,17 @@
                       "description": "owner/repo, a repository URL, a GitHub Project board, or a Discussions board."
                     },
                     "model": {
-                      "type": "string",
-                      "description": "This project's job model, a CLI provider model such as claude/opus. Overrides the shared projects.model and the owning agent's model. Empty inherits them."
+                      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }],
+                      "description": "This project's job model, a CLI provider model such as claude/opus, or a list of interchangeable primaries (optionally {model, weight}) that new jobs are balanced across by model_balance. Overrides the shared projects.model and the owning agent's model. Empty inherits them."
                     },
+                    "model_balance": { "type": "string", "enum": ["round_robin", "random"], "description": "How a model list is balanced: round_robin (the default) or random." },
                     "fallbacks": {
                       "type": "array",
                       "items": { "type": "string" },
                       "description": "This project's fallback models, tried in order when model's quota runs out. Apply only with model set."
                     },
                     "merge_model": {
-                      "type": "string",
+                      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }],
                       "description": "The model of this project's merge (gh-safe-merge) jobs, a CLI provider model such as claude/opus. Overrides model for merge jobs only. Empty inherits model."
                     },
                     "merge_fallbacks": {
@@ -160,7 +161,7 @@
                       "description": "Fallback models of this project's merge jobs. Apply only with merge_model set."
                     },
                     "discuss_model": {
-                      "type": "string",
+                      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }],
                       "description": "The model of this project's discuss (gh-discuss) jobs, a CLI provider model such as claude/opus. Overrides model for discuss jobs only. Empty inherits model."
                     },
                     "discuss_fallbacks": {
@@ -169,7 +170,7 @@
                       "description": "Fallback models of this project's discuss jobs. Apply only with discuss_model set."
                     },
                     "unblock_model": {
-                      "type": "string",
+                      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }],
                       "description": "The CLI provider model, such as claude/opus, of the stuck-job watchdog's call for this project's jobs. Empty inherits the shared projects.unblock_agent and projects.unblock_model."
                     },
                     "reports": {
@@ -202,7 +203,8 @@
               }
             }
           },
-          "model": { "type": "string" },
+          "model": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }], "description": "The agent's model, or a list of interchangeable primaries balanced per prompt by model_balance." },
+          "model_balance": { "type": "string", "enum": ["round_robin", "random"], "description": "How a model list is balanced: round_robin (the default) or random." },
           "memory": { "type": "string" },
           "rules": {
             "type": "string",
@@ -367,6 +369,8 @@
                 "script": { "type": "string" },
                 "target": { "type": "string" },
                 "project": { "type": "string" },
+                "model": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }], "description": "Project tasks and workflows only: the model of its runs, or a list balanced per run by model_balance." },
+                "model_balance": { "type": "string", "enum": ["round_robin", "random"], "description": "How a model list is balanced: round_robin (the default) or random." },
                 "precompile": { "type": "boolean", "description": "Project tasks only: compile the prompt into a script that runs in the job's clone without the model when it is deterministic. Unset follows scheduler.precompute_tasks." },
                 "compiled": { "type": "string", "description": "Project tasks only: the compiled Lua script, written by Aviary." },
                 "compiled_key": { "type": "string", "description": "Project tasks only: identifies the prompt, project and tools the compiled script was built from, written by Aviary." },
@@ -424,12 +428,13 @@
           "additionalProperties": false,
           "properties": {
             "model": {
-              "type": "string",
+              "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }],
               "x-label": "Default model",
               "x-placeholder": "claude-opus-5-5",
               "x-order": 1,
-              "description": "Fallback model used when an agent does not specify one."
+              "description": "Fallback model used when an agent does not specify one. Several, separated by commas, are balanced per prompt by model_balance."
             },
+            "model_balance": { "type": "string", "enum": ["round_robin", "random"], "description": "How a model list is balanced: round_robin (the default) or random." },
             "fallbacks": {
               "type": "array",
               "items": { "type": "string" },
@@ -660,11 +665,12 @@
           "description": "Skip changelog entries in gh-fix pull requests."
         },
         "model": {
-          "type": "string",
+          "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }],
           "x-label": "Job model",
           "x-order": 16,
-          "description": "CLI provider model, such as claude/opus, that every project's jobs run on in place of the owning agent's model. Empty keeps the agent's model and fallbacks."
+          "description": "CLI provider model, such as claude/opus, that every project's jobs run on in place of the owning agent's model, or several interchangeable primaries, separated by commas, that new jobs are balanced across by model_balance. Empty keeps the agent's model and fallbacks."
         },
+        "model_balance": { "type": "string", "enum": ["round_robin", "random"], "description": "How a model list is balanced: round_robin (the default) or random." },
         "fallbacks": {
           "type": "array",
           "items": {
@@ -687,13 +693,13 @@
           "description": "Agent spec for the watchdog's unblock call. Defaults to the coding agent."
         },
         "unblock_model": {
-          "type": "string",
+          "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }],
           "x-label": "Unblock model",
           "x-order": 20,
           "description": "Model for the watchdog's unblock call."
         },
         "chat_model": {
-          "type": "string",
+          "oneOf": [{ "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": false, "required": ["model"], "properties": { "model": { "type": "string" }, "weight": { "type": "integer", "minimum": 1 } } }] } }],
           "x-label": "Prompt chat model",
           "x-order": 21,
           "description": "Model of the built-in Code Loop agent behind the board's prompt chat. Defaults to models.defaults."

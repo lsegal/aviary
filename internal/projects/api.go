@@ -553,6 +553,10 @@ func (m *Manager) GetJob(target string, number, lines, events int) (map[string]a
 		// A job on its project's models says where they come from; one on a
 		// scheduled task's own model does not.
 		detail["model_source"] = model.Source
+		if len(model.Primaries) > 1 {
+			// The whole list the job was balanced across (issue #2718).
+			detail["model_primaries"], detail["model_balance"] = model.Primaries, model.Balance
+		}
 	}
 	scrollback := job.Log
 	if lines > 0 {
@@ -951,6 +955,9 @@ func jobSummary(job core.JobSnapshot) map[string]any {
 	}
 	if job.QuotaSwitch != "" {
 		summary["quota_switch"] = job.QuotaSwitch
+	}
+	if job.Assignment != "" {
+		summary["assignment"] = job.Assignment
 	}
 	if !job.WakeAt.IsZero() {
 		summary["wake_at"] = job.WakeAt

@@ -874,8 +874,8 @@ type ProjectModel struct {
 	// Model is the first primary.
 	Model string `json:"model"`
 	// Primaries are every primary new jobs are balanced across, and Balance
-	// how (issue #2718); a single model has one primary and no balance.
-	Primaries []string `json:"primaries"`
+	// how (issue #2718); both are empty for a single model.
+	Primaries []string `json:"primaries,omitempty"`
 	Balance   string   `json:"balance,omitempty"`
 	Fallbacks []string `json:"fallbacks"`
 	Source    string   `json:"source"`
@@ -884,18 +884,17 @@ type ProjectModel struct {
 // newProjectModel is the project model of chain, whose primaries are
 // pool's when it has several, else its first spec alone.
 func newProjectModel(chain []string, pool config.ModelChoice, source string) ProjectModel {
-	model := ProjectModel{Primaries: []string{}, Fallbacks: []string{}, Source: source}
+	model := ProjectModel{Fallbacks: []string{}, Source: source}
 	if len(chain) == 0 {
 		return model
 	}
 	primaries := 1
 	if pool.Balanced() {
-		primaries = len(pool.Model.Names())
+		primaries = min(len(pool.Model.Names()), len(chain))
 		model.Balance = config.EffectiveModelBalance(pool.Balance)
+		model.Primaries = append([]string{}, chain[:primaries]...)
 	}
-	primaries = min(primaries, len(chain))
 	model.Model = chain[0]
-	model.Primaries = append(model.Primaries, chain[:primaries]...)
 	model.Fallbacks = append(model.Fallbacks, chain[primaries:]...)
 	return model
 }
@@ -1010,7 +1009,7 @@ const (
 // project without its own unblock_model: projects.unblock_agent with
 // projects.unblock_model, either falling back to the coding agent's.
 func sharedUnblockModel(s engineSettings) ProjectModel {
-	model := ProjectModel{Primaries: []string{}, Fallbacks: []string{}, Source: unblockSourceCoding}
+	model := ProjectModel{Fallbacks: []string{}, Source: unblockSourceCoding}
 	base := s.UnblockAgent
 	if base != "" || s.UnblockModel != "" {
 		model.Source = unblockSourceShared
@@ -1023,20 +1022,21 @@ func sharedUnblockModel(s engineSettings) ProjectModel {
 	}
 	spec, err := parseAgentSpec(base)
 	if err != nil {
-		model.Model, model.Primaries = base, []string{base}
+		model.Model = base
 		return model
 	}
 	names := []string{spec.Model}
 	if list, err := config.ParseModelList(s.UnblockModel); err == nil && !list.Empty() {
 		names = list.Names()
 	}
+	var specs []string
 	for _, name := range names {
 		spec.Model = name
-		model.Primaries = append(model.Primaries, spec.String())
+		specs = append(specs, spec.String())
 	}
-	model.Model = model.Primaries[0]
-	if len(model.Primaries) > 1 {
-		model.Balance = config.EffectiveModelBalance(s.UnblockBalance)
+	model.Model = specs[0]
+	if len(specs) > 1 {
+		model.Primaries, model.Balance = specs, config.EffectiveModelBalance(s.UnblockBalance)
 	}
 	return model
 }
@@ -1056,7 +1056,7 @@ func (m *Manager) ProjectKindModels() map[string]map[string]ProjectModel {
 // runsOn reports whether a job running agent with model runs on one of the
 // project model's specs.
 func (p ProjectModel) runsOn(agent, model string) bool {
-	for _, value := range append([]string{p.Model}, p.Fallbacks...) {
+	for _, value := range append(append([]string{p.Model}, p.Primaries...), p.Fallbacks...) {
 		spec, err := parseAgentSpec(value)
 		if err == nil && spec.Name == agent && (model == "" || spec.Model == model) {
 			return true

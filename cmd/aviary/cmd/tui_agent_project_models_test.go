@@ -86,10 +86,10 @@ func TestAgentProjectJobModelsRoundTrip(t *testing.T) {
 
 	loaded := saveProjectAndAgent(t, m)
 	got := loaded.Agents[0].Projects[0]
-	assert.Equal(t, "claude/opus", got.Model)
-	assert.Equal(t, "claude/sonnet", got.MergeModel)
+	assert.Equal(t, "claude/opus", got.Model.String())
+	assert.Equal(t, "claude/sonnet", got.MergeModel.String())
 	assert.Equal(t, []string{"claude/haiku", "claude/opus"}, got.MergeFallbacks)
-	assert.Equal(t, "claude/haiku", got.UnblockModel)
+	assert.Equal(t, "claude/haiku", got.UnblockModel.String())
 	assert.Empty(t, got.DiscussModel)
 	data, err := os.ReadFile(m.cfgPath)
 	require.NoError(t, err)

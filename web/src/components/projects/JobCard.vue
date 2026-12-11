@@ -51,6 +51,9 @@
 			<p v-if="job.quotaSwitch" data-testid="job-quota-switch" class="text-xs text-amber-700 dark:text-amber-400">
 				{{ job.quotaSwitch }}
 			</p>
+			<p v-else-if="job.assignment" data-testid="job-assignment" class="text-xs text-gray-500 dark:text-gray-400">
+				{{ job.assignment }}
+			</p>
 			<div v-if="job.progressTotal > 0" class="flex items-center gap-2 pt-1"
 				:title="`${job.progressDone} of ${job.progressTotal} plan steps done`">
 				<div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">

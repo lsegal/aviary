@@ -292,7 +292,7 @@ func TestToolsCoreAgentUpdateFallbacksPersist(t *testing.T) {
 	cfg, err := config.Load("")
 	require.NoError(t, err)
 	require.Len(t, cfg.Agents, 1)
-	assert.Equal(t, "test/x", cfg.Agents[0].Model, "an empty model leaves the model alone")
+	assert.Equal(t, "test/x", cfg.Agents[0].Model.String(), "an empty model leaves the model alone")
 	assert.Equal(t, []string{"test/y", "test/z"}, cfg.Agents[0].Fallbacks)
 }
 

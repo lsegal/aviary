@@ -10,6 +10,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/saferestart"
 	"github.com/lsegal/aviary/internal/startup"
 )
@@ -112,9 +113,28 @@ func restartGated[Args any](
 	}
 }
 
+// toolTypeSchemas are the schemas of argument types whose JSON form the
+// inferred schema would get wrong: a config.ModelList is a model, or a list
+// of models and {model, weight} objects (issue #2718).
+var toolTypeSchemas = map[reflect.Type]*jsonschema.Schema{
+	reflect.TypeFor[config.ModelList](): {
+		Description: "One model, or a list of interchangeable primary models, each a model or {model, weight}",
+		AnyOf: []*jsonschema.Schema{
+			{Type: "string"},
+			{Type: "array", Items: &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
+				{Type: "string"},
+				{Type: "object", Properties: map[string]*jsonschema.Schema{
+					"model":  {Type: "string"},
+					"weight": {Type: "integer"},
+				}, Required: []string{"model"}},
+			}}},
+		},
+	},
+}
+
 func inferredInputSchema[T any]() any {
 	t := reflect.TypeFor[T]()
-	s, err := jsonschema.ForType(t, nil)
+	s, err := jsonschema.ForType(t, &jsonschema.ForOptions{TypeSchemas: toolTypeSchemas})
 	if err != nil {
 		return nil
 	}

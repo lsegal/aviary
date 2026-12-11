@@ -1936,6 +1936,17 @@ func (r CommandRunner) AssignAgent(target, kind string) (string, string) {
 	return r.agentNameFor(target), ""
 }
 
+// Balanced reports whether new jobs of kind ("" for a fix job) on target
+// are balanced across several primaries, so a restarted job picks its model
+// again rather than keeping the one it had (issue #2718).
+func (r CommandRunner) Balanced(target, kind string) bool {
+	pool := r.TargetPools[target]
+	if kind != "" && len(r.KindAgents[kind][target]) > 0 {
+		pool = r.KindPools[kind][target]
+	}
+	return pool.Balanced()
+}
+
 // agentNameFor is AgentNameFor without the primary pools.
 func (r CommandRunner) agentNameFor(target string) string {
 	if specs := r.TargetAgents[target]; len(specs) > 0 {
