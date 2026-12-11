@@ -1352,6 +1352,24 @@ const projectScheduleEntry = {
 	})),
 };
 
+// Each project's slot use, as project_status returns it in project_slots (#2696): its active jobs against its limit. lsegal/aviary
+// has its own limit and is full; lsegal/forgo runs under the shared
+// concurrency, so the board shows both "2/2 running" and "1/4 (global)".
+const projectSlotLimits = { "lsegal/aviary": { limit: 2, own: true } };
+function projectSlotsFixture() {
+	return Object.fromEntries(
+		projectTargets.map((target) => [
+			target,
+			{
+				running: projectJobs.filter(
+					(job) => job.target === target && job.status === "active",
+				).length,
+				...(projectSlotLimits[target] ?? { limit: 4, own: false }),
+			},
+		]),
+	);
+}
+
 const projectsFixtures = {
 	agent_list: [],
 	config_get: {
@@ -1392,6 +1410,7 @@ const projectsFixtures = {
 				failed: 1,
 			},
 			concurrency: 4,
+			project_slots: projectSlotsFixture(),
 			delivery: "browser",
 			poll_interval: "20s",
 			issue_filter: "assignee:@me",
