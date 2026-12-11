@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -322,12 +323,28 @@ func TestSkillMgrRefreshInstalledClampsCursor(t *testing.T) {
 
 func TestSkillMgrRefreshInstalledError(t *testing.T) {
 	m, _ := newSkillMgrTestModel(t, map[string]string{"broken": "Body\n"})
+	orig := listInstalledSkills
+	t.Cleanup(func() { listInstalledSkills = orig })
+	listInstalledSkills = func(*config.Config) ([]skills.Definition, error) {
+		return nil, errors.New("skills dir unreadable")
+	}
+
+	m.refreshInstalled()
+	assert.Equal(t, "skills dir unreadable", m.err)
+	assert.Empty(t, m.installed)
+}
+
+func TestSkillMgrRefreshInstalledKeepsSkillWithBadManifest(t *testing.T) {
+	m, _ := newSkillMgrTestModel(t, map[string]string{"broken": "Body\n", "fine": "Body\n"})
 	manifest := filepath.Join(os.Getenv("AVIARY_CONFIG_BASE_DIR"), "skills", "broken", "aviary-skill.json")
 	require.NoError(t, os.WriteFile(manifest, []byte("{not json"), 0o600))
 
 	m.refreshInstalled()
-	assert.NotEmpty(t, m.err)
-	assert.Empty(t, m.installed)
+	assert.Empty(t, m.err)
+	broken := m.installed[skillMgrIndex(t, m, "broken")]
+	assert.Contains(t, broken.Error, "invalid aviary-skill.json")
+	assert.Empty(t, m.installed[skillMgrIndex(t, m, "fine")].Error)
+	assert.Contains(t, m.View(), "Error: invalid aviary-skill.json")
 }
 
 func TestSkillMgrViewList(t *testing.T) {
@@ -366,6 +383,7 @@ func TestSkillMgrViewList(t *testing.T) {
 	assert.Contains(t, alphaLine, "disk")
 	assert.NotContains(t, betaLine, ">")
 	assert.Contains(t, betaLine, "disabled")
+	assert.NotContains(t, view, "Error:")
 }
 
 func TestSkillMgrViewEdit(t *testing.T) {

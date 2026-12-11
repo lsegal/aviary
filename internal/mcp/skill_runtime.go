@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -55,6 +56,7 @@ func syncSkillTools(s *sdkmcp.Server, cfg *config.Config) {
 	}
 	list, err := skills.ListInstalled(cfg)
 	if err != nil {
+		slog.Error("skills: failed to list skills; skill tools not registered", "component", "skills", "error", err)
 		return
 	}
 

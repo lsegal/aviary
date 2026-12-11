@@ -281,15 +281,20 @@ func loadDisk(root string) ([]Definition, error) {
 		name := filepath.Base(dir)
 		var mf manifest
 		hasManifest := false
+		var manifestErr error
 		if manifestData, err := os.ReadFile(filepath.Join(dir, "aviary-skill.json")); err == nil {
 			hasManifest = true
 			if err := json.Unmarshal(manifestData, &mf); err != nil {
-				return err
+				// A bad manifest affects only its own skill.
+				mf = manifest{}
+				manifestErr = err
 			}
 		}
 		sk, err := parseSkill(name, string(data), mf)
 		if err != nil {
 			sk = Definition{Name: name, Error: "invalid frontmatter: " + err.Error()}
+		} else if manifestErr != nil {
+			sk.Error = "invalid aviary-skill.json: " + manifestErr.Error()
 		}
 		sk.Path = path
 		sk.Installed = true
