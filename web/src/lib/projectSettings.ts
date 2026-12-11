@@ -37,6 +37,10 @@ export interface ProjectEntry {
 	/** How many of the project's jobs run at once (#2696), under the shared
 	 * projects.concurrency, which stays the ceiling; unset uses only that. */
 	concurrency?: number;
+	/** How many of the shared projects.concurrency slots are kept for this
+	 * project alone (#2698); at most its own concurrency, and every project's
+	 * reserve together fits under the shared limit. Unset reserves none. */
+	reserve?: number;
 	/** The project's own job model and fallbacks, CLI provider models such
 	 * as claude/opus, overriding the shared job model and the owning agent's
 	 * (#1905); unset inherits them. */
@@ -750,6 +754,74 @@ export function withConcurrency(
 		const { concurrency: _, ...rest } = p;
 		return limit === null ? rest : { ...rest, concurrency: limit };
 	});
+}
+
+/** target's reserved slots, or undefined when it reserves none (#2698). */
+export function projectReserve(
+	section: AgentProjectsSection | undefined,
+	target: string,
+): number | undefined {
+	const entry = (section ?? []).find((p) => sameTarget(p.target, target));
+	const n = entry?.reserve;
+	return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * Parses a per-project reserved-slots field: null for empty (reserve none),
+ * the count for a whole number of at least 1 that fits under the project's
+ * own limit and, with every other project's reserve (others), under the
+ * shared limit, or an error message.
+ */
+export function parseProjectReserve(
+	raw: string,
+	limits: { own?: number; global: number; others: number },
+): { value: number | null } | { error: string } {
+	const text = raw.trim();
+	if (!text) return { value: null };
+	if (!/^\d+$/.test(text) || Number(text) < 1) {
+		return { error: "Reserved slots must be a whole number of at least 1." };
+	}
+	const n = Number(text);
+	if (limits.own !== undefined && n > limits.own) {
+		return {
+			error: `Reserved slots can be at most this project's Max running jobs (${limits.own}).`,
+		};
+	}
+	if (limits.others + n > limits.global) {
+		return {
+			error: `Projects would reserve ${limits.others + n} slots in total, above the shared Concurrency of ${limits.global}.`,
+		};
+	}
+	return { value: n };
+}
+
+/** The projects with target's reserved slots set, or removed for null. */
+export function withReserve(
+	section: AgentProjectsSection | undefined,
+	target: string,
+	reserve: number | null,
+): AgentProjectsSection {
+	return (section ?? []).map((p) => {
+		if (!sameTarget(p.target, target)) return p;
+		const { reserve: _, ...rest } = p;
+		return reserve === null ? rest : { ...rest, reserve };
+	});
+}
+
+/** How many slots every agent's projects other than target reserve. */
+export function reservedByOthers(
+	cfg: JobModelsConfig | null | undefined,
+	target: string,
+): number {
+	let total = 0;
+	for (const agent of cfg?.agents ?? []) {
+		for (const p of agent.projects ?? []) {
+			if (sameTarget(p.target, target)) continue;
+			const n = p.reserve;
+			if (typeof n === "number" && Number.isInteger(n) && n > 0) total += n;
+		}
+	}
+	return total;
 }
 
 /** The shared projects.concurrency, or DEFAULT_CONCURRENCY when unset. */

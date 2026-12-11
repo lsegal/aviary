@@ -884,6 +884,24 @@ describe("project slots (#2696)", () => {
 		expect(projectSlotsLabel({ running: 3, limit: 20, own: false })).toBe(
 			"3/20 (global)",
 		);
+		expect(
+			projectSlotsLabel({ running: 0, limit: 20, own: false, reserved: 1 }),
+		).toBe("0/20 (global), 1 reserved");
+	});
+
+	it("reads a project's reserved slots (#2698)", () => {
+		const status = normalizeStatus({
+			targets: ["o/r"],
+			project_slots: {
+				"o/r": { running: 0, limit: 4, own: false, reserved: 2 },
+			},
+		});
+		expect(status.targets[0].slots).toEqual({
+			running: 0,
+			limit: 4,
+			own: false,
+			reserved: 2,
+		});
 	});
 });
 
