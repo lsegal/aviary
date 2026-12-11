@@ -4,7 +4,9 @@ package skills
 import (
 	"embed"
 	"encoding/json"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -29,15 +31,22 @@ var builtinSource = sync.OnceValue(func() fs.FS { return update.DevAssets(builti
 
 // Definition describes a skill that can be listed or installed.
 type Definition struct {
-	Name           string                `json:"name"`
-	Description    string                `json:"description"`
-	Content        string                `json:"content"`
-	Path           string                `json:"path"`
-	Installed      bool                  `json:"installed"`
-	Enabled        bool                  `json:"enabled"`
-	Source         string                `json:"source"` // "builtin" or "disk"
-	SettingsSchema map[string]any        `json:"settings_schema,omitempty"`
-	Runtime        *RuntimeConfiguration `json:"-"`
+	Name           string         `json:"name"`
+	Description    string         `json:"description"`
+	Content        string         `json:"content"`
+	Path           string         `json:"path"`
+	Installed      bool           `json:"installed"`
+	Enabled        bool           `json:"enabled"`
+	Source         string         `json:"source"` // "builtin" or "disk"
+	SettingsSchema map[string]any `json:"settings_schema,omitempty"`
+	// Error says why the skill failed to load. Such a skill is listed so the
+	// problem is visible, but it is never enabled.
+	Error string `json:"error,omitempty"`
+	// Warnings lists name collisions this skill won.
+	Warnings []string              `json:"warnings,omitempty"`
+	Runtime  *RuntimeConfiguration `json:"-"`
+
+	hasManifest bool
 }
 
 type manifest struct {
@@ -101,42 +110,112 @@ func InstalledDirs() []string {
 }
 
 // ListInstalled returns all bundled and on-disk skills.
-// Bundled skills are loaded first, then overridden by on-disk skills of the same name.
+//
+// Precedence is, from lowest to highest: bundled skills, ~/.agents/skills,
+// then ~/.config/aviary/skills, so Aviary's own directory beats the shared
+// one. Within one directory the first skill found in lexical path order
+// wins. Every collision is logged and recorded as a warning on the skill
+// that won. A disk skill that replaces a bundled skill with a runtime tool
+// but has no aviary-skill.json of its own keeps the bundled runtime and
+// settings, so overriding a skill's instructions does not switch its tool off.
 func ListInstalled(cfg *config.Config) ([]Definition, error) {
 	byName := map[string]Definition{}
+	builtinByName := map[string]Definition{}
 
 	builtin, err := loadEmbedded()
 	if err != nil {
 		return nil, err
 	}
 	for _, sk := range builtin {
-		byName[sk.Name] = markEnabled(sk, cfg)
+		byName[sk.Name] = sk
+		builtinByName[sk.Name] = sk
 	}
 
-	for _, dir := range InstalledDirs() {
-		disk, err := loadDisk(dir)
+	dirs := InstalledDirs()
+	for i := len(dirs) - 1; i >= 0; i-- {
+		disk, err := loadDisk(dirs[i])
 		if err != nil {
 			return nil, err
 		}
+		// Within a directory the first skill of a name wins.
+		inDir := map[string]Definition{}
 		for _, sk := range disk {
 			// The skills Aviary ships share ~/.agents/skills but are for
 			// providers, not Aviary's own agents.
 			if slices.Contains(aviary.CodingSkillNames, sk.Name) {
 				continue
 			}
-			byName[sk.Name] = markEnabled(sk, cfg)
+			if first, ok := inDir[sk.Name]; ok {
+				inDir[sk.Name] = shadow(first, sk)
+				continue
+			}
+			inDir[sk.Name] = sk
+		}
+		for name, sk := range inDir {
+			if prev, ok := byName[name]; ok && prev.Source != "builtin" {
+				sk = shadow(sk, prev)
+			}
+			if b, ok := builtinByName[name]; ok {
+				sk = overrideBuiltin(sk, b)
+			}
+			byName[name] = sk
 		}
 	}
 
 	out := make([]Definition, 0, len(byName))
 	for _, sk := range byName {
-		out = append(out, sk)
+		if sk.Error != "" {
+			logOnce("skills: skill failed to load", "skill", sk.Name, "path", sk.Path, "err", sk.Error)
+		}
+		for _, w := range sk.Warnings {
+			logOnce("skills: "+w, "skill", sk.Name, "path", sk.Path)
+		}
+		out = append(out, markEnabled(sk, cfg))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
+// shadow records on winner that it hides loser, a skill of the same name.
+func shadow(winner, loser Definition) Definition {
+	winner.Warnings = append(slices.Clone(winner.Warnings), fmt.Sprintf("shadows %s, which has the same name", loser.Path))
+	return winner
+}
+
+// overrideBuiltin records on sk, a disk skill, that it replaces the bundled
+// skill b. A disk skill without a manifest of its own keeps the bundled
+// skill's runtime tool and settings.
+func overrideBuiltin(sk, b Definition) Definition {
+	msg := "overrides builtin " + b.Name
+	if !sk.hasManifest && sk.Error == "" {
+		sk.Runtime = b.Runtime
+		sk.SettingsSchema = b.SettingsSchema
+		if b.Runtime != nil {
+			msg += "; keeps its runtime tool"
+		}
+	}
+	sk.Warnings = append(slices.Clone(sk.Warnings), msg)
+	return sk
+}
+
+// loggedMessages holds the skill problems already logged, so a skill listed
+// on every request is reported once rather than every time.
+var loggedMessages sync.Map
+
+func logOnce(msg string, args ...any) {
+	key := fmt.Sprint(append([]any{msg}, args...)...)
+	if _, seen := loggedMessages.LoadOrStore(key, struct{}{}); seen {
+		return
+	}
+	slog.Warn(msg, args...)
+}
+
 func markEnabled(sk Definition, cfg *config.Config) Definition {
+	if sk.Error != "" {
+		// A skill that failed to load has nothing usable to enable.
+		sk.Enabled = false
+		return sk
+	}
 	if cfg != nil && cfg.Skills != nil {
 		if skillCfg, ok := cfg.Skills[sk.Name]; ok {
 			sk.Enabled = skillCfg.Enabled
@@ -190,42 +269,79 @@ func loadDisk(root string) ([]Definition, error) {
 	}
 
 	var out []Definition
-	err = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info.IsDir() {
-			return nil
-		}
-		if !strings.EqualFold(info.Name(), "SKILL.md") {
-			return nil
-		}
+	err = walkFollowingSymlinks(root, map[string]struct{}{}, func(path string) error {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil
 		}
-		name := filepath.Base(filepath.Dir(path))
+		dir := filepath.Dir(path)
+		name := filepath.Base(dir)
 		var mf manifest
-		manifestPath := filepath.Join(filepath.Dir(path), "aviary-skill.json")
-		if manifestData, err := os.ReadFile(manifestPath); err == nil {
+		hasManifest := false
+		if manifestData, err := os.ReadFile(filepath.Join(dir, "aviary-skill.json")); err == nil {
+			hasManifest = true
 			if err := json.Unmarshal(manifestData, &mf); err != nil {
 				return err
 			}
 		}
 		sk, err := parseSkill(name, string(data), mf)
 		if err != nil {
-			return nil
+			sk = Definition{Name: name, Error: "invalid frontmatter: " + err.Error()}
 		}
 		sk.Path = path
 		sk.Installed = true
 		sk.Source = "disk"
+		sk.hasManifest = hasManifest
 		out = append(out, sk)
 		return nil
 	})
 	return out, err
 }
 
+// walkFollowingSymlinks calls fn for every SKILL.md file under dir, in
+// lexical order, following symlinked directories. visited holds the real
+// paths of directories already walked, so a symlink loop is walked once.
+func walkFollowingSymlinks(dir string, visited map[string]struct{}, fn func(path string) error) error {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil
+	}
+	if _, ok := visited[real]; ok {
+		return nil
+	}
+	visited[real] = struct{}{}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		info, err := os.Stat(path) // follows symlinks
+		if err != nil {
+			continue
+		}
+		if info.IsDir() {
+			if err := walkFollowingSymlinks(path, visited, fn); err != nil {
+				return err
+			}
+			continue
+		}
+		if strings.EqualFold(entry.Name(), "SKILL.md") {
+			if err := fn(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// parseSkill reads a SKILL.md, taking its name and description from YAML
+// frontmatter when present. Line endings may be LF or CRLF, and a leading
+// byte order mark is ignored.
 func parseSkill(defaultName, raw string, mf manifest) (Definition, error) {
+	raw = strings.TrimPrefix(raw, "\ufeff")
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
 	sk := Definition{
 		Name:           defaultName,
 		Content:        strings.TrimSpace(raw),
@@ -236,18 +352,22 @@ func parseSkill(defaultName, raw string, mf manifest) (Definition, error) {
 		return sk, nil
 	}
 	rest := strings.TrimPrefix(raw, "---\n")
-	idx := strings.Index(rest, "\n---\n")
-	if idx < 0 {
+	var header, body string
+	if idx := strings.Index(rest, "\n---\n"); idx >= 0 {
+		header, body = rest[:idx], rest[idx+5:]
+	} else if strings.HasSuffix(rest, "\n---") {
+		header = strings.TrimSuffix(rest, "\n---")
+	} else {
 		return sk, nil
 	}
 	var fm frontmatter
-	if err := yaml.Unmarshal([]byte(rest[:idx]), &fm); err != nil {
+	if err := yaml.Unmarshal([]byte(header), &fm); err != nil {
 		return Definition{}, err
 	}
 	if strings.TrimSpace(fm.Name) != "" {
 		sk.Name = strings.TrimSpace(fm.Name)
 	}
 	sk.Description = strings.TrimSpace(fm.Description)
-	sk.Content = strings.TrimSpace(rest[idx+5:])
+	sk.Content = strings.TrimSpace(body)
 	return sk, nil
 }
