@@ -82,12 +82,15 @@
 										:style="gestures.offset(messageKey(item.msg, item.key)) > 0 ? { transform: `translateX(${gestures.offset(messageKey(item.msg, item.key))}px)` } : undefined"
 										:data-message-key="messageKey(item.msg, item.key)"
 										v-bind="canReply(item.msg) ? gestures.bind(messageKey(item.msg, item.key)) : {}">
+								<!-- A bubble with reactions keeps room at its bottom for their
+									pill, so the pill never covers the footer's time and model (#2726). -->
 								<div data-testid="chat-message-bubble"
-									:class="item.msg.role === 'user'
+									:class="[item.msg.role === 'user'
 										? 'relative inline-flex max-w-[85%] flex-col items-start gap-1 rounded-xl bg-blue-600 px-4 py-2 text-base text-white'
 										: item.msg.isError
 											? 'relative inline-flex flex-col items-start gap-1 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-base text-red-700 max-w-[90%] dark:border-red-800 dark:bg-red-950 dark:text-red-300'
-											: 'relative inline-flex flex-col items-start gap-1 rounded-xl bg-gray-100 px-4 py-2 text-base text-gray-900 max-w-[90%] dark:bg-gray-800 dark:text-gray-100'">
+											: 'relative inline-flex flex-col items-start gap-1 rounded-xl bg-gray-100 px-4 py-2 text-base text-gray-900 max-w-[90%] dark:bg-gray-800 dark:text-gray-100',
+									hasReactions(item.msg) ? 'pb-4' : '']">
 									<template v-for="(mediaURL, mi) in item.msg.mediaURLs ?? []" :key="mi">
 										<button v-if="isImageMedia(mediaURL)" type="button"
 											class="cursor-zoom-in" @click="openExpandedImage(item.msg.mediaURLs ?? [], mediaURL)">
@@ -611,6 +614,11 @@ function replaceMessage(id: string, change: Partial<Message>) {
 	if (index !== -1) {
 		messages.value.splice(index, 1, { ...messages.value[index], ...change });
 	}
+}
+
+/** Whether msg shows a reactions pill on its bubble. */
+function hasReactions(msg: Message): boolean {
+	return showReactions.value && (msg.reactions?.length ?? 0) > 0;
 }
 
 /** Adds the user's emoji reaction to msg, or removes it when it is there. */
