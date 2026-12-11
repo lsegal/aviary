@@ -99,7 +99,7 @@
 						{{ installedSkills.length ? "No skills match." : "No installed skills found." }}
 					</div>
 
-					<div v-for="skill in filteredSkills" :key="skill.name"
+					<div v-for="skill in filteredSkills" :key="skill.name" data-testid="installed-skill"
 						class="space-y-4 rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
 						<div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
 							<div class="min-w-0">
