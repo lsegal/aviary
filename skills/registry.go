@@ -269,7 +269,10 @@ func loadDisk(root string) ([]Definition, error) {
 	}
 
 	var out []Definition
-	err = walkFollowingSymlinks(root, map[string]struct{}{}, func(path string) error {
+	err = walkFollowingSymlinks(root, map[string]struct{}{}, func(path string, isDir bool) error {
+		if isDir || !strings.EqualFold(filepath.Base(path), "SKILL.md") {
+			return nil
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil
@@ -298,10 +301,12 @@ func loadDisk(root string) ([]Definition, error) {
 	return out, err
 }
 
-// walkFollowingSymlinks calls fn for every SKILL.md file under dir, in
-// lexical order, following symlinked directories. visited holds the real
-// paths of directories already walked, so a symlink loop is walked once.
-func walkFollowingSymlinks(dir string, visited map[string]struct{}, fn func(path string) error) error {
+// walkFollowingSymlinks calls fn for dir and for every directory and file
+// below it, in lexical order, following symlinked directories. Paths keep the
+// form they have under dir rather than their resolved targets. visited holds
+// the real paths of directories already walked, so a symlink loop or a target
+// linked twice is walked once. Unreadable entries are skipped.
+func walkFollowingSymlinks(dir string, visited map[string]struct{}, fn func(path string, isDir bool) error) error {
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return nil
@@ -310,6 +315,9 @@ func walkFollowingSymlinks(dir string, visited map[string]struct{}, fn func(path
 		return nil
 	}
 	visited[real] = struct{}{}
+	if err := fn(dir, true); err != nil {
+		return err
+	}
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -322,15 +330,12 @@ func walkFollowingSymlinks(dir string, visited map[string]struct{}, fn func(path
 			continue
 		}
 		if info.IsDir() {
-			if err := walkFollowingSymlinks(path, visited, fn); err != nil {
-				return err
-			}
-			continue
+			err = walkFollowingSymlinks(path, visited, fn)
+		} else {
+			err = fn(path, false)
 		}
-		if strings.EqualFold(entry.Name(), "SKILL.md") {
-			if err := fn(path); err != nil {
-				return err
-			}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
