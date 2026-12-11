@@ -11,6 +11,8 @@ These flags apply to every `aviary` command.
 | `--server <url>` | `https://localhost:16677` | Aviary server URL |
 | `--token <token>` | _(stored token)_ | Authentication token (overrides stored token) |
 
+Without `--server`, a command goes to the local server when it is running and runs in-process against the local config otherwise. With `--server`, commands always go to that server and never fall back to running in-process, even when no local server is running. When the `--server` URL can't be reached, the command fails with [exit status](#exit-status) 1 and an error that names the URL. When no token is stored and none is passed with `--token`, the error names the server the token was for.
+
 ## Exit Status
 
 Commands that call an Aviary tool, such as `aviary task add`, `aviary task rm`, `aviary task update`, `aviary task run`, `aviary agent run`, `aviary project job get` and `aviary tool …`, exit with status 1 when the tool fails, and print only the tool's error message on stderr. Hints in the message that name MCP tools are rewritten as CLI commands: `use task_list` becomes `` run `aviary task list` ``. Scripts and CI can rely on the exit status instead of parsing output.

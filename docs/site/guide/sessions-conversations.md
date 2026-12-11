@@ -126,12 +126,15 @@ You can reply to a specific message or react to it with an emoji in the web chat
 - **Desktop:** click a message to show its **Reply** button and a **…** button. **…** opens the message menu. Clicks on a link, a button, or media inside the message don't count, and neither does a click that ends a text selection, so you can still select and copy text.
 - **Long press:** hold a message, with a finger or the mouse button, to open a reaction bar above it and a menu below it with **Reply** and **Copy**. The bar has quick reactions and a **+** that opens the full emoji grid. When reactions are turned off, the menu opens without the bar.
 - **Phone:** swipe a message to the right to start a reply.
+- **Selecting text on touch:** a press that moves before the hold fires doesn't open the reaction bar. Drag **left** from a point in the message text to select text back from where you pressed; when you lift your finger, the browser's own selection handles and copy menu take over. A rightward drag still swipes to reply, a vertical drag scrolls the chat, and a press that doesn't move still opens the reaction bar and menu. Drags that start on a link, a button, or a block that scrolls sideways, such as code, behave as before.
 
 The menu closes when you press elsewhere, press Escape, scroll, or pick an action.
 
 ### Replies
 
-Starting a reply shows a preview above the composer with the sender and the first line of the message you are replying to. Click ✕ or press Escape to cancel it; what you typed stays. A sent reply shows **You replied to …** with a compact quote of the original. Click the quote to scroll to the original message and highlight it.
+You can reply to any message, including your own, by the **Reply** button, the menu, or a swipe. That includes a message you just sent in this view; reactions on it are available once the chat has saved it.
+
+Starting a reply shows a preview above the composer with the sender and the first line of the message you are replying to, or **Replying to you** for one of your own. Click ✕ or press Escape to cancel it; what you typed stays. A sent reply shows **You replied to …**, or **You replied to yourself**, with a compact quote of the original. Click the quote to scroll to the original message and highlight it.
 
 ### Reactions
 

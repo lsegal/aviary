@@ -18,7 +18,7 @@ Every time the file is saved, Aviary rotates up to five timestamped backups in `
 
 ## Live Reload
 
-Most settings are applied as soon as the file changes on disk. The server uses fsnotify with a 300 ms debounce so rapid saves (e.g. editor auto-save) do not thrash the reload. Settings that bind a network port or change TLS require a server restart to take effect.
+Most settings are applied as soon as the file changes on disk. The server uses fsnotify with a 300 ms debounce so rapid saves (e.g. editor auto-save) do not thrash the reload. Server settings that change the port, the bind address, TLS or token auth take effect on reload too: the server opens its new address and then closes the old one, without a restart. When the new settings can't be applied, such as when the new port is already in use or the TLS certificate or key fails to load, the server keeps serving on its current address. It logs `server: new server settings could not be applied; still serving on the current address` and raises a **Server settings not applied** [notification](./notifications) that links to Settings, where you can fix the value.
 
 ## Minimal Configuration
 
