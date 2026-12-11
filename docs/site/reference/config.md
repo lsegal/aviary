@@ -506,9 +506,12 @@ skills:
 
 How skills are found and named:
 
-- Every `SKILL.md` under either directory is a skill, at any depth below it.
+- Every `SKILL.md` under either directory is a skill, at any depth below it. Frontmatter may use LF or CRLF line endings.
+- Symlinked skill directories are followed, and so is a skills directory that is itself a symlink. A skill's path stays under the skills directory. Each resolved directory is read once, so symlink loops end.
 - A skill's name is the `name:` in its `SKILL.md` frontmatter, falling back to the name of the directory holding it. The `skills.<name>` key must match that name.
-- When names collide, the later source wins: built-in skills, then `~/.config/aviary/skills`, then `~/.agents/skills`. A disk skill replaces a built-in of the same name, and `~/.agents/skills` replaces `~/.config/aviary/skills`.
+- When names collide, `~/.config/aviary/skills` wins over `~/.agents/skills`, which wins over a built-in skill. Within one directory, the first path in alphabetical order wins. The winner gets a warning (`shadows <path>, which has the same name` or `overrides builtin <name>`), shown on `/system/skills` and logged once.
+- A disk skill that overrides a built-in skill keeps the built-in's runtime tool and settings unless it has its own `aviary-skill.json`.
+- A skill with invalid frontmatter or an invalid `aviary-skill.json` is listed under its folder name with an `error` (`invalid frontmatter: ...` or `invalid aviary-skill.json: ...`). It is never enabled and registers no tool; other skills are unaffected. The error shows on `/system/skills`, in `skills_list`, and once in the log as `skills: skill failed to load`.
 - The [skills for providers](/guide/skills/) (`gh-*`) are skipped; see [`coding_skills`](#coding-skills).
 
 ---
