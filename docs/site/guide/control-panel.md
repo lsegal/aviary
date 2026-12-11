@@ -202,9 +202,9 @@ The **Looking for more skills?** card at the top is the skills browser: Aviary d
 How disk skills are found:
 
 - Every `SKILL.md` below either directory counts, at any depth, and symlinked folders are followed, including a skills directory that is itself a symlink. A skill is named by its frontmatter `name`, or by its folder when there is none. Frontmatter may use LF or CRLF line endings.
-- When two skills share a name, the one in `~/.config/aviary/skills` wins over `~/.agents/skills`, which wins over a built-in skill. Within one directory the first path in alphabetical order wins. The winning skill shows a warning naming what it shadows, and the same warning is logged.
+- When two skills share a name, the one in `~/.config/aviary/skills` wins over `~/.agents/skills`, which wins over a built-in skill. Within one directory the first path in alphabetical order wins. The winning skill shows an amber warning naming what it shadows, and the same warning is logged once.
 - A disk skill that overrides a built-in skill with a tool, such as `himalaya`, keeps the built-in tool and settings unless its folder has its own `aviary-skill.json`.
-- A skill whose frontmatter does not parse is still listed, with the error, and cannot be enabled.
+- A skill whose frontmatter does not parse, or whose `aviary-skill.json` is not valid JSON, is still listed with a red **Failed to load** line giving the error, and its **Enabled** checkbox is disabled. Other skills and their tools are unaffected. The error is also logged once as `skills: skill failed to load`.
 
 ### Sessions (`/system/sessions`)
 
