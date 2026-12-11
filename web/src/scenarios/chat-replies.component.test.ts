@@ -527,3 +527,98 @@ describe("on a touch screen", () => {
 		expect(getComputedStyle(actions.element()).display).toBe("none");
 	});
 });
+
+// The reactions pill hangs off the bubble's bottom-right corner, where the
+// footer's time and model end, so the bubble keeps room for it (#2726).
+describe("the reactions pill and the footer", () => {
+	const several: Reaction[] = [
+		{ emoji: "😢", by: "user" },
+		{ emoji: "🫂", by: "agent" },
+		{ emoji: "👍", by: "agent" },
+		{ emoji: "👍", by: "user" },
+		{ emoji: "🎉", by: "user" },
+	];
+
+	async function openReactedChat(reactions: Reaction[]) {
+		mockMCP({
+			agent_list: [
+				{ id: "a1", name: "assistant", model: "x/y", state: "idle" },
+			],
+			session_list: [
+				{
+					id: "s1",
+					agent_id: "a1",
+					name: "main",
+					created_at: "2026-03-12T12:00:00Z",
+				},
+			],
+			session_messages: [
+				{
+					id: "u1",
+					session_id: "s1",
+					role: "user",
+					content: "ok",
+					reactions,
+					timestamp: "2026-03-12T12:00:00Z",
+				},
+				{
+					id: "a1",
+					session_id: "s1",
+					role: "assistant",
+					content: "Done.",
+					model: "claude/opus",
+					reactions,
+					timestamp: "2026-03-12T12:00:01Z",
+				},
+			],
+			config_get: { chat: {} },
+			config_validate: [],
+		});
+		await renderApp("/agents/assistant/chat");
+		await expect
+			.poll(() => page.getByTestId("chat-message-reactions").elements().length)
+			.toBe(2);
+	}
+
+	for (const [width, height] of [
+		[1280, 800],
+		[390, 844],
+	]) {
+		for (const [label, reactions] of [
+			["one reaction", [{ emoji: "😢", by: "user" }]],
+			["several reactions", several],
+		] as const) {
+			test(`clears the time and model at ${width}px with ${label}`, async () => {
+				await page.viewport(width, height);
+				await openReactedChat([...reactions]);
+				for (const role of ["user", "assistant"]) {
+					const message = page.getByTestId(`chat-${role}-message`);
+					const bubble = await boundingBoxOf(
+						message.getByTestId("chat-message-bubble"),
+					);
+					const footer = await boundingBoxOf(
+						message.getByTestId("chat-message-footer"),
+					);
+					const pill = await boundingBoxOf(
+						message.getByTestId("chat-message-reactions"),
+					);
+					// Both end at the bubble's right, so only the gap keeps them apart.
+					expect(Math.abs(footer.right - bubble.right)).toBeLessThan(24);
+					expect(footer.bottom).toBeLessThanOrEqual(pill.top);
+					// The pill stays anchored over the bubble's bottom-right corner.
+					expect(pill.top).toBeLessThan(bubble.bottom);
+					expect(pill.bottom).toBeGreaterThan(bubble.bottom);
+					expect(Math.abs(pill.right - bubble.right)).toBeLessThanOrEqual(12);
+				}
+				expect(
+					normalizeText(
+						page
+							.getByTestId("chat-assistant-message")
+							.getByTestId("chat-message-footer")
+							.element().textContent ?? "",
+					),
+				).toContain("claude/opus");
+			});
+		}
+	}
+});

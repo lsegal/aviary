@@ -114,7 +114,7 @@
 									<div v-if="item.msg.text && item.msg.role === 'assistant' && !item.msg.isError"
 										data-testid="chat-message-content" class="chat-markdown prose dark:prose-invert max-w-full"
 										v-html="renderMarkdown(item.msg.text)" />
-									<span v-if="item.isLastInGroup && item.msg.timestamp"
+									<span v-if="item.isLastInGroup && item.msg.timestamp" data-testid="chat-message-footer"
 										:class="item.msg.role === 'user' ? 'text-xs opacity-60 self-end' : item.msg.isError ? 'text-xs text-red-400 dark:text-red-500 self-end' : 'text-xs text-gray-400 dark:text-gray-500 self-end'">
 										{{ formatTime(item.msg.timestamp) }}{{ item.msg.model ? ' | ' + item.msg.model : '' }}
 									</span>
