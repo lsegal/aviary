@@ -488,7 +488,7 @@ chat:
 
 Enables and configures installed skill runtimes. Keys are skill names.
 
-Installed disk skills are loaded from `~/.config/aviary/skills` and `~/.agents/skill`. Search for published skills with `npx skills find` or on [skills.sh](https://skills.sh/), then install one globally with a command like `npx skills add --global -a universal owner/skill-name`.
+Installed disk skills are loaded from `~/.config/aviary/skills` and `~/.agents/skills`. Search for published skills with `npx skills find` or on [skills.sh](https://skills.sh/), then install one globally with a command like `npx skills add --global -a universal owner/skill-name`.
 
 ```yaml
 skills:
@@ -503,6 +503,13 @@ skills:
 | --- | --- | --- | --- |
 | `<name>.enabled` | bool | `false` | Whether this skill is active |
 | `<name>.settings` | map | | Skill-specific key/value settings passed to the skill runtime |
+
+How skills are found and named:
+
+- Every `SKILL.md` under either directory is a skill, at any depth below it.
+- A skill's name is the `name:` in its `SKILL.md` frontmatter, falling back to the name of the directory holding it. The `skills.<name>` key must match that name.
+- When names collide, the later source wins: built-in skills, then `~/.config/aviary/skills`, then `~/.agents/skills`. A disk skill replaces a built-in of the same name, and `~/.agents/skills` replaces `~/.config/aviary/skills`.
+- The [skills for providers](/guide/skills/) (`gh-*`) are skipped; see [`coding_skills`](#coding-skills).
 
 ---
 
