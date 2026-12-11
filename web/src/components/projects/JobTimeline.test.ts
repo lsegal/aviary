@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { mount, RouterLinkStub, type VueWrapper } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { useDisplayPrefs } from "../../composables/useDisplayPrefs";
 import type { JobEvent } from "../../lib/projects";
 import JobTimeline from "./JobTimeline.vue";
 
@@ -10,14 +12,19 @@ const T = "2026-12-05T10:00:00Z";
 
 let wrapper: VueWrapper | null = null;
 
+beforeEach(() => {
+	setActivePinia(createPinia());
+});
+
 afterEach(() => {
 	wrapper?.unmount();
 	wrapper = null;
+	useDisplayPrefs().prefs.value.toolCalls = "verbose";
 });
 
-function mountTimeline(events: JobEvent[]) {
+function mountTimeline(events: JobEvent[], running = false) {
 	wrapper = mount(JobTimeline, {
-		props: { events },
+		props: { events, running },
 		global: { stubs: { RouterLink: RouterLinkStub } },
 	});
 	return wrapper;
@@ -227,5 +234,98 @@ describe("JobTimeline", () => {
 		const cmd = w.getComponent({ name: "JobCommandRow" });
 		expect(cmd.props("command")).toBe("go test ./...");
 		expect(cmd.props("exitCode")).toBe(0);
+	});
+
+	// #2720: consecutive calls to one tool show as one group.
+	function call(
+		id: string,
+		name: string,
+		result?: { output: string; error: boolean },
+		time = T,
+	): JobEvent {
+		return {
+			kind: "tool_call",
+			time,
+			callID: id,
+			name,
+			input: { id },
+			result: result && { ...result, images: [] },
+		};
+	}
+	const ok = { output: "done", error: false };
+	const failed = { output: "boom", error: true };
+
+	it("groups consecutive calls to the same tool, split by other tools and text", () => {
+		const w = mountTimeline([
+			call("1", "Read", ok),
+			call("2", "Read", ok),
+			call("3", "Read", ok),
+			call("4", "Bash", ok),
+			{ kind: "message", time: T, text: "Looking" },
+			call("5", "Bash", ok),
+		]);
+		const rows = w.findAll("li[data-event]");
+		expect(rows.map((r) => r.attributes("data-event"))).toEqual([
+			"tool_call",
+			"tool_call",
+			"message",
+			"tool_call",
+		]);
+		const group = w.get('[data-testid="chat-tool-group"]');
+		expect(group.get('[data-testid="chat-tool-group-count"]').text()).toBe(
+			"×3",
+		);
+		expect(group.findAllComponents({ name: "ChatToolCall" })).toHaveLength(3);
+		expect(w.findAll('[data-testid="chat-tool-group"]')).toHaveLength(1);
+		expect(w.findAllComponents({ name: "ChatToolCall" })).toHaveLength(5);
+	});
+
+	it("puts a turn's tool calls behind one compact disclosure", () => {
+		useDisplayPrefs().prefs.value.toolCalls = "compact";
+		const w = mountTimeline([
+			call("1", "Read", ok, "2026-12-05T10:00:00Z"),
+			{ kind: "message", time: "2026-12-05T10:00:10Z", text: "Hmm" },
+			call("2", "Read", failed, "2026-12-05T10:00:20Z"),
+			call("3", "Bash", ok, "2026-12-05T10:00:42Z"),
+			{
+				kind: "comment_relay",
+				time: "2026-12-05T10:01:00Z",
+				author: "lsegal",
+				body: "more",
+				url: "",
+				source: "",
+			},
+			call("4", "Read", undefined, "2026-12-05T10:01:05Z"),
+		]);
+		const rows = w.findAll("li[data-event]");
+		expect(rows.map((r) => r.attributes("data-event"))).toEqual([
+			"tool_turn",
+			"message",
+			"comment_relay",
+			"tool_turn",
+		]);
+		const turns = w.findAll('[data-testid="chat-tool-turn"]');
+		expect(turns[0].attributes("data-state")).toBe("failed");
+		expect(turns[0].get('[data-testid="chat-tool-turn-label"]').text()).toBe(
+			"Thought for 42s · 3 tool calls",
+		);
+		expect(turns[0].get('[data-testid="chat-tool-turn-failed"]').text()).toBe(
+			"· 1 failed",
+		);
+		expect(turns[0].findAllComponents({ name: "ChatToolCall" })).toHaveLength(
+			3,
+		);
+		// A finished job's last turn has finished too.
+		expect(turns[1].attributes("data-state")).toBe("succeeded");
+	});
+
+	it("shows the last turn running while the job runs", () => {
+		useDisplayPrefs().prefs.value.toolCalls = "compact";
+		const w = mountTimeline([call("1", "project_pr_checks")], true);
+		const turn = w.get('[data-testid="chat-tool-turn"]');
+		expect(turn.attributes("data-state")).toBe("running");
+		expect(turn.get('[data-testid="chat-tool-turn-label"]').text()).toBe(
+			"Checking jobs…",
+		);
 	});
 });

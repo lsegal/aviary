@@ -27,6 +27,21 @@
 			</div>
 		</div>
 
+		<div :class="card">
+			<h3 :class="heading">Tool calls</h3>
+			<p :class="hint">
+				Verbose shows every tool call in chats and job transcripts. Compact puts a reply's tool calls behind one
+				Thinking… summary you can expand.
+			</p>
+			<div role="radiogroup" aria-label="Tool calls" data-testid="display-tool-calls" :class="segmented">
+				<button v-for="d in TOOL_CALL_DISPLAYS" :key="d.value" type="button" role="radio"
+					:aria-checked="display.prefs.value.toolCalls === d.value" :data-value="d.value"
+					:class="segment(display.prefs.value.toolCalls === d.value)" @click="display.set({ toolCalls: d.value })">
+					{{ d.label }}
+				</button>
+			</div>
+		</div>
+
 		<SettingsChatCard />
 
 		<div id="sidebar" ref="sidebarSection" :class="card" data-testid="display-sidebar">
@@ -49,15 +64,20 @@
 </template>
 
 <script setup lang="ts">
-// Settings → Display (#1093): the user's own look, as text size, theme and
-// the sidebar's pages. Every change applies and saves at once, like the
+// Settings → Display (#1093): the user's own look, as text size, theme, how
+// chats show tool calls (#2720) and the sidebar's pages. Every change applies and saves at once, like the
 // sidebar editor always has, rather than through Settings' Save Changes.
 // New display options join DisplayPrefs and get a card here.
 import { computed, nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useDisplayPrefs } from "../../composables/useDisplayPrefs";
 import { useNavPrefs } from "../../composables/useNavPrefs";
-import { isDefaultDisplay, TEXT_SIZES, THEMES } from "../../lib/displayPrefs";
+import {
+	isDefaultDisplay,
+	TEXT_SIZES,
+	THEMES,
+	TOOL_CALL_DISPLAYS,
+} from "../../lib/displayPrefs";
 import { isCustomized } from "../../lib/navPrefs";
 import NavEditor from "../nav/NavEditor.vue";
 import SettingsChatCard from "./SettingsChatCard.vue";

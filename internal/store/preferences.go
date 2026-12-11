@@ -25,6 +25,8 @@ type DisplayPreferences struct {
 	Theme string `json:"theme,omitempty"`
 	// TextSize is "small", "default", "large" or "xlarge".
 	TextSize string `json:"textSize,omitempty"`
+	// ToolCalls is how chats show tool calls: "verbose" or "compact" (#2720).
+	ToolCalls string `json:"toolCalls,omitempty"`
 }
 
 // NotificationPreferences controls the notification system (#1215): the

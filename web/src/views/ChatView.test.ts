@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import ChatComposer from "../components/chat/ChatComposer.vue";
 import { chatDraftKey, getChatDraft } from "../components/chat/drafts";
+import { useDisplayPrefs } from "../composables/useDisplayPrefs";
 import { useChatSessionsStore } from "../stores/chatSessions";
 import ChatView from "./ChatView.vue";
 
@@ -224,6 +225,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	document.body.innerHTML = "";
+	useDisplayPrefs().prefs.value.toolCalls = "verbose";
 });
 
 describe("history", () => {
@@ -1573,5 +1575,109 @@ describe("replies and reactions", () => {
 			await flushPromises();
 			expect(w.find('[data-testid="chat-reaction-bar"]').exists()).toBe(false);
 		});
+	});
+});
+
+describe("tool call display (#2720)", () => {
+	const at = (s: number) =>
+		new Date(Date.parse("2026-12-11T10:00:00Z") + s * 1000).toISOString();
+	const tool = (id: string, name: string, extra = "", t = 0) => ({
+		id,
+		role: "tool",
+		content: `{"id":"${id}","name":"${name}","result":"ok"${extra}}`,
+		timestamp: at(t),
+	});
+
+	beforeEach(() => {
+		server.messages["s-main"] = [
+			{ id: "u1", role: "user", content: "check", timestamp: at(0) },
+			tool("r1", "Read", "", 2),
+			tool("r2", "Read", ',"error":"denied"', 5),
+			tool("r3", "Read", "", 9),
+			tool("b1", "Bash", "", 12),
+			{ id: "a1", role: "assistant", content: "Looking.", timestamp: at(15) },
+			tool("b2", "Bash", "", 20),
+			{ id: "a2", role: "assistant", content: "Done.", timestamp: at(42) },
+			{ id: "u2", role: "user", content: "again", timestamp: at(60) },
+			tool("r4", "Read", "", 61),
+			{ id: "a3", role: "assistant", content: "Fine.", timestamp: at(70) },
+		];
+	});
+
+	it("groups consecutive calls to one tool in verbose mode", async () => {
+		const w = await mountChat();
+		const groups = w.findAll('[data-testid="chat-tool-group"]');
+		expect(groups).toHaveLength(1);
+		expect(groups[0].attributes("data-state")).toBe("failed");
+		expect(groups[0].get('[data-testid="chat-tool-group-count"]').text()).toBe(
+			"×3",
+		);
+		expect(groups[0].get('[data-testid="chat-tool-group-detail"]').text()).toBe(
+			"· 1 failed",
+		);
+		// Every call stays listed, each with its own pill and anchor.
+		const rows = w.findAll('[data-testid="chat-tool-call"]');
+		expect(rows.map((r) => r.attributes("id"))).toEqual([
+			"message-r1",
+			"message-r2",
+			"message-r3",
+			"message-b1",
+			"message-b2",
+			"message-r4",
+		]);
+		const pills = groups[0].findAll("chat-tool-call-stub");
+		expect(pills[1].attributes("error")).toBe("denied");
+		expect(w.find('[data-testid="chat-tool-turn"]').exists()).toBe(false);
+	});
+
+	it("puts each turn's tool calls behind one disclosure in compact mode", async () => {
+		useDisplayPrefs().prefs.value.toolCalls = "compact";
+		const w = await mountChat();
+		const turns = w.findAll('[data-testid="chat-tool-turn"]');
+		expect(turns).toHaveLength(2);
+		expect(turns[0].attributes("data-state")).toBe("failed");
+		expect(turns[0].get('[data-testid="chat-tool-turn-label"]').text()).toBe(
+			"Thought for 42s · 5 tool calls",
+		);
+		expect(turns[0].get('[data-testid="chat-tool-turn-failed"]').text()).toBe(
+			"· 1 failed",
+		);
+		expect(turns[0].findAll("chat-tool-call-stub")).toHaveLength(5);
+		expect(turns[1].get('[data-testid="chat-tool-turn-label"]').text()).toBe(
+			"Thought for 10s · 1 tool call",
+		);
+		// The turn's text stays visible around the disclosure.
+		expect(texts(w, '[data-testid="chat-message-content"]')).toEqual([
+			"check",
+			"Looking.",
+			"Done.",
+			"again",
+			"Fine.",
+		]);
+	});
+
+	it("shows a running turn's disclosure instead of the typing bubble", async () => {
+		useDisplayPrefs().prefs.value.toolCalls = "compact";
+		server.messages["s-main"] = [];
+		server.turns["s-main"] = {
+			processing: true,
+			items: [
+				{
+					tool: {
+						id: "c1",
+						name: "mcp__aviary__project_pr_checks",
+						done: true,
+					},
+				},
+				{ tool: { id: "c2", name: "mcp__aviary__project_github_read" } },
+			],
+		};
+		const w = await mountChat();
+		const turn = w.get('[data-testid="chat-tool-turn"]');
+		expect(turn.attributes("data-state")).toBe("running");
+		expect(turn.get('[data-testid="chat-tool-turn-label"]').text()).toBe(
+			"Reading GitHub…",
+		);
+		expect(w.find('[data-testid="chat-typing"]').exists()).toBe(false);
 	});
 });
