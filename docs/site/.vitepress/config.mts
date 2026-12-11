@@ -15,7 +15,7 @@ const logoPath = `${base}logo.png`;
 const baseUrl = new URL(base, siteUrl).toString();
 const title = "Aviary";
 const description =
-	"Aviary is a full AI assistant platform. Connect your AI models to Slack, Signal, Discord, etc., have conversations by text or voice, set up scheduled tasks, and let your agents work for you. All managed from a CLI or a web-based control panel.";
+	"Aviary is where your AI agents live. Hook them up to Slack, Signal, or Discord, talk by text or voice, give them recurring jobs, and run it all from a CLI or a browser.";
 
 // pageRoute maps a page source path to its URL path without the base.
 function pageRoute(relativePath: string): string {
