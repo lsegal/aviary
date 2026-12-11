@@ -16,8 +16,20 @@ const BINARY = path.resolve("aviary");
 export interface AviaryServer {
 	url: string;
 	token: string;
+	/** The server's HOME, a temp dir. */
+	home: string;
+	/** The config dir, holding aviary.yaml. */
+	dataDir: string;
 	/** bot's data directory, whose files the Files page edits. */
 	agentDir: string;
+	/** Everything the server printed so far. */
+	output: () => string;
+}
+
+/** Options a spec sets with test.use. */
+export interface AviaryServerOptions {
+	/** YAML appended to the server's aviary.yaml. */
+	aviaryYaml: string;
 }
 
 function isFree(port: number): Promise<boolean> {
@@ -78,63 +90,73 @@ async function stop(server: ChildProcess) {
 }
 
 /** `test` with a running server, and the page signed in to it. */
-export const test = base.extend<{ aviary: AviaryServer }>({
-	aviary: [
-		async ({ page }, use, testInfo) => {
-			base.skip(
-				!process.env.CI && !existsSync(BINARY),
-				"needs ./aviary: pnpm build:web && node scripts/build-go.mjs --output aviary",
-			);
-			const home = await mkdtemp(path.join(tmpdir(), "aviary-e2e-"));
-			const dataDir = path.join(home, "config", "aviary");
-			const agentDir = path.join(dataDir, "agents", "bot");
-			const port = await freePort(testInfo.parallelIndex);
-			const url = `http://localhost:${port}`;
-			await mkdir(agentDir, { recursive: true });
-			await writeFile(
-				path.join(dataDir, "aviary.yaml"),
-				`server:
+export const test = base.extend<{ aviary: AviaryServer } & AviaryServerOptions>(
+	{
+		aviaryYaml: ["", { option: true }],
+		aviary: [
+			async ({ page, aviaryYaml }, use, testInfo) => {
+				base.skip(
+					!process.env.CI && !existsSync(BINARY),
+					"needs ./aviary: pnpm build:web && node scripts/build-go.mjs --output aviary",
+				);
+				const home = await mkdtemp(path.join(tmpdir(), "aviary-e2e-"));
+				const dataDir = path.join(home, "config", "aviary");
+				const agentDir = path.join(dataDir, "agents", "bot");
+				const port = await freePort(testInfo.parallelIndex);
+				const url = `http://localhost:${port}`;
+				await mkdir(agentDir, { recursive: true });
+				await writeFile(
+					path.join(dataDir, "aviary.yaml"),
+					`server:
   port: ${port}
   no_tls: true
   auto_update: false
 agents:
   - name: bot
     model: vllm/test
-`,
-			);
-			// Marks the first launch done, or the server installs coding skills.
-			await writeFile(path.join(dataDir, ".coding-skills-installed"), "");
-
-			let output = "";
-			const server = spawn(BINARY, ["serve"], {
-				env: isolatedEnv(home),
-				stdio: ["ignore", "pipe", "pipe"],
-			});
-			const collect = (chunk: Buffer) => {
-				output += chunk.toString();
-			};
-			server.stdout.on("data", collect);
-			server.stderr.on("data", collect);
-			// A failed spawn never sets an exit code, so it is reported by the
-			// readiness timeout.
-			server.on("error", (err) => {
-				output += String(err);
-			});
-			try {
-				await waitUntilReady(server, url, () => output);
-				const token = (
-					await readFile(path.join(dataDir, "token"), "utf8")
-				).trim();
-				await page.addInitScript(
-					(value) => localStorage.setItem("aviary_token", value),
-					token,
+${aviaryYaml}`,
 				);
-				await use({ url, token, agentDir });
-			} finally {
-				if (server.pid) await stop(server);
-				await rm(home, { recursive: true, force: true, maxRetries: 5 });
-			}
-		},
-		{ timeout: 60_000 },
-	],
-});
+				// Marks the first launch done, or the server installs coding skills.
+				await writeFile(path.join(dataDir, ".coding-skills-installed"), "");
+
+				let output = "";
+				const server = spawn(BINARY, ["serve"], {
+					env: isolatedEnv(home),
+					stdio: ["ignore", "pipe", "pipe"],
+				});
+				const collect = (chunk: Buffer) => {
+					output += chunk.toString();
+				};
+				server.stdout.on("data", collect);
+				server.stderr.on("data", collect);
+				// A failed spawn never sets an exit code, so it is reported by the
+				// readiness timeout.
+				server.on("error", (err) => {
+					output += String(err);
+				});
+				try {
+					await waitUntilReady(server, url, () => output);
+					const token = (
+						await readFile(path.join(dataDir, "token"), "utf8")
+					).trim();
+					await page.addInitScript(
+						(value) => localStorage.setItem("aviary_token", value),
+						token,
+					);
+					await use({
+						url,
+						token,
+						home,
+						dataDir,
+						agentDir,
+						output: () => output,
+					});
+				} finally {
+					if (server.pid) await stop(server);
+					await rm(home, { recursive: true, force: true, maxRetries: 5 });
+				}
+			},
+			{ timeout: 60_000 },
+		],
+	},
+);
