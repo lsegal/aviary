@@ -307,14 +307,14 @@ func loadDisk(root string) ([]Definition, error) {
 // the real paths of directories already walked, so a symlink loop or a target
 // linked twice is walked once. Unreadable entries are skipped.
 func walkFollowingSymlinks(dir string, visited map[string]struct{}, fn func(path string, isDir bool) error) error {
-	real, err := filepath.EvalSymlinks(dir)
+	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return nil
 	}
-	if _, ok := visited[real]; ok {
+	if _, ok := visited[resolved]; ok {
 		return nil
 	}
-	visited[real] = struct{}{}
+	visited[resolved] = struct{}{}
 	if err := fn(dir, true); err != nil {
 		return err
 	}

@@ -48,10 +48,10 @@ func TestListInstalledFollowsSymlinkedSkillDir(t *testing.T) {
 func TestListInstalledFollowsSymlinkedRoot(t *testing.T) {
 	_, agentsDir := isolateSkillDirs(t)
 	useBuiltinFS(t, fstest.MapFS{})
-	real := t.TempDir()
-	writeSkillFile(t, filepath.Join(real, "a"), "SKILL.md", "---\nname: alpha\ndescription: A\n---\nA body\n")
-	writeSkillFile(t, filepath.Join(real, "b"), "SKILL.md", "B body\n")
-	symlinkOrSkip(t, real, agentsDir)
+	targetRoot := t.TempDir()
+	writeSkillFile(t, filepath.Join(targetRoot, "a"), "SKILL.md", "---\nname: alpha\ndescription: A\n---\nA body\n")
+	writeSkillFile(t, filepath.Join(targetRoot, "b"), "SKILL.md", "B body\n")
+	symlinkOrSkip(t, targetRoot, agentsDir)
 
 	list, err := ListInstalled(&config.Config{})
 	require.NoError(t, err)
