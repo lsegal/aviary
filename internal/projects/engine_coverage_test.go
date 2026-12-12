@@ -246,3 +246,42 @@ func TestMergedWorkStateReportsNothingOnReadError(t *testing.T) {
 		t.Fatalf("mergedWorkState on error = %d, %v", number, ok)
 	}
 }
+
+// A mention that cannot be reverified on GitHub does not authorize a run.
+func TestVerifyWebhookMentionRejectsUnverifiableMention(t *testing.T) {
+	comments := newFakeCommentClient()
+	comments.listErr = errors.New("github unavailable")
+	var out bytes.Buffer
+	w := &Engine{Comments: comments, AllowedCommenters: []string{"octocat"}, Out: &out}
+	event := WebhookEvent{Repository: "o/r", IssueNumber: 5, CommentAuthor: "octocat"}
+	if w.verifyWebhookMention(context.Background(), event, ConversationComment) {
+		t.Fatal("unverifiable mention authorized a run")
+	}
+	if !strings.Contains(out.String(), "issue #5 failed to verify direct mention") || !strings.Contains(out.String(), "github unavailable") {
+		t.Fatalf("logs = %s", out.String())
+	}
+}
+
+// An authorized mention that names no issue to run starts nothing.
+func TestAcceptWebhookMentionWithoutIssueToRun(t *testing.T) {
+	var out bytes.Buffer
+	w := &Engine{Identity: "ABCD1234", AllowedCommenters: []string{"octocat"}, Out: &out}
+	mentions := newMentionScan(time.Now())
+	direct := map[string]bool{}
+
+	review := WebhookEvent{Kind: "pull_request_review", Action: "submitted", Repository: "o/r", IssueNumber: 9, OnPullRequest: true, CommentBody: "@/aviary:ABCD1234 please fix", CommentAuthor: "octocat"}
+	if key, ok := w.acceptWebhookMention(context.Background(), review, mentions, direct); ok || key != "" {
+		t.Fatalf("review on a pull request closing nothing = %q, %v", key, ok)
+	}
+	if !strings.Contains(out.String(), "pull request #9 directly mentioned instance ABCD1234") || !strings.Contains(out.String(), "closes no issue to run") {
+		t.Fatalf("logs = %s", out.String())
+	}
+
+	comment := WebhookEvent{Kind: "issue_comment", Action: "created", Repository: "o/r", CommentBody: "@/aviary:ABCD1234 please fix", CommentAuthor: "octocat"}
+	if key, ok := w.acceptWebhookMention(context.Background(), comment, mentions, direct); ok || key != "" {
+		t.Fatalf("comment naming no issue = %q, %v", key, ok)
+	}
+	if len(direct) != 0 {
+		t.Fatalf("direct mentions recorded: %v", direct)
+	}
+}
