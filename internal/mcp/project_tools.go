@@ -970,10 +970,23 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 	if runtime {
 		result["runtime"] = true
 	}
-	if !runtime || setModel || setKindModels || setConcurrency || setReserve {
+	// A runtime-only change is already applied; anything else, and every
+	// setting only the saved config holds, is written to the config.
+	savedOnly := setModel || setKindModels || setConcurrency || setReserve
+	needsConfigWrite := !runtime || savedOnly
+	if needsConfigWrite {
 		cfg, err := config.Load("")
 		if err != nil {
 			return nil, err
+		}
+		change := projectChange{
+			args: args, runtime: runtime,
+			setModel: setModel, model: modelList, fallbacks: fallbacks,
+			setBalance: setBalance, balance: balance, kindChanges: kindChanges,
+			setConcurrency: setConcurrency, setReserve: setReserve,
+			setFilter: setFilter, filter: override,
+			setMode: setMode, mode: mode,
+			setTTL: setTTL, ttl: ttl,
 		}
 		found := false
 		for i := range cfg.Agents {
@@ -982,47 +995,8 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 					continue
 				}
 				found = true
-				if setModel {
-					// Inherit clears both.
-					cfg.Agents[i].Projects[j].Model, cfg.Agents[i].Projects[j].Fallbacks = modelList, fallbacks
-				}
-				if setBalance {
-					cfg.Agents[i].Projects[j].ModelBalance = balance
-				}
-				for _, change := range kindChanges {
-					applyProjectKindModel(&cfg.Agents[i].Projects[j], change)
-				}
-				if setConcurrency {
-					var limit *int
-					if !args.ResetConcurrency {
-						limit = &args.Concurrency
-					}
-					cfg.Agents[i].Projects[j].Concurrency = limit
-				}
-				if setReserve {
-					var reserve *int
-					if !args.ResetReserve {
-						reserve = &args.Reserve
-					}
-					cfg.Agents[i].Projects[j].Reserve = reserve
-				}
-				if setConcurrency || setReserve {
-					if err := config.ValidateProjectReserve(cfg.Agents[i].Projects[j].Reserve, cfg.Agents[i].Projects[j].Concurrency); err != nil {
-						return nil, err
-					}
-				}
-				if runtime {
-					continue
-				}
-				if setFilter {
-					cfg.Agents[i].Projects[j].Filter = override
-				}
-				if setMode {
-					// Inherit removes the override.
-					cfg.Agents[i].Projects[j].Mode = mode
-				}
-				if setTTL {
-					cfg.Agents[i].Projects[j].FinishedTTL = ttl
+				if err := applyProjectUpdate(&cfg.Agents[i].Projects[j], change); err != nil {
+					return nil, err
 				}
 			}
 		}
@@ -1078,6 +1052,73 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 }
 
 // projectModelBalance reads a model_balance argument: "" or inherit is no
+
+// projectChange is what project_update changes on each saved project config
+// matching its target.
+type projectChange struct {
+	args projectUpdateArgs
+	// runtime is set when the filter, mode and finished TTL were already
+	// applied to a runtime watch, so the saved config keeps its own.
+	runtime                    bool
+	setModel                   bool
+	model                      config.ModelList
+	fallbacks                  []string
+	setBalance                 bool
+	balance                    string
+	kindChanges                []projectKindModel
+	setConcurrency, setReserve bool
+	setFilter, setMode, setTTL bool
+	filter                     []string
+	mode, ttl                  string
+}
+
+// applyProjectUpdate applies change to one saved project config.
+func applyProjectUpdate(p *config.ProjectConfig, change projectChange) error {
+	if change.setModel {
+		// Inherit clears both.
+		p.Model, p.Fallbacks = change.model, change.fallbacks
+	}
+	if change.setBalance {
+		p.ModelBalance = change.balance
+	}
+	for _, kind := range change.kindChanges {
+		applyProjectKindModel(p, kind)
+	}
+	if change.setConcurrency {
+		p.Concurrency = optionalLimit(change.args.Concurrency, change.args.ResetConcurrency)
+	}
+	if change.setReserve {
+		p.Reserve = optionalLimit(change.args.Reserve, change.args.ResetReserve)
+	}
+	if change.setConcurrency || change.setReserve {
+		if err := config.ValidateProjectReserve(p.Reserve, p.Concurrency); err != nil {
+			return err
+		}
+	}
+	if change.runtime {
+		return nil
+	}
+	if change.setFilter {
+		p.Filter = change.filter
+	}
+	if change.setMode {
+		// Inherit removes the override.
+		p.Mode = change.mode
+	}
+	if change.setTTL {
+		p.FinishedTTL = change.ttl
+	}
+	return nil
+}
+
+// optionalLimit returns a pointer to value, or nil when reset clears it.
+func optionalLimit(value int, reset bool) *int {
+	if reset {
+		return nil
+	}
+	return &value
+}
+
 // balance of the project's own, else round_robin or random.
 func projectModelBalance(value string) (string, error) {
 	value = strings.TrimSpace(value)
