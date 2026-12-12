@@ -58,7 +58,20 @@ models:
       - openai/gpt-6.2-sol
 ```
 
-An agent's `fallbacks` list is tried in order when the primary model is unavailable. Individual agents can override both `model` and `fallbacks`; a channel within an agent can override them again; and a specific sender rule within a channel can override them a final time. Each level narrows the scope of the override.
+An agent's `model` can also list several interchangeable primary models, balanced by `model_balance` (`round_robin`, the default, or `random`, optionally weighted):
+
+```yaml
+agents:
+  - name: assistant
+    model: [anthropic/claude-sonnet-4-6, { model: openai/gpt-6.2-sol, weight: 2 }]
+    model_balance: round_robin
+    fallbacks:
+      - anthropic/claude-haiku-4-5
+```
+
+Chats pick one primary per prompt, among those whose provider has quota. `models.defaults.model`, and Code Loop's `projects.chat_model` and `projects.unblock_model`, take lists the same way. See [Model lists](/reference/config#model-lists).
+
+An agent's `fallbacks` list is tried in order only once every primary model is out of quota or failing. Individual agents can override both `model` and `fallbacks`; a channel within an agent can override them again; and a specific sender rule within a channel can override them a final time. Each level narrows the scope of the override.
 
 ### Claude Code and Codex CLIs
 

@@ -113,7 +113,7 @@ The agent's Slack, Discord and Signal channels, listed in the sidebar below **Co
 
 The agent's own settings, as sections on one scrolling page. **Save Changes** saves every section at once, and **Reload** discards unsaved edits. A section's URL opens the page scrolled to it.
 
-- **General** — name, model, fallbacks, working directory, and verbose mode.
+- **General** — name, model, fallbacks, working directory, and verbose mode. The model picker takes one model or several interchangeable primaries; once two or more are picked it shows a **Balance across them** choice, and chats pick one per prompt. Fallbacks are used only once every primary is out of quota or failing. See [Model lists](/reference/config#model-lists).
 - **Permissions** (`/agents/<agent>/settings/permissions`) — preset selector, tool allow/blocklist, filesystem paths, and exec rules.
 - **Danger Zone** — **Remove Agent** deletes the agent, after a confirmation.
 

@@ -127,8 +127,9 @@ Add a new agent to the configuration. Creates the agent's data directory and syn
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string | yes | New agent name (must be unique) |
-| `model` | string | | Model ID (e.g. `anthropic/claude-sonnet-4-6`) |
-| `fallbacks` | []string | | Ordered fallback model IDs |
+| `model` | string | | Model ID (e.g. `anthropic/claude-sonnet-4-6`), or several interchangeable primary models separated by commas, each optionally followed by `*<weight>` (e.g. `claude/opus,codex/gpt-5*2`). Chats pick one per prompt; see [Model lists](/reference/config#model-lists) |
+| `model_balance` | string | | How a `model` list is balanced across prompts: `round_robin` (default) or `random` |
+| `fallbacks` | []string | | Ordered fallback model IDs, tried only once every primary is out of quota or failing |
 
 **Returns:** Text confirmation.
 
@@ -145,7 +146,8 @@ Update fields of an existing agent's configuration.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string | yes | Agent name to update |
-| `model` | string | | New model ID |
+| `model` | string | | New model ID, or a comma-separated list of primaries with optional `*<weight>` suffixes, as for `agent_add` |
+| `model_balance` | string | | New balance for a `model` list: `round_robin` or `random` |
 | `fallbacks` | []string | | New fallback list |
 
 **Returns:** Text confirmation.
