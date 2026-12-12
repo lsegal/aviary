@@ -233,7 +233,7 @@ Process monitor for long-running background workers:
 - File watchers
 - Scheduled task cron runner
 
-Each daemon shows its PID, uptime, and health status. Restart a daemon without restarting the whole server.
+Each daemon shows its PID, uptime, and health status. Restart a channel daemon without restarting the whole server. **Restart** on the **Aviary Server** card restarts the whole server with the same safe restart as the gear menu: running jobs are checkpointed and resume afterwards, and the restart banner shows its progress with **Cancel**.
 
 ### Watches (`/system/watches/<owner%2Frepo>`)
 
