@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,9 +62,8 @@ func (h *daemonHub) release(phone string) {
 // ensureRunning starts d's supervisor goroutine unless one is already running
 // and d still has subscribers. The daemon's lifetime belongs to the hub, not
 // to the subscriber that happened to start it: it is cancelled only by
-// release when the last subscriber leaves. When a previous run has exited
-// (its context was cancelled or launching failed) a later subscriber's Start
-// relaunches it.
+// release when the last subscriber leaves. The supervisor itself retries
+// failed launches, so it runs until then.
 func (h *daemonHub) ensureRunning(d *sharedDaemon) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -72,17 +72,7 @@ func (h *daemonHub) ensureRunning(d *sharedDaemon) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
-	go func() {
-		d.run(ctx)
-		h.mu.Lock()
-		if ctx.Err() == nil && d.cancel != nil {
-			// run gave up on its own (launch failure); let the next Start
-			// relaunch it.
-			d.cancel = nil
-		}
-		h.mu.Unlock()
-		cancel()
-	}()
+	go d.run(ctx)
 }
 
 // sharedDaemon manages one signal-cli subprocess and fans incoming messages
@@ -100,6 +90,10 @@ type sharedDaemon struct {
 	procMu      sync.RWMutex
 	procPID     int
 	procStarted time.Time
+	procErr     string // last launch or exit failure; cleared once ready
+
+	outMu    sync.Mutex
+	lastLine string // last non-empty line the daemon printed
 
 	subsMu sync.RWMutex
 	subs   []*SignalChannel
@@ -154,8 +148,74 @@ func (d *sharedDaemon) streamToSinks(r io.ReadCloser) {
 	defer r.Close() //nolint:errcheck
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
-		d.writeToSinks(scanner.Text())
+		line := scanner.Text()
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			d.outMu.Lock()
+			d.lastLine = trimmed
+			d.outMu.Unlock()
+		}
+		d.writeToSinks(line)
 	}
+}
+
+// lastOutputLine returns the last non-empty line the daemon printed.
+func (d *sharedDaemon) lastOutputLine() string {
+	d.outMu.Lock()
+	defer d.outMu.Unlock()
+	return d.lastLine
+}
+
+// setError records the daemon's current failure, or clears it when msg is empty.
+func (d *sharedDaemon) setError(msg string) {
+	d.procMu.Lock()
+	d.procErr = msg
+	d.procMu.Unlock()
+}
+
+// daemonProc is a started signal-cli subprocess whose exit is watched, so the
+// supervisor notices at once when it dies.
+type daemonProc struct {
+	cmd    *exec.Cmd
+	exited chan struct{}
+	err    error // cmd.Wait result; valid once exited is closed
+}
+
+// watchDaemonProc waits for the started cmd in the background. Callers must
+// not call cmd.Wait themselves.
+func watchDaemonProc(cmd *exec.Cmd) *daemonProc {
+	p := &daemonProc{cmd: cmd, exited: make(chan struct{})}
+	go func() {
+		p.err = cmd.Wait()
+		close(p.exited)
+	}()
+	return p
+}
+
+// stop kills the process and waits for it to exit.
+func (p *daemonProc) stop() {
+	_ = p.cmd.Process.Kill()
+	<-p.exited
+}
+
+// exitStatus describes how the process exited, e.g. "exit status 1". Only
+// valid once exited is closed.
+func (p *daemonProc) exitStatus() string {
+	if p.cmd.ProcessState != nil {
+		return p.cmd.ProcessState.String()
+	}
+	if p.err != nil {
+		return p.err.Error()
+	}
+	return "exited"
+}
+
+// daemonExitError describes a daemon that exited on its own, including its
+// last output line when it printed one.
+func (d *sharedDaemon) daemonExitError(p *daemonProc) error {
+	if line := d.lastOutputLine(); line != "" {
+		return fmt.Errorf("signal-cli exited (%s): %s", p.exitStatus(), line)
+	}
+	return fmt.Errorf("signal-cli exited (%s)", p.exitStatus())
 }
 
 // fanOut dispatches a raw JSON-RPC line to all subscriber channels.
@@ -168,35 +228,65 @@ func (d *sharedDaemon) fanOut(line []byte) {
 	}
 }
 
+// Supervisor retry backoff after a failed launch or an unexpected exit. A
+// daemon that stays up for daemonStableAfter resets the backoff.
+var (
+	daemonRetryInitial = 5 * time.Second
+	daemonRetryMax     = 5 * time.Minute
+	daemonStableAfter  = time.Minute
+)
+
 // run is the managed daemon supervisor loop. It launches signal-cli, runs the
-// listen loop, and restarts the daemon if it exits unexpectedly.
+// listen loop, and relaunches the daemon with backoff whenever it fails to
+// start or exits unexpectedly. Failures are recorded so the Daemons page shows
+// them.
 func (d *sharedDaemon) run(ctx context.Context) {
+	backoff := daemonRetryInitial
+	retry := func(err error) bool {
+		d.setError(fmt.Sprintf("%v (retrying in %s)", err, backoff))
+		slog.Error("signal: managed daemon failed", "phone", d.phone, "err", err, "retry_in", backoff)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, daemonRetryMax)
+		return true
+	}
+
 	for {
-		addr, cmd, err := d.launchDaemon(ctx)
+		addr, proc, err := d.launchDaemon(ctx)
 		if err != nil {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-				slog.Error("signal: failed to launch managed daemon", "phone", d.phone, "err", err)
+			if ctx.Err() != nil || !retry(err) {
 				return
 			}
+			continue
 		}
 
+		started := time.Now()
+		d.setError("")
 		d.addrMu.Lock()
 		d.addr = addr
 		d.addrMu.Unlock()
 
 		d.procMu.Lock()
-		d.procPID = cmd.Process.Pid
-		d.procStarted = time.Now()
+		d.procPID = proc.cmd.Process.Pid
+		d.procStarted = started
 		d.procMu.Unlock()
 
 		slog.Info("signal: managed daemon ready", "addr", addr, "phone", d.phone)
-		d.runLoop(ctx, addr)
-
-		cmd.Process.Kill() //nolint:errcheck
-		cmd.Wait()         //nolint:errcheck
+		loopCtx, stopLoop := context.WithCancel(ctx)
+		go func() {
+			select {
+			case <-proc.exited:
+				stopLoop()
+			case <-loopCtx.Done():
+			}
+		}()
+		// runLoop returns only once ctx is done or the process has exited.
+		d.runLoop(loopCtx, addr)
+		stopLoop()
+		proc.stop()
 
 		d.addrMu.Lock()
 		d.addr = ""
@@ -206,18 +296,21 @@ func (d *sharedDaemon) run(ctx context.Context) {
 		d.procPID = 0
 		d.procMu.Unlock()
 
-		select {
-		case <-ctx.Done():
+		if ctx.Err() != nil {
 			return
-		default:
-			slog.Warn("signal: managed daemon exited, restarting", "phone", d.phone)
+		}
+		if time.Since(started) >= daemonStableAfter {
+			backoff = daemonRetryInitial
+		}
+		if !retry(d.daemonExitError(proc)) {
+			return
 		}
 	}
 }
 
 // launchDaemon starts signal-cli as a subprocess, waits for it to accept TCP
 // connections, and returns the address and running Cmd.
-func (d *sharedDaemon) launchDaemon(ctx context.Context) (string, *exec.Cmd, error) {
+func (d *sharedDaemon) launchDaemon(ctx context.Context) (string, *daemonProc, error) {
 	if d.launch != nil {
 		return d.launch(ctx, d)
 	}
@@ -226,7 +319,7 @@ func (d *sharedDaemon) launchDaemon(ctx context.Context) (string, *exec.Cmd, err
 
 // launchDaemonFuncType is the signature used to start the managed signal-cli
 // subprocess.
-type launchDaemonFuncType func(ctx context.Context, d *sharedDaemon) (string, *exec.Cmd, error)
+type launchDaemonFuncType func(ctx context.Context, d *sharedDaemon) (string, *daemonProc, error)
 
 // signalCLICommand builds the managed signal-cli daemon command. Tests replace
 // it so defaultLaunchDaemon never spawns the real binary.
@@ -238,9 +331,13 @@ var signalCLICommand = func(ctx context.Context, phone, addr string) *exec.Cmd {
 // to accept TCP connections.
 var daemonReadyTimeout = 30 * time.Second
 
-// defaultLaunchDaemon contains the original implementation for starting the
-// `signal-cli` subprocess and waiting for it to accept TCP connections.
-func defaultLaunchDaemon(ctx context.Context, d *sharedDaemon) (string, *exec.Cmd, error) {
+// daemonOutputDrain bounds how long defaultLaunchDaemon waits for an exited
+// daemon's remaining output so its last line can go in the error.
+const daemonOutputDrain = time.Second
+
+// defaultLaunchDaemon starts the `signal-cli` subprocess and waits for it to
+// accept TCP connections. It fails at once if the process exits first.
+func defaultLaunchDaemon(ctx context.Context, d *sharedDaemon) (string, *daemonProc, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, fmt.Errorf("find free port: %w", err)
@@ -263,31 +360,47 @@ func defaultLaunchDaemon(ctx context.Context, d *sharedDaemon) (string, *exec.Cm
 		}
 		return "", nil, fmt.Errorf("start signal-cli: %w", err)
 	}
+	d.outMu.Lock()
+	d.lastLine = ""
+	d.outMu.Unlock()
+	outDone := make(chan struct{})
 	if pipeErr == nil {
 		_ = pw.Close()
-		go d.streamToSinks(pr)
+		go func() {
+			d.streamToSinks(pr)
+			close(outDone)
+		}()
+	} else {
+		close(outDone)
 	}
+	proc := watchDaemonProc(cmd)
 	slog.Info("signal: started managed daemon", "addr", addr, "phone", d.phone, "pid", cmd.Process.Pid)
 
-	deadline := time.Now().Add(daemonReadyTimeout)
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			cmd.Process.Kill() //nolint:errcheck
-			cmd.Wait()         //nolint:errcheck
-			return "", nil, ctx.Err()
-		default:
-		}
+	deadline := time.NewTimer(daemonReadyTimeout)
+	defer deadline.Stop()
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
 		if conn, dialErr := net.DialTimeout("tcp", addr, 200*time.Millisecond); dialErr == nil {
 			conn.Close() //nolint:errcheck
-			return addr, cmd, nil
+			return addr, proc, nil
 		}
-		time.Sleep(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			proc.stop()
+			return "", nil, ctx.Err()
+		case <-proc.exited:
+			select {
+			case <-outDone:
+			case <-time.After(daemonOutputDrain):
+			}
+			return "", nil, d.daemonExitError(proc)
+		case <-deadline.C:
+			proc.stop()
+			return "", nil, fmt.Errorf("daemon did not become ready within %s", daemonReadyTimeout)
+		case <-tick.C:
+		}
 	}
-
-	cmd.Process.Kill() //nolint:errcheck
-	cmd.Wait()         //nolint:errcheck
-	return "", nil, fmt.Errorf("daemon did not become ready within %s", daemonReadyTimeout)
 }
 
 // runLoop reconnects to the daemon address until ctx is done.

@@ -129,6 +129,10 @@ func (s *Server) daemonsHandler(w http.ResponseWriter, _ *http.Request) {
 				}
 			} else if !cs.Daemon.External {
 				d.Status = "starting"
+				if cs.Daemon.Error != "" {
+					d.Status = "error"
+					d.Error = cs.Daemon.Error
+				}
 			} else if cs.Daemon.Addr != "" {
 				// External daemon: probe reachability with a short-timeout dial.
 				conn, err := net.DialTimeout("tcp", cs.Daemon.Addr, 300*time.Millisecond)

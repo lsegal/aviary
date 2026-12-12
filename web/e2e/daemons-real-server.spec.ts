@@ -198,7 +198,6 @@ test("the shared daemon's Logs panel shows its output and stays open across refr
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#2750: the shared daemon's card is keyed by a random agent");
 	await openDaemons(page, aviary);
 	await card(page, SHARED).getByRole("button", { name: /Logs/ }).click();
 	const output = page.getByText(/Started JSON-RPC server on 127\.0\.0\.1:/);
@@ -218,7 +217,6 @@ test("the cards keep their order and titles across refreshes", async ({
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#2750: /api/daemons lists channels in map order");
 	await openDaemons(page, aviary);
 	const titles = page.getByTestId("daemon-title");
 	await expect(titles).toHaveCount(4);
@@ -237,7 +235,6 @@ test("a managed daemon that exits at launch ends in an error with its reason", a
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#2749: it shows Starting forever");
 	await openDaemons(page, aviary);
 	const failing = card(page, FAILING);
 	await expect(failing).toContainText("Error ·", { timeout: 15_000 });

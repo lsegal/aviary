@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +60,7 @@ func TestSendOnConfiguredChannel_Success(t *testing.T) {
 }
 
 // failingLaunch stands in for signal-cli so tests never spawn the real binary.
-func failingLaunch(context.Context, *sharedDaemon) (string, *exec.Cmd, error) {
+func failingLaunch(context.Context, *sharedDaemon) (string, *daemonProc, error) {
 	return "", nil, fmt.Errorf("signal-cli launch disabled in tests")
 }
 
@@ -125,7 +124,7 @@ func TestStart_StopBeforeDaemonReady(t *testing.T) {
 	// Use a unique phone to avoid sharing with other tests.
 	const phone = "+15559990000"
 	launched := make(chan struct{})
-	d := &sharedDaemon{phone: phone, launch: func(ctx context.Context, d *sharedDaemon) (string, *exec.Cmd, error) {
+	d := &sharedDaemon{phone: phone, launch: func(ctx context.Context, d *sharedDaemon) (string, *daemonProc, error) {
 		defer close(launched)
 		return failingLaunch(ctx, d)
 	}}
@@ -158,8 +157,7 @@ func TestSharedDaemon_LaunchDaemonBinaryNotFound(t *testing.T) {
 	addr, cmd, err := d.launchDaemon(ctx)
 	if err == nil {
 		if cmd != nil {
-			cmd.Process.Kill() //nolint:errcheck
-			cmd.Wait()         //nolint:errcheck
+			cmd.stop()
 		}
 		t.Skipf("signal-cli is installed at %s; skipping", addr)
 	}

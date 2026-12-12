@@ -245,7 +245,7 @@ Status values:
 | `running`, `sleeping` | The process exists; these are the operating system's process states. A channel without its own process shows `running`. |
 | `starting` | A managed daemon that Aviary has not finished launching yet. |
 | `connected`, `unreachable` | An external daemon (configured with `url:`), checked with a 300 ms TCP connection to its address on every refresh. |
-| `error` | The channel reported an error; the card shows it. |
+| `error` | The channel reported an error; the card shows it. A managed `signal-cli` that exits, before or after it becomes ready, shows its exit status and last output line, and Aviary relaunches it on its own with a growing delay (5 seconds, doubling up to 5 minutes), as the message says. |
 | `gone`, `zombie` | The process has exited, or has exited without being reaped. |
 
 Channels that use the same Signal number share one managed `signal-cli` process and appear as a single card.

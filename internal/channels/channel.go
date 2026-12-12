@@ -51,7 +51,8 @@ type DaemonInfo struct {
 	PID      int       `json:"pid"`
 	Addr     string    `json:"addr"`
 	Started  time.Time `json:"started"`
-	External bool      `json:"external"` // true = aviary did not launch this process
+	External bool      `json:"external"`        // true = aviary did not launch this process
+	Error    string    `json:"error,omitempty"` // last launch or exit failure of a managed daemon
 }
 
 // DaemonProvider is an optional interface implemented by channels that manage

@@ -442,7 +442,7 @@ function statusDotClass(status: string): string {
 		status === "error"
 	)
 		return "bg-red-500";
-	return "bg-green-500";
+	return "bg-yellow-400";
 }
 
 function statusTextClass(status: string): string {
