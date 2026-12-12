@@ -290,6 +290,16 @@ type balancedChecker interface {
 	Balanced(target, kind string) bool
 }
 
+// freshAgentSession starts a new session for agent told instruction, with
+// its session ID chosen up front when the agent takes one at launch.
+func freshAgentSession(agent, instruction string) AgentSession {
+	fresh := AgentSession{Agent: agent, Update: instruction}
+	if agentAssignsSessionID(agent) {
+		fresh.ID, _ = newSessionID()
+	}
+	return fresh
+}
+
 // reassignAgent picks a new model for a job on target that is explicitly
 // restarted, by a user retry or a pull request closed without merging, when
 // its models balance several primaries (issue #2718). It reports false when
@@ -2534,14 +2544,11 @@ func (w *Engine) Run(ctx context.Context) error {
 	// reads it from whichever goroutine reports a job change.
 	var lastPoll time.Time
 	var jobMu sync.Mutex
-	// restartWithAgent moves a run whose pull request was rejected onto the
-	// newly assigned agent next, in a fresh session told instruction, and
-	// records the new session in the work state and the run's job.
-	restartWithAgent := func(key string, number int, next, assigned, instruction string) AgentSession {
-		fresh := AgentSession{Agent: next, Update: instruction}
-		if agentAssignsSessionID(next) {
-			fresh.ID, _ = newSessionID()
-		}
+	// recordRestart records that a run whose pull request was rejected
+	// restarts on its newly assigned agent in the fresh session, in the work
+	// state and the run's job.
+	recordRestart := func(key string, number int, fresh AgentSession, assigned string) {
+		next := fresh.Agent
 		workMu.Lock()
 		state := work[key]
 		state.Agent, state.SessionID, state.Assignment, state.CheckoutDirectory = next, fresh.ID, assigned, ""
@@ -2560,7 +2567,6 @@ func (w *Engine) Run(ctx context.Context) error {
 		jobMu.Unlock()
 		w.logf("issue #%d restarting on a newly assigned model for a fresh attempt", number)
 		w.noteAssignment(key, assigned)
-		return fresh
 	}
 	// Clearing unused clones reads the live work and jobs, so a clone a job
 	// still needs is never removed.
@@ -3897,7 +3903,8 @@ func (w *Engine) Run(ctx context.Context) error {
 							// A rejected pull request restarts the work, which
 							// picks its model again from the balanced primaries
 							// (issue #2718), in a fresh session told why.
-							agentSession = restartWithAgent(key, i.Number, next, assigned, update.instruction)
+							agentSession = freshAgentSession(next, update.instruction)
+							recordRestart(key, i.Number, agentSession, assigned)
 							runErr = nil
 							publish()
 							continue

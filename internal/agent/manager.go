@@ -105,15 +105,15 @@ func (m *Manager) Reconcile(cfg *config.Config) {
 	}
 }
 
-// runnerUnchanged reports whether predecessor already runs the given model,
-// balanced primaries, fallbacks and agent config.
-func runnerUnchanged(predecessor *AgentRunner, model string, primaries config.ModelList, balance string, fallbacks []string, ac *config.AgentConfig) bool {
-	if predecessor.agent.Model != model || predecessor.balance != balance {
+// runs reports whether r already runs the given balanced primaries,
+// fallbacks and agent config.
+func (r *AgentRunner) runs(primaries config.ModelList, balance string, fallbacks []string, ac *config.AgentConfig) bool {
+	if r.agent.Model != primaries.Primary() || r.balance != balance {
 		return false
 	}
-	return predecessor.primaries.Equal(primaries) &&
-		slices.Equal(predecessor.agent.Fallbacks, fallbacks) &&
-		reflect.DeepEqual(predecessor.cfg, ac)
+	return r.primaries.Equal(primaries) &&
+		slices.Equal(r.agent.Fallbacks, fallbacks) &&
+		reflect.DeepEqual(r.cfg, ac)
 }
 
 // buildRunner returns a new runner for the configured agent, succeeding
@@ -126,7 +126,7 @@ func (m *Manager) buildRunner(name string, ac *config.AgentConfig, cfg *config.C
 	switch {
 	case predecessor == nil:
 		slog.Info("agent started", "name", name)
-	case runnerUnchanged(predecessor, effectiveModel, primaries, balance, effectiveFallbacks, ac):
+	case predecessor.runs(primaries, balance, effectiveFallbacks, ac):
 		return nil
 	default:
 		// The old runner finishes its in-flight prompts rather than
