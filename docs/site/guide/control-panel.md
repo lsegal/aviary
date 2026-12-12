@@ -252,7 +252,7 @@ Channels that use the same Signal number share one managed `signal-cli` process 
 
 **Restart** is available only on the Aviary Server card and on managed daemons:
 
-- On the Aviary Server card it restarts the whole server, including every channel.
+- On the Aviary Server card it restarts the whole server, including every channel, with the same safe restart as the gear menu: running jobs are checkpointed and resume afterwards, and the restart banner shows its progress with **Cancel**.
 - On a managed daemon it restarts that channel and its process without restarting the server.
 - External daemons (`url:`), Slack and Discord have the button disabled, with the tooltip "Only Aviary-managed daemons can be restarted here". Restart the whole server to reconnect them.
 

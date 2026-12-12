@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/channels"
+	"github.com/lsegal/aviary/internal/saferestart"
 )
 
 // daemonChannelSource is the part of *channels.Manager the daemon handlers
@@ -236,12 +237,17 @@ func (s *Server) daemonRestartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Key == "aviary" {
-		select {
-		case s.hardRestartCh <- struct{}{}:
-		default:
+		// The same safe restart as the gear menu's Restart: it checkpoints
+		// running jobs and resumes them, shows the restart banner, and can be
+		// canceled while it waits (#2751).
+		st, err := s.requestRestart(r.Context(), saferestart.Request{})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
 		}
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "restarting"})
+		_ = json.NewEncoder(w).Encode(st)
 		return
 	}
 
