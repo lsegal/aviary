@@ -14,6 +14,7 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/scheduler"
+	"github.com/lsegal/aviary/internal/store"
 )
 
 // scheduledRunner records the issue each run receives, writes a line of
@@ -671,5 +672,96 @@ func TestManagerUnlinkedScheduledRunLog(t *testing.T) {
 	}
 	if ttl, text := m.ScheduleFinishedTTL("bot/codec"); ttl != config.DefaultProjectsFinishedTTL || text != "2w" {
 		t.Fatalf("schedule finished_ttl = %v (%q)", ttl, text)
+	}
+}
+
+// quotaScheduledRunner is a scheduledRunner that reports the providers in
+// exhausted as out of quota, as CommandRunner does from its readings.
+type quotaScheduledRunner struct {
+	scheduledRunner
+	exhausted map[string]bool
+}
+
+func (r *quotaScheduledRunner) quotaExhausted(spec string) bool {
+	return r.exhausted[agentProvider(spec)]
+}
+
+// #2718: a run with several models, on a running engine, skips a model whose
+// provider is out of quota and runs on the other.
+func TestManagerRunProjectTaskSkipsAModelOutOfQuota(t *testing.T) {
+	for _, tc := range []struct {
+		exhausted         string
+		wantAgent, wantID string
+	}{
+		{exhausted: "codex", wantAgent: "claude", wantID: "opus"},
+		{exhausted: "claude", wantAgent: "codex", wantID: "gpt-5"},
+	} {
+		t.Run(tc.exhausted+" exhausted", func(t *testing.T) {
+			// The run's balancer keeps its cursors in the state file.
+			store.SetDataDir(t.TempDir())
+			t.Cleanup(func() { store.SetDataDir("") })
+			runner := &quotaScheduledRunner{scheduledRunner: scheduledRunner{started: make(chan Issue, 1)}, exhausted: map[string]bool{tc.exhausted: true}}
+			w := &Engine{
+				Repo: "o/r", Interval: time.Hour, Concurrency: 1,
+				Issues: &fakeSource{batches: [][]Issue{{}}},
+				Runner: runner, UI: &snapshotReporter{},
+			}
+			stop := startEngine(t, w)
+			t.Cleanup(func() {
+				if err := stop(); err != nil {
+					t.Error(err)
+				}
+			})
+			m := newTestManager(t)
+			if err := m.AddWatch(Watch{Targets: []string{"o/r"}}); err != nil {
+				t.Fatal(err)
+			}
+			m.mu.Lock()
+			m.running = &engineRun{engine: w}
+			m.mu.Unlock()
+			t.Cleanup(func() {
+				m.mu.Lock()
+				m.running = nil
+				m.mu.Unlock()
+			})
+			fire := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+			run := scheduler.ProjectRun{TaskID: "bot/quota-" + tc.exhausted, Name: "quota", Project: "o/r", Prompt: "Check", Fire: fire, Model: config.Models("cli/codex/gpt-5", "cli/claude/opus")}
+			if _, err := m.RunProjectTask(t.Context(), run); err != nil {
+				t.Fatal(err)
+			}
+			<-runner.started
+			job, ok := scheduledJob(w, int(fire.Unix()))
+			if !ok || job.Agent != tc.wantAgent {
+				t.Fatalf("job = %+v, want it run on %s with %s out of quota", job, tc.wantAgent, tc.exhausted)
+			}
+			if job.Model != tc.wantID {
+				t.Fatalf("job model = %q, want %q", job.Model, tc.wantID)
+			}
+		})
+	}
+}
+
+// Lookups with nothing to look up, or on no manager, find nothing.
+func TestManagerScheduledLookupsWithoutInput(t *testing.T) {
+	m := newTestManager(t)
+	if log, truncated, found := m.ScheduledRunLog("  "); found || truncated || log != "" {
+		t.Fatalf("blank job ID: %q %v %v", log, truncated, found)
+	}
+	now := time.Now()
+	for name, lookup := range map[string]func() bool{
+		"blank task":       func() bool { _, _, found := m.UnlinkedScheduledRunLog(" ", now.Add(-time.Hour), now); return found },
+		"no window start":  func() bool { _, _, found := m.UnlinkedScheduledRunLog("bot/x", time.Time{}, now); return found },
+		"window backwards": func() bool { _, _, found := m.UnlinkedScheduledRunLog("bot/x", now, now.Add(-time.Hour)); return found },
+	} {
+		if lookup() {
+			t.Fatalf("%s: found a run", name)
+		}
+	}
+	var none *Manager
+	if _, _, found := none.ScheduledRunLog("job_x"); found {
+		t.Fatal("a nil manager found a run")
+	}
+	if ttl, text := none.ScheduleFinishedTTL("bot/x"); ttl != 0 || text != formatFinishedTTL(0) {
+		t.Fatalf("nil manager finished_ttl = %v (%q)", ttl, text)
 	}
 }

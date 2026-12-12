@@ -54,8 +54,8 @@ func (m *Manager) RunProjectTask(ctx context.Context, run scheduler.ProjectRun) 
 			if engine == nil {
 				return true
 			}
-			runner, isCommand := engine.runner().(CommandRunner)
-			return !ok || !isCommand || !runner.quotaExhausted(spec)
+			runner, reportsQuota := engine.runner().(quotaReporter)
+			return !ok || !reportsQuota || !runner.quotaExhausted(spec)
 		}
 		model, _, reason := modelbalance.Default().Choose("task:"+run.TaskID, config.NewModelChoice(run.Model, run.ModelBalance, nil), eligible)
 		spec, override, ok := config.ProjectModelSpec(agents, agentName, model)
@@ -68,6 +68,12 @@ func (m *Manager) RunProjectTask(ctx context.Context, run scheduler.ProjectRun) 
 		return "", m.notRunning()
 	}
 	return engine.runProjectTask(ctx, run, issueRepository(run.Project, Issue{}), session)
+}
+
+// quotaReporter is a runner that knows whether an agent spec's provider is
+// out of quota, as CommandRunner does from its latest quota readings.
+type quotaReporter interface {
+	quotaExhausted(spec string) bool
 }
 
 // WatchedProjects maps each project this instance watches to the Aviary
