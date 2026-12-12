@@ -30,6 +30,8 @@ export interface AviaryServer {
 export interface AviaryServerOptions {
 	/** YAML appended to the server's aviary.yaml. */
 	aviaryYaml: string;
+	/** Directories put ahead of PATH, for fake binaries such as signal-cli. */
+	aviaryPath: string[];
 }
 
 function isFree(port: number): Promise<boolean> {
@@ -56,11 +58,17 @@ async function freePort(worker: number): Promise<number> {
 }
 
 /** This process's environment without anything that names the real config. */
-function isolatedEnv(home: string): NodeJS.ProcessEnv {
+function isolatedEnv(home: string, extraPath: string[]): NodeJS.ProcessEnv {
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(([key]) => !key.startsWith("AVIARY_")),
 	);
-	return { ...env, HOME: home, XDG_CONFIG_HOME: path.join(home, "config") };
+	const PATH = [...extraPath, env.PATH ?? ""].join(path.delimiter);
+	return {
+		...env,
+		PATH,
+		HOME: home,
+		XDG_CONFIG_HOME: path.join(home, "config"),
+	};
 }
 
 async function waitUntilReady(
@@ -93,8 +101,9 @@ async function stop(server: ChildProcess) {
 export const test = base.extend<{ aviary: AviaryServer } & AviaryServerOptions>(
 	{
 		aviaryYaml: ["", { option: true }],
+		aviaryPath: [[], { option: true }],
 		aviary: [
-			async ({ page, aviaryYaml }, use, testInfo) => {
+			async ({ page, aviaryYaml, aviaryPath }, use, testInfo) => {
 				base.skip(
 					!process.env.CI && !existsSync(BINARY),
 					"needs ./aviary: pnpm build:web && node scripts/build-go.mjs --output aviary",
@@ -121,7 +130,7 @@ ${aviaryYaml}`,
 
 				let output = "";
 				const server = spawn(BINARY, ["serve"], {
-					env: isolatedEnv(home),
+					env: isolatedEnv(home, aviaryPath),
 					stdio: ["ignore", "pipe", "pipe"],
 				});
 				const collect = (chunk: Buffer) => {

@@ -58,7 +58,7 @@
         </div>
 
         <div v-else class="grid gap-4 xl:grid-cols-2">
-          <div v-for="d in daemons" :key="d.name"
+          <div v-for="d in daemons" :key="d.name" data-testid="daemon-card"
             class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
 
             <!-- Card header -->
@@ -70,7 +70,7 @@
                 </span>
                 <div>
                   <div class="flex items-center gap-2">
-                    <span class="font-semibold text-gray-900 dark:text-white">{{ displayName(d) }}</span>
+                    <span class="font-semibold text-gray-900 dark:text-white" data-testid="daemon-title">{{ displayName(d) }}</span>
                     <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
                       :class="typeBadgeClass(d.type)">
                       {{ d.type }}

@@ -18,6 +18,8 @@ import (
 
 	"github.com/lsegal/aviary/internal/channels"
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/saferestart"
+	"github.com/lsegal/aviary/internal/update"
 )
 
 // fakeDaemonChannels is a daemonChannelSource with canned statuses and logs.
@@ -326,16 +328,68 @@ func TestDaemonRestartHandler_InvalidJSON(t *testing.T) {
 	assert.Contains(t, rr.Body.String(), "invalid JSON body")
 }
 
-func TestDaemonRestartHandler_SelfRestartPending(t *testing.T) {
-	// A second request while a restart is already queued still answers 202
-	// without blocking on the full channel.
-	srv := newDaemonTestServer(t, nil)
-	for range 2 {
-		rr := postRestart(srv, `{"key":"aviary"}`)
-		assert.Equal(t, http.StatusAccepted, rr.Code)
-		assert.JSONEq(t, `{"status":"restarting"}`, rr.Body.String())
+// #2751: restarting the Aviary Server card takes the gear menu's safe
+// restart, which holds new jobs, checkpoints running ones, and can be canceled
+// while it waits, instead of an immediate hard restart.
+func TestDaemonRestartHandler_SelfRestartIsSafe(t *testing.T) {
+	srv, p, _ := setupSafeRestart(t, "1.2.3", update.CheckResult{})
+	p.setJobs([]saferestart.Job{{Source: "projects", ID: "o/r#1"}})
+	release, err := saferestart.MCPCalls.Acquire(context.Background())
+	require.NoError(t, err)
+
+	rr := postRestart(srv, `{"key":"aviary"}`)
+	assert.Equal(t, http.StatusAccepted, rr.Code)
+	var st saferestart.Status
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &st))
+	assert.Equal(t, saferestart.PhaseWaiting, st.Phase)
+	assert.Equal(t, saferestart.WhenNow, st.When)
+	assert.True(t, st.Held)
+	assert.Empty(t, srv.hardRestartCh)
+
+	// A second click while the restart waits replaces it, still answering 202.
+	rr = postRestart(srv, `{"key":"aviary"}`)
+	assert.Equal(t, http.StatusAccepted, rr.Code)
+
+	release()
+	waitReexec(t, srv)
+	_, markers := p.snapshot()
+	require.Len(t, markers, 1, "running jobs are checkpointed before the restart")
+	assert.Empty(t, srv.hardRestartCh)
+}
+
+func TestDaemonRestartHandler_SelfRestartCanBeCanceled(t *testing.T) {
+	srv, p, _ := setupSafeRestart(t, "1.2.3", update.CheckResult{})
+	release, err := saferestart.MCPCalls.Acquire(context.Background())
+	require.NoError(t, err)
+
+	rr := postRestart(srv, `{"key":"aviary"}`)
+	require.Equal(t, http.StatusAccepted, rr.Code)
+	st, err := srv.requestRestart(context.Background(), saferestart.Request{Cancel: true})
+	require.NoError(t, err)
+	assert.Equal(t, saferestart.PhaseIdle, st.Phase)
+
+	release()
+	select {
+	case <-srv.reexecCh:
+		t.Fatal("a canceled restart still ran")
+	case <-time.After(50 * time.Millisecond):
 	}
-	assert.Len(t, srv.hardRestartCh, 1)
+	held, markers := p.snapshot()
+	assert.Equal(t, []bool{true, false}, held)
+	assert.Empty(t, markers)
+	assert.Empty(t, srv.hardRestartCh)
+}
+
+func TestDaemonRestartHandler_SelfRestartInProgress(t *testing.T) {
+	srv, _, _ := setupSafeRestart(t, "1.2.3", update.CheckResult{})
+	srv.restart.mu.Lock()
+	srv.restart.status.Phase = saferestart.PhaseUpdating
+	srv.restart.mu.Unlock()
+
+	rr := postRestart(srv, `{"key":"aviary"}`)
+	assert.Equal(t, http.StatusConflict, rr.Code)
+	assert.Contains(t, rr.Body.String(), "already in progress")
+	assert.Empty(t, srv.hardRestartCh)
 }
 
 func TestDaemonRestartHandler_RuntimeNotInitialized(t *testing.T) {
