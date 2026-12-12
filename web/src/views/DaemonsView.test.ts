@@ -443,4 +443,34 @@ describe("DaemonsView", () => {
 		wrapper = null;
 		expect(es3.closed).toBe(true);
 	});
+
+	// #2750: a shared daemon lists every agent that uses it, and an open Logs
+	// panel stays open across refreshes because the card's name is stable.
+	it("shows every agent of a shared daemon and keeps its logs open on refresh", async () => {
+		vi.useFakeTimers();
+		const shared = {
+			...DAEMONS[1],
+			name: "bot/signal/+1555",
+			agents: ["bot", "bot2"],
+		};
+		route(() => json([DAEMONS[0], shared]));
+		const w = mountView();
+		await flushPromises();
+
+		const card = () => cards(w)[1];
+		expect(card().text()).toContain("bot, bot2 (signal +1555)");
+		expect(card().find("button").attributes("title")).toBe(
+			"Restart bot, bot2 (signal +1555); affects 2 agents",
+		);
+
+		await card().find(".mt-4 > button").trigger("click");
+		expect(card().find(".mt-4 > button").text()).toContain("▾");
+
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(card().find(".mt-4 > button").text()).toContain("▾");
+		expect(FakeEventSource.instances).toHaveLength(1);
+		expect(FakeEventSource.instances[0].closed).toBe(false);
+	});
 });

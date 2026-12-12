@@ -53,9 +53,26 @@ func (h *daemonHub) release(phone string) {
 	if d.refcount <= 0 {
 		if d.cancel != nil {
 			d.cancel()
+			d.cancel = nil
 		}
 		delete(h.daemons, phone)
 	}
+}
+
+// ensureRunning starts d's supervisor goroutine unless one is already running
+// and d still has subscribers. The daemon's lifetime belongs to the hub, not
+// to the subscriber that happened to start it: it is cancelled only by
+// release when the last subscriber leaves. The supervisor itself retries
+// failed launches, so it runs until then.
+func (h *daemonHub) ensureRunning(d *sharedDaemon) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if d.cancel != nil || d.refcount <= 0 || h.daemons[d.phone] != d {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	d.cancel = cancel
+	go d.run(ctx)
 }
 
 // sharedDaemon manages one signal-cli subprocess and fans incoming messages
@@ -81,9 +98,8 @@ type sharedDaemon struct {
 	subsMu sync.RWMutex
 	subs   []*SignalChannel
 
-	once     sync.Once // starts the daemon goroutine exactly once
-	cancel   context.CancelFunc
-	refcount int // guarded by hub.mu
+	cancel   context.CancelFunc // cancels the running supervisor; nil when none runs; guarded by hub.mu
+	refcount int                // guarded by hub.mu
 
 	idSeq atomic.Int64
 }

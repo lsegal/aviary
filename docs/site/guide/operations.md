@@ -292,7 +292,7 @@ Every process on a checkout (the server, `aviary watch` and `aviary upgrade`) ru
 
 ### Channel messages not received
 
-1. Confirm the channel daemon shows as running in **Daemons** (`/daemons`).
+1. Confirm the channel daemon shows as running in [**Daemons**](/guide/control-panel#daemons-system-daemons) (`/system/daemons`).
 2. Check that the bot token and workspace/server ID are correct.
 3. Verify the `allow_from` rules match the sender - an overly restrictive filter silently drops messages.
 4. Check **Logs** for channel-component errors.

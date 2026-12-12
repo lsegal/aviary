@@ -191,6 +191,8 @@ interface Daemon {
 	status: string;
 	error?: string;
 	managed: boolean;
+	// Every agent whose channels use this daemon; several for a shared daemon.
+	agents?: string[];
 }
 
 const auth = useAuthStore();
@@ -301,7 +303,12 @@ function canRestart(d: Daemon): boolean {
 
 function restartTitle(d: Daemon): string {
 	if (d.name === "aviary") return "Restart Aviary";
-	if (d.managed) return `Restart ${displayName(d)}`;
+	if (d.managed) {
+		if ((d.agents?.length ?? 0) > 1) {
+			return `Restart ${displayName(d)}; affects ${d.agents?.length} agents`;
+		}
+		return `Restart ${displayName(d)}`;
+	}
 	return "Only Aviary-managed daemons can be restarted here";
 }
 
@@ -343,11 +350,13 @@ function displayName(d: Daemon): string {
 	// key format: "agentName/type/configuredID"
 	const parts = d.name.split("/");
 	if (parts.length === 3) {
+		// A shared daemon lists every agent that uses it.
+		const agents = d.agents?.length ? d.agents.join(", ") : parts[0];
 		const configuredID = parts[2].trim();
 		if (configuredID) {
-			return `${parts[0]} (${parts[1]} ${configuredID})`;
+			return `${agents} (${parts[1]} ${configuredID})`;
 		}
-		return `${parts[0]} (${parts[1]})`;
+		return `${agents} (${parts[1]})`;
 	}
 	return d.name;
 }

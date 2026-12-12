@@ -134,6 +134,26 @@ func TestManager_List(t *testing.T) {
 
 }
 
+func TestManager_ListSortedByKey(t *testing.T) {
+	mgr := NewManager()
+	keys := []string{"bot2/signal/+3", "bot/signal/+2", "zed/slack/0", "bot/signal/+1", "bot2/signal/+1", "a/discord/0"}
+	mgr.mu.Lock()
+	for _, key := range keys {
+		mgr.channels[key] = &mockChannel{}
+	}
+	mgr.mu.Unlock()
+
+	for range 5 {
+		var got []string
+		for _, s := range mgr.List() {
+			got = append(got, s.Key)
+		}
+		assert.Equal(t, []string{
+			"a/discord/0", "bot/signal/+1", "bot/signal/+2", "bot2/signal/+1", "bot2/signal/+3", "zed/slack/0",
+		}, got)
+	}
+}
+
 func TestResolveChannelAuthRefs(t *testing.T) {
 	dataDir := t.TempDir()
 	store.SetDataDir(dataDir)
