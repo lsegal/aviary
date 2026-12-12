@@ -33,7 +33,8 @@ Common flags:
 
 | Flag | Effect |
 | --- | --- |
-| `--model claude:opus` | the CLI provider and model jobs run on; `--fallback` adds fallbacks |
+| `--model claude:opus` | the CLI provider and model jobs run on; repeat it to list several interchangeable primaries, and `--fallback` adds fallbacks, used only once every primary is out of quota (see [Several primary models](./projects#several-primary-models)) |
+| `--model-balance round_robin\|random` | how new jobs are balanced across several `--model` values: `round_robin` (default) or `random` |
 | `--concurrency N` | jobs at once |
 | `--filter F` | the issue filter, `assignee:@me` by default |
 | `--manual` | [manual mode](./projects#manual-mode): never search for issues; only queued work, scheduled prompts and agent tools start jobs, which are tracked normally |

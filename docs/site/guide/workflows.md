@@ -24,7 +24,7 @@ The form is the task form, with a trigger in place of the schedule:
 - **Text match** is a case-insensitive wildcard over the whole message text. `*` matches any run of characters, including none and line breaks, and `?` matches exactly one. `*crash*` matches every message containing "crash", and `deploy *` matches messages that start with "deploy ". Empty matches every message, like `*`.
 - **Would match** tests the current text match against the entry's recent messages as you type ([`workflow_preview`](/reference/mcp/browser-and-channels#workflow-preview)).
 - **Type** is a prompt (default) or a Lua script, as for tasks. A prompt run gets the triggering message, and the few messages before it, below the prompt.
-- **Model override** runs the workflow on a different model than the agent's.
+- **Model override** runs the workflow on a different model than the agent's. Pick several to balance runs across them: once two or more are picked, a **Balance across them** choice (round robin or random) appears, and each run uses one of the picked models. See [Model lists](/reference/config#model-lists).
 - **Try to precompile** and its live estimate: as you type, the prompt is analyzed (debounced, and a newer edit cancels the analysis in flight). The form shows whether the prompt can be precompiled, the reason when it can't, and the estimated tokens and cost of each run. The estimate includes the triggering message and the messages before it, so it is higher than for the same scheduled task. When the workflow will be precompiled, the estimate is 0 tokens per run, with the model's cost beside it for comparison. Analyses are cached on the server, so reopening a workflow whose prompt hasn't changed shows its last result, marked **Cached · checked 2h ago**, without calling the model; **Re-check** analyzes it again. See [Live feedback in the editor](./scheduled-tasks#live-feedback-in-the-editor) and [Precompiled workflows](#precompiled-workflows).
 - **Send Via** is the output target:
   - **silent** — deliver nothing; the run history still records the output.
@@ -180,7 +180,8 @@ agents:
         match: "*crash*"      # optional: empty matches every message
         target: reply         # silent (empty), reply, session:<name>, channel:<name>, codeloop:<owner/repo>#<number>, notify or notify?failures
         overlap: queue        # optional: queue (default) or skip
-        model: anthropic/claude-haiku-4-5  # optional model override
+        model: anthropic/claude-haiku-4-5  # optional model override, or a list such as [anthropic/claude-haiku-4-5, anthropic/claude-sonnet-4-6]
+        model_balance: round_robin  # optional: how a model list is balanced per run, round_robin (default) or random
         precompile: true      # optional: run a compiled script, falling back to the model
         enabled: true         # false pauses the workflow
         prompt: Triage this crash report and reply with next steps.

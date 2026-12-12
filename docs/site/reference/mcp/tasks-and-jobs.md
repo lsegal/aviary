@@ -69,7 +69,8 @@ Schedule a one-time or recurring task.
 | `content` | string | yes | Prompt text (for `type=prompt` and `type=project`) or Lua source (for `type=script`) |
 | `type` | string | | `"prompt"` (default), `"script"` or `"project"` |
 | `project` | string | | For `type=project`: the watched project (`owner/repo`) whose board runs the prompt |
-| `model` | string | | For `type=project`: a model override, such as `claude/opus`, that the project's agent runs the task with instead of its own model (default: the agent's model) |
+| `model` | string | | For `type=project` and workflows: a model override, such as `claude/opus`, that the task runs with instead of the agent's model (default: the agent's model). Several models separated by commas, each optionally followed by `*<weight>` (e.g. `claude/opus,codex/gpt-5*2`), are balanced per run, so each run uses one of them; see [Model lists](/reference/config#model-lists) |
+| `model_balance` | string | | How a `model` list is balanced per run: `round_robin` (default) or `random` |
 | `in` | string | | Delay for a one-time run (e.g. `"5m"`, `"2h"`) |
 | `schedule` | string | | Cron expression for recurring runs (5-field or 6-field with leading seconds) |
 | `name` | string | | Task name (required to persist as a recurring task in config). Can't contain `/`, which separates the agent from the task in task IDs |
@@ -94,7 +95,7 @@ Schedule a one-time or recurring task.
 
 **Side effects:** Queues a job. For recurring named tasks, updates `aviary.yaml`. When `scheduler.precompute_tasks` is enabled, prompt tasks trigger an LLM compile call to convert the prompt to a Lua script unless `precompile=false` is provided for that task.
 
-**Workflows:** with `trigger=message` the task runs when a matching message arrives on `channel`, and replaces the agent's own reply to it. A workflow takes no schedule, `in`, `every`, `at`, `days`, `start_at`, `run_once` or `missed`. A prompt workflow keeps its prompt; with `precompile` (default `scheduler.precompute_tasks`) a deterministic one runs a compiled script on each matching message and falls back to the model when the script fails; see [Precompiled workflows](/guide/workflows#precompiled-workflows). Its `target` may also be `reply`, which answers in the conversation that triggered the run, and `model` overrides the agent's model. `overlap` applies as for scheduled tasks.
+**Workflows:** with `trigger=message` the task runs when a matching message arrives on `channel`, and replaces the agent's own reply to it. A workflow takes no schedule, `in`, `every`, `at`, `days`, `start_at`, `run_once` or `missed`. A prompt workflow keeps its prompt; with `precompile` (default `scheduler.precompute_tasks`) a deterministic one runs a compiled script on each matching message and falls back to the model when the script fails; see [Precompiled workflows](/guide/workflows#precompiled-workflows). Its `target` may also be `reply`, which answers in the conversation that triggered the run, and `model` overrides the agent's model, with one model or a list balanced per run by `model_balance`. `overlap` applies as for scheduled tasks.
 
 **Notes:** `in` and a schedule trigger are mutually exclusive — set exactly one per call. To both create a recurring task and fire it once immediately for testing, make two separate `task_schedule`/`task_run` calls rather than passing both fields at once. For `type=script`, `content` must be Aviary embedded Lua — not shell commands or shebang scripts. Do not add timezone conversion logic unless the task explicitly requires it.
 
@@ -104,7 +105,7 @@ Schedule a one-time or recurring task.
 
 Change fields of an existing task. Only the fields passed change; an empty string clears a field.
 
-**Arguments:** `name` (required; `agent/task` or a task name), `agent`, and any of `enabled`, `content`, `target`, `schedule`, `trigger`, `every`, `at`, `days`, `timezone`, `start_at`, `run_once`, `overlap`, `missed`, `watch`, `project`, `model`, `precompile` (prompt and project tasks, scheduled or workflows: turns the precompiled script on or off; script tasks have no prompt to compile), and for workflows `channel`, `entry` and `match`.
+**Arguments:** `name` (required; `agent/task` or a task name), `agent`, and any of `enabled`, `content`, `target`, `schedule`, `trigger`, `every`, `at`, `days`, `timezone`, `start_at`, `run_once`, `overlap`, `missed`, `watch`, `project`, `model` (project tasks and workflows: one model or a comma-separated list, each entry optionally followed by `*<weight>`), `model_balance` (`round_robin` or `random`), `precompile` (prompt and project tasks, scheduled or workflows: turns the precompiled script on or off; script tasks have no prompt to compile), and for workflows `channel`, `entry` and `match`.
 
 **Side effects:** Writes the task's markdown file in the agent's `tasks/` directory and reloads the scheduler.
 
