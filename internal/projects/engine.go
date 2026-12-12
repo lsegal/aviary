@@ -2534,6 +2534,34 @@ func (w *Engine) Run(ctx context.Context) error {
 	// reads it from whichever goroutine reports a job change.
 	var lastPoll time.Time
 	var jobMu sync.Mutex
+	// restartWithAgent moves a run whose pull request was rejected onto the
+	// newly assigned agent next, in a fresh session told instruction, and
+	// records the new session in the work state and the run's job.
+	restartWithAgent := func(key string, number int, next, assigned, instruction string) AgentSession {
+		fresh := AgentSession{Agent: next, Update: instruction}
+		if agentAssignsSessionID(next) {
+			fresh.ID, _ = newSessionID()
+		}
+		workMu.Lock()
+		state := work[key]
+		state.Agent, state.SessionID, state.Assignment, state.CheckoutDirectory = next, fresh.ID, assigned, ""
+		work[key] = state
+		active[key] = fresh.ID
+		saveErr := saveScopedWorkState(w.StatePath, work, targets)
+		workMu.Unlock()
+		if saveErr != nil {
+			w.logf("issue #%d failed to save agent session: %v", number, saveErr)
+		}
+		spec, _ := parseAgentSpec(next)
+		jobMu.Lock()
+		job := jobs[key]
+		job.Agent, job.Model, job.Effort, job.SessionID, job.Assignment, job.QuotaSwitch = spec.Name, spec.Model, spec.Level, fresh.ID, assigned, ""
+		jobs[key] = job
+		jobMu.Unlock()
+		w.logf("issue #%d restarting on a newly assigned model for a fresh attempt", number)
+		w.noteAssignment(key, assigned)
+		return fresh
+	}
 	// Clearing unused clones reads the live work and jobs, so a clone a job
 	// still needs is never removed.
 	w.setCloneView(func() (map[string]workState, map[string]JobSnapshot) {
@@ -3869,29 +3897,7 @@ func (w *Engine) Run(ctx context.Context) error {
 							// A rejected pull request restarts the work, which
 							// picks its model again from the balanced primaries
 							// (issue #2718), in a fresh session told why.
-							fresh := AgentSession{Agent: next, Update: update.instruction}
-							if agentAssignsSessionID(next) {
-								fresh.ID, _ = newSessionID()
-							}
-							workMu.Lock()
-							state := work[key]
-							state.Agent, state.SessionID, state.Assignment, state.CheckoutDirectory = next, fresh.ID, assigned, ""
-							work[key] = state
-							active[key] = fresh.ID
-							saveErr := saveScopedWorkState(w.StatePath, work, targets)
-							workMu.Unlock()
-							if saveErr != nil {
-								w.logf("issue #%d failed to save agent session: %v", i.Number, saveErr)
-							}
-							spec, _ := parseAgentSpec(next)
-							jobMu.Lock()
-							job := jobs[key]
-							job.Agent, job.Model, job.Effort, job.SessionID, job.Assignment, job.QuotaSwitch = spec.Name, spec.Model, spec.Level, fresh.ID, assigned, ""
-							jobs[key] = job
-							jobMu.Unlock()
-							w.logf("issue #%d restarting on a newly assigned model for a fresh attempt", i.Number)
-							w.noteAssignment(key, assigned)
-							agentSession = fresh
+							agentSession = restartWithAgent(key, i.Number, next, assigned, update.instruction)
 							runErr = nil
 							publish()
 							continue
