@@ -222,13 +222,14 @@ describe("DaemonsView", () => {
 		expect(weird.text()).not.toContain("Memory");
 		expect(weird.find("span.bg-gray-100").exists()).toBe(true);
 
-		// Discord in kB with an unknown status.
+		// Discord in kB with an unknown status: yellow dot, matching its text.
 		const discord = c[4];
 		expect(discord.text()).toContain("bot (discord x)");
 		expect(discord.text()).toContain("🎮");
 		expect(discord.text()).toContain("512 kB");
 		expect(discord.text()).toContain("Idle");
-		expect(discord.find(".rounded-full.bg-green-500").exists()).toBe(true);
+		expect(discord.find(".rounded-full.bg-yellow-400").exists()).toBe(true);
+		expect(discord.find(".rounded-full.bg-green-500").exists()).toBe(false);
 
 		// Stopped status is red in the header but neutral in the stats grid.
 		const stopped = c[5];
