@@ -227,13 +227,34 @@ Live streaming log output from the server process. Filter by log level and compo
 
 ### Daemons (`/system/daemons`)
 
-Process monitor for long-running background workers:
+Process monitor for the Aviary server and its channels. The page lists one card for the **Aviary Server** process, then one card per configured channel (Slack, Discord, Signal). Nothing else appears here: scheduled tasks are on each agent's **Scheduled Tasks** page and server output is on **Logs**. The list refreshes every 5 seconds; **Refresh** reloads it immediately.
 
-- Channel listeners (Slack, Discord, Signal)
-- File watchers
-- Scheduled task cron runner
+Each card shows:
 
-Each daemon shows its PID, uptime, and health status. Restart a channel daemon without restarting the whole server. **Restart** on the **Aviary Server** card restarts the whole server with the same safe restart as the gear menu: running jobs are checkpointed and resume afterwards, and the restart banner shows its progress with **Cancel**.
+- **PID**, **Address**, **Started** and uptime. The Aviary Server's address is its listen port. A channel shows a PID only when it runs its own process, such as an Aviary-launched `signal-cli`, and an address only when it uses a daemon (`signal-cli`'s RPC address).
+- **Memory** and **CPU**, with a memory bar scaled to the largest process on the page. A channel without its own process shows neither.
+- **Status**, described below.
+- A **managed** badge when Aviary launched the process and supervises it.
+- A red box with the channel's last error, when it has one.
+- On channel cards, a **Logs** panel. Open it to stream the channel's log through `/api/daemons/logs`: the stdout and stderr of a managed `signal-cli`, or connection and runtime messages for Slack and Discord. Opening it replays the recent history, and the panel keeps the last 500 lines.
+
+Status values:
+
+| Status | Meaning |
+|---|---|
+| `running`, `sleeping` | The process exists; these are the operating system's process states. A channel without its own process shows `running`. |
+| `starting` | A managed daemon that Aviary has not finished launching yet. |
+| `connected`, `unreachable` | An external daemon (configured with `url:`), checked with a 300 ms TCP connection to its address on every refresh. |
+| `error` | The channel reported an error; the card shows it. |
+| `gone`, `zombie` | The process has exited, or has exited without being reaped. |
+
+Channels that use the same Signal number share one managed `signal-cli` process and appear as a single card.
+
+**Restart** is available only on the Aviary Server card and on managed daemons:
+
+- On the Aviary Server card it restarts the whole server, including every channel, with the same safe restart as the gear menu: running jobs are checkpointed and resume afterwards, and the restart banner shows its progress with **Cancel**.
+- On a managed daemon it restarts that channel and its process without restarting the server.
+- External daemons (`url:`), Slack and Discord have the button disabled, with the tooltip "Only Aviary-managed daemons can be restarted here". Restart the whole server to reconnect them.
 
 ### Watches (`/system/watches/<owner%2Frepo>`)
 
