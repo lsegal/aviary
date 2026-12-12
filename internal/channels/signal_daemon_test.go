@@ -520,7 +520,7 @@ func seedHubDaemon(t *testing.T, phone string, launch launchDaemonFuncType) *sha
 
 // startSignalChannel runs ch.Start(ctx) in the background and returns a
 // channel closed when Start returns.
-func startSignalChannel(ch *SignalChannel, ctx context.Context) <-chan struct{} {
+func startSignalChannel(ctx context.Context, ch *SignalChannel) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		_ = ch.Start(ctx)
@@ -563,14 +563,14 @@ func TestSharedDaemon_SurvivesStarterRestart(t *testing.T) {
 	starterCtx, cancelStarter := context.WithCancel(context.Background())
 	defer cancelStarter()
 	starter := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
-	starterDone := startSignalChannel(starter, starterCtx)
+	starterDone := startSignalChannel(starterCtx, starter)
 	cmd := <-cmds
 	assert.Eventually(t, func() bool { return daemonPID(d) == cmd.Process.Pid }, 10*time.Second, 10*time.Millisecond)
 
 	otherCtx, cancelOther := context.WithCancel(context.Background())
 	defer cancelOther()
 	other := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
-	otherDone := startSignalChannel(other, otherCtx)
+	otherDone := startSignalChannel(otherCtx, other)
 	assert.Eventually(t, func() bool {
 		globalDaemonHub.mu.Lock()
 		defer globalDaemonHub.mu.Unlock()
@@ -584,7 +584,7 @@ func TestSharedDaemon_SurvivesStarterRestart(t *testing.T) {
 	restartCtx, cancelRestart := context.WithCancel(context.Background())
 	defer cancelRestart()
 	restarted := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
-	restartedDone := startSignalChannel(restarted, restartCtx)
+	restartedDone := startSignalChannel(restartCtx, restarted)
 
 	assert.Never(t, func() bool { return daemonPID(d) != cmd.Process.Pid }, 500*time.Millisecond, 10*time.Millisecond,
 		"the shared daemon must keep running after one subscriber restarts")
@@ -626,7 +626,7 @@ func TestSharedDaemon_RelaunchesAfterRunExits(t *testing.T) {
 	firstCtx, cancelFirst := context.WithCancel(context.Background())
 	defer cancelFirst()
 	first := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
-	firstDone := startSignalChannel(first, firstCtx)
+	firstDone := startSignalChannel(firstCtx, first)
 	assert.Eventually(t, func() bool {
 		globalDaemonHub.mu.Lock()
 		defer globalDaemonHub.mu.Unlock()
@@ -636,7 +636,7 @@ func TestSharedDaemon_RelaunchesAfterRunExits(t *testing.T) {
 	secondCtx, cancelSecond := context.WithCancel(context.Background())
 	defer cancelSecond()
 	second := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
-	secondDone := startSignalChannel(second, secondCtx)
+	secondDone := startSignalChannel(secondCtx, second)
 
 	var cmd *exec.Cmd
 	select {
