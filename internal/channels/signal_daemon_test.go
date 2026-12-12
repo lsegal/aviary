@@ -25,15 +25,20 @@ const signalDaemonHelperEnv = "AVIARY_SIGNAL_DAEMON_HELPER"
 // TestSignalDaemonHelperProcess is not a real test: it runs only as a child
 // process started by helperDaemonCommand. Mode "listen" accepts TCP
 // connections on the address after "--" and writes a log line to stdout and
-// stderr; mode "idle" does nothing. Both exit on their own after a while so a
+// stderr; mode "fail" prints an error and exits 1; mode "idle" does nothing. Both exit on their own after a while so a
 // leaked child never outlives the test run.
 func TestSignalDaemonHelperProcess(_ *testing.T) {
 	mode := os.Getenv(signalDaemonHelperEnv)
 	if mode == "" {
 		return
 	}
-	if mode == "listen" {
+	switch mode {
+	case "listen":
 		runListenHelper()
+	case "fail":
+		_, _ = fmt.Fprintln(os.Stdout, "starting")
+		_, _ = fmt.Fprintln(os.Stderr, "fatal: account not registered")
+		os.Exit(1)
 	}
 	time.Sleep(30 * time.Second)
 	os.Exit(0)
@@ -392,11 +397,11 @@ func TestSharedDaemon_RunRecordsAndClearsProcess(t *testing.T) {
 
 	var launches atomic.Int32
 	cmds := make(chan *exec.Cmd, 1)
-	d := &sharedDaemon{phone: "+1", launch: func(ctx context.Context, _ *sharedDaemon) (string, *exec.Cmd, error) {
+	d := &sharedDaemon{phone: "+1", launch: func(ctx context.Context, _ *sharedDaemon) (string, *daemonProc, error) {
 		launches.Add(1)
 		cmd := startIdleHelper(ctx, t)
 		cmds <- cmd
-		return fd.Addr(), cmd, nil
+		return fd.Addr(), watchDaemonProc(cmd), nil
 	}}
 
 	done := make(chan struct{})
@@ -440,18 +445,16 @@ func TestDefaultLaunchDaemon_ReadyStreamsOutput(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	addr, cmd, err := defaultLaunchDaemon(ctx, d)
+	addr, proc, err := defaultLaunchDaemon(ctx, d)
 	assert.NoError(t, err)
-	if cmd == nil {
+	if proc == nil {
 		t.FailNow()
 	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
+	defer proc.stop()
 
+	args := proc.cmd.Args
 	assert.True(t, strings.HasPrefix(addr, "127.0.0.1:"), "addr %q", addr)
-	assert.Equal(t, []string{"--", "+15550001111", addr}, cmd.Args[len(cmd.Args)-3:])
+	assert.Equal(t, []string{"--", "+15550001111", addr}, args[len(args)-3:])
 	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	assert.NoError(t, err, "daemon should be accepting connections once launch returns")
 	if conn != nil {
@@ -493,4 +496,132 @@ func TestDefaultLaunchDaemon_ContextCancelled(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, addr)
 	assert.Nil(t, cmd)
+}
+
+func TestDefaultLaunchDaemon_ExitBeforeReadyFailsFast(t *testing.T) {
+	stubSignalCLI(t, helperDaemonCommand("fail"), time.Minute)
+
+	d := &sharedDaemon{phone: "+15550000002"}
+	sub, sink := sinkSubscriber()
+	d.addSub(sub)
+
+	start := time.Now()
+	addr, proc, err := defaultLaunchDaemon(context.Background(), d)
+	assert.Less(t, time.Since(start), 20*time.Second, "launch must not wait out the readiness timeout")
+	assert.ErrorContains(t, err, "signal-cli exited (exit status 1): fatal: account not registered")
+	assert.Empty(t, addr)
+	assert.Nil(t, proc)
+	waitForLine(t, sink, "fatal: account not registered")
+}
+
+// stubRetryBackoff shortens the supervisor backoff for the test.
+func stubRetryBackoff(t *testing.T) {
+	t.Helper()
+	prevMin, prevMax, prevStable := daemonRetryMin, daemonRetryMax, daemonStableAfter
+	daemonRetryMin, daemonRetryMax, daemonStableAfter = 10*time.Millisecond, 40*time.Millisecond, time.Hour
+	t.Cleanup(func() { daemonRetryMin, daemonRetryMax, daemonStableAfter = prevMin, prevMax, prevStable })
+}
+
+func procError(d *sharedDaemon) string {
+	d.procMu.RLock()
+	defer d.procMu.RUnlock()
+	return d.procErr
+}
+
+func TestSharedDaemon_RunRetriesFailedLaunchAndReportsError(t *testing.T) {
+	stubRetryBackoff(t)
+	fd := newFakeDaemon(t)
+	defer fd.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var launches atomic.Int32
+	errSeen := make(chan string, 1)
+	d := &sharedDaemon{phone: "+1"}
+	d.launch = func(ctx context.Context, d *sharedDaemon) (string, *daemonProc, error) {
+		switch launches.Add(1) {
+		case 1:
+			return "", nil, fmt.Errorf("signal-cli exited (exit status 1): fatal: account not registered")
+		case 2:
+			errSeen <- procError(d)
+			return "", nil, fmt.Errorf("signal-cli exited (exit status 1): fatal: account not registered")
+		}
+		return fd.Addr(), watchDaemonProc(startIdleHelper(ctx, t)), nil
+	}
+
+	done := make(chan struct{})
+	go func() {
+		d.run(ctx)
+		close(done)
+	}()
+
+	select {
+	case msg := <-errSeen:
+		assert.Equal(t, "signal-cli exited (exit status 1): fatal: account not registered (retrying in 10ms)", msg)
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not retry the failed launch")
+	}
+	assert.Eventually(t, func() bool { return d.getAddr() == fd.Addr() }, 10*time.Second, 10*time.Millisecond)
+	assert.Empty(t, procError(d), "a successful launch clears the error")
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not return after context cancellation")
+	}
+	assert.Equal(t, int32(3), launches.Load())
+}
+
+func TestSharedDaemon_RunRelaunchesAfterDaemonExits(t *testing.T) {
+	stubRetryBackoff(t)
+	fd := newFakeDaemon(t)
+	defer fd.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var launches atomic.Int32
+	relaunched := make(chan string, 1)
+	d := &sharedDaemon{phone: "+1"}
+	d.launch = func(ctx context.Context, d *sharedDaemon) (string, *daemonProc, error) {
+		if launches.Add(1) == 1 {
+			// A daemon that exits on its own shortly after becoming ready.
+			cmd := helperDaemonCommand("fail")(ctx, "", "")
+			assert.NoError(t, cmd.Start())
+			return fd.Addr(), watchDaemonProc(cmd), nil
+		}
+		select {
+		case relaunched <- procError(d):
+		default:
+		}
+		<-ctx.Done()
+		return "", nil, ctx.Err()
+	}
+
+	done := make(chan struct{})
+	go func() {
+		d.run(ctx)
+		close(done)
+	}()
+
+	select {
+	case msg := <-relaunched:
+		assert.Contains(t, msg, "signal-cli exited (exit status 1)")
+		assert.Contains(t, msg, "(retrying in 10ms)")
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not relaunch the exited daemon")
+	}
+	d.procMu.RLock()
+	assert.Equal(t, 0, d.procPID)
+	d.procMu.RUnlock()
+	assert.Equal(t, "", d.getAddr())
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not return after context cancellation")
+	}
 }

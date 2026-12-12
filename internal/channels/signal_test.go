@@ -962,6 +962,7 @@ func TestDaemonInfo_ManagedMode_Running(t *testing.T) {
 	d.procMu.Lock()
 	d.procPID = 1234
 	d.procStarted = time.Now()
+	d.procErr = "boom"
 	d.procMu.Unlock()
 	d.addrMu.Lock()
 	d.addr = "127.0.0.1:9999"
@@ -972,6 +973,7 @@ func TestDaemonInfo_ManagedMode_Running(t *testing.T) {
 	assert.NotNil(t, info)
 	assert.Equal(t, 1234, info.PID)
 	assert.Equal(t, "127.0.0.1:9999", info.Addr)
+	assert.Equal(t, "boom", info.Error)
 	assert.False(t, info.External)
 
 }

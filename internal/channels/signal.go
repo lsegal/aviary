@@ -934,9 +934,6 @@ func (c *SignalChannel) Stop() {
 // DaemonInfo returns info about the signal-cli daemon.
 // For managed mode it reads from the shared daemon (subprocess PID and start time).
 // For external mode it returns the configured address with PID=0.
-// DaemonInfo returns info about the signal-cli daemon.
-// For managed mode it reads from the shared daemon (subprocess PID and start time).
-// For external mode it returns the configured address with PID=0.
 // Returns nil only when no daemon is configured at all (phone and addr both empty).
 func (c *SignalChannel) DaemonInfo() *DaemonInfo {
 	if c.initAddr != "" {
@@ -949,10 +946,11 @@ func (c *SignalChannel) DaemonInfo() *DaemonInfo {
 	d.procMu.RLock()
 	pid := d.procPID
 	started := d.procStarted
+	procErr := d.procErr
 	d.procMu.RUnlock()
 	// Return a non-nil DaemonInfo even when PID==0 so the daemons handler can
 	// deduplicate entries for channels sharing the same managed daemon.
-	return &DaemonInfo{PID: pid, Addr: d.getAddr(), Started: started}
+	return &DaemonInfo{PID: pid, Addr: d.getAddr(), Started: started, Error: procErr}
 }
 
 // runLoop runs the reconnect loop against a known daemon address.

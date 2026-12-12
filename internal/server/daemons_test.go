@@ -133,6 +133,9 @@ func TestDaemonsHandler_ChannelDaemons(t *testing.T) {
 		// Managed daemons not yet running dedupe by type+id.
 		{Key: "a/signal/0", Type: "signal", ID: "+3", Started: chStarted, Daemon: &channels.DaemonInfo{}},
 		{Key: "b/signal/0", Type: "signal", ID: "+3", Started: chStarted, Daemon: &channels.DaemonInfo{}},
+		// Managed daemon that failed to launch reports its error.
+		{Key: "c/signal/0", Type: "signal", ID: "+7", Started: chStarted,
+			Daemon: &channels.DaemonInfo{Error: "signal-cli exited (exit status 1): fatal: account not registered"}},
 		{Key: "ext/signal/0", Type: "signal", ID: "+4", Started: chStarted,
 			Daemon: &channels.DaemonInfo{Addr: ln.Addr().String(), External: true}},
 		{Key: "ext/signal/1", Type: "signal", ID: "+5", Started: chStarted,
@@ -152,7 +155,7 @@ func TestDaemonsHandler_ChannelDaemons(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"bot/slack/0", "bot/discord/0", "bot/signal/0", "other/signal/0",
-		"a/signal/0", "ext/signal/0", "ext/signal/1", "ext/signal/2",
+		"a/signal/0", "c/signal/0", "ext/signal/0", "ext/signal/1", "ext/signal/2",
 	}, names)
 
 	slack := byName["bot/slack/0"]
@@ -185,6 +188,12 @@ func TestDaemonsHandler_ChannelDaemons(t *testing.T) {
 
 	assert.Equal(t, "starting", byName["a/signal/0"].Status)
 	assert.True(t, byName["a/signal/0"].Managed)
+	assert.Empty(t, byName["a/signal/0"].Error)
+
+	failed := byName["c/signal/0"]
+	assert.Equal(t, "error", failed.Status)
+	assert.Equal(t, "signal-cli exited (exit status 1): fatal: account not registered", failed.Error)
+	assert.True(t, failed.Managed)
 
 	assert.Equal(t, "connected", byName["ext/signal/0"].Status)
 	assert.False(t, byName["ext/signal/0"].Managed)
