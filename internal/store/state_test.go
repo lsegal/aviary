@@ -303,3 +303,88 @@ func TestUpdateChannelMetadataStateKeepsDisabledTimeForRemovedDisabledChannel(t 
 	assert.Equal(t, disabledAt, state.Channels["bot/slack/alerts"].DisabledAt)
 	assert.Equal(t, enabledAt, state.Channels["bot/slack/alerts"].EnabledAt)
 }
+
+func TestAdvanceModelCursorStartsAtZeroAndSavesNext(t *testing.T) {
+	setupStoreDir(t)
+
+	var seen []uint64
+	cursor, err := AdvanceModelCursor("primary", func(c uint64) uint64 {
+		seen = append(seen, c)
+		return c + 1
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, uint64(0), cursor)
+	assert.Equal(t, []uint64{0}, seen)
+
+	state, err := ReadAppState()
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]uint64{"primary": 1}, state.ModelCursors)
+}
+
+func TestAdvanceModelCursorAdvancesSavedCursorAndKeepsOtherState(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, WriteAppState(&AppState{
+		InstanceID:   "ABCDEF01",
+		ModelCursors: map[string]uint64{"primary": 3, "fallback": 7},
+	}))
+
+	var seen []uint64
+	step := func(c uint64) uint64 {
+		seen = append(seen, c)
+		return (c + 1) % 5
+	}
+	cursor, err := AdvanceModelCursor("primary", step)
+	assert.NoError(t, err)
+	assert.Equal(t, uint64(3), cursor)
+	cursor, err = AdvanceModelCursor("primary", step)
+	assert.NoError(t, err)
+	assert.Equal(t, uint64(4), cursor)
+	cursor, err = AdvanceModelCursor("primary", step)
+	assert.NoError(t, err)
+	assert.Equal(t, uint64(0), cursor)
+	assert.Equal(t, []uint64{3, 4, 0}, seen)
+
+	state, err := ReadAppState()
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]uint64{"primary": 1, "fallback": 7}, state.ModelCursors)
+	assert.Equal(t, "ABCDEF01", state.InstanceID)
+}
+
+func TestAdvanceModelCursorUnchangedCursorDoesNotWrite(t *testing.T) {
+	setupStoreDir(t)
+	// Compact JSON, unlike WriteAppState's indented output, so any rewrite
+	// would change the file's bytes.
+	original := []byte(`{"model_cursors":{"primary":2}}`)
+	assert.NoError(t, os.WriteFile(StatePath(), original, 0o600))
+
+	var seen []uint64
+	cursor, err := AdvanceModelCursor("primary", func(c uint64) uint64 {
+		seen = append(seen, c)
+		return c
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, uint64(2), cursor)
+	assert.Equal(t, []uint64{2}, seen)
+
+	data, err := os.ReadFile(StatePath())
+	assert.NoError(t, err)
+	assert.Equal(t, string(original), string(data))
+}
+
+func TestAdvanceModelCursorUnreadableStateStartsAtZeroWithoutSaving(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, os.WriteFile(StatePath(), []byte("{not json"), 0o600))
+
+	var seen []uint64
+	cursor, err := AdvanceModelCursor("primary", func(c uint64) uint64 {
+		seen = append(seen, c)
+		return c + 1
+	})
+	assert.ErrorContains(t, err, "parsing app state")
+	assert.Equal(t, uint64(0), cursor)
+	assert.Equal(t, []uint64{0}, seen)
+
+	data, err := os.ReadFile(StatePath())
+	assert.NoError(t, err)
+	assert.Equal(t, "{not json", string(data))
+}
