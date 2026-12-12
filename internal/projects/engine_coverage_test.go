@@ -31,11 +31,11 @@ func TestReassignAgentOnlyForBalancedTargets(t *testing.T) {
 
 type kindAgentRunner struct{ fakeRunner }
 
-func (kindAgentRunner) AgentNameForKind(target, kind string) string { return target + ":" + kind }
+func (*kindAgentRunner) AgentNameForKind(target, kind string) string { return target + ":" + kind }
 
 type namedAgentRunner struct{ fakeRunner }
 
-func (namedAgentRunner) AgentName() string { return "codex/gpt-5" }
+func (*namedAgentRunner) AgentName() string { return "codex/gpt-5" }
 
 func TestNewJobAgentFallsBackThroughIdentifiers(t *testing.T) {
 	w := &Engine{Runner: &kindAgentRunner{}}
