@@ -237,7 +237,6 @@ test("a managed daemon that exits at launch ends in an error with its reason", a
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#2749: it shows Starting forever");
 	await openDaemons(page, aviary);
 	const failing = card(page, FAILING);
 	await expect(failing).toContainText("Error ·", { timeout: 15_000 });
