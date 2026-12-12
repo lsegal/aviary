@@ -1,6 +1,7 @@
 package modelbalance
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -111,4 +112,110 @@ func TestStateCursorsPersistAcrossRestarts(t *testing.T) {
 	state, err := store.ReadAppState()
 	require.NoError(t, err)
 	assert.Equal(t, uint64(2), state.ModelCursors["p"])
+}
+
+// Rotate puts the model at index first and wraps the rest after it; an
+// index outside the list returns an unchanged copy.
+func TestRotate(t *testing.T) {
+	names := []string{"a/x", "b/y", "c/z"}
+	for _, tc := range []struct {
+		index int
+		want  []string
+	}{
+		{-1, []string{"a/x", "b/y", "c/z"}},
+		{0, []string{"a/x", "b/y", "c/z"}},
+		{1, []string{"b/y", "c/z", "a/x"}},
+		{2, []string{"c/z", "a/x", "b/y"}},
+		{3, []string{"a/x", "b/y", "c/z"}},
+		{4, []string{"a/x", "b/y", "c/z"}},
+	} {
+		got := Rotate(names, tc.index)
+		assert.Equal(t, tc.want, got, "index %d", tc.index)
+		got[0] = "changed"
+		assert.Equal(t, "a/x", names[0], "index %d: the input is not aliased", tc.index)
+	}
+	assert.Empty(t, Rotate(nil, 0))
+}
+
+// Choose with no primaries picks nothing.
+func TestChooseEmptyList(t *testing.T) {
+	model, rest, reason := New(&MemoryCursors{}).Choose("e", config.ModelChoice{Fallbacks: []string{"f/1"}}, nil)
+	assert.Empty(t, model)
+	assert.Nil(t, rest)
+	assert.Empty(t, reason)
+}
+
+// Pick with an empty list reports nothing picked.
+func TestPickEmptyList(t *testing.T) {
+	_, ok := New(&MemoryCursors{}).Pick("e", "", nil, nil)
+	assert.False(t, ok)
+}
+
+// Default is one balancer for the whole process, its cursors in the state
+// file.
+func TestDefaultIsSharedAndUsesStateCursors(t *testing.T) {
+	store.SetDataDir(filepath.Join(t.TempDir(), "aviary"))
+	t.Cleanup(func() { store.SetDataDir("") })
+	b := Default()
+	require.NotNil(t, b)
+	assert.Same(t, b, Default())
+	assert.IsType(t, &StateCursors{}, b.cursors)
+}
+
+// Without cursors, round robin always starts from the first eligible model.
+func TestRoundRobinWithoutCursorsStartsAtFirstEligible(t *testing.T) {
+	b := New(nil)
+	for range 3 {
+		pick, ok := b.Pick("n", config.ModelBalanceRoundRobin, twoModels, nil)
+		require.True(t, ok)
+		assert.Equal(t, Pick{Index: 0, Model: "claude/opus", Reason: "round_robin 1/2"}, pick)
+	}
+	pick, ok := b.Pick("n", "", twoModels, func(m string) bool { return m == "codex/gpt-5" })
+	require.True(t, ok)
+	assert.Equal(t, "codex/gpt-5", pick.Model)
+}
+
+// Random with no random source of its own draws from math/rand, always
+// among eligible models, and reports nothing when none is eligible.
+func TestRandomDefaultSource(t *testing.T) {
+	b := New(nil)
+	for range 20 {
+		pick, ok := b.Pick("r", config.ModelBalanceRandom, twoModels, func(m string) bool { return m == "codex/gpt-5" })
+		require.True(t, ok)
+		assert.Equal(t, "codex/gpt-5", pick.Model)
+	}
+	_, ok := b.Pick("r", config.ModelBalanceRandom, twoModels, func(string) bool { return false })
+	assert.False(t, ok)
+}
+
+// A random source returning a number out of range picks nothing.
+func TestRandomOutOfRangeDrawPicksNothing(t *testing.T) {
+	b := New(nil).WithRandom(func(n int) int { return n })
+	_, ok := b.Pick("r", config.ModelBalanceRandom, twoModels, nil)
+	assert.False(t, ok)
+}
+
+// An unreadable state file still lets the rotation pick, from the start,
+// and leaves the file alone.
+func TestStateCursorsUnreadableStateStillPicks(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "aviary")
+	store.SetDataDir(dir)
+	t.Cleanup(func() { store.SetDataDir("") })
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(store.StatePath(), []byte("{not json"), 0o600))
+
+	c := &StateCursors{}
+	stepped := false
+	cursor := c.Next("u", func(cur uint64) uint64 { stepped = true; return cur + 1 })
+	assert.Zero(t, cursor)
+	assert.True(t, stepped, "the rotation still steps")
+
+	for range 2 {
+		pick, ok := New(c).Pick("u", "", twoModels, nil)
+		require.True(t, ok)
+		assert.Equal(t, "claude/opus", pick.Model, "the cursor is not persisted")
+	}
+	data, err := os.ReadFile(store.StatePath())
+	require.NoError(t, err)
+	assert.Equal(t, "{not json", string(data))
 }
