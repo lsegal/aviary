@@ -117,9 +117,12 @@ func TestDaemonsHandler_ChannelDaemons(t *testing.T) {
 	deadAddr := dead.Addr().String()
 	require.NoError(t, dead.Close())
 
+	// Build the server first so its startup time does not count toward uptimes.
+	fake := &fakeDaemonChannels{}
+	srv := newDaemonTestServer(t, fake)
 	chStarted := time.Now().Add(-90 * time.Second)
 	daemonStarted := time.Now().Add(-2 * time.Hour)
-	fake := &fakeDaemonChannels{statuses: []channels.ChannelStatus{
+	fake.statuses = []channels.ChannelStatus{
 		{Key: "bot/slack/0", Type: "slack", ID: "T1", Started: chStarted},
 		{Key: "bot/discord/0", Type: "discord", Started: chStarted, Error: "auth failed"},
 		{Key: "bot/signal/0", Type: "signal", ID: "+1", Started: chStarted,
@@ -139,8 +142,7 @@ func TestDaemonsHandler_ChannelDaemons(t *testing.T) {
 			Daemon: &channels.DaemonInfo{Addr: deadAddr, External: true}},
 		{Key: "ext/signal/2", Type: "signal", ID: "+6", Started: chStarted,
 			Daemon: &channels.DaemonInfo{External: true}},
-	}}
-	srv := newDaemonTestServer(t, fake)
+	}
 	srv.sampler.stats[4242] = ProcStats{CPUPercent: 3.5, RSSBytes: 2048, Status: "sleeping"}
 
 	daemons := getDaemons(t, srv)
@@ -151,8 +153,8 @@ func TestDaemonsHandler_ChannelDaemons(t *testing.T) {
 		names = append(names, d.Name)
 	}
 	assert.Equal(t, []string{
-		"bot/slack/0", "bot/discord/0", "bot/signal/0", "other/signal/0",
-		"a/signal/0", "ext/signal/0", "ext/signal/1", "ext/signal/2",
+		"a/signal/0", "bot/discord/0", "bot/signal/0", "bot/slack/0",
+		"ext/signal/0", "ext/signal/1", "ext/signal/2", "other/signal/0",
 	}, names)
 
 	slack := byName["bot/slack/0"]
@@ -190,6 +192,45 @@ func TestDaemonsHandler_ChannelDaemons(t *testing.T) {
 	assert.False(t, byName["ext/signal/0"].Managed)
 	assert.Equal(t, "unreachable", byName["ext/signal/1"].Status)
 	assert.Equal(t, "running", byName["ext/signal/2"].Status)
+}
+
+func TestDaemonsHandler_StableOrderAndSharedDaemonAgents(t *testing.T) {
+	started := time.Now()
+	shared := &channels.DaemonInfo{PID: 4242, Addr: "127.0.0.1:7583", Started: started}
+	statuses := []channels.ChannelStatus{
+		{Key: "bot/signal/+15550000001", Agent: "bot", Type: "signal", ID: "+15550000001", Started: started, Daemon: shared},
+		{Key: "bot/signal/+15550000002", Agent: "bot", Type: "signal", ID: "+15550000002", Started: started,
+			Daemon: &channels.DaemonInfo{PID: 5151, Started: started}},
+		{Key: "bot2/signal/+15550000001", Agent: "bot2", Type: "signal", ID: "+15550000001", Started: started, Daemon: shared},
+		{Key: "bot2/signal/+15550000003", Agent: "bot2", Type: "signal", ID: "+15550000003", Started: started,
+			Daemon: &channels.DaemonInfo{}},
+		{Key: "bot3/signal/+15550000003", Agent: "bot3", Type: "signal", ID: "+15550000003", Started: started,
+			Daemon: &channels.DaemonInfo{}},
+	}
+	type entry struct {
+		Name   string
+		Agents []string
+	}
+	want := []entry{
+		{"aviary", nil},
+		{"bot/signal/+15550000001", []string{"bot", "bot2"}},
+		{"bot/signal/+15550000002", []string{"bot"}},
+		{"bot2/signal/+15550000003", []string{"bot2", "bot3"}},
+	}
+
+	// Every ordering of the source list produces the same response, so the
+	// shared daemon keeps one name and lists both agents.
+	for _, order := range [][]int{{0, 1, 2, 3, 4}, {4, 3, 2, 1, 0}, {2, 4, 0, 3, 1}} {
+		fake := &fakeDaemonChannels{}
+		for _, i := range order {
+			fake.statuses = append(fake.statuses, statuses[i])
+		}
+		var got []entry
+		for _, d := range getDaemons(t, newDaemonTestServer(t, fake)) {
+			got = append(got, entry{d.Name, d.Agents})
+		}
+		assert.Equal(t, want, got, "order %v", order)
+	}
 }
 
 // nonFlushingWriter is an http.ResponseWriter without http.Flusher.

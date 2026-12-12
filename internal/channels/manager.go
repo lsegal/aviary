@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -834,6 +835,8 @@ func (m *Manager) List() []ChannelStatus {
 		}
 		result = append(result, status)
 	}
+	// Map iteration is random; sort so callers see a stable order.
+	slices.SortFunc(result, func(a, b ChannelStatus) int { return strings.Compare(a.Key, b.Key) })
 	return result
 }
 

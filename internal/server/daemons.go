@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/lsegal/aviary/internal/channels"
@@ -37,6 +39,9 @@ type DaemonStatus struct {
 	Status     string  `json:"status"`          // "running", "sleeping", "gone", "error", etc.
 	Error      string  `json:"error,omitempty"` // last error message, set when status == "error"
 	Managed    bool    `json:"managed"`         // true = aviary owns and monitors the process
+	// Agents lists every agent whose channels use this daemon, sorted. A managed
+	// daemon shared by several agents appears once, named by its first key.
+	Agents []string `json:"agents,omitempty"`
 }
 
 // daemonsHandler handles GET /api/daemons.
@@ -72,9 +77,25 @@ func (s *Server) daemonsHandler(w http.ResponseWriter, _ *http.Request) {
 		},
 	}
 
-	seenPIDs := map[int]bool{}
-	seenManaged := map[string]bool{} // dedup managed channels with PID==0 by type+id
-	for _, cs := range s.daemonChannels.List() {
+	// Sort by key so the list and each shared daemon's name are stable across
+	// calls, whatever order the source returns channels in.
+	statuses := slices.Clone(s.daemonChannels.List())
+	slices.SortFunc(statuses, func(a, b channels.ChannelStatus) int { return strings.Compare(a.Key, b.Key) })
+
+	// groups maps a shared daemon's identity to its index in daemons, so later
+	// channels using the same daemon add their agent instead of a new entry.
+	groups := map[string]int{}
+	for _, cs := range statuses {
+		if group := daemonGroupKey(cs); group != "" {
+			if i, ok := groups[group]; ok {
+				if cs.Agent != "" && !slices.Contains(daemons[i].Agents, cs.Agent) {
+					daemons[i].Agents = append(daemons[i].Agents, cs.Agent)
+					slices.Sort(daemons[i].Agents)
+				}
+				continue
+			}
+			groups[group] = len(daemons)
+		}
 		d := DaemonStatus{
 			Name:       cs.Key,
 			Type:       cs.Type,
@@ -84,6 +105,9 @@ func (s *Server) daemonsHandler(w http.ResponseWriter, _ *http.Request) {
 			Status:     "running",
 			Managed:    false,
 		}
+		if cs.Agent != "" {
+			d.Agents = []string{cs.Agent}
+		}
 		if cs.Error != "" {
 			d.Status = "error"
 			d.Error = cs.Error
@@ -92,11 +116,6 @@ func (s *Server) daemonsHandler(w http.ResponseWriter, _ *http.Request) {
 			d.Addr = cs.Daemon.Addr
 			d.Managed = !cs.Daemon.External
 			if cs.Daemon.PID > 0 {
-				// Shared daemon: skip duplicate entries for the same subprocess.
-				if seenPIDs[cs.Daemon.PID] {
-					continue
-				}
-				seenPIDs[cs.Daemon.PID] = true
 				d.PID = cs.Daemon.PID
 				if !cs.Daemon.Started.IsZero() {
 					d.Started = cs.Daemon.Started.UTC().Format(time.RFC3339)
@@ -108,13 +127,6 @@ func (s *Server) daemonsHandler(w http.ResponseWriter, _ *http.Request) {
 					d.Status = stats.Status
 				}
 			} else if !cs.Daemon.External {
-				// Managed daemon not yet running: dedup by type+id so that multiple
-				// channels sharing the same phone number appear as one entry.
-				mkey := cs.Type + ":" + cs.ID
-				if seenManaged[mkey] {
-					continue
-				}
-				seenManaged[mkey] = true
 				d.Status = "starting"
 			} else if cs.Daemon.Addr != "" {
 				// External daemon: probe reachability with a short-timeout dial.
@@ -132,6 +144,22 @@ func (s *Server) daemonsHandler(w http.ResponseWriter, _ *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(daemons)
+}
+
+// daemonGroupKey identifies the daemon a channel uses when several channels can
+// share it, or returns "" when the channel's entry is its own. A managed daemon
+// is shared by every channel with the same type and ID (such as one Signal
+// number); any other subprocess is shared by PID.
+func daemonGroupKey(cs channels.ChannelStatus) string {
+	switch {
+	case cs.Daemon == nil:
+		return ""
+	case !cs.Daemon.External:
+		return "managed:" + cs.Type + ":" + cs.ID
+	case cs.Daemon.PID > 0:
+		return fmt.Sprintf("pid:%d", cs.Daemon.PID)
+	}
+	return ""
 }
 
 // daemonLogsHandler handles GET /api/daemons/logs?key=<channel-key>.
