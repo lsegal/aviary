@@ -80,7 +80,9 @@ async function runningPID(page: Page, aviary: AviaryServer, not = 0) {
 			async () => {
 				const d = await shared(page, aviary);
 				pid = d?.pid ?? 0;
-				return pid !== 0 && pid !== not && /running|sleeping/.test(d!.status);
+				return (
+					pid !== 0 && pid !== not && /running|sleeping/.test(d?.status ?? "")
+				);
 			},
 			{ timeout: 15_000, message: `a running signal-cli other than ${not}` },
 		)
@@ -205,9 +207,10 @@ test("the shared daemon's Logs panel shows its output and stays open across refr
 
 	for (let i = 0; i < 10; i += 1) {
 		await refresh(page);
-		expect(await output.isVisible(), `Logs still open after refresh ${i + 1}`).toBe(
-			true,
-		);
+		expect(
+			await output.isVisible(),
+			`Logs still open after refresh ${i + 1}`,
+		).toBe(true);
 	}
 });
 
