@@ -517,9 +517,9 @@ func TestDefaultLaunchDaemon_ExitBeforeReadyFailsFast(t *testing.T) {
 // stubRetryBackoff shortens the supervisor backoff for the test.
 func stubRetryBackoff(t *testing.T) {
 	t.Helper()
-	prevMin, prevMax, prevStable := daemonRetryMin, daemonRetryMax, daemonStableAfter
-	daemonRetryMin, daemonRetryMax, daemonStableAfter = 10*time.Millisecond, 40*time.Millisecond, time.Hour
-	t.Cleanup(func() { daemonRetryMin, daemonRetryMax, daemonStableAfter = prevMin, prevMax, prevStable })
+	prevMin, prevMax, prevStable := daemonRetryInitial, daemonRetryMax, daemonStableAfter
+	daemonRetryInitial, daemonRetryMax, daemonStableAfter = 10*time.Millisecond, 40*time.Millisecond, time.Hour
+	t.Cleanup(func() { daemonRetryInitial, daemonRetryMax, daemonStableAfter = prevMin, prevMax, prevStable })
 }
 
 func procError(d *sharedDaemon) string {

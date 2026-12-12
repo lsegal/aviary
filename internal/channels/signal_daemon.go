@@ -215,9 +215,9 @@ func (d *sharedDaemon) fanOut(line []byte) {
 // Supervisor retry backoff after a failed launch or an unexpected exit. A
 // daemon that stays up for daemonStableAfter resets the backoff.
 var (
-	daemonRetryMin    = 5 * time.Second
-	daemonRetryMax    = 5 * time.Minute
-	daemonStableAfter = time.Minute
+	daemonRetryInitial = 5 * time.Second
+	daemonRetryMax     = 5 * time.Minute
+	daemonStableAfter  = time.Minute
 )
 
 // run is the managed daemon supervisor loop. It launches signal-cli, runs the
@@ -225,7 +225,7 @@ var (
 // start or exits unexpectedly. Failures are recorded so the Daemons page shows
 // them.
 func (d *sharedDaemon) run(ctx context.Context) {
-	backoff := daemonRetryMin
+	backoff := daemonRetryInitial
 	retry := func(err error) bool {
 		d.setError(fmt.Sprintf("%v (retrying in %s)", err, backoff))
 		slog.Error("signal: managed daemon failed", "phone", d.phone, "err", err, "retry_in", backoff)
@@ -284,7 +284,7 @@ func (d *sharedDaemon) run(ctx context.Context) {
 			return
 		}
 		if time.Since(started) >= daemonStableAfter {
-			backoff = daemonRetryMin
+			backoff = daemonRetryInitial
 		}
 		if !retry(d.daemonExitError(proc)) {
 			return
