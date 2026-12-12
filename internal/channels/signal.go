@@ -910,11 +910,7 @@ func (c *SignalChannel) Start(ctx context.Context) error {
 	d := globalDaemonHub.acquire(c.phone)
 	c.daemon.Store(d)
 	d.addSub(c)
-	d.once.Do(func() {
-		dCtx, cancel := context.WithCancel(ctx)
-		d.cancel = cancel
-		go d.run(dCtx)
-	})
+	globalDaemonHub.ensureRunning(d)
 
 	select {
 	case <-ctx.Done():

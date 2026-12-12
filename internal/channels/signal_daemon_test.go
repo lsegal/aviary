@@ -494,3 +494,162 @@ func TestDefaultLaunchDaemon_ContextCancelled(t *testing.T) {
 	assert.Empty(t, addr)
 	assert.Nil(t, cmd)
 }
+
+// ── shared daemon lifetime across subscribers ────────────────────────────────
+
+// seedHubDaemon registers a sharedDaemon with a stub launcher in the global
+// hub so the next Start for phone uses it.
+func seedHubDaemon(t *testing.T, phone string, launch launchDaemonFuncType) *sharedDaemon {
+	t.Helper()
+	d := &sharedDaemon{phone: phone, launch: launch}
+	globalDaemonHub.mu.Lock()
+	globalDaemonHub.daemons[phone] = d
+	globalDaemonHub.mu.Unlock()
+	t.Cleanup(func() {
+		globalDaemonHub.mu.Lock()
+		if globalDaemonHub.daemons[phone] == d {
+			if d.cancel != nil {
+				d.cancel()
+			}
+			delete(globalDaemonHub.daemons, phone)
+		}
+		globalDaemonHub.mu.Unlock()
+	})
+	return d
+}
+
+// startSignalChannel runs ch.Start(ctx) in the background and returns a
+// channel closed when Start returns.
+func startSignalChannel(ctx context.Context, ch *SignalChannel) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		_ = ch.Start(ctx)
+		close(done)
+	}()
+	return done
+}
+
+func waitClosed(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(10 * time.Second):
+		t.Fatal(what)
+	}
+}
+
+func daemonPID(d *sharedDaemon) int {
+	d.procMu.RLock()
+	defer d.procMu.RUnlock()
+	return d.procPID
+}
+
+// Restarting the channel whose Start launched a shared daemon must not stop the
+// daemon while another channel still uses it (#2748).
+func TestSharedDaemon_SurvivesStarterRestart(t *testing.T) {
+	const phone = "+15552748001"
+	fd := newFakeDaemon(t)
+	defer fd.Close()
+
+	var launches atomic.Int32
+	cmds := make(chan *exec.Cmd, 4)
+	d := seedHubDaemon(t, phone, func(ctx context.Context, _ *sharedDaemon) (string, *exec.Cmd, error) {
+		launches.Add(1)
+		cmd := startIdleHelper(ctx, t)
+		cmds <- cmd
+		return fd.Addr(), cmd, nil
+	})
+
+	starterCtx, cancelStarter := context.WithCancel(context.Background())
+	defer cancelStarter()
+	starter := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
+	starterDone := startSignalChannel(starterCtx, starter)
+	cmd := <-cmds
+	assert.Eventually(t, func() bool { return daemonPID(d) == cmd.Process.Pid }, 10*time.Second, 10*time.Millisecond)
+
+	otherCtx, cancelOther := context.WithCancel(context.Background())
+	defer cancelOther()
+	other := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
+	otherDone := startSignalChannel(otherCtx, other)
+	assert.Eventually(t, func() bool {
+		globalDaemonHub.mu.Lock()
+		defer globalDaemonHub.mu.Unlock()
+		return d.refcount == 2
+	}, 10*time.Second, 10*time.Millisecond)
+
+	// Restart the starter the way Manager.Restart does: cancel its context and
+	// start a fresh channel for the same key.
+	cancelStarter()
+	waitClosed(t, starterDone, "starter Start did not return after its context was cancelled")
+	restartCtx, cancelRestart := context.WithCancel(context.Background())
+	defer cancelRestart()
+	restarted := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
+	restartedDone := startSignalChannel(restartCtx, restarted)
+
+	assert.Never(t, func() bool { return daemonPID(d) != cmd.Process.Pid }, 500*time.Millisecond, 10*time.Millisecond,
+		"the shared daemon must keep running after one subscriber restarts")
+	assert.Nil(t, cmd.ProcessState, "the shared signal-cli must not be killed")
+	assert.Equal(t, int32(1), launches.Load())
+	assert.Same(t, d, restarted.daemon.Load())
+	assert.Equal(t, fd.Addr(), restarted.getAddr())
+
+	// The daemon stops once the last subscriber leaves.
+	cancelOther()
+	cancelRestart()
+	waitClosed(t, otherDone, "other Start did not return")
+	waitClosed(t, restartedDone, "restarted Start did not return")
+	assert.Eventually(t, func() bool { return daemonPID(d) == 0 }, 10*time.Second, 10*time.Millisecond)
+	globalDaemonHub.mu.Lock()
+	_, stillRegistered := globalDaemonHub.daemons[phone]
+	globalDaemonHub.mu.Unlock()
+	assert.False(t, stillRegistered)
+}
+
+// A shared daemon whose supervisor exited while subscribers remain is
+// relaunched by the next subscriber's Start instead of staying dead.
+func TestSharedDaemon_RelaunchesAfterRunExits(t *testing.T) {
+	const phone = "+15552748002"
+	fd := newFakeDaemon(t)
+	defer fd.Close()
+
+	var launches atomic.Int32
+	cmds := make(chan *exec.Cmd, 4)
+	d := seedHubDaemon(t, phone, func(ctx context.Context, sd *sharedDaemon) (string, *exec.Cmd, error) {
+		if launches.Add(1) == 1 {
+			return failingLaunch(ctx, sd)
+		}
+		cmd := startIdleHelper(ctx, t)
+		cmds <- cmd
+		return fd.Addr(), cmd, nil
+	})
+
+	firstCtx, cancelFirst := context.WithCancel(context.Background())
+	defer cancelFirst()
+	first := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
+	firstDone := startSignalChannel(firstCtx, first)
+	assert.Eventually(t, func() bool {
+		globalDaemonHub.mu.Lock()
+		defer globalDaemonHub.mu.Unlock()
+		return launches.Load() == 1 && d.cancel == nil
+	}, 10*time.Second, 10*time.Millisecond, "a failed launch must leave the daemon relaunchable")
+
+	secondCtx, cancelSecond := context.WithCancel(context.Background())
+	defer cancelSecond()
+	second := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
+	secondDone := startSignalChannel(secondCtx, second)
+
+	var cmd *exec.Cmd
+	select {
+	case cmd = <-cmds:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the shared daemon was not relaunched")
+	}
+	assert.Eventually(t, func() bool { return daemonPID(d) == cmd.Process.Pid }, 10*time.Second, 10*time.Millisecond)
+	assert.Equal(t, int32(2), launches.Load())
+
+	cancelFirst()
+	cancelSecond()
+	waitClosed(t, firstDone, "first Start did not return")
+	waitClosed(t, secondDone, "second Start did not return")
+	assert.Eventually(t, func() bool { return daemonPID(d) == 0 }, 10*time.Second, 10*time.Millisecond)
+}
