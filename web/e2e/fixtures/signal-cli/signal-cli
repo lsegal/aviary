@@ -1,0 +1,120 @@
+#!/usr/bin/env node
+// A fake signal-cli for the Daemons E2E specs (daemons-real-server.spec.ts).
+//
+// `signal-cli --account <phone> daemon --tcp <host:port>` listens on the
+// address and answers JSON-RPC requests with an empty result. An account
+// ending in 99 is not registered: it prints why and exits at once.
+//
+// It shares state with the spec through $HOME/fake-signal-cli:
+//   requests.jsonl  every request it got, with the account and its PID
+//   inbox.jsonl     envelopes the spec appends; each line written after this
+//                   process started goes out as a receive notification on
+//                   every open connection
+
+const fs = require("node:fs");
+const net = require("node:net");
+const path = require("node:path");
+
+const args = process.argv.slice(2);
+const option = (name) => {
+	const i = args.indexOf(name);
+	return i >= 0 ? args[i + 1] : undefined;
+};
+const account = option("--account") ?? option("-a") ?? "";
+const tcp = option("--tcp") ?? "";
+
+const log = (level, message) =>
+	process.stdout.write(
+		`${new Date().toISOString()} ${level} fake-signal-cli - ${message}\n`,
+	);
+
+log("INFO", `Starting fake signal-cli for ${account} (pid ${process.pid})`);
+if (account.endsWith("99")) {
+	process.stderr.write(`fatal: account not registered: ${account}\n`);
+	process.exit(1);
+}
+const sep = tcp.lastIndexOf(":");
+if (!args.includes("daemon") || sep < 0) {
+	process.stderr.write(`fatal: expected daemon --tcp <host:port>, got ${args.join(" ")}\n`);
+	process.exit(2);
+}
+
+const dir = path.join(process.env.HOME ?? "/tmp", "fake-signal-cli");
+fs.mkdirSync(dir, { recursive: true });
+const requests = path.join(dir, "requests.jsonl");
+const inbox = path.join(dir, "inbox.jsonl");
+
+const sockets = new Set();
+const server = net.createServer((socket) => {
+	sockets.add(socket);
+	socket.on("close", () => sockets.delete(socket));
+	socket.on("error", () => sockets.delete(socket));
+	let buffer = "";
+	socket.on("data", (chunk) => {
+		buffer += chunk.toString();
+		for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
+			const line = buffer.slice(0, nl).trim();
+			buffer = buffer.slice(nl + 1);
+			if (line) answer(socket, line);
+		}
+	});
+});
+
+function answer(socket, line) {
+	let req;
+	try {
+		req = JSON.parse(line);
+	} catch {
+		return;
+	}
+	fs.appendFileSync(
+		requests,
+		`${JSON.stringify({ pid: process.pid, account, method: req.method, params: req.params })}\n`,
+	);
+	if (req.id === undefined) return;
+	const result =
+		req.method === "listAccounts"
+			? [{ number: account, uuid: "00000000-0000-4000-8000-000000000000" }]
+			: req.method === "send"
+				? { timestamp: Date.now() }
+				: {};
+	socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: req.id, result })}\n`);
+}
+
+// Delivers envelopes appended to the inbox since this process started.
+let offset = fs.existsSync(inbox) ? fs.statSync(inbox).size : 0;
+setInterval(() => {
+	if (!fs.existsSync(inbox)) return;
+	const size = fs.statSync(inbox).size;
+	if (size <= offset) return;
+	const fd = fs.openSync(inbox, "r");
+	const chunk = Buffer.alloc(size - offset);
+	fs.readSync(fd, chunk, 0, chunk.length, offset);
+	fs.closeSync(fd);
+	const text = chunk.toString();
+	const end = text.lastIndexOf("\n") + 1;
+	offset += Buffer.byteLength(text.slice(0, end));
+	for (const line of text.slice(0, end).split("\n")) {
+		if (!line.trim()) continue;
+		const envelope = JSON.parse(line);
+		const note = JSON.stringify({
+			jsonrpc: "2.0",
+			method: "receive",
+			params: { envelope, account },
+		});
+		log("INFO", `Delivering message from ${envelope.source}`);
+		for (const socket of sockets) socket.write(`${note}\n`);
+	}
+}, 100);
+
+server.listen(Number(tcp.slice(sep + 1)), tcp.slice(0, sep), () => {
+	log("INFO", `Started JSON-RPC server on ${tcp}`);
+	log("INFO", `Account ${account} is ready`);
+});
+// Aviary is killed outright at the end of a spec, so exit with it.
+const parent = process.ppid;
+setInterval(() => {
+	if (process.ppid !== parent) process.exit(0);
+}, 500);
+for (const signal of ["SIGTERM", "SIGINT"])
+	process.on(signal, () => process.exit(0));
