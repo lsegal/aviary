@@ -171,6 +171,14 @@ describe("SettingsProvidersTab", () => {
 					hasAPIKey: true,
 				},
 				{
+					key: "vllm:endpoint",
+					provider: "vllm",
+					providerLabel: "vLLM",
+					authType: "endpoint",
+					baseURI: "",
+					hasAPIKey: true,
+				},
+				{
 					key: "anthropic:default",
 					provider: "anthropic",
 					providerLabel: "Anthropic",
@@ -186,6 +194,8 @@ describe("SettingsProvidersTab", () => {
 		expect(text).toContain("No bearer token");
 		expect(text).toContain("Bearer token configured");
 		expect(text).toContain("API Key");
+		// A token-only endpoint still shows as an endpoint on the default URI.
+		expect(text).toContain("Default endpoint");
 
 		await button(w, "Re-authorize").trigger("click");
 		expect(ctx.reauthorizeProvider).toHaveBeenCalledWith("openai");
@@ -586,10 +596,9 @@ describe("SettingsProvidersTab", () => {
 		expect(w.text()).not.toContain("No extra secrets stored yet.");
 		await w.find('[title="Delete twilio_token"]').trigger("click");
 		expect(ctx.deleteSecret).toHaveBeenCalledWith("twilio_token");
-		await w
-			.findAll("button")
-			.find((b) => b.text() === "? Refresh")
-			?.trigger("click");
+		const refresh = w.find('[data-testid="extra-secrets-refresh"]');
+		expect(refresh.text()).toBe("↻ Refresh");
+		await refresh.trigger("click");
 		expect(ctx.refreshCredentials).toHaveBeenCalled();
 	});
 });

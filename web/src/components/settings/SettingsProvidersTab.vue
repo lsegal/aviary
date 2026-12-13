@@ -1,4 +1,4 @@
-﻿<template>
+<template>
 				<section v-show="activeTab === 'providers'" class="space-y-5 pb-8">
 					<!-- Provider Authentication -->
 					<div class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
@@ -58,7 +58,7 @@
 											<span v-else-if="entry.authType === 'oauth'"
 												class="text-gray-400 dark:text-gray-500">Checking…</span>
 											<div v-else-if="entry.authType === 'endpoint'" class="space-y-1">
-												<div class="font-mono text-[11px] text-gray-500 dark:text-gray-400">{{ entry.baseURI }}</div>
+												<div class="font-mono text-[11px] text-gray-500 dark:text-gray-400">{{ entry.baseURI || "Default endpoint" }}</div>
 												<div class="text-[11px] text-gray-400 dark:text-gray-500">
 													{{ entry.hasAPIKey ? "Bearer token configured" : "No bearer token" }}
 												</div>
@@ -360,7 +360,7 @@
 						</div>
 						<button type="button"
 							class="mt-2 text-xs text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-							@click="refreshCredentials">? Refresh</button>
+							data-testid="extra-secrets-refresh" @click="refreshCredentials">↻ Refresh</button>
 						<ConfirmDialog :open="!!secretOverwriteName" title="Overwrite secret?"
 							:action="confirmOverwriteSecret" confirm-label="Overwrite" test-id="secret-overwrite-dialog"
 							@update:open="(open) => { if (!open) secretOverwriteName = '' }">
