@@ -481,6 +481,54 @@ describe("providers and secrets", () => {
 		m.wrapper.unmount();
 	});
 
+	it("saves an endpoint provider without unsaved General edits (#2778)", async () => {
+		const m = await mountSettings("/system/providers");
+		m.ctx.draft.browser.cdp_port = 9333;
+		m.ctx.providerAddSelection = "ollama:endpoint";
+		await m.settle();
+		m.ctx.providerBaseURIValue = "http://localhost:11434";
+		await m.ctx.addProviderEndpoint();
+		const saved = fakes.settings.saveConfig.mock.calls[0][0];
+		expect(saved.browser.cdp_port).toBe(0);
+		expect(saved.models.providers.ollama.base_uri).toBe(
+			"http://localhost:11434",
+		);
+		// The General edit stays pending in the draft alongside the endpoint.
+		expect(m.ctx.draft.browser.cdp_port).toBe(9333);
+		expect(m.ctx.draft.models.providers.ollama.base_uri).toBe(
+			"http://localhost:11434",
+		);
+
+		await m.ctx.deleteProviderConnection("ollama");
+		const removed = fakes.settings.saveConfig.mock.calls[1][0];
+		expect(removed.browser.cdp_port).toBe(0);
+		expect(removed.models.providers).toEqual({});
+		expect(m.ctx.draft.browser.cdp_port).toBe(9333);
+		expect(m.ctx.draft.models.providers.ollama).toBeUndefined();
+
+		await m.settle();
+		await buttonByText(m.wrapper, "Save Changes").trigger("click");
+		await m.settle();
+		expect(fakes.settings.saveConfig.mock.calls[2][0].browser.cdp_port).toBe(
+			9333,
+		);
+		m.wrapper.unmount();
+	});
+
+	it("leaves nothing unsaved after an endpoint save with no other edits", async () => {
+		const m = await mountSettings("/system/providers");
+		m.ctx.providerAddSelection = "ollama:endpoint";
+		await m.settle();
+		m.ctx.providerBaseURIValue = "http://localhost:11434";
+		await m.ctx.addProviderEndpoint();
+		expect(fakes.settings.saveConfig).toHaveBeenCalledTimes(1);
+		await buttonByText(m.wrapper, "Save Changes").trigger("click");
+		await m.settle();
+		expect(fakes.settings.saveConfig).toHaveBeenCalledTimes(1);
+		expect(m.wrapper.text()).toContain("Settings already up to date.");
+		m.wrapper.unmount();
+	});
+
 	it("removes credentials and provider connections", async () => {
 		fakes.credentials.value = ["vllm:default"];
 		const m = await mountSettings(
