@@ -401,9 +401,7 @@ describe("SettingsProvidersTab", () => {
 		// Editing the Ollama row keeps its token unless Remove token is ticked.
 		ctx.providerAddSelection = "ollama:endpoint";
 		await flushPromises();
-		expect(token().attributes("placeholder")).toBe(
-			"Leave blank to keep token",
-		);
+		expect(token().attributes("placeholder")).toBe("Leave blank to keep token");
 		const remove = w.find(
 			'[data-testid="provider-endpoint-remove-token"] input',
 		);
