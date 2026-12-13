@@ -179,7 +179,7 @@
 										autocomplete="new-password" />
 									<label v-if="providerEndpointHasToken" data-testid="provider-endpoint-remove-token"
 										class="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
-										<input v-model="providerRemoveToken" type="checkbox" />
+										<input v-model="providerRemoveToken" type="checkbox" autocomplete="off" />
 										Remove token
 									</label>
 									<button type="button"
