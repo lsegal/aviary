@@ -366,6 +366,7 @@ import { normalizedModelList } from "../lib/modelList";
 import { projectSaveNotice } from "../lib/projectSaveNotice";
 import { projectTargets } from "../lib/projectSettings";
 import { projectPath } from "../lib/projects";
+import { providerBaseURIError } from "../lib/providerBaseURI";
 import { SETTINGS_TABS } from "../lib/systemNav";
 import {
 	CODELOOP_TARGET_PREFIX,
@@ -385,7 +386,6 @@ import {
 	toolCategory,
 	toolCategoryLabel,
 } from "../lib/toolPermissions";
-import { providerBaseURIError } from "../lib/providerBaseURI";
 import {
 	applyTaskTrigger,
 	type TriggerFields,
