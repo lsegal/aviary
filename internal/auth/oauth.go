@@ -90,6 +90,35 @@ func (t *OAuthToken) IsExpired() bool {
 	return time.Now().UnixMilli() >= t.ExpiresAt-30_000
 }
 
+// OAuth token states reported by OAuthTokenStatus.
+const (
+	OAuthStatusValid   = "valid"
+	OAuthStatusExpired = "expired"
+	OAuthStatusInvalid = "invalid"
+)
+
+// OAuthTokenStatus reports whether a stored OAuth credential value is usable,
+// mirroring how providers resolve it: a bare (non-JSON) string is used as the
+// access token as-is; a JSON token needs an access token, and counts as
+// expired only when it is past expiry with no refresh token to renew it.
+func OAuthTokenStatus(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return OAuthStatusInvalid
+	}
+	if !strings.HasPrefix(trimmed, "{") {
+		return OAuthStatusValid
+	}
+	var tok OAuthToken
+	if err := json.Unmarshal([]byte(trimmed), &tok); err != nil || strings.TrimSpace(tok.AccessToken) == "" {
+		return OAuthStatusInvalid
+	}
+	if tok.IsExpired() && tok.RefreshToken == "" {
+		return OAuthStatusExpired
+	}
+	return OAuthStatusValid
+}
+
 // pendingPKCE stores in-progress PKCE verifiers keyed by provider name.
 var (
 	pendingMu   sync.Mutex

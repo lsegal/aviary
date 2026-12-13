@@ -36,9 +36,10 @@ func IsNotFound(err error) bool {
 
 // ValidateCredential reports whether name and value can be stored as a
 // credential. Both must contain non-whitespace characters; use Delete to
-// clear a credential instead of storing an empty value.
+// clear a credential instead of storing an empty value. A name that is only
+// the "auth:" reference prefix names nothing and is rejected too.
 func ValidateCredential(name, value string) error {
-	if strings.TrimSpace(name) == "" {
+	if strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "auth:")) == "" {
 		return errors.New("name is required")
 	}
 	if strings.TrimSpace(value) == "" {
