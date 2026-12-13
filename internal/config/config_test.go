@@ -909,6 +909,47 @@ func TestValidate_ServerPort(t *testing.T) {
 	})
 }
 
+func TestValidate_ProviderBaseURI(t *testing.T) {
+	tests := []struct {
+		uri  string
+		want string
+	}{
+		{"http://127.0.0.1:8000", ""},
+		{"https://vllm.example.com/v1", ""},
+		{"http://localhost:65535", ""},
+		{"not a url", "absolute http:// or https:// URL"},
+		{"localhost:8000", "must use http or https"},
+		{"ftp://host:21", "must use http or https"},
+		{"ftp://host:99999", "must use http or https"},
+		{"http://host:99999", "out of range"},
+		{"http://host:0", "out of range"},
+		{"http:///v1", "has no host"},
+		{"http://:8000", "has no host"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.uri, func(t *testing.T) {
+			cfg := &Config{Models: ModelsConfig{Providers: map[string]ProviderConfig{
+				"vllm": {BaseURI: tt.uri},
+			}}}
+			issues := Validate(cfg, nil)
+			var found *Issue
+			for i := range issues {
+				if issues[i].Field == "models.providers.vllm.base_uri" {
+					found = &issues[i]
+				}
+			}
+			if tt.want == "" {
+				assert.Nil(t, found)
+				return
+			}
+			if assert.NotNil(t, found) {
+				assert.Equal(t, LevelError, found.Level)
+				assert.Contains(t, found.Message, tt.want)
+			}
+		})
+	}
+}
+
 func TestValidate_UnknownChannelType(t *testing.T) {
 	cfg := &Config{
 		Agents: []AgentConfig{{
