@@ -693,6 +693,71 @@ describe("providers and secrets", () => {
 		m.wrapper.unmount();
 	});
 
+	it("refuses provider credential names as extra secrets", async () => {
+		const m = await mountSettings("/system/providers");
+		for (const name of ["anthropic:oauth", " auth:Ollama:default "]) {
+			m.ctx.secretName = name;
+			m.ctx.secretValue = "{}";
+			await m.ctx.addSecret();
+			await m.settle();
+			expect(m.wrapper.text()).toContain(
+				"is reserved for provider credentials. Use + Add provider instead.",
+			);
+		}
+		expect(fakes.callTool).not.toHaveBeenCalledWith(
+			"auth_set",
+			expect.anything(),
+		);
+		m.wrapper.unmount();
+	});
+
+	it("asks before overwriting an existing extra secret", async () => {
+		fakes.credentials.value = ["brave_key"];
+		const m = await mountSettings("/system/providers");
+		m.ctx.secretName = "brave_key";
+		m.ctx.secretValue = "new";
+		await m.ctx.addSecret();
+		expect(m.ctx.secretOverwriteName).toBe("brave_key");
+		expect(fakes.callTool).not.toHaveBeenCalledWith(
+			"auth_set",
+			expect.anything(),
+		);
+		await m.ctx.confirmOverwriteSecret();
+		expect(fakes.callTool).toHaveBeenCalledWith("auth_set", {
+			name: "brave_key",
+			value: "new",
+		});
+		await m.settle();
+		expect(m.wrapper.text()).toContain("Secret stored: brave_key");
+		m.wrapper.unmount();
+	});
+
+	it("reports each provider OAuth token's status from auth_get", async () => {
+		fakes.credentials.value = ["anthropic:oauth", "openai:oauth", "x:oauth"];
+		fakes.tools.auth_get = (args) =>
+			JSON.stringify({
+				name: args?.name,
+				set: true,
+				oauth_status: args?.name === "anthropic:oauth" ? "invalid" : "valid",
+			});
+		const m = await mountSettings("/system/providers");
+		await m.settle();
+		const status = (key: string) =>
+			m.ctx.configuredProviders.find((p: { key: string }) => p.key === key)
+				?.oauthStatus;
+		expect(status("anthropic:oauth")).toBe("invalid");
+		expect(status("openai:oauth")).toBe("valid");
+		expect(fakes.callTool).not.toHaveBeenCalledWith("auth_get", {
+			name: "x:oauth",
+		});
+
+		fakes.tools.auth_get = () => "not json";
+		fakes.credentials.value = ["anthropic:oauth"];
+		await m.settle();
+		expect(status("anthropic:oauth")).toBe("unknown");
+		m.wrapper.unmount();
+	});
+
 	it("adds a web search secret from its modal", async () => {
 		fakes.credentials.value = [
 			"brave_search_api_key",

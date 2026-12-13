@@ -1026,6 +1026,7 @@ func TestAuthTools(t *testing.T) {
 	// auth_set with empty name → MCP error result (not a Go error)
 	toolCallContains(t, d, "auth_set", map[string]any{"name": "", "value": "x"}, "required")
 	toolCallContains(t, d, "auth_set", map[string]any{"name": "  ", "value": "x"}, "name is required")
+	toolCallContains(t, d, "auth_set", map[string]any{"name": "auth:", "value": "x"}, "name is required")
 	toolCallContains(t, d, "auth_set", map[string]any{"name": "z", "value": ""}, "value is required")
 	toolCallContains(t, d, "auth_set", map[string]any{"name": "z", "value": " "}, "value is required")
 
@@ -1069,6 +1070,30 @@ func TestAuthGetToolReportsEmptyStoredValue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, `"empty": true`)
 	assert.NotContains(t, out, "****")
+}
+
+func TestAuthGetToolReportsOAuthStatus(t *testing.T) {
+	d, _ := setupMCPWithAuth(t)
+	future := time.Now().Add(time.Hour).UnixMilli()
+	past := time.Now().Add(-time.Hour).UnixMilli()
+	for name, tc := range map[string]struct{ value, want string }{
+		"anthropic:oauth":      {fmt.Sprintf(`{"access":"a","refresh":"r","expires_at":%d}`, future), `"oauth_status": "valid"`},
+		"openai:oauth":         {fmt.Sprintf(`{"access":"a","expires_at":%d}`, past), `"oauth_status": "expired"`},
+		"gemini:oauth":         {"{}", `"oauth_status": "invalid"`},
+		"github-copilot:oauth": {"ghu_plain", `"oauth_status": "valid"`},
+	} {
+		_, err := d.CallTool(context.Background(), "auth_set", map[string]any{"name": name, "value": tc.value})
+		require.NoError(t, err)
+		out, err := d.CallTool(context.Background(), "auth_get", map[string]any{"name": name})
+		require.NoError(t, err)
+		assert.Contains(t, out, tc.want, name)
+	}
+
+	_, err := d.CallTool(context.Background(), "auth_set", map[string]any{"name": "openai:default", "value": "sk-1"})
+	require.NoError(t, err)
+	out, err := d.CallTool(context.Background(), "auth_get", map[string]any{"name": "openai:default"})
+	require.NoError(t, err)
+	assert.NotContains(t, out, "oauth_status")
 }
 
 func TestSlackChannelsListTool(t *testing.T) {

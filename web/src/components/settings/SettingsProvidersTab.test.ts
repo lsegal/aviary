@@ -81,6 +81,8 @@ function makeContext(overrides: Record<string, unknown> = {}) {
 		secretName: "",
 		secretValue: "",
 		addSecret: vi.fn(),
+		secretOverwriteName: "",
+		confirmOverwriteSecret: vi.fn(),
 		extraSecrets: [] as string[],
 		deleteSecret: vi.fn(),
 		refreshCredentials: vi.fn(),
@@ -150,6 +152,7 @@ describe("SettingsProvidersTab", () => {
 					provider: "openai",
 					providerLabel: "OpenAI",
 					authType: "oauth",
+					oauthStatus: "valid",
 				},
 				{
 					key: "ollama:endpoint",
@@ -518,6 +521,63 @@ describe("SettingsProvidersTab", () => {
 		// The flow hides with an empty code, so call the exposed handler.
 		await (w.vm as unknown as { copyCode: () => Promise<void> }).copyCode();
 		expect(writeText).not.toHaveBeenCalled();
+	});
+
+	it("shows Authorized only for a usable OAuth token", async () => {
+		const oauth = (provider: string, oauthStatus: string) => ({
+			key: `${provider}:oauth`,
+			provider,
+			providerLabel: provider,
+			authType: "oauth",
+			oauthStatus,
+		});
+		const ctx = makeContext({
+			configuredProviders: [
+				oauth("anthropic", "invalid"),
+				oauth("openai", "expired"),
+				oauth("gemini", "unknown"),
+			],
+		});
+		const w = await mountTab(ctx);
+		const text = w.text();
+		expect(text).not.toContain("Authorized");
+		expect(text).toContain("Invalid token: re-authorize");
+		expect(text).toContain("Expired: re-authorize");
+		expect(text).toContain("Checking…");
+		expect(
+			w.findAll("button").filter((b) => b.text() === "Re-authorize"),
+		).toHaveLength(3);
+	});
+
+	it("confirms before overwriting an existing secret", async () => {
+		const ctx = makeContext();
+		await mountTab(ctx);
+		const dialog = () =>
+			document.body.querySelector('[data-testid="secret-overwrite-dialog"]');
+		expect(dialog()).toBeNull();
+
+		ctx.secretOverwriteName = "brave_key";
+		await flushPromises();
+		expect(dialog()?.textContent).toContain("brave_key");
+		(
+			document.body.querySelector(
+				'[data-testid="secret-overwrite-dialog-cancel"]',
+			) as HTMLButtonElement
+		).click();
+		await flushPromises();
+		expect(ctx.secretOverwriteName).toBe("");
+		expect(ctx.confirmOverwriteSecret).not.toHaveBeenCalled();
+
+		ctx.secretOverwriteName = "brave_key";
+		await flushPromises();
+		(
+			document.body.querySelector(
+				'[data-testid="secret-overwrite-dialog-confirm"]',
+			) as HTMLButtonElement
+		).click();
+		await flushPromises();
+		expect(ctx.confirmOverwriteSecret).toHaveBeenCalled();
+		expect(ctx.secretOverwriteName).toBe("");
 	});
 
 	it("manages extra secrets", async () => {

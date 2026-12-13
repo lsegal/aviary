@@ -2381,7 +2381,7 @@ func registerAuthTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "auth_get",
-		Description: "Check whether a credential is set (value is masked)",
+		Description: "Check whether a credential is set (value is masked). For <provider>:oauth names, oauth_status reports whether the stored token is valid, expired, or invalid",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args authNameArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		st, err := authStore()
 		if err != nil {
@@ -2391,14 +2391,21 @@ func registerAuthTools(s *sdkmcp.Server) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
+		result := map[string]any{"name": args.Name, "set": true}
+		if strings.HasSuffix(args.Name, ":oauth") {
+			result["oauth_status"] = auth.OAuthTokenStatus(val)
+		}
 		if val == "" {
-			return jsonResult(map[string]any{"name": args.Name, "set": true, "empty": true, "preview": ""})
+			result["empty"] = true
+			result["preview"] = ""
+			return jsonResult(result)
 		}
 		masked := "****"
 		if len(val) > 4 {
 			masked = val[:4] + strings.Repeat("*", len(val)-4)
 		}
-		return jsonResult(map[string]any{"name": args.Name, "set": true, "preview": masked})
+		result["preview"] = masked
+		return jsonResult(result)
 	})
 
 	addTool(s, &sdkmcp.Tool{

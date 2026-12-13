@@ -153,7 +153,7 @@ Three cards: **Providers**, **Extra Secrets** and **Token**.
 
 One table lists every way Aviary reaches models, with a Provider, Auth Type and Status column. Configured entries show stored settings only; Aviary does not test the connection for them.
 
-- **OAuth** rows (Anthropic, OpenAI Codex, Google (Gemini), GitHub Copilot) always read **Authorized** and have a **Re-authorize** action that starts the sign-in flow again.
+- **OAuth** rows (Anthropic, OpenAI Codex, Google (Gemini), GitHub Copilot) read **Authorized** only when the stored token is usable: it has an access token and is unexpired or can be refreshed. An expired token with no refresh token reads **Expired: re-authorize**, and a malformed one (such as `{}`) reads **Invalid token: re-authorize**. Every OAuth row has a **Re-authorize** action that starts the sign-in flow again.
 - **API Key** rows (Anthropic, OpenAI, Google (Gemini), Meta (Muse), GitHub Copilot) show the key masked as `••••••••`.
 - **Endpoint** rows (Ollama, vLLM) show the base URI and either "Bearer token configured" or "No bearer token". **Edit** reopens the form with the saved base URI. Remove deletes both the `models.providers.<id>` config entry and the stored token (`ollama:default` or `vllm:default`).
 - The trash button on an OAuth or API Key row deletes that stored credential (`<provider>:oauth` or `<provider>:default`).
@@ -178,7 +178,7 @@ OAuth tokens are stored with the other credentials and refreshed automatically.
 
 #### Extra Secrets
 
-Named secrets for tools, channels and agents, such as a Brave Search API key or a Twilio auth token. Enter a name and a value and click **Add** (a leading `auth:` on the name is dropped); stored values are always masked, and each row has a delete button. Config refers to a secret as `auth:<name>`, for example `auth:brave_api_key`; see [Configuration](/guide/configuration). Names of the form `<provider>:oauth` and `<provider>:default` hold provider credentials and are listed in the Providers card instead, so do not use them here.
+Named secrets for tools, channels and agents, such as a Brave Search API key or a Twilio auth token. Enter a name and a value and click **Add** (a leading `auth:` on the name is dropped); stored values are always masked, and each row has a delete button. Config refers to a secret as `auth:<name>`, for example `auth:brave_api_key`; see [Configuration](/guide/configuration). Names of the form `<provider>:oauth` and `<provider>:default` hold provider credentials and are listed in the Providers card instead, so **Add** refuses them and points to **+ Add provider**. Adding a name that already exists asks before overwriting its value.
 
 #### Token
 

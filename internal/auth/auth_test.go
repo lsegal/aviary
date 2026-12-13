@@ -676,6 +676,8 @@ func TestValidateCredential(t *testing.T) {
 		{"valid", "openai:default", "sk-1", ""},
 		{"empty name", "", "v", "name is required"},
 		{"blank name", "  \t", "v", "name is required"},
+		{"bare auth prefix", "auth:", "v", "name is required"},
+		{"auth prefix and blank", " auth:  ", "v", "name is required"},
 		{"empty value", "k", "", "value is required"},
 		{"blank value", "k", "   ", "value is required"},
 	}

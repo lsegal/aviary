@@ -341,6 +341,12 @@ import {
 	KNOWN_PROVIDERS,
 	useProviderAuth,
 } from "../composables/useProviderAuth";
+import {
+	isProviderCredentialKey,
+	type OAuthStatus,
+	PROVIDER_CREDENTIAL_KEYS,
+	useOAuthStatuses,
+} from "../composables/useProviderCredentials";
 import { useRowOverflow } from "../composables/useRowOverflow";
 import { useTriggerPreview } from "../composables/useTriggerPreview";
 import {
@@ -568,6 +574,7 @@ const { callTool, listTools } = useMCP();
 const chatSessions = useChatSessionsStore();
 const { availableModelOptions, credentials, refreshCredentials } =
 	useAvailableModels();
+const { oauthStatuses } = useOAuthStatuses(credentials, callTool);
 const authStore = useAuthStore();
 const { agentHome } = useAgentNav();
 const { open: openItemDialog } = useAgentItemDialogs();
@@ -1393,6 +1400,7 @@ const configuredProviders = computed(() => {
 		authType: "oauth" | "apikey" | "endpoint";
 		baseURI?: string;
 		hasAPIKey?: boolean;
+		oauthStatus?: OAuthStatus;
 	}> = [];
 	for (const p of KNOWN_PROVIDERS) {
 		const hasOAuth = credentials.value.includes(`${p.authId}:oauth`);
@@ -1416,6 +1424,7 @@ const configuredProviders = computed(() => {
 				provider: p.id,
 				providerLabel: p.label,
 				authType: "oauth",
+				oauthStatus: oauthStatuses.value[`${p.authId}:oauth`] ?? "unknown",
 			});
 		}
 		if (p.hasApiKey && hasAPIKey) {
@@ -1475,14 +1484,9 @@ watch(providerAddSelection, (selection) => {
 		"";
 });
 
-const extraSecrets = computed(() => {
-	const providerKeys = new Set<string>();
-	for (const p of KNOWN_PROVIDERS) {
-		providerKeys.add(`${p.authId}:oauth`);
-		providerKeys.add(`${p.authId}:default`);
-	}
-	return credentials.value.filter((cred) => !providerKeys.has(cred));
-});
+const extraSecrets = computed(() =>
+	credentials.value.filter((cred) => !PROVIDER_CREDENTIAL_KEYS.has(cred)),
+);
 
 const webSearchSecretOptions = computed(() =>
 	extraSecrets.value.filter((cred) => !cred.endsWith(":oauth")),
@@ -3749,25 +3753,64 @@ async function deleteProviderConnection(provider: string) {
 	}
 }
 
+// Extra Secrets must not touch provider credentials: those names belong to
+// the Providers table, where + Add provider stores them.
+function reservedSecretError(name: string): string {
+	return isProviderCredentialKey(name)
+		? `"${name}" is reserved for provider credentials. Use + Add provider instead.`
+		: "";
+}
+
+// Set while the confirm-overwrite dialog is open for an existing secret.
+const secretOverwriteName = ref("");
+
 async function addSecret() {
-	const name = secretName.value.trim().replace(/^auth:/, "");
+	const name = secretName.value
+		.trim()
+		.replace(/^auth:/, "")
+		.trim();
 	if (!name) return;
-	errorMessage.value = "";
+	errorMessage.value = reservedSecretError(name);
+	if (errorMessage.value) return;
+	if (credentials.value.includes(name)) {
+		secretOverwriteName.value = name;
+		return;
+	}
 	try {
-		await callTool("auth_set", { name, value: secretValue.value });
-		secretName.value = "";
-		secretValue.value = "";
-		await refreshCredentials();
-		okMessage.value = `Secret stored: ${name}`;
+		await storeSecret(name);
 	} catch (e) {
 		errorMessage.value = e instanceof Error ? e.message : String(e);
 	}
 }
 
+// Runs from the overwrite dialog, which shows a failure itself.
+async function confirmOverwriteSecret() {
+	await storeSecret(secretOverwriteName.value);
+}
+
+async function storeSecret(name: string) {
+	errorMessage.value = "";
+	await callTool("auth_set", { name, value: secretValue.value });
+	secretName.value = "";
+	secretValue.value = "";
+	await refreshCredentials();
+	okMessage.value = `Secret stored: ${name}`;
+}
+
 async function saveWebSearchSecret() {
-	const name = webSearchSecretModalName.value.trim().replace(/^auth:/, "");
+	const name = webSearchSecretModalName.value
+		.trim()
+		.replace(/^auth:/, "")
+		.trim();
 	const value = webSearchSecretModalValue.value.trim();
 	if (!name || !value) return;
+	const reserved = credentials.value.includes(name)
+		? `A secret named "${name}" already exists. Choose it from the list instead.`
+		: reservedSecretError(name);
+	if (reserved) {
+		webSearchSecretModalError.value = reserved;
+		return;
+	}
 	webSearchSecretModalSaving.value = true;
 	webSearchSecretModalError.value = "";
 	errorMessage.value = "";
@@ -3921,6 +3964,8 @@ const settingsContext = proxyRefs({
 	addProviderEndpoint,
 	addProviderOAuth,
 	addSecret,
+	confirmOverwriteSecret,
+	secretOverwriteName,
 	agentExecAllowedCommands,
 	agentFileEditorState,
 	agentFilesystemAllowedPaths,

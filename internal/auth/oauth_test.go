@@ -909,3 +909,25 @@ func TestCopilotTokenExchange(t *testing.T) {
 		assert.True(t, strings.HasSuffix(err.Error(), "403 Forbidden: not entitled"), err.Error())
 	})
 }
+
+func TestOAuthTokenStatus(t *testing.T) {
+	future := time.Now().Add(time.Hour).UnixMilli()
+	past := time.Now().Add(-time.Hour).UnixMilli()
+	tests := []struct {
+		name, raw, want string
+	}{
+		{"empty", "  ", OAuthStatusInvalid},
+		{"empty object", "{}", OAuthStatusInvalid},
+		{"malformed json", "{not json", OAuthStatusInvalid},
+		{"blank access token", fmt.Sprintf(`{"access":" ","expires_at":%d}`, future), OAuthStatusInvalid},
+		{"bare token", "ghu_abc", OAuthStatusValid},
+		{"unexpired", fmt.Sprintf(`{"access":"a","expires_at":%d}`, future), OAuthStatusValid},
+		{"expired with refresh", fmt.Sprintf(`{"access":"a","refresh":"r","expires_at":%d}`, past), OAuthStatusValid},
+		{"expired without refresh", fmt.Sprintf(`{"access":"a","expires_at":%d}`, past), OAuthStatusExpired},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, OAuthTokenStatus(tt.raw))
+		})
+	}
+}
