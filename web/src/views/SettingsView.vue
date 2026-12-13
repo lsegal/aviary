@@ -366,6 +366,7 @@ import { normalizedModelList } from "../lib/modelList";
 import { projectSaveNotice } from "../lib/projectSaveNotice";
 import { projectTargets } from "../lib/projectSettings";
 import { projectPath } from "../lib/projects";
+import { providerBaseURIError } from "../lib/providerBaseURI";
 import { SETTINGS_TABS } from "../lib/systemNav";
 import {
 	CODELOOP_TARGET_PREFIX,
@@ -3605,6 +3606,12 @@ async function addProviderEndpoint() {
 		!!meta.apiAuthKey &&
 		credentials.value.includes(meta.apiAuthKey);
 	errorMessage.value = "";
+	const baseURIError = baseURI ? providerBaseURIError(baseURI) : null;
+	if (baseURIError) {
+		okMessage.value = "";
+		errorMessage.value = baseURIError;
+		return;
+	}
 	try {
 		await saveProviderChange(provider, (current) => {
 			if (!baseURI && !token && !keepToken) return undefined;

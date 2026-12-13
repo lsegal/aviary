@@ -274,7 +274,6 @@ test("removing a token-only Ollama endpoint clears its config (#2779)", async ({
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#2779: removing the row leaves a dangling auth: reference");
 	const mcp = new MCPClient(aviary);
 	await openProviders(page, aviary);
 	await addOllama(page, "");
@@ -299,7 +298,6 @@ test("saving an endpoint leaves unsaved General edits unsaved (#2778)", async ({
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#2778: the endpoint save writes the whole settings draft");
 	const mcp = new MCPClient(aviary);
 	await page.goto(`${aviary.url}/system/settings`);
 	await page.getByPlaceholder("9222").fill("9333");
@@ -325,7 +323,6 @@ test("an endpoint base URI that is not a URL is rejected (#2780)", async ({
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#2780: the base URI is saved without validation");
 	const mcp = new MCPClient(aviary);
 	await openProviders(page, aviary);
 
