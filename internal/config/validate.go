@@ -2,8 +2,10 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -600,6 +602,11 @@ func (v *validator) checkModels(m ModelsConfig) {
 		}
 	}
 	for k, p := range m.Providers {
+		if p.BaseURI != "" {
+			if err := ValidateBaseURI(p.BaseURI); err != nil {
+				v.errorf("models.providers."+k+".base_uri", "%v", err)
+			}
+		}
 		pf := fmt.Sprintf("models.providers[%q].auth", k)
 		if p.Auth == "" {
 			continue
@@ -619,6 +626,27 @@ func (v *validator) checkModels(m ModelsConfig) {
 			}
 		}
 	}
+}
+
+// ValidateBaseURI reports whether raw is an absolute http:// or https:// URL
+// with a host and, when a port is given, a port in 1–65535.
+func ValidateBaseURI(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" {
+		return fmt.Errorf("base URI %q must be an absolute http:// or https:// URL", raw)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("base URI %q must use http or https, not %s", raw, u.Scheme)
+	}
+	if u.Hostname() == "" {
+		return fmt.Errorf("base URI %q has no host", raw)
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("base URI %q has port %s out of range; must be 1–65535", raw, port)
+		}
+	}
+	return nil
 }
 
 // checkBrowser validates BrowserConfig.

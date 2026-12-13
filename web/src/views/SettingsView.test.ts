@@ -481,6 +481,30 @@ describe("providers and secrets", () => {
 		m.wrapper.unmount();
 	});
 
+	it("rejects an endpoint base URI that is not an http(s) URL", async () => {
+		const m = await mountSettings("/system/providers");
+		for (const [uri, message] of [
+			["not a url", "must be an absolute http:// or https:// URL"],
+			["ftp://host:99999", "must use http or https, not ftp"],
+			["http://host:99999", "port 99999 out of range"],
+		]) {
+			m.ctx.providerAddSelection = "vllm:endpoint";
+			await m.settle();
+			m.ctx.providerBaseURIValue = uri;
+			await m.ctx.addProviderEndpoint();
+			await m.settle();
+			expect(m.wrapper.text()).toContain(message);
+			expect(m.wrapper.text()).not.toContain("endpoint settings saved.");
+			expect(m.ctx.providerBaseURIValue).toBe(uri);
+		}
+		expect(fakes.settings.saveConfig).not.toHaveBeenCalled();
+		expect(fakes.callTool).not.toHaveBeenCalledWith(
+			"auth_set",
+			expect.anything(),
+		);
+		m.wrapper.unmount();
+	});
+
 	it("saves an endpoint provider without unsaved General edits (#2778)", async () => {
 		const m = await mountSettings("/system/providers");
 		m.ctx.draft.browser.cdp_port = 9333;
