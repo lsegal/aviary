@@ -197,17 +197,17 @@ test("Editing an endpoint's base URI keeps its bearer token unless removed (#276
 	});
 	await renderApp("/system/providers");
 
-	await expect
-		.element(page.getByText("Bearer token configured"))
-		.toBeVisible();
+	await expect.element(page.getByText("Bearer token configured")).toBeVisible();
 	await page.getByRole("button", { name: "Edit", exact: true }).click();
 	const form = page.getByTestId("provider-add-form");
 	const token = form.getByTestId("provider-endpoint-token");
 	await expect.element(token).toHaveValue("");
 	await expect
 		.element(token)
-		.toHaveAttribute("placeholder", "Leave blank to keep the current token");
-	await form.getByPlaceholder("Base URI (optional)").fill("http://127.0.0.1:11435");
+		.toHaveAttribute("placeholder", "Leave blank to keep token");
+	await form
+		.getByPlaceholder("Base URI (optional)")
+		.fill("http://127.0.0.1:11435");
 	await form.getByRole("button", { name: "Save", exact: true }).click();
 	await expect.poll(() => saved.length).toBe(1);
 	expect(
@@ -216,9 +216,7 @@ test("Editing an endpoint's base URI keeps its bearer token unless removed (#276
 		ollama: { auth: "auth:ollama:default", base_uri: "http://127.0.0.1:11435" },
 	});
 	expect(deleted).toEqual([]);
-	await expect
-		.element(page.getByText("Bearer token configured"))
-		.toBeVisible();
+	await expect.element(page.getByText("Bearer token configured")).toBeVisible();
 
 	// Remove token is the explicit way to delete it.
 	await page.getByRole("button", { name: "Edit", exact: true }).click();

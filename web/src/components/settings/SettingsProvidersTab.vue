@@ -175,7 +175,7 @@
 									<input v-model="providerApiKeyValue" type="password" class="field-input max-w-[240px]"
 										data-testid="provider-endpoint-token"
 										:disabled="providerEndpointHasToken && providerRemoveToken"
-										:placeholder="providerEndpointHasToken ? 'Leave blank to keep the current token' : 'Bearer token (optional)'"
+										:placeholder="providerEndpointHasToken ? 'Leave blank to keep token' : 'Bearer token (optional)'"
 										autocomplete="new-password" />
 									<label v-if="providerEndpointHasToken" data-testid="provider-endpoint-remove-token"
 										class="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">

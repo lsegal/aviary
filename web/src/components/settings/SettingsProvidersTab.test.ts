@@ -402,7 +402,7 @@ describe("SettingsProvidersTab", () => {
 		ctx.providerAddSelection = "ollama:endpoint";
 		await flushPromises();
 		expect(token().attributes("placeholder")).toBe(
-			"Leave blank to keep the current token",
+			"Leave blank to keep token",
 		);
 		const remove = w.find(
 			'[data-testid="provider-endpoint-remove-token"] input',
