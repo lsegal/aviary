@@ -521,6 +521,73 @@ describe("providers and secrets", () => {
 		m.wrapper.unmount();
 	});
 
+	it("lists and removes a token-only endpoint as a whole connection", async () => {
+		fakes.credentials.value = ["ollama:default"];
+		const m = await mountSettings(
+			"/system/providers",
+			makeConfig({
+				models: {
+					providers: { ollama: { auth: "auth:ollama:default" } },
+					defaults: { model: "", fallbacks: [] },
+				},
+			}),
+		);
+		const ollama = m.ctx.configuredProviders.filter(
+			(p: { provider: string }) => p.provider === "ollama",
+		);
+		expect(ollama).toHaveLength(1);
+		expect(ollama[0].key).toBe("ollama:endpoint");
+		expect(ollama[0].hasAPIKey).toBe(true);
+
+		await m.ctx.deleteProviderConnection("ollama");
+		expect(fakes.settings.saveConfig.mock.calls[0][0].models.providers).toEqual(
+			{},
+		);
+		expect(fakes.callTool).toHaveBeenCalledWith("auth_delete", {
+			name: "ollama:default",
+		});
+		m.wrapper.unmount();
+	});
+
+	it("clears provider auth references when removing an API key", async () => {
+		fakes.credentials.value = ["anthropic:default", "vllm:default"];
+		const m = await mountSettings(
+			"/system/providers",
+			makeConfig({
+				models: {
+					providers: {
+						anthropic: { auth: "auth:anthropic:default" },
+						vllm: { auth: "auth:vllm:default", base_uri: "http://gpu" },
+						openai: { auth: "auth:openai:default" },
+					},
+					defaults: { model: "", fallbacks: [] },
+				},
+			}),
+		);
+		await m.ctx.deleteProviderCredential("anthropic:default");
+		expect(fakes.settings.saveConfig).toHaveBeenCalledTimes(1);
+		expect(fakes.settings.saveConfig.mock.calls[0][0].models.providers).toEqual(
+			{
+				vllm: { auth: "auth:vllm:default", base_uri: "http://gpu" },
+				openai: { auth: "auth:openai:default" },
+			},
+		);
+		expect(fakes.callTool).toHaveBeenCalledWith("auth_delete", {
+			name: "anthropic:default",
+		});
+
+		// A reference alongside a base URI keeps the endpoint but drops the auth.
+		await m.ctx.deleteProviderCredential("vllm:default");
+		expect(
+			fakes.settings.saveConfig.mock.calls[1][0].models.providers.vllm,
+		).toEqual({ auth: "", base_uri: "http://gpu" });
+
+		// No matching reference means no config save.
+		await m.ctx.deleteProviderCredential("google:default");
+		expect(fakes.settings.saveConfig).toHaveBeenCalledTimes(2);
+		m.wrapper.unmount();
+	});
+
 	it("stores and deletes plain secrets", async () => {
 		const m = await mountSettings("/system/providers");
 		await m.ctx.addSecret();

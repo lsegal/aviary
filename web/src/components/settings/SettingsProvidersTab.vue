@@ -52,7 +52,7 @@
 												Authorized
 											</span>
 											<div v-else-if="entry.authType === 'endpoint'" class="space-y-1">
-												<div class="font-mono text-[11px] text-gray-500 dark:text-gray-400">{{ entry.baseURI }}</div>
+												<div class="font-mono text-[11px] text-gray-500 dark:text-gray-400">{{ entry.baseURI || "Default endpoint" }}</div>
 												<div class="text-[11px] text-gray-400 dark:text-gray-500">
 													{{ entry.hasAPIKey ? "Bearer token configured" : "No bearer token" }}
 												</div>
