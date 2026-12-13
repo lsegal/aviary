@@ -385,6 +385,7 @@ import {
 	toolCategory,
 	toolCategoryLabel,
 } from "../lib/toolPermissions";
+import { providerBaseURIError } from "../lib/providerBaseURI";
 import {
 	applyTaskTrigger,
 	type TriggerFields,
@@ -3567,6 +3568,12 @@ async function addProviderEndpoint() {
 	const baseURI = providerBaseURIValue.value.trim();
 	if (!meta) return;
 	errorMessage.value = "";
+	const baseURIError = baseURI ? providerBaseURIError(baseURI) : null;
+	if (baseURIError) {
+		okMessage.value = "";
+		errorMessage.value = baseURIError;
+		return;
+	}
 	try {
 		const next = JSON.parse(JSON.stringify(draft.value)) as AppConfig;
 		next.models.providers ??= {};
