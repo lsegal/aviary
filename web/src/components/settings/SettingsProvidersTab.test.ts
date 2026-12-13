@@ -526,10 +526,11 @@ describe("SettingsProvidersTab", () => {
 		expect(w.text()).not.toContain("No extra secrets stored yet.");
 		await w.find('[title="Delete twilio_token"]').trigger("click");
 		expect(ctx.deleteSecret).toHaveBeenCalledWith("twilio_token");
-		await w
+		const refresh = w
 			.findAll("button")
-			.find((b) => b.text() === "? Refresh")
-			?.trigger("click");
+			.find((b) => b.text().endsWith("Refresh"));
+		expect(refresh?.text()).toBe("↻ Refresh");
+		await refresh?.trigger("click");
 		expect(ctx.refreshCredentials).toHaveBeenCalled();
 	});
 });

@@ -354,7 +354,7 @@
 						</div>
 						<button type="button"
 							class="mt-2 text-xs text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-							@click="refreshCredentials">? Refresh</button>
+							@click="refreshCredentials">↻ Refresh</button>
 					</div>
 
 					<div class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
