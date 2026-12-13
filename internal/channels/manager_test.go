@@ -1887,3 +1887,70 @@ func TestNewChannel_DiscordAndSlackOptions(t *testing.T) {
 	require.IsType(t, &SlackChannel{}, slackCh)
 	assert.False(t, slackCh.(*SlackChannel).ShowAssistantStatus())
 }
+
+// Restart on a managed Signal channel whose daemon has no other subscribers
+// must stop the old signal-cli and launch a new one, even when the old
+// channel is slow to let go of the daemon (#2764).
+func TestManager_RestartRelaunchesUnsharedSignalDaemon(t *testing.T) {
+	useTempDataDir(t)
+	stubSignalCLI(t, helperDaemonCommand("listen"), 10*time.Second)
+	const phone = "+15552764001"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mgr := NewManager()
+	defer mgr.Stop()
+
+	key := channelKey("bot", "signal", phone)
+	cfg := &config.Config{Agents: []config.AgentConfig{
+		{Name: "bot", Channels: []config.ChannelConfig{{Type: "signal", ID: phone}}},
+	}}
+	mgr.Reconcile(ctx, cfg, noopMsgFn)
+
+	signalDaemon := func() *sharedDaemon {
+		mgr.mu.Lock()
+		defer mgr.mu.Unlock()
+		sc, _ := mgr.channels[key].(*SignalChannel)
+		if sc == nil {
+			return nil
+		}
+		return sc.daemon.Load()
+	}
+	var oldDaemon *sharedDaemon
+	assert.Eventually(t, func() bool {
+		oldDaemon = signalDaemon()
+		return oldDaemon != nil && daemonPID(oldDaemon) != 0
+	}, 10*time.Second, 10*time.Millisecond, "the managed signal-cli never became ready")
+	oldPID := daemonPID(oldDaemon)
+
+	// Hold the old daemon's subscriber lock so the old channel's Start blocks
+	// in removeSub, before it releases the daemon. This forces the ordering
+	// where the replacement could attach to the old daemon first.
+	oldDaemon.subsMu.Lock()
+	restarted := make(chan error, 1)
+	go func() { restarted <- mgr.Restart(ctx, key, noopMsgFn) }()
+	select {
+	case err := <-restarted:
+		// Restart returned while the old channel still holds the daemon:
+		// let the replacement acquire it before the old one releases it.
+		require.NoError(t, err)
+		assert.Eventually(t, func() bool {
+			globalDaemonHub.mu.Lock()
+			defer globalDaemonHub.mu.Unlock()
+			return oldDaemon.refcount == 2
+		}, 10*time.Second, 10*time.Millisecond)
+		oldDaemon.subsMu.Unlock()
+	case <-time.After(200 * time.Millisecond):
+		oldDaemon.subsMu.Unlock()
+		require.NoError(t, <-restarted)
+	}
+
+	var newDaemon *sharedDaemon
+	assert.Eventually(t, func() bool {
+		newDaemon = signalDaemon()
+		return newDaemon != nil && daemonPID(newDaemon) != 0
+	}, 10*time.Second, 10*time.Millisecond, "the restarted channel never got a ready signal-cli")
+	assert.True(t, newDaemon != oldDaemon, "the restarted channel must not reuse the old daemon")
+	assert.NotEqual(t, oldPID, daemonPID(newDaemon), "Restart must launch a new signal-cli")
+	assert.Eventually(t, func() bool { return daemonPID(oldDaemon) == 0 }, 10*time.Second, 10*time.Millisecond,
+		"the old signal-cli must be stopped")
+}
