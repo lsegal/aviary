@@ -72,17 +72,28 @@ async function chooseProvider(page: Page, kind: string) {
 	await expect(page.getByTestId("provider-add-form")).toBeVisible();
 }
 
+/** The ERRORs config_validate reports for models.providers. */
+async function providerErrors(mcp: MCPClient): Promise<string[]> {
+	const issues = JSON.parse(await mcp.callTool("config_validate")) as Array<{
+		level: string;
+		field: string;
+		message: string;
+	}>;
+	return issues
+		.filter(
+			(i) => i.level === "ERROR" && i.field.startsWith("models.providers"),
+		)
+		.map((i) => `${i.field}: ${i.message}`);
+}
+
 /** Adds an Ollama endpoint with a bearer token through the page. */
-async function addOllama(page: Page) {
+async function addOllama(page: Page, baseURI = BASE_URI) {
 	await chooseProvider(page, "ollama:endpoint");
 	const form = page.getByTestId("provider-add-form");
-	await form.getByPlaceholder("Base URI (optional)").fill(BASE_URI);
+	await form.getByPlaceholder("Base URI (optional)").fill(baseURI);
 	await form.getByPlaceholder("Bearer token (optional)").fill(TOKEN);
 	await form.getByRole("button", { name: "Save", exact: true }).click();
 	await expect(okMessage(page)).toHaveText("Ollama endpoint settings saved.");
-	await expect(providerRow(page, "Ollama", "Endpoint")).toContainText(
-		"Bearer token configured",
-	);
 }
 
 async function addSecret(page: Page, name: string, value: string) {
@@ -101,6 +112,7 @@ test("an Ollama endpoint with a bearer token is stored and fully removed", async
 	await addOllama(page);
 
 	const row = providerRow(page, "Ollama", "Endpoint");
+	await expect(row).toContainText("Bearer token configured");
 	await expect(row).toContainText(BASE_URI);
 	expect((await providers(mcp)).ollama).toEqual({
 		auth: "auth:ollama:default",
@@ -241,11 +253,10 @@ test("saving the General tab keeps the configured providers", async ({
 	});
 
 	await page.goto(`${aviary.url}/system/settings`);
-	const binary = page.getByPlaceholder("/usr/bin/chromium");
-	await binary.fill("/opt/e2e/chromium");
+	await page.getByPlaceholder("9222").fill("9333");
 	await page.getByRole("button", { name: "Save Changes" }).click();
 	await expect
-		.poll(async () => (await aviaryYaml(aviary)).includes("/opt/e2e/chromium"))
+		.poll(async () => /cdp_port: 9333/.test(await aviaryYaml(aviary)))
 		.toBe(true);
 
 	expect(await providers(mcp)).toEqual(before);
@@ -258,4 +269,74 @@ test("saving the General tab keeps the configured providers", async ({
 	await expect(providerRow(page, "Ollama", "Endpoint")).toContainText(
 		"Bearer token configured",
 	);
+});
+
+test("removing a token-only Ollama endpoint clears its config (#2779)", async ({
+	page,
+	aviary,
+}) => {
+	test.fail(true, "#2779: removing the row leaves a dangling auth: reference");
+	const mcp = new MCPClient(aviary);
+	await openProviders(page, aviary);
+	await addOllama(page, "");
+	expect((await providers(mcp)).ollama).toEqual({
+		auth: "auth:ollama:default",
+	});
+	expect(await credentials(mcp)).toContain("ollama:default");
+
+	// Listed as an Endpoint or an API Key row, depending on the fix.
+	const row = providerRow(page, "Ollama", "");
+	await row.getByTitle(/^Remove ollama:/).click();
+	await expect(row).toHaveCount(0);
+
+	expect((await providers(mcp)).ollama).toBeUndefined();
+	expect(await aviaryYaml(aviary)).not.toContain("auth:ollama:default");
+	expect(await credentials(mcp)).not.toContain("ollama:default");
+	// A dangling auth: reference is an ERROR that stops aviary serve starting.
+	expect(await providerErrors(mcp)).toEqual([]);
+});
+
+test("saving an endpoint leaves unsaved General edits unsaved (#2778)", async ({
+	page,
+	aviary,
+}) => {
+	test.fail(true, "#2778: the endpoint save writes the whole settings draft");
+	const mcp = new MCPClient(aviary);
+	await page.goto(`${aviary.url}/system/settings`);
+	await page.getByPlaceholder("9222").fill("9333");
+	// In-app navigation, so the General edit stays pending in the draft.
+	await page.getByTestId("settings-tab-providers").click();
+	await expect(page.getByTestId("provider-add-row")).toBeVisible();
+	const before = await aviaryYaml(aviary);
+
+	await addOllama(page);
+	expect((await providers(mcp)).ollama).toEqual({
+		auth: "auth:ollama:default",
+		base_uri: BASE_URI,
+	});
+	const after = await aviaryYaml(aviary);
+	expect(after).not.toContain("9333");
+	// Only models.providers was added.
+	expect(after.replace(/\nmodels:\n(?: {2,}.*\n)*/, "\n")).toBe(
+		before.replace(/\nmodels:\n(?: {2,}.*\n)*/, "\n"),
+	);
+});
+
+test("an endpoint base URI that is not a URL is rejected (#2780)", async ({
+	page,
+	aviary,
+}) => {
+	test.fail(true, "#2780: the base URI is saved without validation");
+	const mcp = new MCPClient(aviary);
+	await openProviders(page, aviary);
+
+	await chooseProvider(page, "ollama:endpoint");
+	const form = page.getByTestId("provider-add-form");
+	await form.getByPlaceholder("Base URI (optional)").fill("not a url");
+	await form.getByRole("button", { name: "Save", exact: true }).click();
+
+	await expect(errorMessage(page)).toBeVisible();
+	await expect(okMessage(page)).toHaveCount(0);
+	expect((await providers(mcp)).ollama).toBeUndefined();
+	await expect(providerRow(page, "Ollama", "Endpoint")).toHaveCount(0);
 });
