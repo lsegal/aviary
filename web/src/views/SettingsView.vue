@@ -1380,6 +1380,7 @@ const {
 const providerAddSelection = ref("");
 const providerApiKeyValue = ref("");
 const providerBaseURIValue = ref("");
+const providerRemoveToken = ref(false);
 const secretName = ref("");
 const secretValue = ref("");
 
@@ -1463,6 +1464,7 @@ watch(providerAddSelection, (selection) => {
 		(p) => p.id === provider || p.authId === provider,
 	);
 	providerApiKeyValue.value = "";
+	providerRemoveToken.value = false;
 	if (!selection.endsWith(":endpoint") || !meta) {
 		providerBaseURIValue.value = "";
 		return;
@@ -3565,18 +3567,30 @@ async function addProviderEndpoint() {
 		(p) => p.id === provider && p.requiresBaseURI,
 	);
 	const baseURI = providerBaseURIValue.value.trim();
+	const token = providerApiKeyValue.value.trim();
 	if (!meta) return;
+	// A blank token field keeps the stored token; only the explicit
+	// "Remove token" control deletes it.
+	const keepToken =
+		!token &&
+		!providerRemoveToken.value &&
+		!!meta.apiAuthKey &&
+		credentials.value.includes(meta.apiAuthKey);
 	errorMessage.value = "";
 	try {
 		const next = JSON.parse(JSON.stringify(draft.value)) as AppConfig;
 		next.models.providers ??= {};
-		if (baseURI || providerApiKeyValue.value.trim()) {
+		const current = next.models.providers[provider];
+		if (baseURI || token || keepToken) {
+			let auth = "";
+			if (keepToken) {
+				auth = current?.auth || `auth:${meta.apiAuthKey}`;
+			} else if (token && meta.apiAuthKey) {
+				auth = `auth:${meta.apiAuthKey}`;
+			}
 			next.models.providers[provider] = {
-				...(next.models.providers[provider] ?? { auth: "" }),
-				auth:
-					providerApiKeyValue.value.trim() && meta.apiAuthKey
-						? `auth:${meta.apiAuthKey}`
-						: "",
+				...(current ?? { auth: "" }),
+				auth,
 				base_uri: baseURI || undefined,
 			};
 		} else {
@@ -3585,11 +3599,11 @@ async function addProviderEndpoint() {
 		await store.saveConfig(next);
 		draft.value = hydrateDraftConfig(next);
 		lastSavedSnapshot.value = normalizedDraftSnapshot();
-		if (meta.apiAuthKey) {
-			if (providerApiKeyValue.value.trim()) {
+		if (meta.apiAuthKey && !keepToken) {
+			if (token) {
 				await callTool("auth_set", {
 					name: meta.apiAuthKey,
-					value: providerApiKeyValue.value.trim(),
+					value: token,
 				});
 			} else {
 				try {
@@ -3599,11 +3613,19 @@ async function addProviderEndpoint() {
 				}
 			}
 		}
+		const removedToken =
+			!token &&
+			providerRemoveToken.value &&
+			!!meta.apiAuthKey &&
+			credentials.value.includes(meta.apiAuthKey);
 		providerAddSelection.value = "";
 		providerApiKeyValue.value = "";
 		providerBaseURIValue.value = "";
+		providerRemoveToken.value = false;
 		await refreshCredentials();
-		okMessage.value = `${meta.label} endpoint settings saved.`;
+		okMessage.value = removedToken
+			? `${meta.label} endpoint settings saved; bearer token removed.`
+			: `${meta.label} endpoint settings saved.`;
 	} catch (e) {
 		errorMessage.value = e instanceof Error ? e.message : String(e);
 	}
@@ -3967,6 +3989,7 @@ const settingsContext = proxyRefs({
 	providerAddSelection,
 	providerApiKeyValue,
 	providerBaseURIValue,
+	providerRemoveToken,
 	projectTargetOptions,
 	reauthorizeProvider,
 	refreshCredentials,

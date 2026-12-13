@@ -481,6 +481,75 @@ describe("providers and secrets", () => {
 		m.wrapper.unmount();
 	});
 
+	it("keeps an edited endpoint's token unless it is explicitly removed", async () => {
+		fakes.credentials.value = ["ollama:default"];
+		const m = await mountSettings(
+			"/system/providers",
+			makeConfig({
+				models: {
+					providers: {
+						ollama: {
+							auth: "auth:ollama:default",
+							base_uri: "http://127.0.0.1:11434",
+						},
+					},
+					defaults: { model: "", fallbacks: [] },
+				},
+			}),
+		);
+		// Edit opens with an empty token field; change only the base URI.
+		m.ctx.providerAddSelection = "ollama:endpoint";
+		await m.settle();
+		expect(m.ctx.providerApiKeyValue).toBe("");
+		m.ctx.providerBaseURIValue = "http://127.0.0.1:11435";
+		await m.ctx.addProviderEndpoint();
+		expect(fakes.settings.saveConfig.mock.calls[0][0].models.providers).toEqual(
+			{
+				ollama: {
+					auth: "auth:ollama:default",
+					base_uri: "http://127.0.0.1:11435",
+				},
+			},
+		);
+		expect(fakes.callTool).not.toHaveBeenCalledWith(
+			"auth_delete",
+			expect.anything(),
+		);
+		expect(fakes.callTool).not.toHaveBeenCalledWith(
+			"auth_set",
+			expect.anything(),
+		);
+		await m.settle();
+		expect(m.wrapper.text()).toContain("Ollama endpoint settings saved.");
+
+		// A blank base URI with a kept token still keeps the endpoint.
+		m.ctx.providerAddSelection = "ollama:endpoint";
+		await m.settle();
+		m.ctx.providerBaseURIValue = "";
+		await m.ctx.addProviderEndpoint();
+		expect(fakes.settings.saveConfig.mock.calls[1][0].models.providers).toEqual(
+			{ ollama: { auth: "auth:ollama:default" } },
+		);
+
+		// Remove token clears the reference and deletes the credential.
+		m.ctx.providerAddSelection = "ollama:endpoint";
+		await m.settle();
+		expect(m.ctx.providerRemoveToken).toBe(false);
+		m.ctx.providerBaseURIValue = "http://127.0.0.1:11436";
+		m.ctx.providerRemoveToken = true;
+		await m.ctx.addProviderEndpoint();
+		expect(fakes.settings.saveConfig.mock.calls[2][0].models.providers).toEqual(
+			{ ollama: { auth: "", base_uri: "http://127.0.0.1:11436" } },
+		);
+		expect(fakes.callTool).toHaveBeenCalledWith("auth_delete", {
+			name: "ollama:default",
+		});
+		expect(m.ctx.providerRemoveToken).toBe(false);
+		await m.settle();
+		expect(m.wrapper.text()).toContain("bearer token removed.");
+		m.wrapper.unmount();
+	});
+
 	it("removes credentials and provider connections", async () => {
 		fakes.credentials.value = ["vllm:default"];
 		const m = await mountSettings(
