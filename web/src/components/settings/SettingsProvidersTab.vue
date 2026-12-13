@@ -179,7 +179,15 @@
 									<input v-model="providerBaseURIValue" type="text" class="field-input min-w-[260px] max-w-[320px]"
 										placeholder="Base URI (optional)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 									<input v-model="providerApiKeyValue" type="password" class="field-input max-w-[240px]"
-										placeholder="Bearer token (optional)" autocomplete="new-password" />
+										data-testid="provider-endpoint-token"
+										:disabled="providerEndpointHasToken && providerRemoveToken"
+										:placeholder="providerEndpointHasToken ? 'Leave blank to keep token' : 'Bearer token (optional)'"
+										autocomplete="new-password" />
+									<label v-if="providerEndpointHasToken" data-testid="provider-endpoint-remove-token"
+										class="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
+										<input v-model="providerRemoveToken" type="checkbox" autocomplete="off" />
+										Remove token
+									</label>
 									<button type="button"
 										class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
 										@click="addProviderEndpoint">
@@ -431,6 +439,7 @@ interface SettingsProvidersContext {
 	availableProviderOptions: AvailableProviderOption[];
 	providerBaseURIValue: string;
 	providerApiKeyValue: string;
+	providerRemoveToken: boolean;
 	addProviderEndpoint: () => unknown;
 	addProviderApiKey: () => unknown;
 	addProviderOAuth: () => unknown;
@@ -528,6 +537,16 @@ export default defineComponent({
 				selection
 			);
 		});
+		// Editing an endpoint that already stores a bearer token: a blank token
+		// field keeps it, and "Remove token" deletes it.
+		const providerEndpointHasToken = computed(
+			() =>
+				resolvedSettings.configuredProviders.find(
+					(entry) =>
+						entry.authType === "endpoint" &&
+						entry.key === resolvedSettings.providerAddSelection,
+				)?.hasAPIKey === true,
+		);
 		// Presentation only: installed CLIs keep full rows, missing ones collapse
 		// into one line so the list stays short.
 		const installedCLIs = computed(() =>
@@ -548,6 +567,7 @@ export default defineComponent({
 			cliStatusLabel,
 			cliProviders,
 			providerAddLabel,
+			providerEndpointHasToken,
 			installedCLIs,
 			missingCLIs,
 			isDefaultModel,

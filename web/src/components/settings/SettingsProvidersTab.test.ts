@@ -58,6 +58,7 @@ function makeContext(overrides: Record<string, unknown> = {}) {
 		availableProviderOptions: [] as { key: string; label: string }[],
 		providerBaseURIValue: "",
 		providerApiKeyValue: "",
+		providerRemoveToken: false,
 		addProviderEndpoint: vi.fn(),
 		addProviderApiKey: vi.fn(),
 		addProviderOAuth: vi.fn(),
@@ -385,6 +386,41 @@ describe("SettingsProvidersTab", () => {
 		expect(ctx.providerApiKeyValue).toBe("tok");
 		await button(w, "Save").trigger("click");
 		expect(ctx.addProviderEndpoint).toHaveBeenCalled();
+	});
+
+	it("offers to keep or remove an edited endpoint's stored token", async () => {
+		const ctx = makeContext({
+			configuredProviders: [
+				{
+					key: "ollama:endpoint",
+					provider: "ollama",
+					providerLabel: "Ollama",
+					authType: "endpoint",
+					baseURI: "http://127.0.0.1:11434",
+					hasAPIKey: true,
+				},
+			],
+		});
+		const w = await mountTab(ctx);
+		// A new endpoint has nothing to keep.
+		ctx.providerAddSelection = "custom:endpoint";
+		await flushPromises();
+		const token = () => w.find('[data-testid="provider-endpoint-token"]');
+		expect(token().attributes("placeholder")).toBe("Bearer token (optional)");
+		expect(
+			w.find('[data-testid="provider-endpoint-remove-token"]').exists(),
+		).toBe(false);
+
+		// Editing the Ollama row keeps its token unless Remove token is ticked.
+		ctx.providerAddSelection = "ollama:endpoint";
+		await flushPromises();
+		expect(token().attributes("placeholder")).toBe("Leave blank to keep token");
+		const remove = w.find(
+			'[data-testid="provider-endpoint-remove-token"] input',
+		);
+		await remove.setValue(true);
+		expect(ctx.providerRemoveToken).toBe(true);
+		expect(token().attributes("disabled")).toBeDefined();
 	});
 
 	it("authorizes an OAuth provider and reflects the busy state", async () => {
