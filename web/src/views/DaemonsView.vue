@@ -304,8 +304,13 @@ function canRestart(d: Daemon): boolean {
 function restartTitle(d: Daemon): string {
 	if (d.name === "aviary") return "Restart Aviary";
 	if (d.managed) {
-		if ((d.agents?.length ?? 0) > 1) {
-			return `Restart ${displayName(d)}; affects ${d.agents?.length} agents`;
+		const others = (d.agents?.length ?? 0) - 1;
+		if (others > 0) {
+			// Restart reaches only the card's own channel; the shared process
+			// keeps running for the other agents (#2759).
+			const agent = d.name.split("/")[0];
+			const noun = others === 1 ? "agent" : "agents";
+			return `Restart ${agent}'s channel only; the shared daemon keeps running for ${others} other ${noun}`;
 		}
 		return `Restart ${displayName(d)}`;
 	}

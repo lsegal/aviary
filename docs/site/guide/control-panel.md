@@ -227,7 +227,7 @@ Live streaming log output from the server process. Filter by log level and compo
 
 ### Daemons (`/system/daemons`)
 
-Process monitor for the Aviary server and its channels. The page lists one card for the **Aviary Server** process, then one card per configured channel (Slack, Discord, Signal). Nothing else appears here: scheduled tasks are on each agent's **Scheduled Tasks** page and server output is on **Logs**. The list refreshes every 5 seconds; **Refresh** reloads it immediately.
+Process monitor for the Aviary server and its channels. The page lists one card for the **Aviary Server** process, then one card per configured channel (Slack, Discord, Signal), sorted by channel key (`<agent>/<type>/<id>`), so the order stays the same between refreshes. Nothing else appears here: scheduled tasks are on each agent's **Scheduled Tasks** page and server output is on **Logs**. The list refreshes every 5 seconds; **Refresh** reloads it immediately. An open **Logs** panel stays open across refreshes.
 
 Each card shows:
 
@@ -248,12 +248,13 @@ Status values:
 | `error` | The channel reported an error; the card shows it. A managed `signal-cli` that exits, before or after it becomes ready, shows its exit status and last output line, and Aviary relaunches it on its own with a growing delay (5 seconds, doubling up to 5 minutes), as the message says. |
 | `gone`, `zombie` | The process has exited, or has exited without being reaped. |
 
-Channels that use the same Signal number share one managed `signal-cli` process and appear as a single card.
+Channels that use the same Signal number share one managed `signal-cli` process and appear as a single card. Its title lists every agent that uses it, such as `bot, bot2 (signal +1555…)`, and `/api/daemons` returns those agents, sorted, in the entry's `agents` field. The card's own key, used by its **Logs** panel and **Restart**, is the first of those channels' keys.
 
 **Restart** is available only on the Aviary Server card and on managed daemons:
 
 - On the Aviary Server card it restarts the whole server, including every channel, with the same safe restart as the gear menu: running jobs are checkpointed and resume afterwards, and the restart banner shows its progress with **Cancel**.
-- On a managed daemon it restarts that channel and its process without restarting the server.
+- On a managed daemon used by one channel, it restarts that channel without restarting the server. The channel lets go of its `signal-cli`, which Aviary stops once nothing else holds it, and the restarted channel launches a new one, so the card shows a new **PID**. If the restarted channel attaches before the old one has let go, the existing process is kept.
+- On a shared managed daemon, it restarts only the card's own channel, the first agent's. The shared `signal-cli` keeps running with the same **PID** for the other agents, and the restarted channel reattaches to it. The tooltip says so, for example `Restart bot's channel only; the shared daemon keeps running for 1 other agent`. The process stops only when the last channel using it is stopped; to relaunch it, restart the whole server.
 - External daemons (`url:`), Slack and Discord have the button disabled, with the tooltip "Only Aviary-managed daemons can be restarted here". Restart the whole server to reconnect them.
 
 ### Watches (`/system/watches/<owner%2Frepo>`)
