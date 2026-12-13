@@ -444,6 +444,23 @@ describe("DaemonsView", () => {
 		expect(es3.closed).toBe(true);
 	});
 
+	// #2760: Restart on a shared daemon reaches only the card's own channel,
+	// so the tooltip names that agent and counts the others it leaves running.
+	it("says Restart on a shared daemon keeps it running for the other agents", async () => {
+		const shared = {
+			...DAEMONS[1],
+			name: "bot/signal/+1555",
+			agents: ["bot", "bot2", "bot3"],
+		};
+		route(() => json([DAEMONS[0], shared]));
+		const w = mountView();
+		await flushPromises();
+
+		expect(cards(w)[1].find("button").attributes("title")).toBe(
+			"Restart bot's channel only; the shared daemon keeps running for 2 other agents",
+		);
+	});
+
 	// #2750: a shared daemon lists every agent that uses it, and an open Logs
 	// panel stays open across refreshes because the card's name is stable.
 	it("shows every agent of a shared daemon and keeps its logs open on refresh", async () => {
@@ -460,7 +477,7 @@ describe("DaemonsView", () => {
 		const card = () => cards(w)[1];
 		expect(card().text()).toContain("bot, bot2 (signal +1555)");
 		expect(card().find("button").attributes("title")).toBe(
-			"Restart bot, bot2 (signal +1555); affects 2 agents",
+			"Restart bot's channel only; the shared daemon keeps running for 1 other agent",
 		);
 
 		await card().find(".mt-4 > button").trigger("click");
