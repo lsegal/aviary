@@ -408,6 +408,7 @@ import {
 	agentTaskPath,
 	agentTaskType,
 	isWorkflow,
+	type ProviderConfig,
 	type SkillConfig,
 	taskSessionPath,
 	useSettingsStore,
@@ -1396,9 +1397,9 @@ const configuredProviders = computed(() => {
 	for (const p of KNOWN_PROVIDERS) {
 		const hasOAuth = credentials.value.includes(`${p.authId}:oauth`);
 		const hasAPIKey = credentials.value.includes(`${p.authId}:default`);
-		const baseURI =
-			draft.value.models.providers?.[p.id]?.base_uri?.trim() ?? "";
-		if (p.requiresBaseURI && baseURI) {
+		const providerConfig = draft.value.models.providers?.[p.id];
+		const baseURI = providerConfig?.base_uri?.trim() ?? "";
+		if (p.requiresBaseURI && providerConfig) {
 			entries.push({
 				key: `${p.id}:endpoint`,
 				provider: p.id,
@@ -3560,6 +3561,33 @@ async function addProviderApiKey() {
 	}
 }
 
+// Providers & Authentication's endpoint Save and Remove save straight away.
+// Only models.providers.<provider> is saved, on top of the last saved
+// config; the same change is applied to the draft so other unsaved edits
+// (such as the General tab's) stay pending.
+async function saveProviderChange(
+	provider: string,
+	change: (current: ProviderConfig | undefined) => ProviderConfig | undefined,
+) {
+	const saved = (
+		lastSavedSnapshot.value
+			? JSON.parse(lastSavedSnapshot.value)
+			: normalizedDraftConfig()
+	) as AppConfig;
+	saved.models.providers ??= {};
+	const entry = change(saved.models.providers[provider]);
+	if (entry) saved.models.providers[provider] = entry;
+	else delete saved.models.providers[provider];
+	await store.saveConfig(saved);
+	lastSavedSnapshot.value = JSON.stringify(saved);
+	draft.value.models.providers ??= {};
+	if (entry) {
+		draft.value.models.providers[provider] = JSON.parse(JSON.stringify(entry));
+	} else {
+		delete draft.value.models.providers[provider];
+	}
+}
+
 async function addProviderEndpoint() {
 	const provider = providerAddSelection.value.replace(/:endpoint$/, "");
 	const meta = KNOWN_PROVIDERS.find(
@@ -3575,23 +3603,18 @@ async function addProviderEndpoint() {
 		return;
 	}
 	try {
-		const next = JSON.parse(JSON.stringify(draft.value)) as AppConfig;
-		next.models.providers ??= {};
-		if (baseURI || providerApiKeyValue.value.trim()) {
-			next.models.providers[provider] = {
-				...(next.models.providers[provider] ?? { auth: "" }),
-				auth:
-					providerApiKeyValue.value.trim() && meta.apiAuthKey
-						? `auth:${meta.apiAuthKey}`
-						: "",
-				base_uri: baseURI || undefined,
-			};
-		} else {
-			delete next.models.providers[provider];
-		}
-		await store.saveConfig(next);
-		draft.value = hydrateDraftConfig(next);
-		lastSavedSnapshot.value = normalizedDraftSnapshot();
+		await saveProviderChange(provider, (current) =>
+			baseURI || providerApiKeyValue.value.trim()
+				? {
+						...(current ?? { auth: "" }),
+						auth:
+							providerApiKeyValue.value.trim() && meta.apiAuthKey
+								? `auth:${meta.apiAuthKey}`
+								: "",
+						base_uri: baseURI || undefined,
+					}
+				: undefined,
+		);
 		if (meta.apiAuthKey) {
 			if (providerApiKeyValue.value.trim()) {
 				await callTool("auth_set", {
@@ -3679,6 +3702,26 @@ async function reauthorizeProvider(provider: string) {
 async function deleteProviderCredential(key: string) {
 	errorMessage.value = "";
 	try {
+		// Clear any provider auth reference to this credential first, so the
+		// saved config never points at a credential that no longer exists.
+		const ref = `auth:${key}`;
+		const next = JSON.parse(JSON.stringify(draft.value)) as AppConfig;
+		const providers = next.models.providers ?? {};
+		const referencing = Object.keys(providers).filter(
+			(id) => providers[id]?.auth?.trim() === ref,
+		);
+		if (referencing.length > 0) {
+			for (const id of referencing) {
+				if (providers[id].base_uri?.trim()) {
+					providers[id].auth = "";
+				} else {
+					delete providers[id];
+				}
+			}
+			await store.saveConfig(next);
+			draft.value = hydrateDraftConfig(next);
+			lastSavedSnapshot.value = normalizedDraftSnapshot();
+		}
 		await callTool("auth_delete", { name: key });
 		await refreshCredentials();
 		okMessage.value = "Provider credential removed.";
@@ -3690,14 +3733,8 @@ async function deleteProviderCredential(key: string) {
 async function deleteProviderConnection(provider: string) {
 	errorMessage.value = "";
 	try {
-		const next = JSON.parse(JSON.stringify(draft.value)) as AppConfig;
-		if (next.models.providers?.[provider]) {
-			delete next.models.providers[provider];
-		}
 		const meta = KNOWN_PROVIDERS.find((p) => p.id === provider);
-		await store.saveConfig(next);
-		draft.value = hydrateDraftConfig(next);
-		lastSavedSnapshot.value = normalizedDraftSnapshot();
+		await saveProviderChange(provider, () => undefined);
 		if (meta?.apiAuthKey && credentials.value.includes(meta.apiAuthKey)) {
 			try {
 				await callTool("auth_delete", { name: meta.apiAuthKey });

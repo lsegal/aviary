@@ -147,11 +147,42 @@ Opened from the sidebar's gear menu, with four tabs: **General**, **Providers & 
 
 ### Settings → Providers & Authentication (`/system/providers`)
 
-Manages API credentials and OAuth sessions:
+Three cards: **Providers**, **Extra Secrets** and **Token**.
 
-- **Stored keys** — list, add, and delete named credentials.
-- **OAuth login** — one-click flows for Anthropic, Gemini, OpenAI, and GitHub Copilot.
-- Provider connectivity status is shown alongside each entry (cached for 30 seconds).
+#### Providers
+
+One table lists every way Aviary reaches models, with a Provider, Auth Type and Status column. Configured entries show stored settings only; Aviary does not test the connection for them.
+
+- **OAuth** rows (Anthropic, OpenAI Codex, Google (Gemini), GitHub Copilot) always read **Authorized** and have a **Re-authorize** action that starts the sign-in flow again.
+- **API Key** rows (Anthropic, OpenAI, Google (Gemini), Meta (Muse), GitHub Copilot) show the key masked as `••••••••`.
+- **Endpoint** rows (Ollama, vLLM) show the base URI and either "Bearer token configured" or "No bearer token". **Edit** reopens the form with the saved base URI. Remove deletes both the `models.providers.<id>` config entry and the stored token (`ollama:default` or `vllm:default`).
+- The trash button on an OAuth or API Key row deletes that stored credential (`<provider>:oauth` or `<provider>:default`).
+
+**CLI providers** follow the configured entries, one row per installed CLI that signs in with its own command-line tool:
+
+- A status dot (green when ready, amber with a note when something needs attention, hollow when Aviary could not confirm it), the CLI's name, version and path.
+- Its sign-in state, its quota when the CLI reports one, and a collapsible model list with the CLI's default model marked.
+- CLIs not on `PATH` collapse into one **Not installed:** line that expands to each missing binary.
+- **↻ Check CLIs again** reprobes the CLIs; **↻ Refresh models** also asks each CLI for its models again instead of using the cached lists. The probe runs when the tab opens, with "Checking CLIs" shown while it runs.
+
+**+ Add provider** expands into a tile for each provider and kind not yet configured (OAuth, API Key, or Endpoint). Picking one opens its form:
+
+- **API Key** — paste the key and click **Add**; it is stored as `<provider>:default`.
+- **Endpoint** — a base URI, pre-filled with the saved one or the local default (`http://127.0.0.1:11434` for Ollama, `http://127.0.0.1:8000` for vLLM), and an optional bearer token, then **Save**. Saving with both fields empty removes the endpoint.
+- **OAuth** — **Authorize** starts the provider's flow, which continues inline below the table:
+  - **Anthropic** shows a sign-in link; after signing in, paste the code it shows and click **Complete**.
+  - **OpenAI Codex** and **Gemini** show a sign-in link and the local callback URL, which has to be reachable from the browser that signs in. A countdown shows the 2 minutes the callback stays open; click **I've authorized — Complete** after signing in, or start again once it reads **Timed out**.
+  - **GitHub Copilot** uses GitHub's device flow: open the GitHub device page, enter the one-time code shown (with a **Copy** button) on GitHub, not in Aviary, then click **I've authorized on GitHub — Complete**.
+
+OAuth tokens are stored with the other credentials and refreshed automatically.
+
+#### Extra Secrets
+
+Named secrets for tools, channels and agents, such as a Brave Search API key or a Twilio auth token. Enter a name and a value and click **Add** (a leading `auth:` on the name is dropped); stored values are always masked, and each row has a delete button. Config refers to a secret as `auth:<name>`, for example `auth:brave_api_key`; see [Configuration](/guide/configuration). Names of the form `<provider>:oauth` and `<provider>:default` hold provider credentials and are listed in the Providers card instead, so do not use them here.
+
+#### Token
+
+The Aviary token authenticates the web UI and API. The card shows the command that rotates it, `aviary token --new`; rotating signs out existing sessions and clients that use the old token.
 
 ### Settings → Display (`/system/display`) {#settings-display}
 
