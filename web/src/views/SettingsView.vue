@@ -1396,9 +1396,9 @@ const configuredProviders = computed(() => {
 	for (const p of KNOWN_PROVIDERS) {
 		const hasOAuth = credentials.value.includes(`${p.authId}:oauth`);
 		const hasAPIKey = credentials.value.includes(`${p.authId}:default`);
-		const baseURI =
-			draft.value.models.providers?.[p.id]?.base_uri?.trim() ?? "";
-		if (p.requiresBaseURI && baseURI) {
+		const providerConfig = draft.value.models.providers?.[p.id];
+		const baseURI = providerConfig?.base_uri?.trim() ?? "";
+		if (p.requiresBaseURI && providerConfig) {
 			entries.push({
 				key: `${p.id}:endpoint`,
 				provider: p.id,
@@ -3695,6 +3695,26 @@ async function reauthorizeProvider(provider: string) {
 async function deleteProviderCredential(key: string) {
 	errorMessage.value = "";
 	try {
+		// Clear any provider auth reference to this credential first, so the
+		// saved config never points at a credential that no longer exists.
+		const ref = `auth:${key}`;
+		const next = JSON.parse(JSON.stringify(draft.value)) as AppConfig;
+		const providers = next.models.providers ?? {};
+		const referencing = Object.keys(providers).filter(
+			(id) => providers[id]?.auth?.trim() === ref,
+		);
+		if (referencing.length > 0) {
+			for (const id of referencing) {
+				if (providers[id].base_uri?.trim()) {
+					providers[id].auth = "";
+				} else {
+					delete providers[id];
+				}
+			}
+			await store.saveConfig(next);
+			draft.value = hydrateDraftConfig(next);
+			lastSavedSnapshot.value = normalizedDraftSnapshot();
+		}
 		await callTool("auth_delete", { name: key });
 		await refreshCredentials();
 		okMessage.value = "Provider credential removed.";

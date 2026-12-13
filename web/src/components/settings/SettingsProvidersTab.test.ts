@@ -168,6 +168,14 @@ describe("SettingsProvidersTab", () => {
 					hasAPIKey: true,
 				},
 				{
+					key: "vllm:endpoint",
+					provider: "vllm",
+					providerLabel: "vLLM",
+					authType: "endpoint",
+					baseURI: "",
+					hasAPIKey: true,
+				},
+				{
 					key: "anthropic:default",
 					provider: "anthropic",
 					providerLabel: "Anthropic",
@@ -183,6 +191,8 @@ describe("SettingsProvidersTab", () => {
 		expect(text).toContain("No bearer token");
 		expect(text).toContain("Bearer token configured");
 		expect(text).toContain("API Key");
+		// A token-only endpoint still shows as an endpoint on the default URI.
+		expect(text).toContain("Default endpoint");
 
 		await button(w, "Re-authorize").trigger("click");
 		expect(ctx.reauthorizeProvider).toHaveBeenCalledWith("openai");
