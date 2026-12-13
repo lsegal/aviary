@@ -6,7 +6,11 @@ import modelCatalog from "../../../internal/models/catalog.json" with {
 import { currentURL, renderApp } from "../component-test/app";
 import { declarePages } from "../component-test/routes";
 import { systemList } from "./helpers/sidebar";
-import { CLI_DEFINITIONS, setupProviders } from "./providers.fixtures";
+import {
+	CLI_DEFINITIONS,
+	providersConfig,
+	setupProviders,
+} from "./providers.fixtures";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
@@ -167,6 +171,70 @@ test("an Add provider row expands into tiles of provider kinds that start the ad
 		.toBeVisible();
 	await form.getByTestId("provider-add-cancel").click();
 	await expect.element(form).not.toBeInTheDocument();
+});
+
+test("Editing an endpoint's base URI keeps its bearer token unless removed (#2768)", async () => {
+	const saved: Array<Record<string, unknown>> = [];
+	const deleted: string[] = [];
+	let credentials = ["ollama:default"];
+	setupProviders((config) => saved.push(config), {
+		config_get: providersConfig({
+			providers: {
+				ollama: {
+					auth: "auth:ollama:default",
+					base_uri: "http://127.0.0.1:11434",
+				},
+			},
+			defaults: { model: "", fallbacks: [] },
+			cli_definitions: CLI_DEFINITIONS,
+		}),
+		auth_list: () => credentials,
+		auth_delete: (args?: { name?: string }) => {
+			deleted.push(String(args?.name));
+			credentials = credentials.filter((name) => name !== args?.name);
+			return {};
+		},
+	});
+	await renderApp("/system/providers");
+
+	await expect
+		.element(page.getByText("Bearer token configured"))
+		.toBeVisible();
+	await page.getByRole("button", { name: "Edit", exact: true }).click();
+	const form = page.getByTestId("provider-add-form");
+	const token = form.getByTestId("provider-endpoint-token");
+	await expect.element(token).toHaveValue("");
+	await expect
+		.element(token)
+		.toHaveAttribute("placeholder", "Leave blank to keep the current token");
+	await form.getByPlaceholder("Base URI (optional)").fill("http://127.0.0.1:11435");
+	await form.getByRole("button", { name: "Save", exact: true }).click();
+	await expect.poll(() => saved.length).toBe(1);
+	expect(
+		(saved[0].models as { providers: Record<string, unknown> }).providers,
+	).toEqual({
+		ollama: { auth: "auth:ollama:default", base_uri: "http://127.0.0.1:11435" },
+	});
+	expect(deleted).toEqual([]);
+	await expect
+		.element(page.getByText("Bearer token configured"))
+		.toBeVisible();
+
+	// Remove token is the explicit way to delete it.
+	await page.getByRole("button", { name: "Edit", exact: true }).click();
+	await form.getByTestId("provider-endpoint-remove-token").click();
+	await expect.element(token).toBeDisabled();
+	await form.getByRole("button", { name: "Save", exact: true }).click();
+	await expect.poll(() => deleted).toEqual(["ollama:default"]);
+	expect(
+		(saved[1].models as { providers: Record<string, unknown> }).providers,
+	).toEqual({
+		ollama: { auth: "", base_uri: "http://127.0.0.1:11435" },
+	});
+	await expect.element(page.getByText("No bearer token")).toBeVisible();
+	await expect
+		.element(page.getByText("bearer token removed.", { exact: false }))
+		.toBeVisible();
 });
 
 test("System → Models lists installed CLI providers' models alongside the catalog (#665)", async () => {
