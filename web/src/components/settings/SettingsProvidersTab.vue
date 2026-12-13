@@ -41,7 +41,7 @@
 											</span>
 										</td>
 										<td class="px-3 py-2">
-											<span v-if="entry.authType === 'oauth'"
+											<span v-if="entry.authType === 'oauth' && entry.oauthStatus === 'valid'"
 												class="inline-flex items-center gap-1 text-green-600 dark:text-green-400">
 												<svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20"
 													fill="currentColor">
@@ -51,6 +51,12 @@
 												</svg>
 												Authorized
 											</span>
+											<span v-else-if="entry.authType === 'oauth' && entry.oauthStatus === 'expired'"
+												class="text-amber-600 dark:text-amber-400">Expired: re-authorize</span>
+											<span v-else-if="entry.authType === 'oauth' && entry.oauthStatus === 'invalid'"
+												class="text-red-600 dark:text-red-400">Invalid token: re-authorize</span>
+											<span v-else-if="entry.authType === 'oauth'"
+												class="text-gray-400 dark:text-gray-500">Checking…</span>
 											<div v-else-if="entry.authType === 'endpoint'" class="space-y-1">
 												<div class="font-mono text-[11px] text-gray-500 dark:text-gray-400">{{ entry.baseURI }}</div>
 												<div class="text-[11px] text-gray-400 dark:text-gray-500">
@@ -355,6 +361,12 @@
 						<button type="button"
 							class="mt-2 text-xs text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
 							@click="refreshCredentials">? Refresh</button>
+						<ConfirmDialog :open="!!secretOverwriteName" title="Overwrite secret?"
+							:action="confirmOverwriteSecret" confirm-label="Overwrite" test-id="secret-overwrite-dialog"
+							@update:open="(open) => { if (!open) secretOverwriteName = '' }">
+							A secret named <code class="font-mono">{{ secretOverwriteName }}</code> already exists. Replace its
+							value?
+						</ConfirmDialog>
 					</div>
 
 					<div class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
@@ -382,6 +394,7 @@ import {
 	cliStatusLabel,
 } from "../../lib/cliProviders";
 import { settingsViewContextKey } from "./context";
+import ConfirmDialog from "../ui/ConfirmDialog.vue";
 import ProviderAddRow from "./ProviderAddRow.vue";
 
 const CLI_DOT: Record<CLIStatus, string> = {
@@ -399,6 +412,7 @@ interface ConfiguredProviderEntry {
 	authType: "oauth" | "endpoint" | "apikey";
 	baseURI?: string;
 	hasAPIKey?: boolean;
+	oauthStatus?: "valid" | "expired" | "invalid" | "unknown";
 }
 
 interface AvailableProviderOption {
@@ -440,6 +454,8 @@ interface SettingsProvidersContext {
 	secretName: string;
 	secretValue: string;
 	addSecret: () => unknown;
+	secretOverwriteName: string;
+	confirmOverwriteSecret: () => unknown;
 	extraSecrets: string[];
 	deleteSecret: (name: string) => unknown;
 	refreshCredentials: () => unknown;
@@ -447,7 +463,7 @@ interface SettingsProvidersContext {
 
 export default defineComponent({
 	name: "SettingsProvidersTab",
-	components: { ProviderAddRow },
+	components: { ConfirmDialog, ProviderAddRow },
 	setup() {
 		const settings = inject<SettingsProvidersContext>(settingsViewContextKey);
 		if (!settings) {
