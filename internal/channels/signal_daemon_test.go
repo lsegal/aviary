@@ -102,6 +102,36 @@ func startIdleHelper(ctx context.Context, t *testing.T) *exec.Cmd {
 	return cmd
 }
 
+// idleLaunch is a launch stub body: it starts an idle helper process, sends
+// its watched daemonProc on procs, and reports fd as the daemon address.
+func idleLaunch(ctx context.Context, t *testing.T, fd *fakeDaemon, procs chan<- *daemonProc) (string, *daemonProc, error) {
+	proc := watchDaemonProc(startIdleHelper(ctx, t))
+	procs <- proc
+	return fd.Addr(), proc, nil
+}
+
+// startRun runs d.run(ctx) in the background and returns a channel closed
+// when run returns.
+func startRun(ctx context.Context, d *sharedDaemon) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		d.run(ctx)
+		close(done)
+	}()
+	return done
+}
+
+// startRunLoop runs d.runLoop(ctx, addr) in the background and returns a
+// channel closed when runLoop returns.
+func startRunLoop(ctx context.Context, d *sharedDaemon, addr string) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		d.runLoop(ctx, addr)
+		close(done)
+	}()
+	return done
+}
+
 // sinkSubscriber returns a subscriber channel with its own log sink.
 func sinkSubscriber() (*SignalChannel, *LogSink) {
 	sink := newLogSink()
@@ -336,11 +366,7 @@ func TestSharedDaemon_RunLoopReconnectsAfterDrop(t *testing.T) {
 	d.addSub(sub)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		d.runLoop(ctx, fd.Addr())
-		close(done)
-	}()
+	done := startRunLoop(ctx, d, fd.Addr())
 
 	assert.Eventually(t, func() bool { return countRequests(fd, "updateConfiguration") == 1 }, 10*time.Second, 10*time.Millisecond)
 	fd.dropConns()
@@ -351,11 +377,7 @@ func TestSharedDaemon_RunLoopReconnectsAfterDrop(t *testing.T) {
 	assert.Contains(t, receiveText(t, got), "after reconnect")
 
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("runLoop did not return after context cancellation")
-	}
+	waitClosed(t, done, "runLoop did not return after context cancellation")
 }
 
 func TestSharedDaemon_RunLoopRetriesDialErrorsUntilCancelled(t *testing.T) {
@@ -370,20 +392,12 @@ func TestSharedDaemon_RunLoopRetriesDialErrorsUntilCancelled(t *testing.T) {
 
 	d := &sharedDaemon{phone: "+1"}
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		d.runLoop(ctx, addr)
-		close(done)
-	}()
+	done := startRunLoop(ctx, d, addr)
 
 	// With an hour-long delay, only cancellation can end the retry wait.
 	time.Sleep(100 * time.Millisecond)
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("runLoop did not stop waiting to reconnect after context cancellation")
-	}
+	waitClosed(t, done, "runLoop did not stop waiting to reconnect after context cancellation")
 }
 
 // ── run ──────────────────────────────────────────────────────────────────────
@@ -396,41 +410,30 @@ func TestSharedDaemon_RunRecordsAndClearsProcess(t *testing.T) {
 	defer cancel()
 
 	var launches atomic.Int32
-	cmds := make(chan *exec.Cmd, 1)
+	procs := make(chan *daemonProc, 1)
 	d := &sharedDaemon{phone: "+1", launch: func(ctx context.Context, _ *sharedDaemon) (string, *daemonProc, error) {
 		launches.Add(1)
-		cmd := startIdleHelper(ctx, t)
-		cmds <- cmd
-		return fd.Addr(), watchDaemonProc(cmd), nil
+		return idleLaunch(ctx, t, fd, procs)
 	}}
 
-	done := make(chan struct{})
-	go func() {
-		d.run(ctx)
-		close(done)
-	}()
+	done := startRun(ctx, d)
 
-	cmd := <-cmds
+	proc := <-procs
+	cmd := proc.cmd
 	assert.Eventually(t, func() bool { return countRequests(fd, "updateConfiguration") == 1 }, 10*time.Second, 10*time.Millisecond)
 	assert.Equal(t, fd.Addr(), d.getAddr())
+	assert.Equal(t, cmd.Process.Pid, daemonPID(d))
 	d.procMu.RLock()
-	pid, started := d.procPID, d.procStarted
+	started := d.procStarted
 	d.procMu.RUnlock()
-	assert.Equal(t, cmd.Process.Pid, pid)
 	assert.False(t, started.IsZero())
 
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("run did not return after context cancellation")
-	}
+	waitClosed(t, done, "run did not return after context cancellation")
 
 	assert.Equal(t, int32(1), launches.Load())
 	assert.Equal(t, "", d.getAddr())
-	d.procMu.RLock()
-	assert.Equal(t, 0, d.procPID)
-	d.procMu.RUnlock()
+	assert.Equal(t, 0, daemonPID(d))
 	assert.NotNil(t, cmd.ProcessState, "run must wait for the killed daemon process")
 }
 
@@ -550,11 +553,7 @@ func TestSharedDaemon_RunRetriesFailedLaunchAndReportsError(t *testing.T) {
 		return fd.Addr(), watchDaemonProc(startIdleHelper(ctx, t)), nil
 	}
 
-	done := make(chan struct{})
-	go func() {
-		d.run(ctx)
-		close(done)
-	}()
+	done := startRun(ctx, d)
 
 	select {
 	case msg := <-errSeen:
@@ -566,11 +565,7 @@ func TestSharedDaemon_RunRetriesFailedLaunchAndReportsError(t *testing.T) {
 	assert.Empty(t, procError(d), "a successful launch clears the error")
 
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("run did not return after context cancellation")
-	}
+	waitClosed(t, done, "run did not return after context cancellation")
 	assert.Equal(t, int32(3), launches.Load())
 }
 
@@ -600,11 +595,7 @@ func TestSharedDaemon_RunRelaunchesAfterDaemonExits(t *testing.T) {
 		return "", nil, ctx.Err()
 	}
 
-	done := make(chan struct{})
-	go func() {
-		d.run(ctx)
-		close(done)
-	}()
+	done := startRun(ctx, d)
 
 	select {
 	case msg := <-relaunched:
@@ -613,17 +604,11 @@ func TestSharedDaemon_RunRelaunchesAfterDaemonExits(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("run did not relaunch the exited daemon")
 	}
-	d.procMu.RLock()
-	assert.Equal(t, 0, d.procPID)
-	d.procMu.RUnlock()
+	assert.Equal(t, 0, daemonPID(d))
 	assert.Equal(t, "", d.getAddr())
 
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("run did not return after context cancellation")
-	}
+	waitClosed(t, done, "run did not return after context cancellation")
 }
 
 // ── shared daemon lifetime across subscribers ────────────────────────────────
@@ -683,19 +668,18 @@ func TestSharedDaemon_SurvivesStarterRestart(t *testing.T) {
 	defer fd.Close()
 
 	var launches atomic.Int32
-	cmds := make(chan *exec.Cmd, 4)
+	procs := make(chan *daemonProc, 4)
 	d := seedHubDaemon(t, phone, func(ctx context.Context, _ *sharedDaemon) (string, *daemonProc, error) {
 		launches.Add(1)
-		cmd := startIdleHelper(ctx, t)
-		cmds <- cmd
-		return fd.Addr(), watchDaemonProc(cmd), nil
+		return idleLaunch(ctx, t, fd, procs)
 	})
 
 	starterCtx, cancelStarter := context.WithCancel(context.Background())
 	defer cancelStarter()
 	starter := NewSignalChannel(phone, "", nil, false, false, false, false, "m", nil)
 	starterDone := startSignalChannel(starterCtx, starter)
-	cmd := <-cmds
+	proc := <-procs
+	cmd := proc.cmd
 	assert.Eventually(t, func() bool { return daemonPID(d) == cmd.Process.Pid }, 10*time.Second, 10*time.Millisecond)
 
 	otherCtx, cancelOther := context.WithCancel(context.Background())
@@ -719,7 +703,11 @@ func TestSharedDaemon_SurvivesStarterRestart(t *testing.T) {
 
 	assert.Never(t, func() bool { return daemonPID(d) != cmd.Process.Pid }, 500*time.Millisecond, 10*time.Millisecond,
 		"the shared daemon must keep running after one subscriber restarts")
-	assert.Nil(t, cmd.ProcessState, "the shared signal-cli must not be killed")
+	select {
+	case <-proc.exited:
+		t.Error("the shared signal-cli must not be killed")
+	default:
+	}
 	assert.Equal(t, int32(1), launches.Load())
 	assert.Same(t, d, restarted.daemon.Load())
 	assert.Equal(t, fd.Addr(), restarted.getAddr())
@@ -745,14 +733,12 @@ func TestSharedDaemon_RetriesFailedLaunchWhileSubscribed(t *testing.T) {
 	defer fd.Close()
 
 	var launches atomic.Int32
-	cmds := make(chan *exec.Cmd, 4)
+	procs := make(chan *daemonProc, 4)
 	d := seedHubDaemon(t, phone, func(ctx context.Context, sd *sharedDaemon) (string, *daemonProc, error) {
 		if launches.Add(1) == 1 {
 			return failingLaunch(ctx, sd)
 		}
-		cmd := startIdleHelper(ctx, t)
-		cmds <- cmd
-		return fd.Addr(), watchDaemonProc(cmd), nil
+		return idleLaunch(ctx, t, fd, procs)
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -762,7 +748,8 @@ func TestSharedDaemon_RetriesFailedLaunchWhileSubscribed(t *testing.T) {
 
 	var cmd *exec.Cmd
 	select {
-	case cmd = <-cmds:
+	case proc := <-procs:
+		cmd = proc.cmd
 	case <-time.After(10 * time.Second):
 		t.Fatal("the shared daemon did not retry its failed launch")
 	}
