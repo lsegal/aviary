@@ -40,6 +40,10 @@ type Manager struct {
 	specs      map[string]channelSpec
 	slack      map[string]*sharedSlackChannel
 	slackAlias map[string]string
+	// runDone holds, per channel key, a channel closed once that channel's
+	// Start returns, so Restart can wait for the old instance to let go of
+	// shared resources such as a managed signal-cli before starting anew.
+	runDone map[string]chan struct{}
 
 	// reactionFn receives native reactions from channels that report them;
 	// see SetReactionHandler.
@@ -92,9 +96,14 @@ func NewManager() *Manager {
 		specs:      make(map[string]channelSpec),
 		slack:      make(map[string]*sharedSlackChannel),
 		slackAlias: make(map[string]string),
+		runDone:    make(map[string]chan struct{}),
 		lastSent:   make(map[string]string),
 	}
 }
+
+// restartStopTimeout bounds how long Restart waits for the old channel's
+// Start to return before starting its replacement anyway.
+var restartStopTimeout = 10 * time.Second
 
 // Reconcile idempotently starts/stops channels from the config.
 // msgFn receives messages and should route them to the appropriate agent runner.
@@ -244,6 +253,7 @@ func (m *Manager) Stop() {
 	m.specs = make(map[string]channelSpec)
 	m.slack = make(map[string]*sharedSlackChannel)
 	m.slackAlias = make(map[string]string)
+	m.runDone = make(map[string]chan struct{})
 }
 
 // SubscribeLogs returns a log subscription for the given daemon key.
@@ -284,8 +294,31 @@ func (m *Manager) Restart(ctx context.Context, key string, msgFn func(agentName,
 		slog.Info("channel restarted", "key", key, "type", spec.channelConfig.Type)
 		return nil
 	}
+	// Wait for the old channel's Start to return before starting the new one.
+	// A managed Signal channel releases its signal-cli only when Start
+	// returns; starting the replacement first would keep the old process
+	// alive instead of relaunching it (#2764).
+	oldDone := m.runDone[key]
 	m.stopChannelLocked(key)
-	err := m.startChannelLocked(ctx, key, spec, msgFn)
+	m.mu.Unlock()
+	if oldDone != nil {
+		select {
+		case <-oldDone:
+		case <-time.After(restartStopTimeout):
+			slog.Warn("channel did not stop before restart", "key", key, "timeout", restartStopTimeout)
+		}
+	}
+
+	m.mu.Lock()
+	spec, ok = m.specs[key]
+	if !ok {
+		m.mu.Unlock()
+		return fmt.Errorf("configured channel %q not found", key)
+	}
+	var err error
+	if _, running := m.channels[key]; !running {
+		err = m.startChannelLocked(ctx, key, spec, msgFn)
+	}
 	m.mu.Unlock()
 	if err != nil {
 		return err
@@ -347,7 +380,12 @@ func (m *Manager) startChannelLocked(ctx context.Context, key string, spec chann
 	m.startTimes[key] = time.Now()
 	delete(m.errors, key)
 
-	go m.runChannel(cctx, key, ch)
+	done := make(chan struct{})
+	m.runDone[key] = done
+	go func() {
+		defer close(done)
+		m.runChannel(cctx, key, ch)
+	}()
 
 	slog.Info("channel started", "key", key, "type", spec.channelConfig.Type)
 	return nil
@@ -629,6 +667,7 @@ func (m *Manager) stopChannelLocked(key string) {
 	delete(m.startTimes, key)
 	delete(m.errors, key)
 	delete(m.sinks, key)
+	delete(m.runDone, key)
 }
 
 func (m *Manager) stopSharedSlackLocked(connKey string) {
