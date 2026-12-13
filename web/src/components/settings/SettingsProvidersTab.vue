@@ -393,8 +393,8 @@ import {
 	cliAuthLabel,
 	cliStatusLabel,
 } from "../../lib/cliProviders";
-import { settingsViewContextKey } from "./context";
 import ConfirmDialog from "../ui/ConfirmDialog.vue";
+import { settingsViewContextKey } from "./context";
 import ProviderAddRow from "./ProviderAddRow.vue";
 
 const CLI_DOT: Record<CLIStatus, string> = {

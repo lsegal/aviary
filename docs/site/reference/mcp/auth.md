@@ -29,7 +29,7 @@ Store a credential by name.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | string | yes | Credential name (e.g. `"ANTHROPIC_API_KEY"`) |
+| `name` | string | yes | Credential name (e.g. `"ANTHROPIC_API_KEY"`). A name that is empty after the `auth:` prefix is rejected. |
 | `value` | string | yes | Credential value (API key or token) |
 
 **Returns:** Text confirmation.
@@ -52,6 +52,18 @@ Check whether a credential is stored and return a masked preview.
 
 ```json
 { "name": "ANTHROPIC_API_KEY", "set": true, "preview": "sk-ant-...****" }
+```
+
+For a `<provider>:oauth` credential the result also has `oauth_status`, which reports whether the stored token can be used:
+
+| Value | Meaning |
+| --- | --- |
+| `valid` | The token has an access token and is unexpired, or can be refreshed |
+| `expired` | The token is past its expiry and has no refresh token |
+| `invalid` | The stored value is not a usable OAuth token (for example `{}`) |
+
+```json
+{ "name": "anthropic:oauth", "set": true, "preview": "{\"ac*****", "oauth_status": "valid" }
 ```
 
 ---

@@ -3721,7 +3721,10 @@ function reservedSecretError(name: string): string {
 const secretOverwriteName = ref("");
 
 async function addSecret() {
-	const name = secretName.value.trim().replace(/^auth:/, "").trim();
+	const name = secretName.value
+		.trim()
+		.replace(/^auth:/, "")
+		.trim();
 	if (!name) return;
 	errorMessage.value = reservedSecretError(name);
 	if (errorMessage.value) return;

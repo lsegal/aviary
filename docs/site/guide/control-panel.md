@@ -150,7 +150,8 @@ Opened from the sidebar's gear menu, with four tabs: **General**, **Providers & 
 Manages API credentials and OAuth sessions:
 
 - **Stored keys** — list, add, and delete named credentials.
-- **OAuth login** — one-click flows for Anthropic, Gemini, OpenAI, and GitHub Copilot.
+- **OAuth login** — one-click flows for Anthropic, Gemini, OpenAI, and GitHub Copilot. An OAuth row shows **Authorized** only when its stored token is usable; an expired or malformed token shows **Expired** or **Invalid token** with **Re-authorize**.
+- **Extra Secrets** — arbitrary named secrets for tools and agents. Provider credential names (`<provider>:oauth`, `<provider>:default`) are reserved; use **+ Add provider** for those. Adding a name that already exists asks before overwriting it.
 - Provider connectivity status is shown alongside each entry (cached for 30 seconds).
 
 ### Settings → Display (`/system/display`) {#settings-display}

@@ -534,7 +534,9 @@ describe("SettingsProvidersTab", () => {
 		expect(text).toContain("Invalid token: re-authorize");
 		expect(text).toContain("Expired: re-authorize");
 		expect(text).toContain("Checking…");
-		expect(w.findAll("button").filter((b) => b.text() === "Re-authorize")).toHaveLength(3);
+		expect(
+			w.findAll("button").filter((b) => b.text() === "Re-authorize"),
+		).toHaveLength(3);
 	});
 
 	it("confirms before overwriting an existing secret", async () => {

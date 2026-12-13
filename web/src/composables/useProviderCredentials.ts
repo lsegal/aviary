@@ -19,8 +19,7 @@ export type OAuthStatus = "valid" | "expired" | "invalid" | "unknown";
 
 function parseOAuthStatus(raw: string): OAuthStatus {
 	try {
-		const status = (JSON.parse(raw) as { oauth_status?: unknown })
-			.oauth_status;
+		const status = (JSON.parse(raw) as { oauth_status?: unknown }).oauth_status;
 		if (status === "valid" || status === "expired" || status === "invalid") {
 			return status;
 		}
@@ -49,7 +48,10 @@ export function useOAuthStatuses(
 		const entries = await Promise.all(
 			keys.map(async (key): Promise<[string, OAuthStatus]> => {
 				try {
-					return [key, parseOAuthStatus(await callTool("auth_get", { name: key }))];
+					return [
+						key,
+						parseOAuthStatus(await callTool("auth_get", { name: key })),
+					];
 				} catch {
 					return [key, "unknown"];
 				}
