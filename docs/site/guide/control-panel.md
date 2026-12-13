@@ -253,7 +253,7 @@ Channels that use the same Signal number share one managed `signal-cli` process 
 **Restart** is available only on the Aviary Server card and on managed daemons:
 
 - On the Aviary Server card it restarts the whole server, including every channel, with the same safe restart as the gear menu: running jobs are checkpointed and resume afterwards, and the restart banner shows its progress with **Cancel**.
-- On a managed daemon used by one channel, it restarts that channel without restarting the server. The channel lets go of its `signal-cli`, which Aviary stops once nothing else holds it, and the restarted channel launches a new one, so the card shows a new **PID**. If the restarted channel attaches before the old one has let go, the existing process is kept.
+- On a managed daemon used by one channel, it restarts that channel without restarting the server. Aviary waits for the channel to let go of its `signal-cli` and stops it, then the restarted channel launches a new one, so the card always shows a new **PID**.
 - On a shared managed daemon, it restarts only the card's own channel, the first agent's. The shared `signal-cli` keeps running with the same **PID** for the other agents, and the restarted channel reattaches to it. The tooltip says so, for example `Restart bot's channel only; the shared daemon keeps running for 1 other agent`. The process stops only when the last channel using it is stopped; to relaunch it, restart the whole server.
 - External daemons (`url:`), Slack and Discord have the button disabled, with the tooltip "Only Aviary-managed daemons can be restarted here". Restart the whole server to reconnect them.
 
