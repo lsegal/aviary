@@ -4,7 +4,6 @@ import (
 	"errors"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,12 +34,10 @@ func TestReadEachReadsEveryIndexWithinItsLimit(t *testing.T) {
 	require.NoError(t, ReadEach(0, func(int) error { return errors.New("nothing to read") }))
 }
 
-func TestReadEachReturnsTheFirstFailureAndStops(t *testing.T) {
+func TestReadEachReturnsTheLowestFailure(t *testing.T) {
 	first, second := errors.New("first"), errors.New("second")
 	failed := make(chan struct{})
-	var reads atomic.Int32
 	err := ReadEach(1000, func(i int) error {
-		reads.Add(1)
 		switch i {
 		case 0:
 			<-failed
@@ -49,9 +46,24 @@ func TestReadEachReturnsTheFirstFailureAndStops(t *testing.T) {
 			defer close(failed)
 			return second
 		}
-		<-failed
 		return nil
 	})
 	assert.Equal(t, first, err, "the lowest index that failed is reported")
-	assert.Less(t, reads.Load(), int32(1000), "no read starts after a failure")
+}
+
+func TestReadEachStopsAfterAFailure(t *testing.T) {
+	// One read at a time, so the failure is recorded before the next read
+	// could be taken. With several workers, reads already released when the
+	// failing read returns can legitimately start before it is recorded.
+	failure := errors.New("failure")
+	var reads []int
+	err := readEach(1000, 1, func(i int) error {
+		reads = append(reads, i)
+		if i == 2 {
+			return failure
+		}
+		return nil
+	})
+	assert.Equal(t, failure, err)
+	assert.Equal(t, []int{0, 1, 2}, reads, "no read starts after a failure")
 }

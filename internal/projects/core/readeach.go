@@ -11,6 +11,11 @@ const readConcurrency = 8
 // fails. Listing a project's issues reads each of them from GitHub, which one
 // at a time took over a second per issue (issue #2569).
 func ReadEach(n int, read func(i int) error) error {
+	return readEach(n, readConcurrency, read)
+}
+
+// readEach is ReadEach with at most limit reads at once.
+func readEach(n, limit int, read func(i int) error) error {
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
@@ -27,7 +32,7 @@ func ReadEach(n int, read func(i int) error) error {
 		next++
 		return next - 1, true
 	}
-	for range min(n, readConcurrency) {
+	for range min(n, limit) {
 		wg.Go(func() {
 			for i, ok := take(); ok; i, ok = take() {
 				if err := read(i); err != nil {
