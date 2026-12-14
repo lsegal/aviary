@@ -571,11 +571,11 @@ func TestGeminiDefinitionContract(t *testing.T) {
 			`{"type":"tool_use","timestamp":"2026-11-19T11:13:09.462Z","tool_name":"run_shell_command","tool_id":"run_shell_command_1","parameters":{"command":"echo hi"}}\n` +
 			`{"type":"tool_result","timestamp":"2026-11-19T11:13:09.483Z","tool_id":"run_shell_command_1","status":"success","output":"hi"}\n` +
 			`{"type":"result","timestamp":"2026-11-19T11:13:09.532Z","status":"success","stats":{"input_tokens":10,"output_tokens":2,"cached":0,"input":10}}`,
-		// The spec names no model, so the argv carries the definition's own
-		// defaultModel.
+		// Neither the spec nor the definition names a model (#2803), so the
+		// argv carries no --model and Gemini CLI uses its own auto default.
 		WantRun: []string{
 			"--session-id", "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
-			"--approval-mode", "auto_edit", "--model", "gemini-3.5-flash",
+			"--approval-mode", "auto_edit",
 			"--output-format", "stream-json",
 			"-p", freshPrompt("o/r", 7),
 		},
@@ -602,7 +602,7 @@ func TestGeminiDefinitionYoloContract(t *testing.T) {
 		Stdout:     "working on it",
 		WantRun: []string{
 			"--session-id", "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
-			"--yolo", "--model", "gemini-3.5-flash",
+			"--yolo",
 			"--output-format", "stream-json", "-p", freshPrompt("o/r", 7),
 		},
 		WantResume: []string{
