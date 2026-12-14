@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { mount, type VueWrapper } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, type PropType } from "vue";
 import {
 	MODEL_CATALOG,
@@ -41,6 +41,22 @@ const ComboboxStub = defineComponent({
 				),
 			);
 	},
+});
+
+// The real catalog may hold no text-only model, so add one to it here.
+vi.mock("../../../internal/models/catalog.json", async (importOriginal) => {
+	const actual = await importOriginal<{ default: unknown[] }>();
+	return {
+		default: [
+			...actual.default,
+			{
+				id: "test/text-only-model",
+				input_tokens: 1000,
+				output_tokens: 100,
+				supports_image_input: false,
+			},
+		],
+	};
 });
 
 const textOnlyId = MODEL_CATALOG.find((m) => !m.supports_image_input)?.id ?? "";

@@ -659,7 +659,7 @@ describe("GitHub Copilot sign-in", () => {
 		await flushPromises();
 		expect(authFn("completeCopilot")).toHaveBeenCalled();
 		expect(w.text()).toContain("Create your first agent");
-		expect(selectorValue(w)).toBe("github-copilot/gpt-5.4");
+		expect(selectorValue(w)).toBe("github-copilot/claude-sonnet-5.5");
 	});
 
 	it("falls back to execCommand when the clipboard API fails", async () => {

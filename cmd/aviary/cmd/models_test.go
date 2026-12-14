@@ -64,7 +64,24 @@ func TestRunModelsList_All(t *testing.T) {
 	assert.Contains(t, text, "TYPE")
 	assert.Contains(t, text, "anthropic/claude-sonnet-4-6")
 	assert.Contains(t, text, "openai-codex/gpt-6-astra")
-	assert.Contains(t, text, "text only")
+}
+
+// TestRunModelsList_MarksTextOnlyModels checks that a catalog model without
+// image input is labelled "text only" and an image-capable one is not.
+func TestRunModelsList_MarksTextOnlyModels(t *testing.T) {
+	models.UseCatalog([]models.Entry{
+		{ID: "openai/text-model", InputTokens: 1000, OutputTokens: 100},
+		{ID: "openai/vision-model", InputTokens: 1000, OutputTokens: 100, SupportsImageInput: true},
+	})
+	t.Cleanup(models.UseEmbeddedCatalog)
+	var out bytes.Buffer
+	require.NoError(t, runModelsList(&out, "openai"))
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	require.Len(t, lines, 3)
+	assert.Contains(t, lines[1], "openai/text-model")
+	assert.Contains(t, lines[1], "text only")
+	assert.Contains(t, lines[2], "openai/vision-model")
+	assert.NotContains(t, lines[2], "text only")
 }
 
 func TestRunModelsList_FilterProvider(t *testing.T) {

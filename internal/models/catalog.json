@@ -423,69 +423,57 @@
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/claude-haiku-4.5",
-    "input_tokens": 200000,
-    "output_tokens": 32000,
+    "id": "github-copilot/claude-fable-5.1",
+    "input_tokens": 1000000,
+    "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/claude-opus-4.5",
-    "input_tokens": 200000,
-    "output_tokens": 32000,
+    "id": "github-copilot/claude-fable-5.2",
+    "input_tokens": 1000000,
+    "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/claude-opus-4.7",
-    "input_tokens": 264000,
-    "output_tokens": 64000,
+    "id": "github-copilot/claude-haiku-5.5",
+    "input_tokens": 1000000,
+    "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/claude-opus-4.8",
-    "input_tokens": 264000,
-    "output_tokens": 64000,
+    "id": "github-copilot/claude-opus-5.5",
+    "input_tokens": 1000000,
+    "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/claude-sonnet-4.5",
-    "input_tokens": 200000,
-    "output_tokens": 32000,
+    "id": "github-copilot/claude-sonnet-5",
+    "input_tokens": 1000000,
+    "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/claude-sonnet-4.6",
-    "input_tokens": 264000,
-    "output_tokens": 64000,
+    "id": "github-copilot/claude-sonnet-5.5",
+    "input_tokens": 1000000,
+    "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/gemini-2.5-pro",
-    "input_tokens": 128000,
-    "output_tokens": 64000,
+    "id": "github-copilot/gemini-4-carbon",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/gemini-3-flash-preview",
-    "input_tokens": 128000,
-    "output_tokens": 64000,
+    "id": "github-copilot/gemini-4-hydrogen",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/gemini-3.1-pro-preview",
-    "input_tokens": 264000,
-    "output_tokens": 64000,
-    "supports_image_input": true
-  },
-  {
-    "id": "github-copilot/gemini-3.5-flash",
-    "input_tokens": 264000,
-    "output_tokens": 64000,
-    "supports_image_input": true
-  },
-  {
-    "id": "github-copilot/gpt-5-mini",
-    "input_tokens": 264000,
-    "output_tokens": 64000,
+    "id": "github-copilot/gemini-4-neon",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true
   },
   {
@@ -495,33 +483,93 @@
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/gpt-5.4",
+    "id": "github-copilot/gpt-5.4-nano",
     "input_tokens": 400000,
     "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/gpt-5.4-mini",
-    "input_tokens": 400000,
+    "id": "github-copilot/gpt-5.6-luna",
+    "input_tokens": 1050000,
     "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/gpt-5.5",
-    "input_tokens": 400000,
+    "id": "github-copilot/gpt-5.6-sol",
+    "input_tokens": 1050000,
     "output_tokens": 128000,
     "supports_image_input": true
   },
   {
-    "id": "github-copilot/mai-code-1-flash-picker",
-    "input_tokens": 256000,
+    "id": "github-copilot/gpt-6-astra",
+    "input_tokens": 1050000,
     "output_tokens": 128000,
-    "supports_image_input": false
+    "supports_image_input": true
   },
   {
-    "id": "github-copilot/oswe-vscode-prime",
-    "input_tokens": 264000,
-    "output_tokens": 64000,
+    "id": "github-copilot/gpt-6-luna",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/gpt-6-sol",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/gpt-6.1-sol",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/gpt-6.1-terra",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/gpt-6.2-astra",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/gpt-6.2-sol",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/gpt-6.3-astra",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/grok-4.5",
+    "input_tokens": 500000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/grok-4.7",
+    "input_tokens": 500000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/mai-code-2",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/mai-code-2-flash",
+    "input_tokens": 1050000,
+    "output_tokens": 128000,
     "supports_image_input": true
   },
   {

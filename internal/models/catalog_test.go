@@ -199,6 +199,49 @@ func TestOpenAIModelsMatchTheAPILineup(t *testing.T) {
 	}
 }
 
+// TestCopilotModelsMatchCopilotLineup pins the github-copilot entries to the
+// models GitHub Copilot lists as generally available and not retiring, so
+// retired Copilot models do not linger in the catalog.
+func TestCopilotModelsMatchCopilotLineup(t *testing.T) {
+	assert.Equal(t, []string{
+		"github-copilot/claude-fable-5.1",
+		"github-copilot/claude-fable-5.2",
+		"github-copilot/claude-haiku-5.5",
+		"github-copilot/claude-opus-5.5",
+		"github-copilot/claude-sonnet-5",
+		"github-copilot/claude-sonnet-5.5",
+		"github-copilot/gemini-4-carbon",
+		"github-copilot/gemini-4-hydrogen",
+		"github-copilot/gemini-4-neon",
+		"github-copilot/gpt-5.3-codex",
+		"github-copilot/gpt-5.4-nano",
+		"github-copilot/gpt-5.6-luna",
+		"github-copilot/gpt-5.6-sol",
+		"github-copilot/gpt-6-astra",
+		"github-copilot/gpt-6-luna",
+		"github-copilot/gpt-6-sol",
+		"github-copilot/gpt-6.1-sol",
+		"github-copilot/gpt-6.1-terra",
+		"github-copilot/gpt-6.2-astra",
+		"github-copilot/gpt-6.2-sol",
+		"github-copilot/gpt-6.3-astra",
+		"github-copilot/grok-4.5",
+		"github-copilot/grok-4.7",
+		"github-copilot/mai-code-2",
+		"github-copilot/mai-code-2-flash",
+	}, FilterByProvider("github-copilot"))
+	for _, entry := range EntriesByProvider("github-copilot") {
+		assert.Positive(t, entry.InputTokens, entry.ID)
+		assert.Positive(t, entry.OutputTokens, entry.ID)
+		assert.True(t, entry.SupportsImageInput, entry.ID)
+	}
+	sonnet, _ := Lookup("github-copilot/claude-sonnet-5.5")
+	assert.Equal(t, 1000000, sonnet.InputTokens)
+	gemini, _ := Lookup("github-copilot/gemini-4-hydrogen")
+	assert.Equal(t, 1048576, gemini.InputTokens)
+	assert.Equal(t, 65536, gemini.OutputTokens)
+}
+
 // TestCatalogPricesAreSetTogether checks that every catalog price is positive
 // and that input and output prices are only ever set as a pair, so cost
 // estimates never price one side of a run at zero.
