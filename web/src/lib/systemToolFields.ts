@@ -19,8 +19,13 @@ export interface ToolField {
 	schema: Record<string, unknown>;
 }
 
+// BlankValueMode says what an empty field sends: nothing ("unset"), an empty
+// string, or null. It lets an optional field clear a value on purpose.
+export type BlankValueMode = "unset" | "empty" | "null";
+
 export interface StoredToolRunState {
 	values?: Record<string, string>;
+	blankModes?: Record<string, BlankValueMode>;
 	output?: string;
 }
 
@@ -170,6 +175,71 @@ export function parseToolFieldValue(field: ToolField, value: string): unknown {
 			return value;
 		}
 	}
+}
+
+// isStringField reports whether a field takes free text, so its value is sent
+// exactly as entered instead of being trimmed or parsed.
+export function isStringField(field: ToolField): boolean {
+	if (field.kind !== "text") return false;
+	const types = schemaTypes(field.schema);
+	return !types.includes("integer") && !types.includes("number");
+}
+
+function isNullable(schema: Record<string, unknown>): boolean {
+	const rawType = schema.type;
+	return (
+		(Array.isArray(rawType) && rawType.includes("null")) ||
+		(Array.isArray(schema.enum) && schema.enum.includes(null))
+	);
+}
+
+// blankValueModes lists what an optional field can send when left empty.
+// Required fields have no choice: an empty required field is an error.
+export function blankValueModes(field: ToolField): BlankValueMode[] {
+	if (field.required) return [];
+	const modes: BlankValueMode[] = ["unset"];
+	if (isStringField(field)) modes.push("empty");
+	if (isNullable(field.schema)) modes.push("null");
+	return modes;
+}
+
+export const BLANK_VALUE_MODE_LABELS: Record<BlankValueMode, string> = {
+	unset: "Leave unset",
+	empty: "Send empty string",
+	null: "Send null",
+};
+
+// isBlankFieldValue decides whether a field counts as empty. Text counts only
+// when nothing was entered, so whitespace is a real value; typed fields
+// (numbers, booleans, enums, JSON) ignore surrounding whitespace.
+export function isBlankFieldValue(field: ToolField, value: string): boolean {
+	return isStringField(field) ? value === "" : value.trim() === "";
+}
+
+// buildToolRunArgs turns the modal's entered values into tool arguments.
+// Text is passed through unchanged; typed values are trimmed and parsed.
+export function buildToolRunArgs(
+	fields: ToolField[],
+	values: Record<string, string | undefined>,
+	blankModes: Record<string, BlankValueMode | undefined> = {},
+): Record<string, unknown> {
+	const args: Record<string, unknown> = {};
+	for (const field of fields) {
+		const value = values[field.name] ?? "";
+		if (isBlankFieldValue(field, value)) {
+			if (field.required) throw new Error(`${field.name} is required.`);
+			const mode = blankModes[field.name];
+			if (!mode || !blankValueModes(field).includes(mode)) continue;
+			if (mode === "empty") args[field.name] = "";
+			if (mode === "null") args[field.name] = null;
+			continue;
+		}
+		args[field.name] = parseToolFieldValue(
+			field,
+			isStringField(field) ? value : value.trim(),
+		);
+	}
+	return args;
 }
 
 export function toolRunStorageKey(toolName: string): string {
