@@ -182,7 +182,7 @@ func TestFactoryGeminiRouting(t *testing.T) {
 		{name: "google-gemini oauth", model: "google-gemini/gemini-2.5-flash", authRef: "auth:gemini:oauth", secret: oauthToken, wantType: &GeminiCodeAssistProvider{}},
 		{name: "google-gemini without oauth", model: "google-gemini/gemini-2.5-flash", wantErr: true},
 		// google/ always uses an API key.
-		{name: "google api key", model: "google/gemini-2.5-flash", authRef: "auth:gemini:default", secret: "AIza-fake-key", wantType: &GeminiProvider{}},
+		{name: "google api key", model: "google/gemini-4-hydrogen", authRef: "auth:gemini:default", secret: "AIza-fake-key", wantType: &GeminiProvider{}},
 		{name: "gemini-code-assist oauth", model: "gemini-code-assist/gemini-2.5-flash", authRef: "auth:gemini:oauth", secret: oauthToken, wantType: &GeminiCodeAssistProvider{}},
 	}
 

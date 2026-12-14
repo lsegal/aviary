@@ -225,7 +225,7 @@ func (f *Factory) refreshOAuthToken(providerKey string, tok *auth.OAuthToken) *a
 
 // ForModel returns a Provider for the given model string.
 // model format: "anthropic/claude-sonnet-5-5", "openai/gpt-6.2-sol", "google-gemini/gemini-2.5-pro",
-// "google/gemini-2.5-pro" (API key), "meta/muse-spark-1.3" (API key), etc. CLI provider models ("claude/opus",
+// "google/gemini-4-hydrogen" (API key), "meta/muse-spark-1.3" (API key), etc. CLI provider models ("claude/opus",
 // "cli/claude/opus") are not API providers; the agent runner hands those turns
 // to a CLI backend instead.
 func (f *Factory) ForModel(model string) (Provider, error) {

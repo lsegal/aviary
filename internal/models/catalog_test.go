@@ -146,3 +146,31 @@ func TestCatalogPricesAreSetTogether(t *testing.T) {
 		}
 	}
 }
+
+// TestGoogleModelsMatchTheGeminiAPILineup pins the Gemini API key models
+// (issue #2802): shut-down and deprecated models stay out, and every entry
+// carries the exact 1,048,576 / 65,536 token limits Google documents.
+func TestGoogleModelsMatchTheGeminiAPILineup(t *testing.T) {
+	assert.Equal(t, []string{
+		"google/gemini-2.5-flash-lite",
+		"google/gemini-3-flash-preview",
+		"google/gemini-3.1-flash-lite",
+		"google/gemini-3.1-pro-preview",
+		"google/gemini-3.5-flash-lite",
+		"google/gemini-3.6-flash",
+		"google/gemini-3.8-flash",
+		"google/gemini-4-hydrogen",
+		"google/gemini-4-neon",
+		"google/gemini-4-carbon",
+	}, FilterByProvider("google"))
+	for _, entry := range EntriesByProvider("google") {
+		assert.Equal(t, 1048576, entry.InputTokens, entry.ID)
+		assert.Equal(t, 65536, entry.OutputTokens, entry.ID)
+		assert.True(t, entry.SupportsImageInput, entry.ID)
+		assert.Positive(t, entry.InputCostPerMTok, entry.ID)
+		assert.Positive(t, entry.OutputCostPerMTok, entry.ID)
+	}
+	hydrogen, _ := Lookup("google/gemini-4-hydrogen")
+	assert.Equal(t, 1.5, hydrogen.InputCostPerMTok)
+	assert.Equal(t, 7.5, hydrogen.OutputCostPerMTok)
+}

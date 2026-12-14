@@ -1,13 +1,5 @@
 [
   {
-    "id": "google/gemini-2.5-flash",
-    "input_tokens": 1048576,
-    "output_tokens": 65536,
-    "supports_image_input": true,
-    "input_cost_per_mtok": 0.3,
-    "output_cost_per_mtok": 2.5
-  },
-  {
     "id": "google/gemini-2.5-flash-lite",
     "input_tokens": 1048576,
     "output_tokens": 65536,
@@ -16,42 +8,76 @@
     "output_cost_per_mtok": 0.4
   },
   {
-    "id": "google/gemini-2.5-pro",
+    "id": "google/gemini-3-flash-preview",
     "input_tokens": 1048576,
     "output_tokens": 65536,
-    "supports_image_input": true,
-    "input_cost_per_mtok": 1.25,
-    "output_cost_per_mtok": 10
-  },
-  {
-    "id": "google/gemini-3-flash-preview",
-    "input_tokens": 1000000,
-    "output_tokens": 64000,
     "supports_image_input": true,
     "input_cost_per_mtok": 0.5,
     "output_cost_per_mtok": 3
   },
   {
     "id": "google/gemini-3.1-flash-lite",
-    "input_tokens": 1000000,
-    "output_tokens": 64000,
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true,
     "input_cost_per_mtok": 0.25,
     "output_cost_per_mtok": 1.5
   },
   {
     "id": "google/gemini-3.1-pro-preview",
-    "input_tokens": 1000000,
-    "output_tokens": 64000,
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true,
     "input_cost_per_mtok": 2,
     "output_cost_per_mtok": 12
   },
   {
-    "id": "google/gemini-3.5-flash",
-    "input_tokens": 1000000,
-    "output_tokens": 64000,
-    "supports_image_input": true
+    "id": "google/gemini-3.5-flash-lite",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true,
+    "input_cost_per_mtok": 0.3,
+    "output_cost_per_mtok": 2.5
+  },
+  {
+    "id": "google/gemini-3.6-flash",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true,
+    "input_cost_per_mtok": 0.75,
+    "output_cost_per_mtok": 3.75
+  },
+  {
+    "id": "google/gemini-3.8-flash",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true,
+    "input_cost_per_mtok": 0.75,
+    "output_cost_per_mtok": 3.75
+  },
+  {
+    "id": "google/gemini-4-hydrogen",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true,
+    "input_cost_per_mtok": 1.5,
+    "output_cost_per_mtok": 7.5
+  },
+  {
+    "id": "google/gemini-4-neon",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true,
+    "input_cost_per_mtok": 3,
+    "output_cost_per_mtok": 15
+  },
+  {
+    "id": "google/gemini-4-carbon",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true,
+    "input_cost_per_mtok": 4,
+    "output_cost_per_mtok": 20
   },
   {
     "id": "google-gemini/gemini-2.5-flash",
