@@ -5,10 +5,10 @@ import {
 	blankValueModes,
 	buildToolFields,
 	buildToolRunArgs,
-	isBlankFieldValue,
-	isStringField,
 	formatSchemaValue,
 	initialFieldValue,
+	isBlankFieldValue,
+	isStringField,
 	parseToolFieldValue,
 	readStoredToolRunState,
 	TOOL_RUN_STORAGE_PREFIX,
@@ -347,9 +347,9 @@ describe("buildToolRunArgs", () => {
 			}),
 		).toEqual({ content: "", note: null, limit: null });
 		// A choice the field does not offer is ignored.
-		expect(buildToolRunArgs([text], { content: "" }, { content: "null" })).toEqual(
-			{},
-		);
+		expect(
+			buildToolRunArgs([text], { content: "" }, { content: "null" }),
+		).toEqual({});
 	});
 
 	it("rejects a blank required field", () => {

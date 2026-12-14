@@ -196,7 +196,9 @@ describe("run modal", () => {
 		expect(wrapper.text()).toContain("Required");
 		const inputs = wrapper.findAll<HTMLInputElement>("input[type=text]");
 		expect(inputs.map((i) => i.element.value)).toEqual(["2"]);
-		const name = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="name"]');
+		const name = wrapper.get<HTMLTextAreaElement>(
+			'textarea[aria-label="name"]',
+		);
 		expect(name.element.value).toBe("");
 		expect(name.attributes("placeholder")).toBe("Task name");
 		expect(
@@ -341,11 +343,11 @@ describe("run modal", () => {
 		);
 
 		const mode = () => wrapper.get('[data-testid="blank-mode-note"]');
-		expect(mode().findAll("option").map((o) => o.text())).toEqual([
-			"Leave unset",
-			"Send empty string",
-			"Send null",
-		]);
+		expect(
+			mode()
+				.findAll("option")
+				.map((o) => o.text()),
+		).toEqual(["Leave unset", "Send empty string", "Send null"]);
 		await mode().setValue("empty");
 		await run().trigger("click");
 		await flushPromises();
