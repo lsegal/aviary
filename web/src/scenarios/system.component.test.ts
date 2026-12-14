@@ -78,6 +78,10 @@ beforeEach(() => {
 							type: "boolean",
 							description: "Whether the task runs on its schedule.",
 						},
+						schedule: {
+							type: "string",
+							description: "Cron schedule; empty clears it.",
+						},
 					},
 				},
 			},
@@ -103,6 +107,34 @@ test("system tools shows grouped MCP tools and active skills", async () => {
 		.element(page.getByRole("heading", { name: "Activated Skills" }))
 		.toBeVisible();
 	await expect.element(page.getByText("gogcli", { exact: true })).toBeVisible();
+});
+
+// #2790: text values keep their whitespace, and a blank optional field can
+// send an empty string on purpose.
+test("system tools sends text as entered and empty strings on request", async () => {
+	await renderApp("/system/tools");
+	await page.getByTestId("run-tool-task_update").click();
+
+	await page
+		.getByPlaceholder("Task name to run immediately.")
+		.fill("    nightly\n");
+	await page.getByRole("button", { name: "Run Tool" }).click();
+	// toMatchTextContent collapses whitespace, so read the raw text.
+	await expect
+		.poll(() => page.getByTestId("tool-run-output").element().textContent)
+		.toContain('"name":"    nightly\\n"');
+	await expect
+		.element(page.getByTestId("tool-run-output"))
+		.not.toMatchTextContent('"schedule"');
+
+	await chooseValue(
+		page.getByRole("combobox", { name: "schedule when empty" }),
+		"empty",
+	);
+	await page.getByRole("button", { name: "Run Tool" }).click();
+	await expect
+		.element(page.getByTestId("tool-run-output"))
+		.toMatchTextContent('"schedule":""');
 });
 
 test("system tools can run a tool from the menu and show output", async () => {
