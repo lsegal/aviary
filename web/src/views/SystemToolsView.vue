@@ -203,17 +203,36 @@
                   <textarea
                     v-else-if="field.kind === 'json'"
                     v-model="runModal.values[field.name]"
+                    :aria-label="field.name"
                     :placeholder="field.placeholder"
                     rows="5"
                     class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+                  />
+
+                  <textarea
+                    v-else-if="isStringField(field)"
+                    v-model="runModal.values[field.name]"
+                    :aria-label="field.name"
+                    :placeholder="field.placeholder"
+                    rows="2"
+                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
                   />
 
                   <input
                     v-else
                     v-model="runModal.values[field.name]"
                     type="text"
+                    :aria-label="field.name"
                     :placeholder="field.placeholder"
                     class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+                  />
+
+                  <AppSelect
+                    v-if="blankValueModes(field).length > 1 && isBlankFieldValue(field, runModal.values[field.name] ?? '')"
+                    v-model="runModal.blankModes[field.name]"
+                    :aria-label="`${field.name} when empty`"
+                    :data-testid="`blank-mode-${field.name}`"
+                    :options="blankValueModes(field).map((mode) => ({ value: mode, label: BLANK_VALUE_MODE_LABELS[mode] }))"
                   />
 
                   <p v-if="field.helpText" class="text-xs leading-5 text-gray-500 dark:text-gray-400">
@@ -277,9 +296,14 @@ import { Skeleton } from "../components/ui/skeleton";
 import { type MCPToolInfo, useMCP } from "../composables/useMCP";
 import { HEADER_ACTION_CLS } from "../lib/headerActions";
 import {
+	BLANK_VALUE_MODE_LABELS,
+	type BlankValueMode,
+	blankValueModes,
 	buildToolFields,
+	buildToolRunArgs,
 	initialFieldValue,
-	parseToolFieldValue,
+	isBlankFieldValue,
+	isStringField,
 	readStoredToolRunState,
 	type ToolField,
 	writeStoredToolRunState,
@@ -304,6 +328,7 @@ interface RunModalState {
 	tool: MCPToolInfo;
 	fields: ToolField[];
 	values: Record<string, string>;
+	blankModes: Record<string, BlankValueMode>;
 	output: string;
 	errorMessage: string;
 	running: boolean;
@@ -343,6 +368,7 @@ function persistRunModalState(modal = runModal.value) {
 	if (!modal) return;
 	writeStoredToolRunState(modal.tool.name, {
 		values: modal.values,
+		blankModes: modal.blankModes,
 		output: modal.output,
 	});
 }
@@ -358,10 +384,24 @@ function openRunModal(tool: MCPToolInfo) {
 				: initialFieldValue(field),
 		]),
 	);
+	const blankModes = Object.fromEntries(
+		fields
+			.filter((field) => blankValueModes(field).length > 1)
+			.map((field) => {
+				const storedMode = stored.blankModes?.[field.name];
+				return [
+					field.name,
+					storedMode && blankValueModes(field).includes(storedMode)
+						? storedMode
+						: "unset",
+				];
+			}),
+	) as Record<string, BlankValueMode>;
 	runModal.value = {
 		tool,
 		fields,
 		values: initialValues,
+		blankModes,
 		output: typeof stored.output === "string" ? stored.output : "",
 		errorMessage: "",
 		running: runningTools.has(tool.name),
@@ -403,17 +443,7 @@ async function submitToolRun() {
 	modal.errorMessage = "";
 	runningTools.add(toolName);
 	try {
-		const args: Record<string, unknown> = {};
-		for (const field of modal.fields) {
-			const rawValue = modal.values[field.name]?.trim() ?? "";
-			if (!rawValue) {
-				if (field.required) {
-					throw new Error(`${field.name} is required.`);
-				}
-				continue;
-			}
-			args[field.name] = parseToolFieldValue(field, rawValue);
-		}
+		const args = buildToolRunArgs(modal.fields, modal.values, modal.blankModes);
 		persistRunModalState(modal);
 		const output = await callTool(toolName, args);
 		updateModals((target) => {

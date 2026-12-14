@@ -2,9 +2,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MCPToolInfo } from "../composables/useMCP";
 import {
+	blankValueModes,
 	buildToolFields,
+	buildToolRunArgs,
 	formatSchemaValue,
 	initialFieldValue,
+	isBlankFieldValue,
+	isStringField,
 	parseToolFieldValue,
 	readStoredToolRunState,
 	TOOL_RUN_STORAGE_PREFIX,
@@ -271,5 +275,87 @@ describe("tool run storage", () => {
 		} finally {
 			vi.unstubAllGlobals();
 		}
+	});
+});
+
+// #2790: Run Tool sends text exactly as entered and lets optional fields
+// send an empty string or null on purpose.
+describe("buildToolRunArgs", () => {
+	const text = field("text", { type: "string" }, "content");
+	const nullableText = field("text", { type: ["string", "null"] }, "note");
+	const count = field("text", { type: "integer" }, "count");
+	const nullableCount = field("text", { type: ["integer", "null"] }, "limit");
+	const flag = field("boolean", { type: "boolean" }, "flag");
+	const opts = field("json", { type: "object" }, "opts");
+	const required = { ...text, name: "name", required: true };
+
+	it("classifies string fields", () => {
+		expect(isStringField(text)).toBe(true);
+		expect(isStringField(field("text"))).toBe(true);
+		expect(isStringField(count)).toBe(false);
+		expect(isStringField(flag)).toBe(false);
+		expect(isStringField(opts)).toBe(false);
+	});
+
+	it("treats whitespace as a value only for text", () => {
+		expect(isBlankFieldValue(text, "")).toBe(true);
+		expect(isBlankFieldValue(text, " \n")).toBe(false);
+		expect(isBlankFieldValue(count, "  ")).toBe(true);
+		expect(isBlankFieldValue(opts, "\n")).toBe(true);
+	});
+
+	it("lists blank choices for optional fields", () => {
+		expect(blankValueModes(text)).toEqual(["unset", "empty"]);
+		expect(blankValueModes(nullableText)).toEqual(["unset", "empty", "null"]);
+		expect(blankValueModes(count)).toEqual(["unset"]);
+		expect(blankValueModes(nullableCount)).toEqual(["unset", "null"]);
+		expect(
+			blankValueModes(field("enum", { enum: ["a", null] }, "pick")),
+		).toEqual(["unset", "null"]);
+		expect(blankValueModes(required)).toEqual([]);
+	});
+
+	it("sends text as entered and trims typed values", () => {
+		expect(
+			buildToolRunArgs([text, count, flag, opts], {
+				content: "    - indented bullet\n",
+				count: " 4 ",
+				flag: "true",
+				opts: ' {"a": 1}\n',
+			}),
+		).toEqual({
+			content: "    - indented bullet\n",
+			count: 4,
+			flag: true,
+			opts: { a: 1 },
+		});
+		expect(buildToolRunArgs([text], { content: "  " })).toEqual({
+			content: "  ",
+		});
+	});
+
+	it("skips, empties, or nulls blank optional fields by choice", () => {
+		const fields = [text, nullableText, count, nullableCount];
+		const values = { content: "", note: "", count: " ", limit: "" };
+		expect(buildToolRunArgs(fields, values)).toEqual({});
+		expect(
+			buildToolRunArgs(fields, values, {
+				content: "empty",
+				note: "null",
+				count: "empty",
+				limit: "null",
+			}),
+		).toEqual({ content: "", note: null, limit: null });
+		// A choice the field does not offer is ignored.
+		expect(
+			buildToolRunArgs([text], { content: "" }, { content: "null" }),
+		).toEqual({});
+	});
+
+	it("rejects a blank required field", () => {
+		expect(() => buildToolRunArgs([required], {})).toThrow("name is required.");
+		expect(() =>
+			buildToolRunArgs([required], { name: "" }, { name: "empty" }),
+		).toThrow("name is required.");
 	});
 });
