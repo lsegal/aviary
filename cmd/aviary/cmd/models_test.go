@@ -62,7 +62,7 @@ func TestRunModelsList_All(t *testing.T) {
 	assert.Contains(t, text, "INPUT")
 	assert.Contains(t, text, "OUTPUT")
 	assert.Contains(t, text, "TYPE")
-	assert.Contains(t, text, "anthropic/claude-sonnet-4-5")
+	assert.Contains(t, text, "anthropic/claude-sonnet-4-6")
 	assert.Contains(t, text, "openai-codex/gpt-6-astra")
 	assert.Contains(t, text, "text only")
 }
@@ -110,7 +110,7 @@ func TestRunModelsList_AllIncludesConfiguredDynamicProviders(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, runModelsList(&out, ""))
 	text := out.String()
-	assert.Contains(t, text, "anthropic/claude-sonnet-4-5")
+	assert.Contains(t, text, "anthropic/claude-sonnet-4-6")
 	assert.Contains(t, text, "vllm/served-vllm")
 	assert.Contains(t, text, "ollama/served-ollama")
 	assert.Less(t, strings.Index(text, "vllm/served-vllm"), strings.Index(text, "ollama/served-ollama"))

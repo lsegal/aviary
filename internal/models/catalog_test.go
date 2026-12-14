@@ -65,6 +65,27 @@ func TestCurrentAnthropicModelsHaveMillionTokenContext(t *testing.T) {
 	}
 }
 
+func TestAnthropicModelsMatchCurrentLineup(t *testing.T) {
+	assert.Equal(t, []string{
+		"anthropic/claude-fable-5-2",
+		"anthropic/claude-fable-5-1",
+		"anthropic/claude-fable-5",
+		"anthropic/claude-opus-5-5",
+		"anthropic/claude-opus-5",
+		"anthropic/claude-opus-4-8",
+		"anthropic/claude-opus-4-7",
+		"anthropic/claude-opus-4-6",
+		"anthropic/claude-opus-4-5",
+		"anthropic/claude-sonnet-5-5",
+		"anthropic/claude-sonnet-5",
+		"anthropic/claude-sonnet-4-6",
+		"anthropic/claude-haiku-5-5",
+		"anthropic/claude-haiku-4-5",
+	}, FilterByProvider("anthropic"))
+	_, ok := Lookup("anthropic/claude-sonnet-4-5")
+	assert.False(t, ok, "claude-sonnet-4-5 was retired on 2026-11-30")
+}
+
 func TestCodexModelsMatchBackendLineup(t *testing.T) {
 	assert.Equal(t, []string{
 		"openai-codex/gpt-6.2-astra",
