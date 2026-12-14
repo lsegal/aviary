@@ -509,13 +509,13 @@ func TestStaleDefaultIsFlagged(t *testing.T) {
 // TestListedDefaultComesFirst checks a definition default the CLI lists is
 // moved to the front of the list.
 func TestListedDefaultComesFirst(t *testing.T) {
-	report := builtinDoctor(t, "agy", func(argv []string) ([]byte, bool) {
-		if len(argv) > 1 && argv[1] == "models" {
-			return []byte("gemini-4-hydrogen-high\tGemini\nclaude-sonnet-4-6\tClaude\n"), true
+	report := builtinDoctor(t, "muse", func(argv []string) ([]byte, bool) {
+		if len(argv) > 1 && argv[1] == "serve" {
+			return []byte(`{"id":1,"result":{"models":[{"modelId":"muse-spark-1.4"},{"modelId":"muse-spark-1.3"}]}}`), true
 		}
 		return nil, false
-	}).Probe(context.Background(), "agy")
-	if got := strings.Join(report.Models, ","); got != "agy/claude-sonnet-4-6,agy/gemini-4-hydrogen-high" {
+	}).Probe(context.Background(), "muse")
+	if got := strings.Join(report.Models, ","); got != "muse/muse-spark-1.3,muse/muse-spark-1.4" {
 		t.Errorf("models = %q, want the default first", got)
 	}
 }
