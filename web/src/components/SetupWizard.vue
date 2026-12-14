@@ -193,6 +193,11 @@
 
 						<template v-else-if="currentProvider?.id === 'google'">
 							<div v-if="!geminiUrl">
+								<p class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+									data-testid="gemini-enterprise-note">
+									Google sign-in needs a Gemini Code Assist Enterprise account. With a personal Google account, use
+									an API key instead (from aistudio.google.com) or the agy (Antigravity) CLI.
+								</p>
 								<p class="mb-4 text-sm text-gray-600 dark:text-gray-400">
 									Sign in with your Google account. We'll open Google's consent page and also show the full URL here in
 									case the browser opens on a different machine.

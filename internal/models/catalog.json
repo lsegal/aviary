@@ -80,12 +80,6 @@
     "output_cost_per_mtok": 20
   },
   {
-    "id": "google-gemini/gemini-2.5-flash",
-    "input_tokens": 1048576,
-    "output_tokens": 65536,
-    "supports_image_input": true
-  },
-  {
     "id": "google-gemini/gemini-2.5-flash-lite",
     "input_tokens": 1048576,
     "output_tokens": 65536,
@@ -99,26 +93,32 @@
   },
   {
     "id": "google-gemini/gemini-3-flash-preview",
-    "input_tokens": 1000000,
-    "output_tokens": 64000,
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true
   },
   {
     "id": "google-gemini/gemini-3.1-flash-lite",
-    "input_tokens": 1000000,
-    "output_tokens": 64000,
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true
   },
   {
     "id": "google-gemini/gemini-3.1-pro-preview",
-    "input_tokens": 1000000,
-    "output_tokens": 64000,
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true
   },
   {
-    "id": "google-gemini/gemini-3.5-flash",
-    "input_tokens": 1000000,
-    "output_tokens": 64000,
+    "id": "google-gemini/gemini-3.5-flash-lite",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true
+  },
+  {
+    "id": "google-gemini/gemini-3.8-flash",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
     "supports_image_input": true
   },
   {

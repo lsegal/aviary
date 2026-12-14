@@ -245,7 +245,7 @@ test("model dropdown shows Gemini models when gemini auth is present", async () 
 	await page.locator(".cursor-text").first().click();
 
 	await expect
-		.element(page.getByText("google-gemini/gemini-2.5-flash", { exact: true }))
+		.element(page.getByText("google-gemini/gemini-3.8-flash", { exact: true }))
 		.toBeVisible();
 });
 

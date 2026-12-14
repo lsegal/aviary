@@ -113,3 +113,24 @@ func TestGeminiCodeAssistProvider_Stream_CancelDuringRetryWait(t *testing.T) {
 	assert.Equal(t, int32(1), streamCalls.Load(), "no retry after cancellation")
 	assert.Less(t, time.Since(start), 2*time.Second, "cancellation must cut the retry delay short")
 }
+
+// TestFetchCodeAssistProject_IndividualAccountRefused reproduces issue #2803:
+// loadCodeAssist answers an individual Google account with no project and an
+// UNSUPPORTED_CLIENT ineligible tier, which must reach the user as an
+// explanation of which accounts work rather than as a raw JSON dump.
+func TestFetchCodeAssistProject_IndividualAccountRefused(t *testing.T) {
+	const body = `{"allowedTiers":[{"id":"standard-tier","isDefault":true}],` +
+		`"ineligibleTiers":[{"reasonCode":"UNSUPPORTED_CLIENT","reasonMessage":"This client is no longer supported for Gemini Code Assist for individuals.","tierId":"free-tier"}],` +
+		`"isWorkspaceUser":false}`
+	old := http.DefaultClient
+	http.DefaultClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})}
+	t.Cleanup(func() { http.DefaultClient = old })
+
+	_, err := fetchCodeAssistProject(context.Background(), "token")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), CodeAssistAccountNote)
+	assert.Contains(t, err.Error(), "no longer supported for Gemini Code Assist for individuals")
+	assert.NotContains(t, err.Error(), "allowedTiers")
+}

@@ -27,6 +27,15 @@ const googleTokenInfoURL = "https://oauth2.googleapis.com/tokeninfo"
 // codeAssistBaseURL is the Code Assist API base.
 const codeAssistBaseURL = "https://cloudcode-pa.googleapis.com/v1internal"
 
+// CodeAssistAccountNote explains which Google accounts the Code Assist
+// sign-in (google-gemini/*) works with. Since 2026-06-18 Google refuses this
+// client for Gemini Code Assist for individuals (free and Google AI Pro/Ultra
+// sign-ins), so only Enterprise Code Assist accounts can run google-gemini/*
+// models. See issue #2803.
+const CodeAssistAccountNote = "Google sign-in (google-gemini/* models) needs a Gemini Code Assist Enterprise account; " +
+	"Google no longer serves Code Assist for individuals to this client. " +
+	"With a personal Google account, use a Gemini API key (google/* models, from aistudio.google.com) or the agy (Antigravity) CLI instead."
+
 // pingGoogleOAuthToken validates a Google OAuth access token via the tokeninfo endpoint.
 func pingGoogleOAuthToken(ctx context.Context, accessToken string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, googleTokenInfoURL, nil)
@@ -83,8 +92,19 @@ func fetchCodeAssistProject(ctx context.Context, accessToken string) (string, er
 
 	var result struct {
 		CloudAICompanionProject string `json:"cloudaicompanionProject"`
+		IneligibleTiers         []struct {
+			ReasonCode    string `json:"reasonCode"`
+			ReasonMessage string `json:"reasonMessage"`
+		} `json:"ineligibleTiers"`
 	}
 	if err := json.Unmarshal(respBody, &result); err != nil || result.CloudAICompanionProject == "" {
+		// An individual account gets no project, only an ineligible tier
+		// saying why (UNSUPPORTED_CLIENT since 2026-06-18).
+		for _, tier := range result.IneligibleTiers {
+			if tier.ReasonMessage != "" {
+				return "", fmt.Errorf("code assist project: %s (Google: %s)", CodeAssistAccountNote, tier.ReasonMessage)
+			}
+		}
 		return "", fmt.Errorf("code assist project: unexpected response: %s", strings.TrimSpace(string(respBody)))
 	}
 	slog.Debug("code assist: resolved project", "project", result.CloudAICompanionProject)

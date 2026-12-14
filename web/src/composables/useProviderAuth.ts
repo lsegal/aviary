@@ -102,7 +102,7 @@ export const KNOWN_PROVIDERS: KnownProvider[] = [
 		description: "Google Gemini - fast and multimodal",
 		keyPlaceholder: "AIza...",
 		keyHelp: "Find your key at aistudio.google.com -> Get API key.",
-		model: "google-gemini/gemini-3.5-flash",
+		model: "google-gemini/gemini-3.8-flash",
 		providers: ["google-gemini", "google"],
 	}),
 	{
