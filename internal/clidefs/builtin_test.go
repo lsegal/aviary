@@ -18,7 +18,7 @@ func TestBuiltinAgentsAskTheirCLIForModels(t *testing.T) {
 	known := map[string]string{
 		"claude": "fable,opus,sonnet,haiku,claude-fable-5-2,claude-opus-5-5",
 		"codex":  "gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-sol,gpt-6.1-terra,gpt-6-astra,gpt-5.6-sol,gpt-5.6-terra,gpt-5.6-luna",
-		"muse":   "muse-spark-1.3,muse-spark-1.3-contributor,muse-spark-1.2,muse-spark-1.2-contributor,muse-spark-1.1,muse-wonder-1.0,muse-ember-1.0",
+		"muse":   "muse-spark-1.3,muse-spark-1.2,muse-wonder-1.0,muse-ember-1.1,muse-ember-1.0",
 	}
 	registry := MustBuiltin()
 	for _, name := range registry.Names() {
