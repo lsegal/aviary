@@ -402,7 +402,7 @@ async function submitToolRun() {
 		runModal.value.showingStaleOutput = false;
 		persistRunModalState();
 	} catch (error) {
-		runModal.value.showingStaleOutput = false;
+		// Keep any earlier output marked stale so it isn't read as this run's result.
 		runModal.value.errorMessage =
 			error instanceof Error ? error.message : String(error);
 	} finally {
