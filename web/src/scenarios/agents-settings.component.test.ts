@@ -227,7 +227,7 @@ test("model dropdown hides models from unauthenticated providers", async () => {
 		.toBe(0);
 	await expect
 		.poll(() =>
-			count(page.getByText("google/gemini-2.5-flash", { exact: true })),
+			count(page.getByText("google/gemini-4-hydrogen", { exact: true })),
 		)
 		.toBe(0);
 });

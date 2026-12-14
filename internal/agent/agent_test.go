@@ -914,7 +914,7 @@ func TestManager_Reconcile_UsesGlobalDefaults(t *testing.T) {
 		Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("")}},
 		Models: config.ModelsConfig{
 			Defaults: &config.ModelDefaults{
-				Model:     config.Models("google/gemini-3.5-flash"),
+				Model:     config.Models("google/gemini-4-hydrogen"),
 				Fallbacks: []string{"openai-codex/gpt-5.5"},
 			},
 		},
@@ -925,7 +925,7 @@ func TestManager_Reconcile_UsesGlobalDefaults(t *testing.T) {
 	runner, ok := mgr.Get("bot")
 	assert.True(t, ok)
 	got := runner.Agent().Model
-	assert.Equal(t, "google/gemini-3.5-flash", got)
+	assert.Equal(t, "google/gemini-4-hydrogen", got)
 
 	fallbacks := runner.Agent().Fallbacks
 	assert.Len(t, fallbacks, 1)
