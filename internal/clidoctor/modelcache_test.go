@@ -128,7 +128,7 @@ func TestCodexDefaultIsItsConfiguredModel(t *testing.T) {
 func TestCodexConfiguredModelLeadsEvenWhenUnlisted(t *testing.T) {
 	codexHome(t, "model = \"gpt-6.2-sol\"\n")
 	report := newFakeCodex(t).doctor(nil).Probe(context.Background(), "codex")
-	if report.DefaultModel != "gpt-6.2-sol" || report.Models[0] != "codex/gpt-6.3-astra" || len(report.Models) != 5 {
+	if report.DefaultModel != "gpt-6.2-sol" || report.Models[0] != "codex/gpt-6.2-sol" || len(report.Models) != 5 {
 		t.Errorf("default = %q, models = %v; want the configured model first, then the four listed", report.DefaultModel, report.Models)
 	}
 }

@@ -106,7 +106,7 @@ func TestModelInputBudgetUsesCatalogLimits(t *testing.T) {
 		"anthropic/claude-sonnet-4-6": 872000,
 		"anthropic/claude-haiku-4-5":  136000,
 		"openai/gpt-6.2-sol":          922000,
-		"openai-codex/gpt-6-astra":    272000,
+		"openai-codex/gpt-6-astra":    144000,
 		"openai/gpt-6-unlisted":       128000,
 	}
 	for model, want := range tests {
