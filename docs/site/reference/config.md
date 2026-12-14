@@ -365,7 +365,7 @@ models:
 | Field | Type | Description |
 | --- | --- | --- |
 | `providers.<name>.auth` | string | Credential reference in the form `auth:<key>` (see `aviary auth set`) |
-| `providers.<name>.base_uri` | string | Endpoint override for the `meta`, `vllm` and `ollama` providers; other providers ignore it. Defaults: `meta` `https://api.meta.ai/v1`, `vllm` `http://127.0.0.1:8000`, `ollama` `http://127.0.0.1:11434`. For `vllm` and `ollama`, `/v1` is added when the URI has no path |
+| `providers.<name>.base_uri` | string | Endpoint override for the `meta`, `vllm` and `ollama` providers; other providers ignore it. Defaults: `meta` `https://api.meta.ai/v1`, `vllm` `http://127.0.0.1:8000`, `ollama` `http://127.0.0.1:11434`. For `vllm` and `ollama`, `/v1` is added when the URI has no path. Must be an absolute `http://` or `https://` URL with a host and, if it gives a port, a port from 1–65535; otherwise `config_validate` reports an ERROR at `models.providers.<name>.base_uri` and `config_save` refuses the config. Leave it unset for the provider default |
 | `defaults.model` | string or list | Default model used by agents that do not specify one, or a list balanced per prompt |
 | `defaults.model_balance` | string | How a `defaults.model` list is balanced: `round_robin` (default) or `random` |
 | `defaults.fallbacks` | []string | Default fallback models used by agents that do not specify their own |

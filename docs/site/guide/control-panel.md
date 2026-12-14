@@ -155,8 +155,8 @@ One table lists every way Aviary reaches models, with a Provider, Auth Type and 
 
 - **OAuth** rows (Anthropic, OpenAI Codex, Google (Gemini), GitHub Copilot) read **Authorized** only when the stored token is usable: it has an access token and is unexpired or can be refreshed. An expired token with no refresh token reads **Expired: re-authorize**, and a malformed one (such as `{}`) reads **Invalid token: re-authorize**. Every OAuth row has a **Re-authorize** action that starts the sign-in flow again.
 - **API Key** rows (Anthropic, OpenAI, Google (Gemini), Meta (Muse), GitHub Copilot) show the key masked as `••••••••`.
-- **Endpoint** rows (Ollama, vLLM) show the base URI and either "Bearer token configured" or "No bearer token". **Edit** reopens the form with the saved base URI. Remove deletes both the `models.providers.<id>` config entry and the stored token (`ollama:default` or `vllm:default`).
-- The trash button on an OAuth or API Key row deletes that stored credential (`<provider>:oauth` or `<provider>:default`).
+- **Endpoint** rows (Ollama, vLLM) show the base URI and either "Bearer token configured" or "No bearer token". A block with a bearer token but no base URI is still listed, reading "Default endpoint" in place of the URI. **Edit** reopens the form with the saved base URI. Remove deletes both the `models.providers.<id>` config entry and the stored token (`ollama:default` or `vllm:default`).
+- The trash button on an OAuth or API Key row deletes that stored credential (`<provider>:oauth` or `<provider>:default`). Deleting an API key also clears any `models.providers.<provider>.auth: auth:<key>` reference to it: a provider block left with nothing else is removed, and one with a base URI keeps the URI.
 
 **CLI providers** follow the configured entries, one row per installed CLI that signs in with its own command-line tool:
 
@@ -168,7 +168,11 @@ One table lists every way Aviary reaches models, with a Provider, Auth Type and 
 **+ Add provider** expands into a tile for each provider and kind not yet configured (OAuth, API Key, or Endpoint). Picking one opens its form:
 
 - **API Key** — paste the key and click **Add**; it is stored as `<provider>:default`.
-- **Endpoint** — a base URI, pre-filled with the saved one or the local default (`http://127.0.0.1:11434` for Ollama, `http://127.0.0.1:8000` for vLLM), and an optional bearer token, then **Save**. Saving with both fields empty removes the endpoint.
+- **Endpoint** — a base URI, pre-filled with the saved one or the local default (`http://127.0.0.1:11434` for Ollama, `http://127.0.0.1:8000` for vLLM), and an optional bearer token, then **Save**.
+  - The Base URI must be an absolute `http://` or `https://` URL with a host and, if it gives a port, a port from 1–65535. An invalid value shows an error in the settings banner and is not saved. A blank Base URI means the provider default.
+  - When the endpoint already has a token, the token field reads "Leave blank to keep token": saving with it blank keeps the stored token. Tick **Remove token** to delete it, which disables the token field.
+  - Saving with both fields empty, on an endpoint without a stored token, removes the endpoint.
+  - **Save** and **Remove** write only that provider's `models.providers.<id>` change. Unsaved edits on the **General** tab stay pending until **Save Changes**.
 - **OAuth** — **Authorize** starts the provider's flow, which continues inline below the table:
   - **Anthropic** shows a sign-in link; after signing in, paste the code it shows and click **Complete**.
   - **OpenAI Codex** and **Gemini** show a sign-in link and the local callback URL, which has to be reachable from the browser that signs in. A countdown shows the 2 minutes the callback stays open; click **I've authorized — Complete** after signing in, or start again once it reads **Timed out**.
