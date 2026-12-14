@@ -144,7 +144,7 @@ func TestCodexFallsBackToBuiltinList(t *testing.T) {
 	if report.ModelNote != "could not list from codex; showing built-in list" {
 		t.Errorf("note = %q", report.ModelNote)
 	}
-	if len(report.Models) == 0 || report.Models[0] != "codex/gpt-6.2-sol" {
+	if len(report.Models) == 0 || report.Models[0] != "codex/gpt-6.3-astra" {
 		t.Errorf("models = %v, want the built-in lineup", report.Models)
 	}
 	if report.DefaultModel != "" {

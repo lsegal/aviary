@@ -88,6 +88,7 @@ func TestAnthropicModelsMatchCurrentLineup(t *testing.T) {
 
 func TestCodexModelsMatchBackendLineup(t *testing.T) {
 	assert.Equal(t, []string{
+		"openai-codex/gpt-6.3-astra",
 		"openai-codex/gpt-6.2-astra",
 		"openai-codex/gpt-6.2-sol",
 		"openai-codex/gpt-6.1-terra",
@@ -95,10 +96,20 @@ func TestCodexModelsMatchBackendLineup(t *testing.T) {
 		"openai-codex/gpt-6-astra",
 		"openai-codex/gpt-6-sol",
 		"openai-codex/gpt-6-luna",
-		"openai-codex/gpt-5.6-sol",
-		"openai-codex/gpt-5.6-terra",
 		"openai-codex/gpt-5.6-luna",
 	}, FilterByProvider("openai-codex"))
+	// Context windows are the default context_window Codex reports, not its
+	// opt-in 872K maximum (#2801).
+	wide := map[string]bool{"openai-codex/gpt-6.2-sol": true, "openai-codex/gpt-6.1-sol": true, "openai-codex/gpt-6.1-terra": true}
+	for _, entry := range EntriesByProvider("openai-codex") {
+		want := 272000
+		if wide[entry.ID] {
+			want = 500000
+		}
+		assert.Equal(t, want, entry.InputTokens, entry.ID)
+		assert.Equal(t, 128000, entry.OutputTokens, entry.ID)
+		assert.True(t, entry.SupportsImageInput, entry.ID)
+	}
 }
 
 // TestCodexFallbackModelsAreInTheCodexLineup ties the codex CLI's built-in

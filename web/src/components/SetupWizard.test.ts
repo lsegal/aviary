@@ -821,7 +821,7 @@ describe("OAuth sign-in", () => {
 			remainingSeconds: 125,
 			expiresText: "Callback expires in 2:05.",
 			introTexts: ["Connect OpenAI", "Supports Plus/Pro Subscription plans!"],
-			expectedModel: "openai-codex/gpt-6.2-astra",
+			expectedModel: "openai-codex/gpt-6.3-astra",
 			timeoutText: "This OpenAI callback timed out",
 		},
 		{
