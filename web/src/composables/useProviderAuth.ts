@@ -162,7 +162,7 @@ export const KNOWN_PROVIDERS: KnownProvider[] = [
 		keyPlaceholder: "ghp_... or personal access token",
 		keyHelp:
 			"Use a GitHub Personal Access Token (repo scope) or sign in via OAuth.",
-		model: "github-copilot/gpt-5.4",
+		model: "github-copilot/claude-sonnet-5.5",
 		providers: ["github-copilot"],
 	}),
 ];
