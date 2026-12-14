@@ -336,11 +336,14 @@ const enabledSkills = computed(() =>
 		.sort((a, b) => a.name.localeCompare(b.name)),
 );
 
-function persistRunModalState() {
-	if (!runModal.value) return;
-	writeStoredToolRunState(runModal.value.tool.name, {
-		values: runModal.value.values,
-		output: runModal.value.output,
+// Tools with a run in flight, so reopening one mid-run shows it as running.
+const runningTools = new Set<string>();
+
+function persistRunModalState(modal = runModal.value) {
+	if (!modal) return;
+	writeStoredToolRunState(modal.tool.name, {
+		values: modal.values,
+		output: modal.output,
 	});
 }
 
@@ -361,7 +364,7 @@ function openRunModal(tool: MCPToolInfo) {
 		values: initialValues,
 		output: typeof stored.output === "string" ? stored.output : "",
 		errorMessage: "",
-		running: false,
+		running: runningTools.has(tool.name),
 		showingStaleOutput: Boolean(stored.output),
 	};
 	persistRunModalState();
@@ -381,14 +384,28 @@ watch(
 );
 
 async function submitToolRun() {
-	if (!runModal.value) return;
-	runModal.value.running = true;
-	runModal.value.showingStaleOutput = Boolean(runModal.value.output);
-	runModal.value.errorMessage = "";
+	// Hold on to the modal that started the run: closing it sets runModal to
+	// null, and the result still belongs to this tool.
+	const modal = runModal.value;
+	if (!modal || modal.running) return;
+	const toolName = modal.tool.name;
+	// Apply a change to the modal that started the run and, when the tool was
+	// reopened while the run was going, to the modal now showing it.
+	const updateModals = (change: (target: RunModalState) => void) => {
+		change(modal);
+		const current = runModal.value;
+		if (current && current !== modal && current.tool.name === toolName) {
+			change(current);
+		}
+	};
+	modal.running = true;
+	modal.showingStaleOutput = Boolean(modal.output);
+	modal.errorMessage = "";
+	runningTools.add(toolName);
 	try {
 		const args: Record<string, unknown> = {};
-		for (const field of runModal.value.fields) {
-			const rawValue = runModal.value.values[field.name]?.trim() ?? "";
+		for (const field of modal.fields) {
+			const rawValue = modal.values[field.name]?.trim() ?? "";
 			if (!rawValue) {
 				if (field.required) {
 					throw new Error(`${field.name} is required.`);
@@ -397,16 +414,30 @@ async function submitToolRun() {
 			}
 			args[field.name] = parseToolFieldValue(field, rawValue);
 		}
-		persistRunModalState();
-		runModal.value.output = await callTool(runModal.value.tool.name, args);
-		runModal.value.showingStaleOutput = false;
-		persistRunModalState();
+		persistRunModalState(modal);
+		const output = await callTool(toolName, args);
+		updateModals((target) => {
+			target.output = output;
+			target.showingStaleOutput = false;
+		});
+		// Store the output even when no open modal is left to persist it, keeping
+		// whatever values were stored for the tool since the run started.
+		writeStoredToolRunState(toolName, {
+			...readStoredToolRunState(toolName),
+			output,
+		});
 	} catch (error) {
 		// Keep any earlier output marked stale so it isn't read as this run's result.
-		runModal.value.errorMessage =
-			error instanceof Error ? error.message : String(error);
+		const message = error instanceof Error ? error.message : String(error);
+		updateModals((target) => {
+			target.errorMessage = message;
+			target.showingStaleOutput = Boolean(target.output);
+		});
 	} finally {
-		runModal.value.running = false;
+		runningTools.delete(toolName);
+		updateModals((target) => {
+			target.running = false;
+		});
 	}
 }
 

@@ -19,7 +19,12 @@ declarePages(
 	() => import("../views/UsageView.vue"),
 );
 
+// When set, task_update waits for it, so a test can close the Run Tool modal
+// while the run is still going (#2798).
+let taskUpdateGate: Promise<void> | undefined;
+
 beforeEach(() => {
+	taskUpdateGate = undefined;
 	mockMCP({
 		config_get: {
 			server: {
@@ -85,6 +90,7 @@ beforeEach(() => {
 		],
 		task_update: async (args?: Record<string, unknown>) => {
 			await new Promise((resolve) => setTimeout(resolve, 150));
+			await taskUpdateGate;
 			return {
 				ok: true,
 				args,
@@ -708,6 +714,45 @@ test("unchecking Disable token authentication needs no confirmation (#877)", asy
 		(saved()?.server as Record<string, unknown> | undefined)
 			?.disable_token_auth,
 	).toBeUndefined();
+});
+
+test("system tools keeps a run's result when its modal closes mid-run", async () => {
+	let finishRun!: () => void;
+	taskUpdateGate = new Promise((resolve) => {
+		finishRun = resolve;
+	});
+	await renderApp("/system/tools");
+
+	await page.getByTestId("run-tool-task_update").click();
+	await page.getByPlaceholder("Task name to run immediately.").fill("nightly");
+	await page.getByRole("button", { name: "Run Tool" }).click();
+	await expect
+		.element(page.getByRole("button", { name: "Running…" }))
+		.toBeDisabled();
+	await page.getByRole("button", { name: "Close" }).click();
+
+	// Reopened mid-run, the modal shows the run is still going.
+	await page.getByTestId("run-tool-task_update").click();
+	await expect
+		.element(page.getByRole("button", { name: "Running…" }))
+		.toBeDisabled();
+	await page.getByRole("button", { name: "Close" }).click();
+
+	finishRun();
+	await expect
+		.poll(() =>
+			sessionStorage.getItem("aviary:system-tools:runner:task_update"),
+		)
+		.toContain('\\"name\\":\\"nightly\\"');
+
+	await page.getByTestId("run-tool-task_update").click();
+	await expect
+		.element(page.getByTestId("tool-run-output"))
+		.toMatchTextContent('"name":"nightly"');
+	await expect
+		.element(page.getByRole("button", { name: "Run Tool" }))
+		.toBeEnabled();
+	await expect.element(page.getByText("Showing stale output")).toBeVisible();
 });
 
 test("system tools shows voice transcription deps and installs them", async () => {

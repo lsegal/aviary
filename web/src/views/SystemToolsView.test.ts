@@ -350,6 +350,115 @@ describe("run modal", () => {
 		expect(wrapper.text()).toContain("permission denied");
 	});
 
+	// #2798: closing the modal mid-run must not drop the run's result.
+	describe("closed mid-run", () => {
+		const closeModal = async (wrapper: Awaited<ReturnType<typeof openRun>>) => {
+			const close = wrapper.findAll("button").find((b) => b.text() === "Close");
+			await close?.trigger("click");
+		};
+		const stored = (name: string) =>
+			JSON.parse(window.sessionStorage.getItem(toolRunStorageKey(name)) ?? "");
+
+		it("stores a successful result and shows it on reopen", async () => {
+			window.sessionStorage.setItem(
+				toolRunStorageKey("task_list"),
+				JSON.stringify({ values: {}, output: "old output" }),
+			);
+			const pending = deferred<string>();
+			const wrapper = await openRun("task_list");
+			callTool.mockReturnValueOnce(pending.promise);
+			await wrapper.get("button.bg-blue-600").trigger("click");
+			await closeModal(wrapper);
+			// Another tool opened meanwhile must not receive the result.
+			await wrapper.get('[data-testid="run-tool-agent_list"]').trigger("click");
+
+			pending.resolve("late output");
+			await flushPromises();
+			expect(output(wrapper).text()).toBe("Run the tool to see its output.");
+			expect(stored("task_list")).toEqual({
+				values: {},
+				output: "late output",
+			});
+			expect(stored("agent_list").output).toBe("");
+
+			await closeModal(wrapper);
+			await wrapper.get('[data-testid="run-tool-task_list"]').trigger("click");
+			expect(output(wrapper).text()).toBe("late output");
+			expect(wrapper.text()).toContain("Run Tool");
+		});
+
+		it("keeps the earlier stored output when the run fails", async () => {
+			window.sessionStorage.setItem(
+				toolRunStorageKey("task_list"),
+				JSON.stringify({ values: {}, output: "old output" }),
+			);
+			const pending = deferred<string>();
+			const wrapper = await openRun("task_list");
+			callTool.mockReturnValueOnce(pending.promise);
+			await wrapper.get("button.bg-blue-600").trigger("click");
+			await closeModal(wrapper);
+
+			pending.reject(new Error("boom"));
+			await flushPromises();
+			expect(stored("task_list")).toEqual({ values: {}, output: "old output" });
+
+			await wrapper.get('[data-testid="run-tool-task_list"]').trigger("click");
+			expect(output(wrapper).text()).toBe("old output");
+			expect(wrapper.text()).toContain("Showing stale output");
+			expect(wrapper.get("button.bg-blue-600").text()).toBe("Run Tool");
+		});
+
+		it("shows the run as going when the tool is reopened", async () => {
+			const pending = deferred<string>();
+			const wrapper = await openRun("task_run");
+			callTool.mockReturnValueOnce(pending.promise);
+			await wrapper.findAll("input[type=text]")[1].setValue("build");
+			await wrapper.get("button.bg-blue-600").trigger("click");
+			await closeModal(wrapper);
+
+			await wrapper.get('[data-testid="run-tool-task_run"]').trigger("click");
+			const run = () => wrapper.get("button.bg-blue-600");
+			expect(run().text()).toBe("Running…");
+			expect(run().attributes("disabled")).toBeDefined();
+			// An edit made after reopening survives the late result.
+			await wrapper.findAll("input[type=text]")[1].setValue("deploy");
+
+			pending.reject(new Error("boom"));
+			await flushPromises();
+			expect(run().text()).toBe("Run Tool");
+			expect(wrapper.text()).toContain("boom");
+
+			callTool.mockReturnValueOnce(Promise.resolve("next output"));
+			await run().trigger("click");
+			await flushPromises();
+			expect(output(wrapper).text()).toBe("next output");
+			expect(stored("task_run")).toMatchObject({
+				values: { name: "deploy" },
+				output: "next output",
+			});
+		});
+
+		it("delivers a success to the reopened modal and keeps its edits", async () => {
+			const pending = deferred<string>();
+			const wrapper = await openRun("task_run");
+			callTool.mockReturnValueOnce(pending.promise);
+			await wrapper.findAll("input[type=text]")[1].setValue("build");
+			await wrapper.get("button.bg-blue-600").trigger("click");
+			await closeModal(wrapper);
+			await wrapper.get('[data-testid="run-tool-task_run"]').trigger("click");
+			await wrapper.findAll("input[type=text]")[1].setValue("deploy");
+
+			pending.resolve("late output");
+			await flushPromises();
+			expect(output(wrapper).text()).toBe("late output");
+			expect(wrapper.text()).not.toContain("Showing stale output");
+			expect(stored("task_run")).toMatchObject({
+				values: { name: "deploy" },
+				output: "late output",
+			});
+		});
+	});
+
 	it("closes", async () => {
 		const wrapper = await openRun("task_list");
 		const close = wrapper.findAll("button").find((b) => b.text() === "Close");
