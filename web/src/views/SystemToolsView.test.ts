@@ -308,8 +308,37 @@ describe("run modal", () => {
 		pending.reject("tool exploded");
 		await flushPromises();
 		expect(wrapper.text()).toContain("tool exploded");
-		expect(wrapper.text()).not.toContain("Showing stale output");
+		expect(wrapper.text()).toContain("Showing stale output");
 		expect(output(wrapper).text()).toBe("previous output");
+		expect(output(wrapper).classes()).toContain("text-gray-400");
+	});
+
+	it("marks the previous output stale when a later run fails", async () => {
+		const wrapper = await openRun("task_list");
+		const run = () => wrapper.get("button.bg-blue-600");
+		callTool.mockResolvedValueOnce("bot output");
+		await run().trigger("click");
+		await flushPromises();
+		expect(output(wrapper).text()).toBe("bot output");
+		expect(wrapper.text()).not.toContain("Showing stale output");
+
+		callTool.mockRejectedValueOnce(new Error('agent "nope-agent" not found'));
+		await run().trigger("click");
+		await flushPromises();
+		expect(wrapper.text()).toContain('agent "nope-agent" not found');
+		expect(wrapper.text()).toContain("Showing stale output");
+		expect(output(wrapper).text()).toBe("bot output");
+		expect(output(wrapper).classes()).toContain("text-gray-400");
+	});
+
+	it("does not mark the placeholder stale when the first run fails", async () => {
+		const wrapper = await openRun("task_list");
+		callTool.mockRejectedValueOnce(new Error("boom"));
+		await wrapper.get("button.bg-blue-600").trigger("click");
+		await flushPromises();
+		expect(wrapper.text()).toContain("boom");
+		expect(wrapper.text()).not.toContain("Showing stale output");
+		expect(output(wrapper).classes()).toContain("text-gray-100");
 	});
 
 	it("shows Error messages from a failed run", async () => {
