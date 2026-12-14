@@ -223,11 +223,23 @@ Token analytics for a date range. The page opens on the last **7d**.
 
 ### Tools (`/system/tools`)
 
-Browsable catalog of all registered MCP tools:
+A catalog of every registered MCP tool, with a runner for calling a tool directly without an agent. Useful for debugging, testing and manual operations. The page has no search or filter; **Refresh** in the header reloads the catalog.
 
-- Search by name or description.
-- Click any tool to open a form-based runner: fill in arguments and invoke the tool directly without an agent.
-- Useful for debugging, testing, and manual operations.
+- **Voice transcription.** The card at the top shows whether `whisper-cli`, the whisper model and `ffmpeg` are installed, with each one's path. When transcription isn't ready, **Install** downloads what is missing. See [Voice](/guide/voice).
+- **Summary cards.** **Tool Groups**, **MCP Tools** and **Activated Skills** count the groups, the tools and the enabled skills.
+- **Tool groups.** Tools are grouped by category, with groups sorted by name and tools sorted by name within each group. Each row shows the tool's name, its group and its description.
+- **Activated Skills.** The list at the bottom shows each enabled skill with its source, path and description. Manage skills on the [Skills](#skills-system-skills) page.
+
+Each tool row has a **Run** button that opens the **Run Tool** dialog. Clicking the row itself does nothing. The dialog shows the tool's description and a form built from its input schema, with fields in name order:
+
+- Booleans and enums are selects; objects and arrays are JSON text areas; everything else is a text field. Integer and number fields must hold a valid integer or number, and JSON fields valid JSON, or the run stops with an error.
+- Required fields are marked **Required**, and running with one blank fails with "`<field>` is required." A schema default fills the field when it opens.
+- Blank optional fields are left out of the call, so the tool uses its own default.
+- A tool with no input arguments says so instead of showing a form.
+
+**Run Tool** calls the tool and shows its result under **Output**. Each tool's last field values and output are kept for the browser session (`sessionStorage`), so reopening the dialog, or reloading the page, restores them. Restored output is dimmed with a **Showing stale output** badge until the next run replaces it. The dialog closes only with **Close**; Escape and clicking outside it don't close it.
+
+Some tools work only inside an agent session, such as the [`file_*` tools](/reference/mcp/files-and-notes), and always fail when run here. Run them in an agent's session with [`agent_run_script`](/reference/mcp/agents#agent-run-script) instead, as described for [`aviary tool`](/reference/cli#errors-and-session-only-tools).
 
 ### Skills (`/system/skills`)
 
