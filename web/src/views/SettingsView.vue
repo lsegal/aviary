@@ -3683,7 +3683,7 @@ async function addProviderOAuth() {
 		} else if (p.id === "google") {
 			await loginGemini();
 			okMessage.value =
-				"Gemini authorization started. Complete it using the URL shown below, then click Complete.";
+				"Gemini authorization started. Complete it using the URL shown below, then click Complete. Google sign-in needs a Gemini Code Assist Enterprise account; with a personal Google account, use an API key or the agy CLI instead.";
 		} else if (p.id === "github-copilot") {
 			await startCopilot();
 			return;

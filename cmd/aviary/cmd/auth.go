@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	authpkg "github.com/lsegal/aviary/internal/auth"
+	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -124,6 +125,7 @@ func loginGemini(st authpkg.Store) error {
 	}
 
 	fmt.Println("Gemini OAuth login successful. Credentials stored as gemini:oauth.")
+	fmt.Println("Note: " + llm.CodeAssistAccountNote)
 	return nil
 }
 

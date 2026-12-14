@@ -146,3 +146,26 @@ func TestCatalogPricesAreSetTogether(t *testing.T) {
 		}
 	}
 }
+
+// TestGoogleGeminiCatalogIsCurrent pins the Code Assist lineup from issue
+// #2803: the shut-down gemini-2.5-flash and deprecated gemini-3.5-flash are
+// gone, Gemini CLI's "latest" rewrites are listed, and every entry carries
+// the real 1,048,576 / 65,536 limits.
+func TestGoogleGeminiCatalogIsCurrent(t *testing.T) {
+	var ids []string
+	for _, entry := range EntriesByProvider("google-gemini") {
+		ids = append(ids, entry.ID)
+		assert.Equal(t, 1048576, entry.InputTokens, entry.ID)
+		assert.Equal(t, 65536, entry.OutputTokens, entry.ID)
+		assert.True(t, entry.SupportsImageInput, entry.ID)
+	}
+	assert.Equal(t, []string{
+		"google-gemini/gemini-2.5-flash-lite",
+		"google-gemini/gemini-2.5-pro",
+		"google-gemini/gemini-3-flash-preview",
+		"google-gemini/gemini-3.1-flash-lite",
+		"google-gemini/gemini-3.1-pro-preview",
+		"google-gemini/gemini-3.5-flash-lite",
+		"google-gemini/gemini-3.8-flash",
+	}, ids)
+}

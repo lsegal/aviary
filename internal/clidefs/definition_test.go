@@ -781,7 +781,9 @@ func TestDefaultModelHasToBeOneTheAgentAccepts(t *testing.T) {
 // default to. codex names none since issue #1914: its catalog is fetched for
 // the account, which did not list the gpt-6.1-terra aviary had frozen and
 // refuses unlisted ids, so the model its own config.toml names runs instead,
-// and the doctor reports that one. cline and opencode name none deliberately: they route to
+// and the doctor reports that one. gemini names none since issue #2803: its
+// gemini-3.5-flash was deprecated, and the CLI's own auto default follows
+// Google's lineup as it moves. cline and opencode name none deliberately: they route to
 // whatever provider the account configured, so any id aviary wrote down here
 // would fail the dispatch outright on an account that does not have it --
 // strictly worse than letting the CLI choose. See
@@ -792,7 +794,7 @@ func TestBuiltinDefaultModelsAreMidTier(t *testing.T) {
 	for name, want := range map[string]string{
 		"codex":    "",
 		"claude":   "sonnet",
-		"gemini":   "gemini-3.5-flash",
+		"gemini":   "",
 		"agy":      "claude-sonnet-4-6",
 		"muse":     "muse-spark-1.3",
 		"cline":    "",

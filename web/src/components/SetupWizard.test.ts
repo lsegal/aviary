@@ -836,7 +836,7 @@ describe("OAuth sign-in", () => {
 			remainingSeconds: 65,
 			expiresText: "Callback expires in 1:05.",
 			introTexts: ["Connect Google (Gemini)"],
-			expectedModel: "google-gemini/gemini-3.5-flash",
+			expectedModel: "google-gemini/gemini-3.8-flash",
 			timeoutText:
 				"This Gemini callback timed out. Start over to reopen port 45289.",
 		},
@@ -887,6 +887,17 @@ describe("OAuth sign-in", () => {
 			expect(w.text()).toContain("Callback expires in .");
 		},
 	);
+
+	// Issue #2803: Google refuses Code Assist for individuals, so the sign-in
+	// tab says which account it needs and where personal accounts go instead.
+	it("tells Google sign-in users it needs an Enterprise Code Assist account", async () => {
+		const w = await mountWizard();
+		await choose(w, "Google (Gemini)");
+		const note = w.get('[data-testid="gemini-enterprise-note"]').text();
+		expect(note).toContain("Gemini Code Assist Enterprise account");
+		expect(note).toContain("API key");
+		expect(note).toContain("agy");
+	});
 });
 
 describe("self-hosted providers", () => {
