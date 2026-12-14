@@ -235,7 +235,7 @@ func TestProviderMgrOAuthFlow(t *testing.T) {
 	assert.Equal(t, "", m.mode)
 	assert.Equal(t, "OpenAI OAuth credential saved.", m.message)
 	assert.Equal(t, "oauth-code", st.data["openai:oauth"])
-	assert.Regexp(t, `OpenAI\s+oauth`, m.View())
+	assert.Regexp(t, `OpenAI\s+oauth: Authorized`, m.View())
 }
 
 func TestProviderMgrOAuthStoreErrorEscAndQuit(t *testing.T) {
@@ -318,7 +318,7 @@ func TestProviderMgrEndpointFlow(t *testing.T) {
 	assert.Equal(t, "http://gpu:8000/v1", loaded.Models.Providers["vllm"].BaseURI)
 	assert.Equal(t, "auth:vllm:default", loaded.Models.Providers["vllm"].Auth)
 
-	assert.Regexp(t, `vLLM\s+endpoint \+ api key`, m.View())
+	assert.Regexp(t, `vLLM\s+endpoint · http://gpu:8000/v1 · bearer token\n`, m.View())
 }
 
 func TestProviderMgrEndpointWithoutKeyEscAndQuit(t *testing.T) {
@@ -346,7 +346,8 @@ func TestProviderMgrEndpointWithoutKeyEscAndQuit(t *testing.T) {
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
 	assert.Equal(t, "http://localhost:11434", loaded.Models.Providers["ollama"].BaseURI)
-	assert.Regexp(t, `Ollama\s+endpoint\n`, m.View())
+	assert.Empty(t, loaded.Models.Providers["ollama"].Auth, "no token, no auth reference")
+	assert.Regexp(t, `Ollama\s+endpoint · http://localhost:11434 · no bearer token\n`, m.View())
 }
 
 func TestProviderMgrEndpointErrors(t *testing.T) {
@@ -360,6 +361,7 @@ func TestProviderMgrEndpointErrors(t *testing.T) {
 	assert.Equal(t, "endpoint", m.mode)
 	assert.Equal(t, "store failed", m.err)
 
+	st.setErr = nil
 	blocker := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	m.cfgPath = filepath.Join(blocker, "aviary.yaml")
@@ -380,23 +382,6 @@ func TestProviderMgrCurrentBaseURI(t *testing.T) {
 	m.cfg = nil
 	assert.Equal(t, "", m.currentBaseURI("vllm"))
 	assert.Contains(t, m.View(), "not connected")
-}
-
-func TestProviderMgrSaveProviderBaseURI(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "aviary.yaml")
-	m := newProviderMgrModel(nil, cfgPath, newProviderTestStore())
-	require.NoError(t, m.saveProviderBaseURI("vllm", "  http://nil-cfg  "))
-	loaded, err := config.Load(cfgPath)
-	require.NoError(t, err)
-	assert.Equal(t, "http://nil-cfg", loaded.Models.Providers["vllm"].BaseURI)
-	assert.Equal(t, "auth:vllm:default", loaded.Models.Providers["vllm"].Auth)
-
-	cfg := config.Default()
-	cfg.Models.Providers = map[string]config.ProviderConfig{"ollama": {Auth: "auth:custom"}}
-	m = newProviderMgrModel(&cfg, cfgPath, newProviderTestStore())
-	require.NoError(t, m.saveProviderBaseURI("ollama", "http://o"))
-	assert.Equal(t, "auth:custom", cfg.Models.Providers["ollama"].Auth, "existing auth is preserved")
-	assert.Equal(t, "http://o", cfg.Models.Providers["ollama"].BaseURI)
 }
 
 func TestFmtPadRight(t *testing.T) {
@@ -542,6 +527,8 @@ func TestIsProviderCredential(t *testing.T) {
 		"anthropic:default":      true,
 		"openai:oauth":           true,
 		"github-copilot:default": true,
+		"Anthropic:OAuth":        true,
+		" OPENAI:Default ":       true,
 		"anthropic:other":        false,
 		"brave_api_key":          false,
 		"custom:default":         false,
