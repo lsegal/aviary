@@ -14,9 +14,9 @@ var providerAuthIDs = []string{"anthropic", "openai", "gemini", "meta", "vllm", 
 
 // isProviderCredential reports whether key is a built-in provider's own
 // credential (`<authId>:default` or `<authId>:oauth`) rather than an extra
-// secret.
+// secret. Like the web UI's check, it ignores case and surrounding space.
 func isProviderCredential(key string) bool {
-	id, kind, ok := strings.Cut(key, ":")
+	id, kind, ok := strings.Cut(strings.ToLower(strings.TrimSpace(key)), ":")
 	if !ok || (kind != "default" && kind != "oauth") {
 		return false
 	}
@@ -106,7 +106,7 @@ func (m providerMgrModel) updateSecretAdd(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // saveSecret stores the add-secret form's value under its name, the way the
 // web UI's Extra Secrets table does (auth_set with any `auth:` prefix removed).
 func (m providerMgrModel) saveSecret() (tea.Model, tea.Cmd) {
-	name := strings.TrimPrefix(strings.TrimSpace(m.secretNameInput.Value()), "auth:")
+	name := m.secretFormName()
 	value := strings.TrimSpace(m.secretValueInput.Value())
 	switch {
 	case name == "":
@@ -119,6 +119,17 @@ func (m providerMgrModel) saveSecret() (tea.Model, tea.Cmd) {
 		m.err = name + " is a provider credential; configure it from the provider list"
 		return m, nil
 	}
+	if m.hasCredential(name) {
+		m.err = ""
+		m.mode = "secretoverwrite"
+		return m, nil
+	}
+	return m.storeSecret(name, value)
+}
+
+// storeSecret writes the add-secret form's value under name and selects the
+// stored secret in the list.
+func (m providerMgrModel) storeSecret(name, value string) (tea.Model, tea.Cmd) {
 	if err := m.store.Set(name, value); err != nil {
 		m.err = err.Error()
 		return m, nil
@@ -133,6 +144,34 @@ func (m providerMgrModel) saveSecret() (tea.Model, tea.Cmd) {
 		m.cursor = len(tuiProviders) + i
 	}
 	return m, nil
+}
+
+// updateSecretOverwrite confirms replacing an existing secret, as the web
+// UI's "Overwrite secret?" dialog does; cancelling returns to the form.
+func (m providerMgrModel) updateSecretOverwrite(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc", "n":
+		m.mode = "secretadd"
+	case "enter", "y":
+		m.mode = "secretadd"
+		return m.storeSecret(m.secretFormName(), strings.TrimSpace(m.secretValueInput.Value()))
+	}
+	return m, nil
+}
+
+// secretFormName is the add-secret form's name with any `auth:` prefix
+// removed.
+func (m providerMgrModel) secretFormName() string {
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(m.secretNameInput.Value()), "auth:"))
+}
+
+func (m providerMgrModel) writeSecretOverwrite(b *strings.Builder) {
+	name := m.secretFormName()
+	b.WriteString(tuiLabelStyle.Render("Overwrite secret "+name+"?") + "\n")
+	b.WriteString(tuiDimStyle.Render("A secret named " + name + " already exists. Its value will be replaced."))
+	b.WriteString("\n\n" + tuiHelpStyle.Render("Enter/y overwrite · Esc/n back"))
 }
 
 func (m providerMgrModel) updateSecretDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
