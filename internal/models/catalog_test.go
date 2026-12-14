@@ -98,24 +98,39 @@ func TestCodexFallbackModelsAreInTheCodexLineup(t *testing.T) {
 
 // TestMetaModelsMatchTheMuseLineup pins the Muse models Meta's Model API
 // serves for text generation, each with the 1,048,576-token context window
-// its docs list and image input.
+// its docs list, image input, and a standard-rate price. The Spark
+// -contributor IDs are gone: Meta removes them on 2026-12-16.
 func TestMetaModelsMatchTheMuseLineup(t *testing.T) {
 	assert.Equal(t, []string{
 		"meta/muse-spark-1.3",
-		"meta/muse-spark-1.3-contributor",
 		"meta/muse-spark-1.2",
-		"meta/muse-spark-1.2-contributor",
 		"meta/muse-spark-1.1",
 		"meta/muse-wonder-1.0",
+		"meta/muse-ember-1.1",
 		"meta/muse-ember-1.0",
 	}, FilterByProvider("meta"))
 	for _, entry := range EntriesByProvider("meta") {
 		assert.Equal(t, 1048576, entry.InputTokens, entry.ID)
 		assert.Positive(t, entry.OutputTokens, entry.ID)
 		assert.True(t, entry.SupportsImageInput, entry.ID)
+		assert.Positive(t, entry.InputCostPerMTok, entry.ID)
+		assert.Positive(t, entry.OutputCostPerMTok, entry.ID)
 	}
-	ember, _ := Lookup("meta/muse-ember-1.0")
-	assert.Equal(t, 524288, ember.OutputTokens)
+	prices := map[string][2]float64{
+		"meta/muse-spark-1.3":  {1.25, 4.25},
+		"meta/muse-wonder-1.0": {4, 20},
+		"meta/muse-ember-1.1":  {0.07, 0.35},
+		"meta/muse-ember-1.0":  {0.1, 0.5},
+	}
+	for id, want := range prices {
+		entry, ok := Lookup(id)
+		assert.True(t, ok, id)
+		assert.Equal(t, want, [2]float64{entry.InputCostPerMTok, entry.OutputCostPerMTok}, id)
+	}
+	for _, id := range []string{"meta/muse-ember-1.1", "meta/muse-ember-1.0"} {
+		ember, _ := Lookup(id)
+		assert.Equal(t, 524288, ember.OutputTokens, id)
+	}
 }
 
 // TestCatalogPricesAreSetTogether checks that every catalog price is positive
