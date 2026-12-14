@@ -16,7 +16,7 @@ This page is the reference for that schema. To see how a definition is used in t
 | `muse` | [Meta Muse Code](https://dev.meta.ai/docs/muse-code) | `none` through `ultra` | `muse-spark-1.3` | Aviary assigns the ID | `jsonl` | none | `universal` |
 | `opencode` | [opencode](https://opencode.ai) | `low`, `medium`, `high` | none (per-account catalog) | none | `jsonl` | none | `opencode` |
 | `cline` | [Cline](https://cline.bot) | `none`, `low`, `medium`, `high`, `xhigh` | none (per-account catalog) | none | `jsonl` | none | `cline` |
-| `agy` | [Antigravity CLI](https://antigravity.google/docs/cli/overview) | `low`, `medium`, `high` | `claude-sonnet-4-6` | none | `text` | none | `antigravity-cli` |
+| `agy` | [Antigravity CLI](https://antigravity.google/docs/cli/overview) | `low`, `medium`, `high` | none (per-plan catalog) | none | `text` | none | `antigravity-cli` |
 | `aviary` | one of your Aviary agents, run in-process | none | none | none | none | none | none |
 
 The documents themselves are in the repository under [`internal/clidefs/builtin/`](https://github.com/lsegal/aviary/tree/main/internal/clidefs/builtin), and they are the best worked examples of the schema.
@@ -113,7 +113,7 @@ Most CLIs default to their largest model, which is the wrong thing to spend a qu
 
 The value must be one `models` admits when that list names values. An override that narrows `models` on a built-in must name a `defaultModel` the narrowed list allows, or drop the inherited one with `defaultModel: null`.
 
-Leaving it out renders no `{model}` and lets the CLI decide. That is deliberate for `codex`, `opencode` and `cline`, whose catalogs are fetched for the signed-in account: an id written into the definition would fail every dispatch on an account that cannot reach it. Codex refuses a model its account catalog does not list, so the report names the model codex's own `config.toml` sets as the default, or else the first model it ranks, through `doctor.defaultModelConfig` and `doctor.modelsPriorityJSON`. A default also leaves the level to `{level}`: `agy` uses `claude-sonnet-4-6`, the mid-tier id in its catalog with no reasoning level spelled into the id, so its `--effort` flag is the only thing that names one.
+Leaving it out renders no `{model}` and lets the CLI decide. That is deliberate for `codex`, `opencode`, `cline` and `agy`, whose catalogs are fetched for the signed-in account or plan: an id written into the definition would fail every dispatch on an account that cannot reach it. Codex refuses a model its account catalog does not list, so the report names the model codex's own `config.toml` sets as the default, or else the first model it ranks, through `doctor.defaultModelConfig` and `doctor.modelsPriorityJSON`. `agy` picks its own plan-appropriate default (Gemini 4 Neon on paid plans, Gemini 4 Hydrogen on free ones). A default must not spell a reasoning level into its id when the definition renders `{level}`, so a flag such as `--effort` is the only thing that names one.
 
 ### `args`
 

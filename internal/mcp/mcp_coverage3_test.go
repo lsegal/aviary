@@ -361,7 +361,7 @@ func TestAgentList_UsesGlobalDefaultsForEffectiveModel(t *testing.T) {
 		Agents: []config.AgentConfig{{Name: "assistant", Model: config.Models("")}},
 		Models: config.ModelsConfig{
 			Defaults: &config.ModelDefaults{
-				Model:     config.Models("google/gemini-3.5-flash"),
+				Model:     config.Models("google/gemini-4-hydrogen"),
 				Fallbacks: []string{"openai-codex/gpt-5.5"},
 			},
 		},
@@ -375,7 +375,7 @@ func TestAgentList_UsesGlobalDefaultsForEffectiveModel(t *testing.T) {
 
 	out, err := d.CallTool(context.Background(), "agent_list", map[string]any{})
 	assert.NoError(t, err)
-	assert.True(t, strings.Contains(out, "google/gemini-3.5-flash"))
+	assert.True(t, strings.Contains(out, "google/gemini-4-hydrogen"))
 	assert.True(t, strings.Contains(out, "openai-codex/gpt-5.5"))
 
 }
