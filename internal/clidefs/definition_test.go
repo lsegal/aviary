@@ -771,11 +771,13 @@ func TestDefaultModelHasToBeOneTheAgentAccepts(t *testing.T) {
 // model, and that the agents whose catalogs are per-account name
 // none rather than a model id aviary cannot promise every account has.
 //
-// The four ids here were each read out of the CLI's own catalog rather than
+// The three ids here were each read out of the CLI's own catalog rather than
 // guessed. gemini's list is built inside the CLI rather than
 // fetched for the account, so a flash id can be promised the way claude's
-// can; agy's is fetched, but every id it offers except the Claude and
-// GPT-OSS ones ends in its own reasoning level. muse's catalog is fetched too,
+// can. agy names none since issue #2805: its catalog depends on the
+// Antigravity plan, the claude-sonnet-4-6 it used to default to was
+// withdrawn, and free plans only list Gemini Hydrogen ids, so agy's own
+// plan-appropriate default runs instead. muse's catalog is fetched too,
 // but Meta publishes one lineup for every Model API key and recommends
 // muse-spark-1.3 for new work, which is what issue #419 asked muse to
 // default to. codex names none since issue #1914: its catalog is fetched for
@@ -793,7 +795,7 @@ func TestBuiltinDefaultModelsAreMidTier(t *testing.T) {
 		"codex":    "",
 		"claude":   "sonnet",
 		"gemini":   "gemini-3.5-flash",
-		"agy":      "claude-sonnet-4-6",
+		"agy":      "",
 		"muse":     "muse-spark-1.3",
 		"cline":    "",
 		"opencode": "",
