@@ -203,6 +203,7 @@
                   <textarea
                     v-else-if="field.kind === 'json'"
                     v-model="runModal.values[field.name]"
+                    :aria-label="field.name"
                     :placeholder="field.placeholder"
                     rows="5"
                     class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"

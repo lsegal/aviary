@@ -31,6 +31,7 @@ const TOOLS: MCPToolInfo[] = [
 				dry: { type: "boolean" },
 				mode: { enum: ["fast", "slow"] },
 				opts: { type: "object", default: { a: 1 } },
+				note: { type: ["string", "null"] },
 			},
 		},
 	},
@@ -189,17 +190,24 @@ describe("run modal", () => {
 			"dry",
 			"mode",
 			"name",
+			"note",
 			"opts",
 		]);
 		expect(wrapper.text()).toContain("Required");
 		const inputs = wrapper.findAll<HTMLInputElement>("input[type=text]");
-		expect(inputs.map((i) => i.element.value)).toEqual(["2", ""]);
-		expect(inputs[1].attributes("placeholder")).toBe("Task name");
-		expect(wrapper.get("textarea").element.value).toBe('{\n  "a": 1\n}');
+		expect(inputs.map((i) => i.element.value)).toEqual(["2"]);
+		const name = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="name"]');
+		expect(name.element.value).toBe("");
+		expect(name.attributes("placeholder")).toBe("Task name");
+		expect(
+			wrapper.get<HTMLTextAreaElement>('textarea[aria-label="opts"]').element
+				.value,
+		).toBe('{\n  "a": 1\n}');
 		const selects = wrapper.findAll("select");
 		expect(selects.map((s) => s.attributes("aria-label"))).toEqual([
 			"dry",
 			"mode",
+			"note when empty",
 		]);
 		expect(selects[1].findAll("option").map((o) => o.text())).toEqual([
 			"Choose mode",
@@ -218,8 +226,10 @@ describe("run modal", () => {
 				dry: "",
 				mode: "",
 				name: "",
+				note: "",
 				opts: '{\n  "a": 1\n}',
 			},
+			blankModes: { note: "unset" },
 			output: "",
 		});
 	});
@@ -241,8 +251,8 @@ describe("run modal", () => {
 
 	it("reports invalid field values", async () => {
 		const wrapper = await openRun("task_run");
-		await wrapper.findAll("input[type=text]")[1].setValue("build");
-		await wrapper.findAll("input[type=text]")[0].setValue("1.5");
+		await wrapper.get('textarea[aria-label="name"]').setValue("build");
+		await wrapper.get('input[aria-label="count"]').setValue("1.5");
 		await wrapper.get("button.bg-blue-600").trigger("click");
 		await flushPromises();
 		expect(wrapper.text()).toContain("count must be an integer.");
@@ -252,8 +262,8 @@ describe("run modal", () => {
 		const pending = deferred<string>();
 		const wrapper = await openRun("task_run");
 		callTool.mockReturnValueOnce(pending.promise);
-		const inputs = wrapper.findAll("input[type=text]");
-		await inputs[1].setValue("  build  ");
+		await wrapper.get('textarea[aria-label="name"]').setValue("  build\n");
+		await wrapper.get('input[aria-label="count"]').setValue(" 3 ");
 		// The stubbed teleport re-renders the modal, so query fresh elements.
 		await wrapper.findAll("select")[0].setValue("true");
 		await wrapper.findAll("select")[1].setValue("slow");
@@ -263,11 +273,12 @@ describe("run modal", () => {
 		await flushPromises();
 		expect(run().text()).toBe("Running…");
 		expect(run().attributes("disabled")).toBeDefined();
+		// #2790: text is sent exactly as entered; typed values are trimmed.
 		expect(callTool).toHaveBeenLastCalledWith("task_run", {
-			count: 2,
+			count: 3,
 			dry: true,
 			mode: "slow",
-			name: "build",
+			name: "  build\n",
 			opts: { a: 1 },
 		});
 		pending.resolve("task output");
@@ -280,7 +291,7 @@ describe("run modal", () => {
 				window.sessionStorage.getItem(toolRunStorageKey("task_run")) ?? "",
 			),
 		).toMatchObject({
-			values: { name: "  build  ", mode: "slow" },
+			values: { name: "  build\n", mode: "slow" },
 			output: "task output",
 		});
 	});
@@ -295,9 +306,14 @@ describe("run modal", () => {
 		);
 		const pending = deferred<string>();
 		const wrapper = await openRun("task_run");
-		const inputs = wrapper.findAll<HTMLInputElement>("input[type=text]");
 		// A non-string stored value falls back to the schema default.
-		expect(inputs.map((i) => i.element.value)).toEqual(["2", "deploy"]);
+		expect(
+			wrapper.get<HTMLInputElement>('input[aria-label="count"]').element.value,
+		).toBe("2");
+		expect(
+			wrapper.get<HTMLTextAreaElement>('textarea[aria-label="name"]').element
+				.value,
+		).toBe("deploy");
 		expect(output(wrapper).text()).toBe("previous output");
 		expect(wrapper.text()).toContain("Showing stale output");
 
@@ -310,6 +326,79 @@ describe("run modal", () => {
 		expect(wrapper.text()).toContain("tool exploded");
 		expect(wrapper.text()).not.toContain("Showing stale output");
 		expect(output(wrapper).text()).toBe("previous output");
+	});
+
+	// #2790: an optional field can send an empty string or null on purpose.
+	it("sends an empty string or null for a blank optional field on request", async () => {
+		const wrapper = await openRun("task_run");
+		await wrapper.get('textarea[aria-label="name"]').setValue("build");
+		const run = () => wrapper.get("button.bg-blue-600");
+		await run().trigger("click");
+		await flushPromises();
+		expect(callTool).toHaveBeenLastCalledWith(
+			"task_run",
+			expect.not.objectContaining({ note: expect.anything() }),
+		);
+
+		const mode = () => wrapper.get('[data-testid="blank-mode-note"]');
+		expect(mode().findAll("option").map((o) => o.text())).toEqual([
+			"Leave unset",
+			"Send empty string",
+			"Send null",
+		]);
+		await mode().setValue("empty");
+		await run().trigger("click");
+		await flushPromises();
+		expect(callTool).toHaveBeenLastCalledWith(
+			"task_run",
+			expect.objectContaining({ note: "" }),
+		);
+
+		await mode().setValue("null");
+		await run().trigger("click");
+		await flushPromises();
+		expect(callTool).toHaveBeenLastCalledWith(
+			"task_run",
+			expect.objectContaining({ note: null }),
+		);
+		expect(
+			JSON.parse(
+				window.sessionStorage.getItem(toolRunStorageKey("task_run")) ?? "",
+			).blankModes,
+		).toEqual({ note: "null" });
+
+		// A whitespace-only value is text, so it is sent and hides the choice.
+		await wrapper.get('textarea[aria-label="note"]').setValue("  ");
+		expect(wrapper.find('[data-testid="blank-mode-note"]').exists()).toBe(
+			false,
+		);
+		await run().trigger("click");
+		await flushPromises();
+		expect(callTool).toHaveBeenLastCalledWith(
+			"task_run",
+			expect.objectContaining({ note: "  " }),
+		);
+	});
+
+	it("restores a stored blank-value choice", async () => {
+		window.sessionStorage.setItem(
+			toolRunStorageKey("task_run"),
+			JSON.stringify({
+				values: { name: "deploy" },
+				blankModes: { note: "empty", name: "null" },
+			}),
+		);
+		const wrapper = await openRun("task_run");
+		expect(
+			wrapper.get<HTMLSelectElement>('[data-testid="blank-mode-note"]').element
+				.value,
+		).toBe("empty");
+		await wrapper.get("button.bg-blue-600").trigger("click");
+		await flushPromises();
+		expect(callTool).toHaveBeenLastCalledWith(
+			"task_run",
+			expect.objectContaining({ name: "deploy", note: "" }),
+		);
 	});
 
 	it("shows Error messages from a failed run", async () => {
