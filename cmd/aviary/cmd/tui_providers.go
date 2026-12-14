@@ -38,6 +38,14 @@ type providerMgrModel struct {
 	keyInput  textinput.Model
 	codeInput textinput.Model
 	baseInput textinput.Model
+	// endpointFocus is the focused endpoint form field: 0 Base URI, 1 bearer
+	// token, 2 the Remove token checkbox (shown only when a token is stored).
+	endpointFocus int
+	removeToken   bool
+	// removeOptions are what the selected provider row can remove, offered
+	// by the remove picker; removeIndex is the highlighted one.
+	removeOptions []providerRemoval
+	removeIndex   int
 	// secrets are the extra secret names in the auth store, shown after the
 	// providers like the web UI's Extra Secrets table.
 	secrets          []string
@@ -55,6 +63,10 @@ func newProviderMgrModel(cfg *config.Config, cfgPath string, st authpkg.Store) p
 	secretName := newInput("Name (e.g. brave_api_key)", "")
 	secretValue := newInput("Value", "")
 	secretValue.EchoMode = textinput.EchoPassword
+	if cfg == nil {
+		d := config.Default()
+		cfg = &d
+	}
 	m := providerMgrModel{
 		store: st, cfg: cfg, cfgPath: cfgPath,
 		keyInput: key, codeInput: code, baseInput: base,
@@ -79,10 +91,14 @@ func (m providerMgrModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateOAuth(msg)
 		case "endpoint":
 			return m.updateEndpoint(msg)
+		case "providerremove":
+			return m.updateProviderRemove(msg)
 		case "secretadd":
 			return m.updateSecretAdd(msg)
 		case "secretdelete":
 			return m.updateSecretDelete(msg)
+		case "secretoverwrite":
+			return m.updateSecretOverwrite(msg)
 		}
 	}
 	return m, nil
@@ -103,6 +119,10 @@ func (m providerMgrModel) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "d", "delete", "backspace":
 		if _, ok := m.selectedSecret(); ok {
 			m.mode = "secretdelete"
+			return m, nil
+		}
+		if m.cursor < len(tuiProviders) {
+			return m.startProviderRemove()
 		}
 	case "enter", " ":
 		if _, ok := m.selectedSecret(); ok {
@@ -116,7 +136,8 @@ func (m providerMgrModel) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.mode = "endpoint"
 			m.baseInput.SetValue(strings.TrimSpace(m.currentBaseURI(tuiProviders[m.cursor].id)))
 			m.keyInput.SetValue("")
-			m.baseInput.Focus()
+			m.removeToken = false
+			m.setEndpointFocus(0)
 			return m, textinput.Blink
 		}
 		m.mode = "method"
@@ -217,6 +238,10 @@ func (m providerMgrModel) updateCredentialInput(msg tea.KeyMsg, field func(*prov
 }
 
 func (m providerMgrModel) updateEndpoint(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	fields := 2
+	if m.hasCredential(tuiProviders[m.cursor].apiKey) {
+		fields = 3
+	}
 	switch msg.String() {
 	case "ctrl+c":
 		return m, tea.Quit
@@ -224,41 +249,55 @@ func (m providerMgrModel) updateEndpoint(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.baseInput.Blur()
 		m.keyInput.Blur()
 		m.mode = ""
-	case "tab", "shift+tab":
-		if m.baseInput.Focused() {
-			m.baseInput.Blur()
-			m.keyInput.Focus()
-		} else {
-			m.keyInput.Blur()
-			m.baseInput.Focus()
-		}
+		return m, nil
+	case "tab":
+		m.setEndpointFocus((m.endpointFocus + 1) % fields)
+		return m, nil
+	case "shift+tab":
+		m.setEndpointFocus((m.endpointFocus + fields - 1) % fields)
 		return m, nil
 	case "enter":
 		provider := tuiProviders[m.cursor]
-		baseURI := strings.TrimSpace(m.baseInput.Value())
-		if err := m.saveProviderBaseURI(provider.id, baseURI); err != nil {
+		removed, err := m.saveEndpoint(provider, m.baseInput.Value(), m.keyInput.Value(), m.removeToken)
+		if err != nil {
 			m.err = err.Error()
 			return m, nil
 		}
-		if apiKey := strings.TrimSpace(m.keyInput.Value()); apiKey != "" {
-			if err := m.store.Set(provider.apiKey, apiKey); err != nil {
-				m.err = err.Error()
-				return m, nil
-			}
-		}
 		m.err = ""
 		m.message = provider.name + " endpoint saved."
+		if removed {
+			m.message = provider.name + " endpoint removed."
+		}
+		m.baseInput.Blur()
+		m.keyInput.Blur()
 		m.mode = ""
 		return m, nil
 	}
-	if m.baseInput.Focused() {
-		var cmd tea.Cmd
-		m.baseInput, cmd = m.baseInput.Update(msg)
-		return m, cmd
-	}
 	var cmd tea.Cmd
-	m.keyInput, cmd = m.keyInput.Update(msg)
+	switch m.endpointFocus {
+	case 0:
+		m.baseInput, cmd = m.baseInput.Update(msg)
+	case 1:
+		m.keyInput, cmd = m.keyInput.Update(msg)
+	default:
+		if msg.String() == " " {
+			m.removeToken = !m.removeToken
+		}
+	}
 	return m, cmd
+}
+
+// setEndpointFocus focuses endpoint form field i (see endpointFocus).
+func (m *providerMgrModel) setEndpointFocus(i int) {
+	m.endpointFocus = i
+	m.baseInput.Blur()
+	m.keyInput.Blur()
+	switch i {
+	case 0:
+		m.baseInput.Focus()
+	case 1:
+		m.keyInput.Focus()
+	}
 }
 
 func (m providerMgrModel) View() string {
@@ -283,17 +322,15 @@ func (m providerMgrModel) View() string {
 		b.WriteString(m.codeInput.View())
 		b.WriteString("\n\n" + tuiHelpStyle.Render("Enter save · Esc back"))
 	case "endpoint":
-		b.WriteString(tuiLabelStyle.Render("Configure "+tuiProviders[m.cursor].name) + "\n")
-		b.WriteString(tuiDimStyle.Render("Set an optional OpenAI-compatible base URI. Leave it blank to use the local default. API key is optional."))
-		b.WriteString("\n\n")
-		b.WriteString(m.baseInput.View())
-		b.WriteString("\n\n")
-		b.WriteString(m.keyInput.View())
-		b.WriteString("\n\n" + tuiHelpStyle.Render("Tab switch field · Enter save · Esc back"))
+		m.writeEndpointForm(&b)
+	case "providerremove":
+		m.writeProviderRemove(&b)
 	case "secretadd":
 		m.writeSecretAdd(&b)
 	case "secretdelete":
 		m.writeSecretDelete(&b)
+	case "secretoverwrite":
+		m.writeSecretOverwrite(&b)
 	}
 	if m.message != "" {
 		b.WriteString("\n" + tuiSuccessStyle.Render(m.message))
@@ -314,25 +351,48 @@ func (m providerMgrModel) writeProviderList(b *strings.Builder) {
 		b.WriteString(tuiCursor(i == m.cursor) + " " + name + "  " + m.providerState(p) + "\n")
 	}
 	m.writeSecretList(b)
-	b.WriteString("\n" + tuiHelpStyle.Render("Enter configure/add · d remove secret · ↑/↓ navigate · Esc/q quit"))
+	b.WriteString("\n" + tuiHelpStyle.Render("Enter configure/add · d remove · ↑/↓ navigate · Esc/q quit"))
 }
 
-// providerState describes how a provider is connected: by endpoint for ones
-// that need a base URI, else by OAuth or API key.
+// providerState describes how a provider is connected, the way the web UI's
+// Providers table lists it: any models.providers block of an endpoint
+// provider is an endpoint (on the default endpoint when it has no base URI);
+// otherwise its OAuth token, with the token's status, and its API key.
 func (m providerMgrModel) providerState(p providerOption) string {
-	if p.requiresBase && strings.TrimSpace(m.currentBaseURI(p.id)) != "" {
-		if _, err := m.store.Get(p.apiKey); err == nil {
-			return "endpoint + api key"
+	if pc, ok := m.providerConfig(p.id); ok && p.requiresBase {
+		where := strings.TrimSpace(pc.BaseURI)
+		if where == "" {
+			where = "Default endpoint"
 		}
-		return "endpoint"
+		token := "no bearer token"
+		if m.hasCredential(p.apiKey) {
+			token = "bearer token"
+		}
+		return "endpoint · " + where + " · " + token
 	}
-	if _, err := m.store.Get(p.oauthKey); err == nil {
-		return "oauth"
+	var parts []string
+	if raw, err := m.store.Get(p.oauthKey); p.oauthKey != "" && err == nil {
+		parts = append(parts, "oauth: "+oauthStatusLabel(authpkg.OAuthTokenStatus(raw)))
 	}
-	if _, err := m.store.Get(p.apiKey); err == nil {
-		return "api key"
+	if m.hasCredential(p.apiKey) {
+		parts = append(parts, "api key")
 	}
-	return "not connected"
+	if len(parts) == 0 {
+		return "not connected"
+	}
+	return strings.Join(parts, " + ")
+}
+
+// oauthStatusLabel is the web UI's wording for an auth.OAuthTokenStatus.
+func oauthStatusLabel(status string) string {
+	switch status {
+	case authpkg.OAuthStatusValid:
+		return "Authorized"
+	case authpkg.OAuthStatusExpired:
+		return "Expired: re-authorize"
+	default:
+		return "Invalid token: re-authorize"
+	}
 }
 
 // writeMethodPicker writes the API key / OAuth choice for the selected
@@ -365,27 +425,27 @@ func runProviderMgr(st authpkg.Store) error {
 }
 
 func (m providerMgrModel) currentBaseURI(provider string) string {
-	if m.cfg == nil || m.cfg.Models.Providers == nil {
-		return ""
-	}
-	return m.cfg.Models.Providers[provider].BaseURI
+	pc, _ := m.providerConfig(provider)
+	return pc.BaseURI
 }
 
-func (m providerMgrModel) saveProviderBaseURI(provider, baseURI string) error {
-	if m.cfg == nil {
-		d := config.Default()
-		m.cfg = &d
+// providerConfig returns provider's models.providers block and whether it
+// has one.
+func (m providerMgrModel) providerConfig(provider string) (config.ProviderConfig, bool) {
+	if m.cfg == nil || m.cfg.Models.Providers == nil {
+		return config.ProviderConfig{}, false
 	}
-	if m.cfg.Models.Providers == nil {
-		m.cfg.Models.Providers = map[string]config.ProviderConfig{}
+	pc, ok := m.cfg.Models.Providers[provider]
+	return pc, ok
+}
+
+// hasCredential reports whether the auth store holds key.
+func (m providerMgrModel) hasCredential(key string) bool {
+	if key == "" {
+		return false
 	}
-	pc := m.cfg.Models.Providers[provider]
-	pc.BaseURI = strings.TrimSpace(baseURI)
-	if strings.TrimSpace(pc.Auth) == "" {
-		pc.Auth = "auth:" + provider + ":default"
-	}
-	m.cfg.Models.Providers[provider] = pc
-	return config.Save(m.cfgPath, m.cfg)
+	_, err := m.store.Get(key)
+	return err == nil
 }
 
 func fmtPadRight(v string, width int) string {
