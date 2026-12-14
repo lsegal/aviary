@@ -118,6 +118,51 @@ func TestMetaModelsMatchTheMuseLineup(t *testing.T) {
 	assert.Equal(t, 524288, ember.OutputTokens)
 }
 
+// TestOpenAIModelsMatchTheAPILineup pins the OpenAI API models and the
+// metadata the provider catalog check found out of date: GPT-6.3 Astra, the
+// end of the gpt-5.6-sol promotional price, and gpt-5.4's 1.05M context.
+func TestOpenAIModelsMatchTheAPILineup(t *testing.T) {
+	assert.Equal(t, []string{
+		"openai/gpt-6.3-astra",
+		"openai/gpt-6.2-astra",
+		"openai/gpt-6.2-sol",
+		"openai/gpt-6.1-terra",
+		"openai/gpt-6.1-sol",
+		"openai/gpt-6-astra",
+		"openai/gpt-6-sol",
+		"openai/gpt-6-luna",
+		"openai/gpt-5.6",
+		"openai/gpt-5.6-sol",
+		"openai/gpt-5.6-terra",
+		"openai/gpt-5.6-luna",
+		"openai/gpt-5.5",
+		"openai/gpt-5.4",
+		"openai/gpt-5.4-mini",
+		"openai/gpt-5.4-nano",
+	}, FilterByProvider("openai"))
+
+	astra, _ := Lookup("openai/gpt-6.3-astra")
+	assert.Equal(t, 1050000, astra.InputTokens)
+	assert.Equal(t, 128000, astra.OutputTokens)
+	assert.True(t, astra.SupportsImageInput)
+	assert.Equal(t, 8.0, astra.InputCostPerMTok)
+	assert.Equal(t, 40.0, astra.OutputCostPerMTok)
+
+	// gpt-5.6 is an alias that routes to gpt-5.6-sol, so it shares its price.
+	for _, id := range []string{"openai/gpt-5.6", "openai/gpt-5.6-sol"} {
+		entry, _ := Lookup(id)
+		assert.Equal(t, 5.0, entry.InputCostPerMTok, id)
+		assert.Equal(t, 30.0, entry.OutputCostPerMTok, id)
+	}
+
+	gpt54, _ := Lookup("openai/gpt-5.4")
+	assert.Equal(t, 1050000, gpt54.InputTokens)
+	for _, id := range []string{"openai/gpt-5.4-mini", "openai/gpt-5.4-nano"} {
+		entry, _ := Lookup(id)
+		assert.Equal(t, 400000, entry.InputTokens, id)
+	}
+}
+
 // TestCatalogPricesAreSetTogether checks that every catalog price is positive
 // and that input and output prices are only ever set as a pair, so cost
 // estimates never price one side of a run at zero.
