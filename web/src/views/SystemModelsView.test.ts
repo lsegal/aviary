@@ -270,7 +270,10 @@ describe("SystemModelsView", () => {
 		const newProviders = ["ollama", "vllm"].filter(
 			(p) => !catalogProviders.includes(p),
 		);
-		expect(cards(w)).toEqual([...MODEL_CATALOG.map((e) => e.id), ...endpointIds]);
+		expect(cards(w)).toEqual([
+			...MODEL_CATALOG.map((e) => e.id),
+			...endpointIds,
+		]);
 		expect(w.find('[data-testid="models-count"]').text()).toBe(
 			String(MODEL_CATALOG.length + endpointIds.length),
 		);

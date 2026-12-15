@@ -209,15 +209,13 @@ const endpointModels = computed<ModelEntry[]>(() =>
 
 const allModels = computed(() => {
 	const seen = new Set<string>();
-	return [
-		...catalogModels,
-		...cliModels.value,
-		...endpointModels.value,
-	].filter((entry) => {
-		if (seen.has(entry.id)) return false;
-		seen.add(entry.id);
-		return true;
-	});
+	return [...catalogModels, ...cliModels.value, ...endpointModels.value].filter(
+		(entry) => {
+			if (seen.has(entry.id)) return false;
+			seen.add(entry.id);
+			return true;
+		},
+	);
 });
 
 const providers = computed(() =>

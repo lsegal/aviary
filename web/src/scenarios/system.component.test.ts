@@ -923,3 +923,37 @@ test("the System gear fits beside header actions on a phone (#932)", async () =>
 		}
 	}
 });
+
+test("system models lists configured Ollama endpoint models (#2826)", async () => {
+	const asked: unknown[] = [];
+	mockMCP({
+		config_get: {
+			agents: [{ name: "bot", model: "ollama/llama3" }],
+			models: {
+				providers: { ollama: { base_uri: "http://127.0.0.1:11434" } },
+				defaults: { model: "", fallbacks: [] },
+			},
+		},
+		models_list: (args?: unknown) => {
+			asked.push(args);
+			return ["ollama/llama3:latest", "ollama/qwen3:8b"];
+		},
+	});
+
+	await renderApp("/system/models");
+	const qwen = page.locator('[data-model="ollama/qwen3:8b"]');
+	await expect.element(qwen).toMatchTextContent("via endpoint");
+	await expect
+		.element(qwen)
+		.toMatchTextContent("Listed by the configured ollama endpoint.");
+	expect(asked).toEqual([
+		{ provider: "ollama", base_uri: "http://127.0.0.1:11434" },
+	]);
+
+	await page.locator('[data-provider-filter="ollama"]').click();
+	await expect.element(page.getByText("Showing 2 models")).toBeVisible();
+	await expectCount(page.locator("[data-model]"), 2);
+	await expect
+		.element(page.locator('[data-model="ollama/llama3:latest"]'))
+		.toBeVisible();
+});
