@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// A fake opencode for the Models E2E specs (models-real-server.spec.ts).
+//
+// It answers the commands the opencode CLI definition's doctor runs
+// (internal/clidefs/builtin/opencode.json): --version, `auth list` and
+// `models`. The spec controls its answers through $HOME/fake-opencode:
+//   version  the version it prints (default 1.0.0)
+//   models   the model ids `models` prints, one per line (default MODELS)
+
+import fs from "node:fs";
+import path from "node:path";
+
+const MODELS = ["fakeco/alpha-large", "fakeco/beta-mini", "zeta/gamma-fast"];
+
+const dir = path.join(process.env.HOME ?? "", "fake-opencode");
+const read = (name, fallback) => {
+	try {
+		return fs.readFileSync(path.join(dir, name), "utf8");
+	} catch {
+		return fallback;
+	}
+};
+
+const [command, sub] = process.argv.slice(2);
+if (command === "--version") {
+	process.stdout.write(`${read("version", "1.0.0").trim()}\n`);
+} else if (command === "auth" && sub === "list") {
+	process.stdout.write("1 credentials\n");
+} else if (command === "models") {
+	process.stdout.write(read("models", `${MODELS.join("\n")}\n`));
+} else {
+	process.stderr.write(`fake opencode: unsupported command ${command}\n`);
+	process.exit(1);
+}
