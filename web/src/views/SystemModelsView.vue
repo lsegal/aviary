@@ -52,7 +52,7 @@
                 </div>
               </div>
               <p class="text-xs text-gray-500 dark:text-gray-400">
-                Showing {{ filteredModels.length }} models
+                Showing {{ filteredModels.length }} {{ filteredModels.length === 1 ? "model" : "models" }}
               </p>
             </div>
           </div>
@@ -201,6 +201,12 @@ const multimodalCount = computed(
 	() => MODEL_CATALOG.filter((entry) => entry.supports_image_input).length,
 );
 
+// A badge matches only the whole label or one of its whole words, so a short
+// term such as "c" or "v" does not match every badge that contains it.
+function matchesBadge(label: string, term: string): boolean {
+	return label === term || label.split(" ").includes(term);
+}
+
 const filteredModels = computed(() => {
 	const term = search.value.trim().toLowerCase();
 	return allModels.value.filter((entry) => {
@@ -217,8 +223,10 @@ const filteredModels = computed(() => {
 			entry.model.toLowerCase().includes(term) ||
 			entry.inputTokensLabel.toLowerCase().includes(term) ||
 			entry.outputTokensLabel.toLowerCase().includes(term) ||
-			(entry.cli && "via cli".includes(term)) ||
-			(!entry.cli && !entry.supportsImageInput && "text only".includes(term))
+			(entry.cli && matchesBadge("via cli", term)) ||
+			(!entry.cli &&
+				!entry.supportsImageInput &&
+				matchesBadge("text only", term))
 		);
 	});
 });
