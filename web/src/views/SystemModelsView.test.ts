@@ -227,6 +227,49 @@ describe("SystemModelsView", () => {
 		expect(cards(w)).toHaveLength(MODEL_CATALOG.length + 1);
 	});
 
+	// #2827: badge text matched backwards, so any substring of "via cli" or
+	// "text only" matched every badged model.
+	it("matches badges only by whole words, not by substrings", async () => {
+		clis.value = [cli({ name: "zebu", models: ["zebu-9"] })];
+		const w = mountView();
+
+		for (const term of ["v", "c", "i", "a", "cl", "vi"]) {
+			await searchFor(w, term);
+			const expected = MODEL_CATALOG.filter((e) =>
+				e.id.toLowerCase().includes(term),
+			).map((e) => e.id);
+			expect(cards(w).filter((id) => id !== "zebu-9")).toEqual(expected);
+			expect(cards(w)).not.toContain("zebu-9");
+		}
+
+		for (const term of ["x", "t", "on", "ext"]) {
+			await searchFor(w, term);
+			expect(cards(w)).toEqual(
+				MODEL_CATALOG.filter((e) => e.id.toLowerCase().includes(term)).map(
+					(e) => e.id,
+				),
+			);
+		}
+
+		await searchFor(w, "cli");
+		expect(cards(w)).toContain("zebu-9");
+		await searchFor(w, "via cli");
+		expect(cards(w)).toEqual(["zebu-9"]);
+		await searchFor(w, "VIA");
+		expect(cards(w)).toContain("zebu-9");
+		await searchFor(w, "only");
+		expect(cards(w)).toEqual(expect.arrayContaining(textOnly.map((e) => e.id)));
+	});
+
+	it("pluralizes the result counter", async () => {
+		clis.value = [cli({ name: "zebu", models: ["zebu-9"] })];
+		const w = mountView();
+		await searchFor(w, "zebu");
+		expect(cards(w)).toEqual(["zebu-9"]);
+		expect(w.text()).toContain("Showing 1 model");
+		expect(w.text()).not.toContain("Showing 1 models");
+	});
+
 	it("combines search with the provider filter and shows the empty state", async () => {
 		const w = mountView();
 		await searchFor(w, "no-such-model-anywhere");

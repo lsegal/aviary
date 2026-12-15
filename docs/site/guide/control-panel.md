@@ -269,7 +269,14 @@ Session administration for one agent at a time, useful for cleanup without openi
 
 ### Models (`/system/models`)
 
-Searchable catalog of built-in model IDs grouped by provider. Shows availability status based on the most recent connectivity check.
+Every `provider/model` pair Aviary accepts for agent and default model selection: the built-in model catalog, the models of every installed CLI provider (listed as `<cli>/<model>`), and the models served by configured Ollama and vLLM endpoints (listed as `ollama/<model>` or `vllm/<model>`, as the endpoint reports them). A model listed by more than one source appears once. Endpoint models are fetched from each configured endpoint when the page opens; an endpoint that can't be reached adds none. The page shows no availability or connectivity status.
+
+- Summary cards count **Models** (all listed pairs), **Providers** (distinct providers among them) and **Text + Image** (built-in catalog models that accept image input).
+- **Search provider/model pairs** matches the full ID, the provider, the model name, the input and output token labels (such as `200k`) and the badge text (`via CLI`, `via endpoint`, `text only`).
+- The **Provider** buttons filter the list to one provider, or **All**. Models stay in a single grid rather than grouped by provider, and **Showing N models** counts what matches the search and filter. **No models match the current filters.** appears when nothing does.
+- Search text and the provider filter aren't kept in the URL or across reloads.
+
+Each card shows a provider badge, the full `provider/model` ID and the model name. A built-in catalog model shows its **Input** and **Output** token limits, plus a **text only** badge when it doesn't accept images. A CLI model shows a **via CLI** badge and says it's reached through the installed CLI, with the CLI's model note when it reports one, in place of token limits. An endpoint model shows a **via endpoint** badge and says it's listed by the configured `ollama` or `vllm` endpoint, also in place of token limits.
 
 ### Logs (`/system/logs`)
 
