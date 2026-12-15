@@ -232,12 +232,15 @@ A catalog of every registered MCP tool, with a runner for calling a tool directl
 
 Each tool row has a **Run** button that opens the **Run Tool** dialog. Clicking the row itself does nothing. The dialog shows the tool's description and a form built from its input schema, with fields in name order:
 
-- Booleans and enums are selects; objects and arrays are JSON text areas; everything else is a text field. Integer and number fields must hold a valid integer or number, and JSON fields valid JSON, or the run stops with an error.
+- Booleans and enums are selects; objects and arrays are JSON text areas; integer and number fields are single-line inputs; string fields are multi-line text areas, so a trailing newline can be entered. Integer and number fields must hold a valid integer or number, and JSON fields valid JSON, or the run stops with an error.
+- String fields are sent exactly as entered, whitespace included; text that is only spaces still counts as a value. Typed fields (integer, number, boolean, enum and JSON) are trimmed only to check whether they are blank and before parsing.
 - Required fields are marked **Required**, and running with one blank fails with "`<field>` is required." A schema default fills the field when it opens.
-- Blank optional fields are left out of the call, so the tool uses its own default.
+- A blank optional field is left out of the call by default, so the tool uses its own default. When the field can also send an empty value, a "*field* when empty" select appears under it: **Leave unset** (the default), **Send empty string** (string fields), or **Send null** (nullable types, meaning a `null` type or a `null` enum value). The choice is saved with the tool's run state.
 - A tool with no input arguments says so instead of showing a form.
 
-**Run Tool** calls the tool and shows its result under **Output**. Each tool's last field values and output are kept for the browser session (`sessionStorage`), so reopening the dialog, or reloading the page, restores them. Restored output is dimmed with a **Showing stale output** badge until the next run replaces it. The dialog closes only with **Close**; Escape and clicking outside it don't close it.
+**Run Tool** calls the tool and shows its result under **Output**. Each tool's last field values, when-empty choices and output are kept for the browser session (`sessionStorage`), so reopening the dialog, or reloading the page, restores them. Restored output is dimmed with a **Showing stale output** badge until the next run replaces it. A failed run shows its error and keeps the previous output dimmed, with the **Showing stale output** badge. The dialog closes only with **Close**; Escape and clicking outside it don't close it.
+
+Closing the dialog while a tool is running doesn't lose the result. A successful run's output is stored for that tool and shown when you reopen its dialog. Reopening the dialog while the run is still going shows a disabled **Running…** button, and the result or error appears there when the run ends. A run that fails after the dialog was closed keeps the earlier stored output, marked stale.
 
 Some tools work only inside an agent session, such as the [`file_*` tools](/reference/mcp/files-and-notes), and always fail when run here. Run them in an agent's session with [`agent_run_script`](/reference/mcp/agents#agent-run-script) instead, as described for [`aviary tool`](/reference/cli#errors-and-session-only-tools).
 
