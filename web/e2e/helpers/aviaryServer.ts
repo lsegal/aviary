@@ -32,7 +32,15 @@ export interface AviaryServerOptions {
 	aviaryYaml: string;
 	/** Directories put ahead of PATH, for fake binaries such as signal-cli. */
 	aviaryPath: string[];
+	/**
+	 * Gives the server only aviaryPath, node and the system directories on
+	 * PATH, so CLIs installed on the machine stay out of what it probes.
+	 */
+	aviaryPathOnly: boolean;
 }
+
+/** The directories an aviaryPathOnly server keeps on PATH after aviaryPath. */
+const SYSTEM_PATH = [path.dirname(process.execPath), "/usr/bin", "/bin"];
 
 function isFree(port: number): Promise<boolean> {
 	return new Promise((resolve) => {
@@ -58,11 +66,18 @@ async function freePort(worker: number): Promise<number> {
 }
 
 /** This process's environment without anything that names the real config. */
-function isolatedEnv(home: string, extraPath: string[]): NodeJS.ProcessEnv {
+function isolatedEnv(
+	home: string,
+	extraPath: string[],
+	pathOnly: boolean,
+): NodeJS.ProcessEnv {
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(([key]) => !key.startsWith("AVIARY_")),
 	);
-	const PATH = [...extraPath, env.PATH ?? ""].join(path.delimiter);
+	const PATH = [
+		...extraPath,
+		...(pathOnly ? SYSTEM_PATH : [env.PATH ?? ""]),
+	].join(path.delimiter);
 	return {
 		...env,
 		PATH,
@@ -102,8 +117,13 @@ export const test = base.extend<{ aviary: AviaryServer } & AviaryServerOptions>(
 	{
 		aviaryYaml: ["", { option: true }],
 		aviaryPath: [[], { option: true }],
+		aviaryPathOnly: [false, { option: true }],
 		aviary: [
-			async ({ page, aviaryYaml, aviaryPath }, use, testInfo) => {
+			async (
+				{ page, aviaryYaml, aviaryPath, aviaryPathOnly },
+				use,
+				testInfo,
+			) => {
 				base.skip(
 					!process.env.CI && !existsSync(BINARY),
 					"needs ./aviary: pnpm build:web && node scripts/build-go.mjs --output aviary",
@@ -130,7 +150,7 @@ ${aviaryYaml}`,
 
 				let output = "";
 				const server = spawn(BINARY, ["serve"], {
-					env: isolatedEnv(home, aviaryPath),
+					env: isolatedEnv(home, aviaryPath, aviaryPathOnly),
 					stdio: ["ignore", "pipe", "pipe"],
 				});
 				const collect = (chunk: Buffer) => {
