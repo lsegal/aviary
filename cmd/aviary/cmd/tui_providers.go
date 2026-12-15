@@ -48,7 +48,7 @@ var tuiProviders = []providerOption{
 	{name: "Anthropic", id: "anthropic", apiKey: "anthropic:default", oauthKey: "anthropic:oauth", supportsOAuth: true},
 	{name: "OpenAI", id: "openai", apiKey: "openai:default", oauthKey: "openai:oauth", supportsOAuth: true},
 	{name: "Gemini", id: "gemini", apiKey: "gemini:default", oauthKey: "gemini:oauth", supportsOAuth: true},
-	{name: "GitHub Copilot", id: "github-copilot", apiKey: "github-copilot:default", oauthKey: "github-copilot:oauth", supportsOAuth: true, keyLabel: "Personal access token", oauthLabel: "GitHub sign-in (device flow)"},
+	{name: "GitHub Copilot", id: "github-copilot", apiKey: "github-copilot:default", oauthKey: "github-copilot:oauth", supportsOAuth: true, keyLabel: "Personal Access Token", oauthLabel: "GitHub sign-in (device flow)"},
 	{name: "Meta (Muse)", id: "meta", apiKey: "meta:default"},
 	{name: "vLLM", id: "vllm", apiKey: "vllm:default", requiresBase: true},
 	{name: "Ollama", id: "ollama", apiKey: "ollama:default", requiresBase: true},
@@ -210,7 +210,7 @@ func (m providerMgrModel) updateAPIKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m.updateCredentialInput(msg, func(m *providerMgrModel) *textinput.Model { return &m.keyInput }, credentialInput{
 		storeKey:   p.apiKey,
 		emptyError: p.keyName() + " cannot be empty",
-		savedMsg:   p.name + " " + strings.ToLower(p.keyName()) + " saved.",
+		savedMsg:   p.name + " " + p.keyName() + " saved.",
 	})
 }
 
