@@ -32,12 +32,12 @@ func newConfigureTestStore(t *testing.T) (*authpkg.FileStore, string) {
 
 func TestConfigureProvidersSummary(t *testing.T) {
 	st, cfgPath := newConfigureTestStore(t)
-	assert.Equal(t, "0/6 connected", configureProvidersSummary(st))
+	assert.Equal(t, "0/7 connected", configureProvidersSummary(st))
 
 	require.NoError(t, st.Set("anthropic:oauth", "tok"))
 	require.NoError(t, st.Set("openai:default", "key"))
 	require.NoError(t, st.Set("unrelated:default", "key"))
-	assert.Equal(t, "2/6 connected", configureProvidersSummary(st))
+	assert.Equal(t, "2/7 connected", configureProvidersSummary(st))
 
 	cfg := config.Default()
 	cfg.Models.Providers = map[string]config.ProviderConfig{
@@ -45,26 +45,33 @@ func TestConfigureProvidersSummary(t *testing.T) {
 		"ollama": {BaseURI: "  "},
 	}
 	require.NoError(t, config.Save(cfgPath, &cfg))
-	assert.Equal(t, "3/6 connected", configureProvidersSummary(st))
+	assert.Equal(t, "3/7 connected", configureProvidersSummary(st))
 
 	cfg.Models.Providers["ollama"] = config.ProviderConfig{BaseURI: "http://127.0.0.1:11434"}
 	require.NoError(t, config.Save(cfgPath, &cfg))
-	assert.Equal(t, "4/6 connected", configureProvidersSummary(st))
+	assert.Equal(t, "4/7 connected", configureProvidersSummary(st))
 
-	// More connected keys than the displayed total are clamped.
+	// A provider with both an OAuth token and a key counts once.
 	for _, key := range []string{"anthropic:default", "openai:oauth", "gemini:oauth", "gemini:default", "meta:default"} {
 		require.NoError(t, st.Set(key, "x"))
 	}
-	assert.Equal(t, "6/6 connected", configureProvidersSummary(st))
+	assert.Equal(t, "6/7 connected", configureProvidersSummary(st))
+
+	// GitHub Copilot counts by its PAT or its sign-in token.
+	require.NoError(t, st.Set("github-copilot:default", "ghp"))
+	assert.Equal(t, "7/7 connected", configureProvidersSummary(st))
+	require.NoError(t, st.Delete("github-copilot:default"))
+	require.NoError(t, st.Set("github-copilot:oauth", `{"access":"gho"}`))
+	assert.Equal(t, "7/7 connected", configureProvidersSummary(st))
 }
 
 func TestConfigureProvidersSummaryFromItems(t *testing.T) {
 	assert.Equal(t, "", configureProvidersSummaryFromItems(nil))
 	items := []configureMenuItem{
 		{selection: configureMenuGeneral, summary: "general"},
-		{selection: configureMenuProviders, summary: "2/6 connected"},
+		{selection: configureMenuProviders, summary: "2/7 connected"},
 	}
-	assert.Equal(t, "2/6 connected", configureProvidersSummaryFromItems(items))
+	assert.Equal(t, "2/7 connected", configureProvidersSummaryFromItems(items))
 }
 
 func TestConfigureAgentsSummary(t *testing.T) {
@@ -212,7 +219,7 @@ func TestNewConfigureMenuModel(t *testing.T) {
 		assert.NotEmpty(t, m.items[i].title)
 		assert.NotEmpty(t, m.items[i].detail)
 	}
-	assert.Equal(t, "0/6 connected", m.items[1].summary)
+	assert.Equal(t, "0/7 connected", m.items[1].summary)
 	assert.Equal(t, "1 agent configured", m.items[2].summary)
 	assert.Equal(t, "0 projects · browser delivery · concurrency 3", m.items[4].summary)
 	assert.Equal(t, "On, in-app, system · 7/9 events", m.items[8].summary)
@@ -289,7 +296,7 @@ func TestConfigureMenuView(t *testing.T) {
 	view := m.View()
 	assert.Contains(t, view, "Configure Aviary")
 	assert.Contains(t, view, "11 available")
-	assert.Contains(t, view, "0/6 connected")
+	assert.Contains(t, view, "0/7 connected")
 	for _, item := range m.items {
 		assert.Contains(t, view, item.title)
 		assert.Contains(t, view, item.summary)

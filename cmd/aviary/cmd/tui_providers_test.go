@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
@@ -12,6 +14,7 @@ import (
 
 	authpkg "github.com/lsegal/aviary/internal/auth"
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/llm"
 )
 
 type providerTestStore struct {
@@ -168,7 +171,7 @@ func TestProviderMgrAPIKeyFlow(t *testing.T) {
 	assert.Equal(t, "apikey", m.mode)
 	assert.NotNil(t, cmd)
 	assert.True(t, m.keyInput.Focused())
-	assert.Contains(t, m.View(), "Anthropic API Key")
+	assert.Contains(t, m.View(), "Anthropic API key")
 
 	m, _ = sendProviderKeys(t, m, "enter")
 	assert.Equal(t, "apikey", m.mode)
@@ -208,56 +211,252 @@ func TestProviderMgrAPIKeyStoreErrorAndEsc(t *testing.T) {
 	assert.True(t, isQuit(cmd))
 }
 
-func TestProviderMgrOAuthFlow(t *testing.T) {
-	m, st, _ := newTestProviderMgr(t)
-	m.cursor = providerIndex(t, "openai")
-
-	m, _ = sendProviderKeys(t, m, " ")
-	assert.Equal(t, "method", m.mode)
-
-	m, _ = sendProviderKeys(t, m, "down", "j")
-	assert.Equal(t, 1, m.method, "method clamps at OAuth")
-	m, _ = sendProviderKeys(t, m, "up", "k")
-	assert.Equal(t, 0, m.method, "method clamps at API key")
-
-	m, _ = sendProviderKeys(t, m, "down", "enter")
-	assert.Equal(t, "oauth", m.mode)
-	assert.True(t, m.codeInput.Focused())
-	view := m.View()
-	assert.Contains(t, view, "OpenAI OAuth")
-	assert.Contains(t, view, "Paste an OAuth token/code.")
-
-	m, _ = sendProviderKeys(t, m, "enter")
-	assert.Equal(t, "OAuth token/code cannot be empty", m.err)
-
-	m = typeProviderText(t, m, "oauth-code")
-	m, _ = sendProviderKeys(t, m, "enter")
-	assert.Equal(t, "", m.mode)
-	assert.Equal(t, "OpenAI OAuth credential saved.", m.message)
-	assert.Equal(t, "oauth-code", st.data["openai:oauth"])
-	assert.Regexp(t, `OpenAI\s+oauth: Authorized`, m.View())
+// stubSignIn replaces every sign-in step with fakes that never reach the
+// network or a browser.
+func stubSignIn(t *testing.T) {
+	t.Helper()
+	prevPKCE, prevOpen, prevExchange := generatePKCE, openBrowser, anthropicExchange
+	prevStartOpenAI, prevCompleteOpenAI := startOpenAILogin, completeOpenAILogin
+	prevStartGemini, prevCompleteGemini := startGeminiLogin, completeGeminiLogin
+	prevDevice, prevPoll := copilotDeviceCode, copilotPollDevice
+	t.Cleanup(func() {
+		generatePKCE, openBrowser, anthropicExchange = prevPKCE, prevOpen, prevExchange
+		startOpenAILogin, completeOpenAILogin = prevStartOpenAI, prevCompleteOpenAI
+		startGeminiLogin, completeGeminiLogin = prevStartGemini, prevCompleteGemini
+		copilotDeviceCode, copilotPollDevice = prevDevice, prevPoll
+	})
+	generatePKCE = func() (authpkg.PKCEParams, error) {
+		return authpkg.PKCEParams{Verifier: "verifier", Challenge: "challenge"}, nil
+	}
+	openBrowser = func(string) error { return nil }
+	anthropicExchange = func(_ context.Context, code, verifier string) (*authpkg.OAuthToken, error) {
+		return &authpkg.OAuthToken{AccessToken: "ant-" + code + "-" + verifier, RefreshToken: "ant-refresh", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}, nil
+	}
+	browserStart := func(u string) func() (*authpkg.BrowserLoginStart, error) {
+		return func() (*authpkg.BrowserLoginStart, error) {
+			return &authpkg.BrowserLoginStart{AuthorizeURL: u, BrowserOpened: true}, nil
+		}
+	}
+	complete := func(access string) func(context.Context) (*authpkg.OAuthToken, error) {
+		return func(context.Context) (*authpkg.OAuthToken, error) {
+			return &authpkg.OAuthToken{AccessToken: access, RefreshToken: access + "-refresh", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}, nil
+		}
+	}
+	startOpenAILogin, completeOpenAILogin = browserStart("https://auth.openai.test/authorize"), complete("openai-access")
+	startGeminiLogin, completeGeminiLogin = browserStart("https://accounts.google.test/auth"), complete("gemini-access")
+	copilotDeviceCode = func(context.Context) (*authpkg.CopilotDeviceState, error) {
+		return &authpkg.CopilotDeviceState{DeviceCode: "device", UserCode: "ABCD-1234", VerificationURI: "https://github.test/login/device"}, nil
+	}
+	copilotPollDevice = func(_ context.Context, s *authpkg.CopilotDeviceState) (*authpkg.OAuthToken, error) {
+		return &authpkg.OAuthToken{AccessToken: "gho-" + s.DeviceCode, ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}, nil
+	}
 }
 
-func TestProviderMgrOAuthStoreErrorEscAndQuit(t *testing.T) {
+// runProviderCmd runs cmd and feeds its message back to the model.
+func runProviderCmd(t *testing.T, m providerMgrModel, cmd tea.Cmd) (providerMgrModel, tea.Cmd) {
+	t.Helper()
+	require.NotNil(t, cmd)
+	next, out := m.Update(cmd())
+	return next.(providerMgrModel), out
+}
+
+func TestProviderMgrBrowserSignIn(t *testing.T) {
+	stubSignIn(t)
+	for _, tc := range []struct {
+		id, name, url, access string
+		note                  bool
+	}{
+		{id: "openai", name: "OpenAI", url: "https://auth.openai.test/authorize", access: "openai-access"},
+		{id: "gemini", name: "Gemini", url: "https://accounts.google.test/auth", access: "gemini-access", note: true},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			m, st, _ := newTestProviderMgr(t)
+			m.cursor = providerIndex(t, tc.id)
+
+			m, _ = sendProviderKeys(t, m, " ")
+			assert.Equal(t, "method", m.mode)
+			assert.Contains(t, m.View(), "OAuth sign-in")
+			m, _ = sendProviderKeys(t, m, "down", "j")
+			assert.Equal(t, 1, m.method, "method clamps at OAuth")
+			m, _ = sendProviderKeys(t, m, "up", "k")
+			assert.Equal(t, 0, m.method, "method clamps at API key")
+
+			m, cmd := sendProviderKeys(t, m, "down", "enter")
+			assert.Equal(t, "signin", m.mode)
+			view := m.View()
+			assert.Contains(t, view, "Sign in to "+tc.name)
+			assert.Contains(t, view, "Starting sign-in")
+			assert.NotContains(t, view, "Paste")
+			if tc.note {
+				assert.Contains(t, view, llm.CodeAssistAccountNote)
+			} else {
+				assert.NotContains(t, view, "Code Assist")
+			}
+
+			m, cmd = runProviderCmd(t, m, cmd)
+			assert.Equal(t, "signin", m.mode)
+			view = m.View()
+			assert.Contains(t, view, tc.url)
+			assert.Contains(t, view, "Waiting for you to finish signing in")
+
+			m, _ = runProviderCmd(t, m, cmd)
+			assert.Equal(t, "", m.mode)
+			assert.Equal(t, tc.name+" signed in.", m.message)
+			tok := storedToken(t, st, tc.id+":oauth")
+			assert.Equal(t, tc.access, tok.AccessToken)
+			assert.Equal(t, tc.access+"-refresh", tok.RefreshToken, "stores a refreshable token")
+			assert.Regexp(t, tc.name+`\s+oauth: Authorized`, m.View())
+		})
+	}
+}
+
+func TestProviderMgrAnthropicSignIn(t *testing.T) {
+	stubSignIn(t)
+	var opened string
+	openBrowser = func(u string) error { opened = u; return nil }
 	m, st, _ := newTestProviderMgr(t)
-	m.cursor = providerIndex(t, "gemini")
-	st.setErr = errors.New("write failed")
+	m.cursor = providerIndex(t, "anthropic")
 
 	m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
-	m = typeProviderText(t, m, "code")
-	m, _ = sendProviderKeys(t, m, "enter")
-	assert.Equal(t, "oauth", m.mode)
-	assert.Equal(t, "write failed", m.err)
+	assert.Equal(t, "signin", m.mode)
+	assert.True(t, m.codeInput.Focused())
+	assert.Contains(t, opened, "code_challenge=challenge")
+	view := m.View()
+	assert.Contains(t, view, opened)
+	assert.Contains(t, view, "Paste the authorization code")
 
-	_, cmd := sendProviderKeys(t, m, "ctrl+c")
-	assert.True(t, isQuit(cmd))
+	m, cmd := sendProviderKeys(t, m, "enter")
+	assert.Nil(t, cmd)
+	assert.Equal(t, "Authorization code cannot be empty", m.err)
 
-	m, _ = sendProviderKeys(t, m, "esc")
-	assert.Equal(t, "method", m.mode)
-	assert.False(t, m.codeInput.Focused())
-
-	m, _ = sendProviderKeys(t, m, "esc")
+	m = typeProviderText(t, m, "the-code")
+	m, cmd = sendProviderKeys(t, m, "enter")
+	assert.Equal(t, "", m.err)
+	assert.Contains(t, m.View(), "Exchanging code for tokens")
+	m, _ = runProviderCmd(t, m, cmd)
 	assert.Equal(t, "", m.mode)
+	assert.Equal(t, "Anthropic signed in.", m.message)
+	tok := storedToken(t, st, "anthropic:oauth")
+	assert.Equal(t, "ant-the-code-verifier", tok.AccessToken)
+	assert.Equal(t, "ant-refresh", tok.RefreshToken)
+}
+
+func TestProviderMgrCopilotConnections(t *testing.T) {
+	stubSignIn(t)
+	m, st, _ := newTestProviderMgr(t)
+	m.cursor = providerIndex(t, "github-copilot")
+	assert.Regexp(t, `GitHub Copilot\s+not connected`, m.View())
+
+	// Personal Access Token.
+	m, _ = sendProviderKeys(t, m, "enter")
+	view := m.View()
+	assert.Contains(t, view, "Personal Access Token")
+	assert.Contains(t, view, "GitHub sign-in (device flow)")
+	m, _ = sendProviderKeys(t, m, "enter")
+	assert.Equal(t, "apikey", m.mode)
+	assert.Contains(t, m.View(), "GitHub Copilot Personal Access Token")
+	m = typeProviderText(t, m, "ghp_token")
+	m, _ = sendProviderKeys(t, m, "enter")
+	assert.Equal(t, "GitHub Copilot Personal Access Token saved.", m.message)
+	assert.Equal(t, "ghp_token", st.data["github-copilot:default"])
+	assert.Regexp(t, `GitHub Copilot\s+personal access token`, m.View())
+
+	// Device flow.
+	m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+	assert.Equal(t, "signin", m.mode)
+	m, cmd = runProviderCmd(t, m, cmd)
+	view = m.View()
+	assert.Contains(t, view, "https://github.test/login/device")
+	assert.Contains(t, view, "ABCD-1234")
+	m, _ = runProviderCmd(t, m, cmd)
+	assert.Equal(t, "GitHub Copilot signed in.", m.message)
+	assert.Equal(t, "gho-device", storedToken(t, st, "github-copilot:oauth").AccessToken)
+	assert.Regexp(t, `GitHub Copilot\s+oauth: Authorized \+ personal access token`, m.View())
+	assert.Empty(t, m.secrets, "Copilot credentials are not extra secrets")
+}
+
+func TestProviderMgrSignInErrors(t *testing.T) {
+	stubSignIn(t)
+
+	t.Run("start fails", func(t *testing.T) {
+		startOpenAILogin = func() (*authpkg.BrowserLoginStart, error) { return nil, errors.New("port in use") }
+		m, _, _ := newTestProviderMgr(t)
+		m.cursor = providerIndex(t, "openai")
+		m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+		m, _ = runProviderCmd(t, m, cmd)
+		assert.Equal(t, "method", m.mode)
+		assert.Equal(t, "Sign-in failed: port in use", m.err)
+	})
+
+	t.Run("device code fails", func(t *testing.T) {
+		copilotDeviceCode = func(context.Context) (*authpkg.CopilotDeviceState, error) { return nil, errors.New("offline") }
+		m, _, _ := newTestProviderMgr(t)
+		m.cursor = providerIndex(t, "github-copilot")
+		m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+		m, _ = runProviderCmd(t, m, cmd)
+		assert.Equal(t, "Sign-in failed: offline", m.err)
+	})
+
+	t.Run("pkce fails", func(t *testing.T) {
+		generatePKCE = func() (authpkg.PKCEParams, error) { return authpkg.PKCEParams{}, errors.New("no entropy") }
+		m, _, _ := newTestProviderMgr(t)
+		m.cursor = providerIndex(t, "anthropic")
+		m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
+		assert.Equal(t, "method", m.mode)
+		assert.Equal(t, "Sign-in failed: no entropy", m.err)
+	})
+
+	t.Run("completion and store fail", func(t *testing.T) {
+		stubSignIn(t)
+		m, st, _ := newTestProviderMgr(t)
+		m.cursor = providerIndex(t, "gemini")
+		m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+		m, _ = runProviderCmd(t, m, cmd)
+		next, _ := m.Update(signInDoneMsg{gen: m.signIn.gen, err: errors.New("denied")})
+		assert.Equal(t, "Sign-in failed: denied", next.(providerMgrModel).err)
+		next, _ = m.Update(signInDoneMsg{gen: m.signIn.gen})
+		assert.Equal(t, "Sign-in failed: no token returned", next.(providerMgrModel).err)
+		st.setErr = errors.New("write failed")
+		next, _ = m.Update(signInDoneMsg{gen: m.signIn.gen, token: &authpkg.OAuthToken{AccessToken: "x"}})
+		assert.Equal(t, "Sign-in failed: write failed", next.(providerMgrModel).err)
+		assert.Empty(t, st.data)
+	})
+
+	t.Run("esc cancels and ignores late results", func(t *testing.T) {
+		stubSignIn(t)
+		var waitCtx context.Context
+		completeGeminiLogin = func(ctx context.Context) (*authpkg.OAuthToken, error) {
+			waitCtx = ctx
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		m, st, _ := newTestProviderMgr(t)
+		m.cursor = providerIndex(t, "gemini")
+		m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+		m, wait := runProviderCmd(t, m, cmd)
+		done := make(chan tea.Msg, 1)
+		go func() { done <- wait() }()
+		gen := m.signIn.gen
+		m, _ = sendProviderKeys(t, m, "esc")
+		assert.Equal(t, "method", m.mode)
+		late := <-done
+		require.Error(t, waitCtx.Err(), "esc cancels the wait")
+
+		next, _ := m.Update(late)
+		assert.Equal(t, "", next.(providerMgrModel).err, "a cancelled sign-in reports nothing")
+		next, _ = m.Update(signInDoneMsg{gen: gen, token: &authpkg.OAuthToken{AccessToken: "late"}})
+		assert.Empty(t, st.data, "a late token is not stored")
+		_ = next
+	})
+
+	t.Run("ctrl+c quits", func(t *testing.T) {
+		stubSignIn(t)
+		m, _, _ := newTestProviderMgr(t)
+		m.cursor = providerIndex(t, "anthropic")
+		m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
+		_, cmd := sendProviderKeys(t, m, "ctrl+c")
+		assert.True(t, isQuit(cmd))
+	})
 }
 
 func TestProviderMgrMethodWithoutOAuth(t *testing.T) {

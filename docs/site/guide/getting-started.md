@@ -144,7 +144,7 @@ Before creating an agent you need at least one provider credential.
 aviary configure providers
 ```
 
-Select a provider, then choose between API key entry or OAuth login. The wizard stores the credential and updates `aviary.yaml` automatically.
+Select a provider, then choose between API key entry or OAuth sign-in (GitHub Copilot offers a Personal Access Token or GitHub's device flow). Sign-in runs the same flow as `aviary auth login <provider>`: it shows the sign-in URL (or device code) in the terminal, opens your browser where it can, and stores a refreshable token. The wizard stores the credential and updates `aviary.yaml` automatically.
 
 **Option 2 — Control panel**
 
