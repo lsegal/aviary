@@ -224,7 +224,9 @@ const filteredModels = computed(() => {
 			entry.inputTokensLabel.toLowerCase().includes(term) ||
 			entry.outputTokensLabel.toLowerCase().includes(term) ||
 			(entry.cli && matchesBadge("via cli", term)) ||
-			(!entry.cli && !entry.supportsImageInput && matchesBadge("text only", term))
+			(!entry.cli &&
+				!entry.supportsImageInput &&
+				matchesBadge("text only", term))
 		);
 	});
 });
