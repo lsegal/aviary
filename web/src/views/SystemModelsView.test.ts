@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import { formatTokenCount, MODEL_CATALOG } from "../constants/models";
@@ -15,6 +15,28 @@ const clis = ref<CLIProvider[] | null>(null);
 vi.mock("../composables/useProviderAuth", () => ({
 	useProviderStatus: () => ({ clis }),
 }));
+
+// #2826: configured Ollama/vLLM endpoints' models come from config_get and
+// models_list, the same calls the model pickers make.
+const callTool = vi.fn();
+vi.mock("../composables/useMCP", () => ({ useMCP: () => ({ callTool }) }));
+
+function serveEndpoints(
+	providers: Record<string, { base_uri?: string }>,
+	models: Record<string, string[]>,
+) {
+	callTool.mockImplementation(
+		async (name: string, args?: { provider?: string }) => {
+			if (name === "config_get") {
+				return JSON.stringify({ models: { providers } });
+			}
+			if (name === "models_list") {
+				return JSON.stringify(models[args?.provider ?? ""] ?? []);
+			}
+			return "";
+		},
+	);
+}
 
 function cli(over: Partial<CLIProvider>): CLIProvider {
 	return {
@@ -52,6 +74,8 @@ async function searchFor(w: VueWrapper, term: string) {
 
 beforeEach(() => {
 	clis.value = null;
+	callTool.mockReset();
+	callTool.mockResolvedValue("");
 });
 
 afterEach(() => {
@@ -217,5 +241,76 @@ describe("SystemModelsView", () => {
 		const other = catalogProviders.find((p) => !catalogId.startsWith(`${p}/`));
 		await w.get(`[data-provider-filter="${other}"]`).trigger("click");
 		expect(cards(w)).not.toContain(catalogId);
+	});
+
+	it("lists configured Ollama and vLLM endpoint models with filters and counts (#2826)", async () => {
+		serveEndpoints(
+			{
+				ollama: { base_uri: "http://127.0.0.1:11434" },
+				vllm: { base_uri: "http://127.0.0.1:8000" },
+			},
+			{
+				ollama: ["ollama/llama3:latest", "ollama/qwen3:8b"],
+				vllm: ["vllm/mistral-7b"],
+			},
+		);
+		const w = mountView();
+		await flushPromises();
+
+		expect(callTool).toHaveBeenCalledWith("models_list", {
+			provider: "ollama",
+			base_uri: "http://127.0.0.1:11434",
+			auth: undefined,
+		});
+		const endpointIds = [
+			"ollama/llama3:latest",
+			"ollama/qwen3:8b",
+			"vllm/mistral-7b",
+		];
+		const newProviders = ["ollama", "vllm"].filter(
+			(p) => !catalogProviders.includes(p),
+		);
+		expect(cards(w)).toEqual([...MODEL_CATALOG.map((e) => e.id), ...endpointIds]);
+		expect(w.find('[data-testid="models-count"]').text()).toBe(
+			String(MODEL_CATALOG.length + endpointIds.length),
+		);
+		expect(w.find('[data-testid="providers-count"]').text()).toBe(
+			String(catalogProviders.length + newProviders.length),
+		);
+
+		const qwen = w.get('[data-model="ollama/qwen3:8b"]');
+		expect(qwen.text()).toContain("via endpoint");
+		expect(qwen.text()).toContain("Model name: qwen3:8b");
+		expect(qwen.text()).toContain("Listed by the configured ollama endpoint.");
+		expect(qwen.text()).not.toContain("text only");
+		expect(qwen.find("dl").exists()).toBe(false);
+
+		await searchFor(w, "qwen3");
+		expect(cards(w)).toEqual(["ollama/qwen3:8b"]);
+		await searchFor(w, "via endpoint");
+		expect(cards(w)).toEqual(endpointIds);
+		await searchFor(w, "");
+
+		await w.get('[data-provider-filter="ollama"]').trigger("click");
+		expect(cards(w)).toEqual(["ollama/llama3:latest", "ollama/qwen3:8b"]);
+		await w.get('[data-provider-filter="vllm"]').trigger("click");
+		expect(cards(w)).toEqual(["vllm/mistral-7b"]);
+	});
+
+	it("skips endpoints without a base URI and survives a failing config read (#2826)", async () => {
+		serveEndpoints({ ollama: {} }, { ollama: ["ollama/llama3:latest"] });
+		let w = mountView();
+		await flushPromises();
+		expect(callTool).not.toHaveBeenCalledWith("models_list", expect.anything());
+		expect(cards(w)).toEqual(MODEL_CATALOG.map((e) => e.id));
+		w.unmount();
+
+		callTool.mockRejectedValue(new Error("offline"));
+		w = mountView();
+		await flushPromises();
+		expect(cards(w)).toEqual(MODEL_CATALOG.map((e) => e.id));
+		expect(w.find('[data-testid="models-count"]').text()).toBe(
+			String(MODEL_CATALOG.length),
+		);
 	});
 });
