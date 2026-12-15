@@ -188,6 +188,17 @@ export function useAvailableModels() {
 		}
 	}
 
+	// Lists the configured Ollama/vLLM endpoints' models without touching
+	// credentials or the CLI probe, for pages that only need endpoint models.
+	async function refreshEndpointModelOptions() {
+		try {
+			const raw = await callTool("config_get");
+			await refreshEndpointModels(parseConfigPayload(raw));
+		} catch {
+			endpointModelOptions.value = [];
+		}
+	}
+
 	async function refreshCredentials() {
 		let lastError: unknown = null;
 		for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -217,6 +228,8 @@ export function useAvailableModels() {
 	return {
 		availableModelOptions,
 		credentials,
+		endpointModelOptions,
 		refreshCredentials,
+		refreshEndpointModelOptions,
 	};
 }

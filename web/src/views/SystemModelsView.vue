@@ -2,7 +2,7 @@
   <AppLayout>
     <template #header>
       <p class="truncate">
-        Browse the provider/model pairs Aviary accepts for agent and default model selection: the built-in catalog plus the models of every installed CLI provider.
+        Browse the provider/model pairs Aviary accepts for agent and default model selection: the built-in catalog, the models of every installed CLI provider, and the models of configured Ollama and vLLM endpoints.
       </p>
     </template>
     <template #header-actions>
@@ -74,10 +74,16 @@
                 {{ entry.provider }}
               </span>
               <span
-                v-if="entry.cli"
+                v-if="entry.source === 'cli'"
                 class="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-violet-700 dark:bg-violet-900/30 dark:text-violet-300"
               >
                 via CLI
+              </span>
+              <span
+                v-else-if="entry.source === 'endpoint'"
+                class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+              >
+                via endpoint
               </span>
               <span
                 v-else-if="!entry.supportsImageInput"
@@ -92,8 +98,11 @@
             <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
               Model name: <span class="font-mono">{{ entry.model }}</span>
             </p>
-            <p v-if="entry.cli" class="mt-4 text-sm text-gray-500 dark:text-gray-400">
+            <p v-if="entry.source === 'cli'" class="mt-4 text-sm text-gray-500 dark:text-gray-400">
               Reached through the installed <span class="font-mono">{{ entry.provider }}</span> CLI{{ entry.note ? ` (${entry.note})` : "" }}.
+            </p>
+            <p v-else-if="entry.source === 'endpoint'" class="mt-4 text-sm text-gray-500 dark:text-gray-400">
+              Listed by the configured <span class="font-mono">{{ entry.provider }}</span> endpoint.
             </p>
             <dl v-else class="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div class="rounded-2xl bg-gray-50 px-3 py-2 dark:bg-gray-950/70">
@@ -113,10 +122,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import AppLayout from "../components/AppLayout.vue";
 import SystemSettingsLink from "../components/SystemSettingsLink.vue";
 import SearchInput from "../components/ui/SearchInput.vue";
+import { useAvailableModels } from "../composables/useAvailableModels";
 import { useProviderStatus } from "../composables/useProviderAuth";
 import {
 	formatTokenCount,
@@ -129,8 +139,11 @@ type ModelEntry = {
 	id: string;
 	provider: string;
 	model: string;
-	/** Reached through a CLI provider, which reports no catalog data. */
-	cli: boolean;
+	/**
+	 * Where the pair comes from. CLI providers and Ollama/vLLM endpoints report
+	 * no catalog data, so only catalog entries carry token limits.
+	 */
+	source: "catalog" | "cli" | "endpoint";
 	note: string;
 	inputTokensLabel: string;
 	outputTokensLabel: string;
@@ -145,15 +158,19 @@ const inactiveFilterClass =
 const search = ref("");
 const providerFilter = ref("all");
 
-// Installed CLI providers' models are the CLI pairs the model pickers offer
-// (useAvailableModels), so the page lists exactly what can be picked.
+// Installed CLI providers' models and configured endpoints' models are the
+// pairs the model pickers add to the catalog (useAvailableModels), so the page
+// lists exactly what can be picked.
 const cliStatus = useProviderStatus();
+const { endpointModelOptions, refreshEndpointModelOptions } =
+	useAvailableModels();
+onMounted(() => void refreshEndpointModelOptions());
 
 const catalogModels: ModelEntry[] = MODEL_CATALOG.map((entry) => ({
 	id: entry.id,
 	provider: providerOf(entry.id),
 	model: modelNameOf(entry.id),
-	cli: false,
+	source: "catalog",
 	note: "",
 	inputTokensLabel: formatTokenCount(entry.input_tokens),
 	outputTokensLabel: formatTokenCount(entry.output_tokens),
@@ -168,7 +185,7 @@ const cliModels = computed<ModelEntry[]>(() =>
 				id,
 				provider: providerOf(id) || cli.name,
 				model: modelNameOf(id),
-				cli: true,
+				source: "cli" as const,
 				note: cli.modelNote,
 				inputTokensLabel: "",
 				outputTokensLabel: "",
@@ -177,13 +194,28 @@ const cliModels = computed<ModelEntry[]>(() =>
 		),
 );
 
+const endpointModels = computed<ModelEntry[]>(() =>
+	endpointModelOptions.value.map((id) => ({
+		id,
+		provider: providerOf(id),
+		model: modelNameOf(id),
+		source: "endpoint",
+		note: "",
+		inputTokensLabel: "",
+		outputTokensLabel: "",
+		supportsImageInput: false,
+	})),
+);
+
 const allModels = computed(() => {
 	const seen = new Set<string>();
-	return [...catalogModels, ...cliModels.value].filter((entry) => {
-		if (seen.has(entry.id)) return false;
-		seen.add(entry.id);
-		return true;
-	});
+	return [...catalogModels, ...cliModels.value, ...endpointModels.value].filter(
+		(entry) => {
+			if (seen.has(entry.id)) return false;
+			seen.add(entry.id);
+			return true;
+		},
+	);
 });
 
 const providers = computed(() =>
@@ -223,8 +255,9 @@ const filteredModels = computed(() => {
 			entry.model.toLowerCase().includes(term) ||
 			entry.inputTokensLabel.toLowerCase().includes(term) ||
 			entry.outputTokensLabel.toLowerCase().includes(term) ||
-			(entry.cli && matchesBadge("via cli", term)) ||
-			(!entry.cli &&
+			(entry.source === "cli" && matchesBadge("via cli", term)) ||
+			(entry.source === "endpoint" && matchesBadge("via endpoint", term)) ||
+			(entry.source === "catalog" &&
 				!entry.supportsImageInput &&
 				matchesBadge("text only", term))
 		);

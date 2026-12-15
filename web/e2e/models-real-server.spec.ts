@@ -130,17 +130,21 @@ async function searchFor(page: Page, term: string) {
 	await search(page).fill(term);
 }
 
-test("the counts are the catalog plus the CLI's models and providers", async ({
+test("the counts are the catalog plus the CLI's and endpoint's models and providers", async ({
 	page,
 	aviary,
 }) => {
 	await openModels(page, aviary);
 	const catalog = await catalogIds();
-	const all = new Set([...catalog, ...cliIds(CLI_MODELS)]);
+	const endpointIds = OLLAMA_MODELS.map((m) => `ollama/${m}`);
+	await expect(card(page, endpointIds[0])).toBeVisible({ timeout: 10_000 });
+	const all = new Set([...catalog, ...cliIds(CLI_MODELS), ...endpointIds]);
 	await expect(page.getByTestId("models-count")).toHaveText(String(all.size));
 
 	const providers = new Set(
-		[...catalog.map((id) => id.split("/")[0]), "opencode"].filter(Boolean),
+		[...catalog.map((id) => id.split("/")[0]), "opencode", "ollama"].filter(
+			Boolean,
+		),
 	);
 	await expect(page.getByTestId("providers-count")).toHaveText(
 		String(providers.size),
@@ -203,33 +207,30 @@ test("search ignores case and surrounding whitespace, and says when nothing matc
 	await expectCounterMatchesCards(page);
 });
 
-test.fail(
-	// #2827: badge text matches every CLI model for terms such as "v".
-	"a single-letter term does not match CLI models that lack it",
-	async ({ page, aviary }) => {
-		await openModels(page, aviary);
-		// No fake CLI id contains a "v", but "via CLI" does.
-		await searchFor(page, "v");
-		await expect(counter(page)).toHaveText(/^\s*Showing \d+ models?\s*$/);
-		for (const id of cliIds(CLI_MODELS))
-			await expect(card(page, id)).toHaveCount(0);
-		for (const id of await shownIds(page))
-			expect(id.toLowerCase()).toContain("v");
-	},
-);
+test(// #2827: badge text no longer matches every CLI model for terms such as "v".
+"a single-letter term does not match CLI models that lack it", async ({
+	page,
+	aviary,
+}) => {
+	await openModels(page, aviary);
+	// No fake CLI id contains a "v", but "via CLI" does.
+	await searchFor(page, "v");
+	await expect(counter(page)).toHaveText(/^\s*Showing \d+ models?\s*$/);
+	for (const id of cliIds(CLI_MODELS))
+		await expect(card(page, id)).toHaveCount(0);
+	for (const id of await shownIds(page))
+		expect(id.toLowerCase()).toContain("v");
+});
 
-test.fail(
-	// #2827: the counter reads "Showing 1 models".
-	"the counter is singular for one model",
-	async ({ page, aviary }) => {
-		await openModels(page, aviary);
-		await searchFor(page, "alpha-large");
-		await expect(cards(page)).toHaveCount(1);
-		await expect(counter(page)).toHaveText("Showing 1 model", {
-			timeout: 2_000,
-		});
-	},
-);
+test(// #2827: the counter no longer reads "Showing 1 models".
+"the counter is singular for one model", async ({ page, aviary }) => {
+	await openModels(page, aviary);
+	await searchFor(page, "alpha-large");
+	await expect(cards(page)).toHaveCount(1);
+	await expect(counter(page)).toHaveText("Showing 1 model", {
+		timeout: 2_000,
+	});
+});
 
 test("reopening the page shows the CLI's new model list over the cached one", async ({
 	page,
@@ -288,18 +289,16 @@ test("the Agent Settings Model picker offers the Ollama endpoint's models", asyn
 	);
 });
 
-test.fail(
-	// #2826: the page leaves out endpoint models the pickers offer.
-	"the page lists the same Ollama endpoint models as the Model picker",
-	async ({ page, aviary }) => {
-		const offered = await pickerOllamaModels(page, aviary);
-		await openModels(page, aviary);
-		await searchFor(page, "ollama/");
-		await expect
-			.poll(async () => (await shownIds(page)).sort(), { timeout: 10_000 })
-			.toEqual(offered);
-		await expect(page.locator('[data-provider-filter="ollama"]')).toHaveCount(
-			1,
-		);
-	},
-);
+test(// #2826: the page lists the endpoint models the pickers offer.
+"the page lists the same Ollama endpoint models as the Model picker", async ({
+	page,
+	aviary,
+}) => {
+	const offered = await pickerOllamaModels(page, aviary);
+	await openModels(page, aviary);
+	await searchFor(page, "ollama/");
+	await expect
+		.poll(async () => (await shownIds(page)).sort(), { timeout: 10_000 })
+		.toEqual(offered);
+	await expect(page.locator('[data-provider-filter="ollama"]')).toHaveCount(1);
+});

@@ -27,7 +27,7 @@ Each agent's pages, in sidebar order:
 | Tools | `/system/tools` | MCP tool catalog and direct invocation. |
 | Skills | `/system/skills` | Every installed skill on one page: the installed version of each skill Aviary ships in each provider's CLI, and search, filtering, activation and per-skill settings for the skills Aviary agents use. |
 | Sessions | `/system/sessions` | Session list, stop, create, and remove operations. |
-| Models | `/system/models` | Built-in model catalog plus installed CLI providers' models, with search and a provider filter. |
+| Models | `/system/models` | Built-in model catalog plus installed CLI providers' and configured Ollama/vLLM endpoints' models, with search and a provider filter. |
 | Logs | `/system/logs` | Streaming log inspection and filtering. |
 | Daemons | `/system/daemons` | Process monitoring and restart support. |
 | Watches | `/system/watches/<owner%2Frepo>` | Boards of runtime watches no agent owns. |
