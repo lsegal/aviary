@@ -283,6 +283,21 @@ Authenticate with AI providers via OAuth or API key, and list, add, or remove th
 aviary configure providers
 ```
 
+Each provider row shows its status:
+
+- OAuth sign-ins show `oauth: Authorized`, `oauth: Expired: re-authorize`, or `oauth: Invalid token: re-authorize`. A provider with both an OAuth token and an API key adds `+ api key`, as in `oauth: Authorized + api key`.
+- Ollama and vLLM, whenever they have a `models.providers.<provider>` block, are listed as `endpoint · <base URI or Default endpoint> · bearer token` (or `no bearer token`).
+
+Press Enter on a row to configure or add a credential. The Ollama and vLLM endpoint form works like the web UI's:
+
+- A non-blank **Base URI** must be a valid `http` or `https` URL. An invalid one shows an error and nothing is saved. A blank Base URI uses the default endpoint.
+- A blank token field keeps the stored bearer token. When a token is stored, a **Remove token** checkbox (Tab to it, Space toggles) deletes it.
+- `auth` is written to the provider block only when a token exists, so the form never leaves a reference to a missing credential.
+
+Press `d` on a provider row to remove a credential. Ollama and vLLM offer **Endpoint connection**, plus **Bearer token only** when a token is stored; other providers offer **OAuth token** and **API key**, whichever are stored. As in the web UI, removing a credential also clears every `models.providers.*.auth` that refers to it.
+
+**Extra Secrets** rejects provider credential names, such as `anthropic:oauth`, regardless of case or surrounding spaces. Adding a name that already exists asks "Overwrite secret …?": `y` or Enter overwrites, `n` or Esc goes back to the form.
+
 ### aviary configure general
 
 Configure shared runtime settings: server, browser, scheduler (concurrency and precompute tasks), web search, the default model and its fallbacks, and the approval and chat approval modes. Enter fallbacks as a comma-separated list; pick an approval mode with ←/→ or Space.
@@ -697,6 +712,8 @@ aviary auth <subcommand>
 ### aviary auth login
 
 Authorize with an AI provider. Supported providers: `anthropic`, `openai`, `gemini`, `github-copilot`.
+
+`gemini` signs in with Google for the `google-gemini/*` models, which need a Gemini Code Assist **Enterprise** account. Google refuses individual accounts, and Aviary says so: `aviary auth login gemini` prints a note after signing in, and a `google-gemini/*` request from an individual account fails with the same explanation. With a personal Google account, use a Gemini API key (`google/*` models, `aviary auth set gemini:default <key>`) or the `agy` CLI instead.
 
 ```
 aviary auth login <provider> [flags]

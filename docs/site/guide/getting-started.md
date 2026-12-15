@@ -5,7 +5,7 @@ This guide walks you through installing Aviary, starting the server, and creatin
 ## Prerequisites
 
 - **macOS or Linux** — native support. **Windows** — supported via WSL2 or natively with Go 1.22+.
-- A model provider API key (Anthropic, OpenAI, Gemini, or GitHub Copilot) _or_ an account eligible for OAuth login.
+- A model provider API key (Anthropic, OpenAI, Gemini, or GitHub Copilot) _or_ an account eligible for OAuth login. Gemini OAuth (Google sign-in, `google-gemini/*` models) needs a Gemini Code Assist **Enterprise** account; with a personal Google account, use a Gemini API key (`google/*` models) or the `agy` CLI.
 
 ## Install
 
@@ -86,7 +86,7 @@ The Docker image also bundles a working Chrome/Chromium browser, so Aviary can r
 [Voice message transcription](./voice.md) works out of the box too: the image includes whisper.cpp's `whisper-cli`, `ffmpeg`, and the whisper `base.en` model, so nothing is installed or downloaded at runtime.
 
 ::: tip
-`-p 1455:1455` is only needed for OpenAI Codex OAuth, and `-p 45289:45289` is only needed for Gemini OAuth. If you are using API keys or other providers, you can omit those extra port mappings.
+`-p 1455:1455` is only needed for OpenAI Codex OAuth, and `-p 45289:45289` is only needed for Gemini OAuth, which needs a Gemini Code Assist Enterprise account. If you are using API keys or other providers, you can omit those extra port mappings.
 :::
 
 ### Binary Release

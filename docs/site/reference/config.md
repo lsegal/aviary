@@ -373,7 +373,7 @@ models:
 
 **Supported providers:** `anthropic`, `openai`, `openai-codex`, `google`, `google-gemini`, `github-copilot`, `meta`, `vllm`, `ollama`
 
-`google` uses a Gemini API key (`auth:gemini:default`); `google-gemini` and `openai-codex` use the OAuth logins from `aviary auth login gemini` and `aviary auth login openai`. `vllm` and `ollama` reach local OpenAI-compatible servers, with optional `auth`.
+`google` uses a Gemini API key (`auth:gemini:default`); `google-gemini` and `openai-codex` use the OAuth logins from `aviary auth login gemini` and `aviary auth login openai`. Google sign-in (`google-gemini`) needs a Gemini Code Assist Enterprise account; Google refuses individual accounts, so with a personal account use `google` with a Gemini API key, or the `agy` CLI. `vllm` and `ollama` reach local OpenAI-compatible servers, with optional `auth`.
 
 Provider settings live under `models.providers`; a top-level `providers:` block is not read. To use an Ollama server on another host:
 
