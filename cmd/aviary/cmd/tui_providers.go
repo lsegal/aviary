@@ -17,12 +17,38 @@ type providerOption struct {
 	oauthKey      string
 	supportsOAuth bool
 	requiresBase  bool
+	// keyLabel names the apiKey credential; "API key" when empty.
+	keyLabel string
+	// oauthLabel names the sign-in method; "OAuth sign-in" when empty.
+	oauthLabel string
+}
+
+// keyName is what the provider calls its apiKey credential.
+func (p providerOption) keyName() string {
+	if p.keyLabel != "" {
+		return p.keyLabel
+	}
+	return "API key"
+}
+
+// methodLabels are the connection methods the provider offers, in picker
+// order: its key, then sign-in when it supports OAuth.
+func (p providerOption) methodLabels() []string {
+	if !p.supportsOAuth {
+		return []string{p.keyName()}
+	}
+	oauth := p.oauthLabel
+	if oauth == "" {
+		oauth = "OAuth sign-in"
+	}
+	return []string{p.keyName(), oauth}
 }
 
 var tuiProviders = []providerOption{
 	{name: "Anthropic", id: "anthropic", apiKey: "anthropic:default", oauthKey: "anthropic:oauth", supportsOAuth: true},
 	{name: "OpenAI", id: "openai", apiKey: "openai:default", oauthKey: "openai:oauth", supportsOAuth: true},
 	{name: "Gemini", id: "gemini", apiKey: "gemini:default", oauthKey: "gemini:oauth", supportsOAuth: true},
+	{name: "GitHub Copilot", id: "github-copilot", apiKey: "github-copilot:default", oauthKey: "github-copilot:oauth", supportsOAuth: true, keyLabel: "Personal access token", oauthLabel: "GitHub sign-in (device flow)"},
 	{name: "Meta (Muse)", id: "meta", apiKey: "meta:default"},
 	{name: "vLLM", id: "vllm", apiKey: "vllm:default", requiresBase: true},
 	{name: "Ollama", id: "ollama", apiKey: "ollama:default", requiresBase: true},
@@ -51,8 +77,10 @@ type providerMgrModel struct {
 	secrets          []string
 	secretNameInput  textinput.Model
 	secretValueInput textinput.Model
-	message          string
-	err              string
+	// signIn is the OAuth sign-in in progress in the "signin" mode.
+	signIn  signInState
+	message string
+	err     string
 }
 
 func newProviderMgrModel(cfg *config.Config, cfgPath string, st authpkg.Store) providerMgrModel {
@@ -79,6 +107,10 @@ func newProviderMgrModel(cfg *config.Config, cfgPath string, st authpkg.Store) p
 func (m providerMgrModel) Init() tea.Cmd { return nil }
 func (m providerMgrModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case signInStartedMsg:
+		return m.handleSignInStarted(msg)
+	case signInDoneMsg:
+		return m.handleSignInDone(msg)
 	case tea.KeyMsg:
 		switch m.mode {
 		case "":
@@ -87,8 +119,8 @@ func (m providerMgrModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateMethod(msg)
 		case "apikey":
 			return m.updateAPIKey(msg)
-		case "oauth":
-			return m.updateOAuth(msg)
+		case "signin":
+			return m.updateSignIn(msg)
 		case "endpoint":
 			return m.updateEndpoint(msg)
 		case "providerremove":
@@ -147,11 +179,7 @@ func (m providerMgrModel) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m providerMgrModel) updateMethod(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	p := tuiProviders[m.cursor]
-	maxMethod := 0
-	if p.supportsOAuth {
-		maxMethod = 1
-	}
+	maxMethod := len(tuiProviders[m.cursor].methodLabels()) - 1
 	switch msg.String() {
 	case "ctrl+c":
 		return m, tea.Quit
@@ -172,10 +200,7 @@ func (m providerMgrModel) updateMethod(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.keyInput.Focus()
 			return m, textinput.Blink
 		}
-		m.mode = "oauth"
-		m.codeInput.SetValue("")
-		m.codeInput.Focus()
-		return m, textinput.Blink
+		return m.startSignIn()
 	}
 	return m, nil
 }
@@ -184,17 +209,8 @@ func (m providerMgrModel) updateAPIKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	p := tuiProviders[m.cursor]
 	return m.updateCredentialInput(msg, func(m *providerMgrModel) *textinput.Model { return &m.keyInput }, credentialInput{
 		storeKey:   p.apiKey,
-		emptyError: "API key cannot be empty",
-		savedMsg:   p.name + " API key saved.",
-	})
-}
-
-func (m providerMgrModel) updateOAuth(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	p := tuiProviders[m.cursor]
-	return m.updateCredentialInput(msg, func(m *providerMgrModel) *textinput.Model { return &m.codeInput }, credentialInput{
-		storeKey:   p.oauthKey,
-		emptyError: "OAuth token/code cannot be empty",
-		savedMsg:   p.name + " OAuth credential saved.",
+		emptyError: p.keyName() + " cannot be empty",
+		savedMsg:   p.name + " " + strings.ToLower(p.keyName()) + " saved.",
 	})
 }
 
@@ -312,15 +328,12 @@ func (m providerMgrModel) View() string {
 	case "method":
 		m.writeMethodPicker(&b)
 	case "apikey":
-		b.WriteString(tuiLabelStyle.Render(tuiProviders[m.cursor].name+" API Key") + "\n\n")
+		p := tuiProviders[m.cursor]
+		b.WriteString(tuiLabelStyle.Render(p.name+" "+p.keyName()) + "\n\n")
 		b.WriteString(m.keyInput.View())
 		b.WriteString("\n\n" + tuiHelpStyle.Render("Enter save · Esc back"))
-	case "oauth":
-		b.WriteString(tuiLabelStyle.Render(tuiProviders[m.cursor].name+" OAuth") + "\n")
-		b.WriteString(tuiDimStyle.Render("Paste an OAuth token/code."))
-		b.WriteString("\n\n")
-		b.WriteString(m.codeInput.View())
-		b.WriteString("\n\n" + tuiHelpStyle.Render("Enter save · Esc back"))
+	case "signin":
+		m.writeSignIn(&b)
 	case "endpoint":
 		m.writeEndpointForm(&b)
 	case "providerremove":
@@ -344,7 +357,7 @@ func (m providerMgrModel) View() string {
 // writeProviderList writes each provider with its connection state.
 func (m providerMgrModel) writeProviderList(b *strings.Builder) {
 	for i, p := range tuiProviders {
-		name := fmtPadRight(p.name, 12)
+		name := fmtPadRight(p.name, 15)
 		if i == m.cursor {
 			name = tuiSelectedStyle.Render(name)
 		}
@@ -375,12 +388,30 @@ func (m providerMgrModel) providerState(p providerOption) string {
 		parts = append(parts, "oauth: "+oauthStatusLabel(authpkg.OAuthTokenStatus(raw)))
 	}
 	if m.hasCredential(p.apiKey) {
-		parts = append(parts, "api key")
+		parts = append(parts, strings.ToLower(p.keyName()))
 	}
 	if len(parts) == 0 {
 		return "not connected"
 	}
 	return strings.Join(parts, " + ")
+}
+
+// providerConnected reports whether p counts as connected in the configure
+// menu's Providers summary: an endpoint provider with a base URI, or any
+// other provider with an OAuth token or key stored.
+func providerConnected(p providerOption, st authpkg.Store, cfg *config.Config) bool {
+	if p.requiresBase {
+		return cfg != nil && strings.TrimSpace(cfg.Models.Providers[p.id].BaseURI) != ""
+	}
+	for _, key := range []string{p.oauthKey, p.apiKey} {
+		if key == "" {
+			continue
+		}
+		if _, err := st.Get(key); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // oauthStatusLabel is the web UI's wording for an auth.OAuthTokenStatus.
@@ -398,14 +429,9 @@ func oauthStatusLabel(status string) string {
 // writeMethodPicker writes the API key / OAuth choice for the selected
 // provider, offering OAuth only where it is supported.
 func (m providerMgrModel) writeMethodPicker(b *strings.Builder) {
-	opts := []string{"API key", "OAuth"}
-	b.WriteString(tuiLabelStyle.Render("Connect "+tuiProviders[m.cursor].name) + "\n\n")
-	limit := 1
-	if !tuiProviders[m.cursor].supportsOAuth {
-		limit = 0
-	}
-	for i := 0; i <= limit; i++ {
-		line := opts[i]
+	p := tuiProviders[m.cursor]
+	b.WriteString(tuiLabelStyle.Render("Connect "+p.name) + "\n\n")
+	for i, line := range p.methodLabels() {
 		if i == m.method {
 			line = tuiSelectedStyle.Render(line)
 		}

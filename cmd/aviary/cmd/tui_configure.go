@@ -200,24 +200,17 @@ func runConfigureSection(selection configureMenuSelection, cfg *config.Config, c
 }
 
 func configureProvidersSummary(st authpkg.Store) string {
+	cfg, err := config.Load(cfgFile)
+	if err != nil {
+		cfg = nil
+	}
 	connected := 0
-	for _, key := range []string{"anthropic:oauth", "anthropic:default", "openai:oauth", "openai:default", "gemini:oauth", "gemini:default", "meta:default"} {
-		if _, err := st.Get(key); err == nil {
+	for _, p := range tuiProviders {
+		if providerConnected(p, st, cfg) {
 			connected++
 		}
 	}
-	cfg, err := config.Load(cfgFile)
-	if err == nil && strings.TrimSpace(cfg.Models.Providers["vllm"].BaseURI) != "" {
-		connected++
-	}
-	if err == nil && strings.TrimSpace(cfg.Models.Providers["ollama"].BaseURI) != "" {
-		connected++
-	}
-	total := 6
-	if connected > total {
-		connected = total
-	}
-	return fmt.Sprintf("%d/%d connected", connected, total)
+	return fmt.Sprintf("%d/%d connected", connected, len(tuiProviders))
 }
 
 func configureProvidersSummaryFromItems(items []configureMenuItem) string {
