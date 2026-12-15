@@ -259,7 +259,7 @@ func (m providerMgrModel) writeSignIn(b *strings.Builder) {
 	p := tuiProviders[m.cursor]
 	b.WriteString(tuiLabelStyle.Render("Sign in to "+p.name) + "\n\n")
 	if p.id == "gemini" {
-		b.WriteString(tuiErrorStyle.Render("Note: "+llm.CodeAssistAccountNote) + "\n\n")
+		b.WriteString(tuiLabelStyle.Render("Note: ") + llm.CodeAssistAccountNote + "\n\n")
 	}
 	if m.signIn.url == "" {
 		b.WriteString(tuiDimStyle.Render("Starting sign-in…"))
