@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -24,10 +25,28 @@ func tokenPath() string {
 	return filepath.Join(store.DataDir(), tokenFile)
 }
 
+// randRead fills token bytes; tests replace it to simulate a failing
+// random source.
+var randRead = rand.Read
+
+// tokenTempFile is the part of *os.File that writeTokenFile uses.
+type tokenTempFile interface {
+	Name() string
+	WriteString(s string) (int, error)
+	Close() error
+}
+
+// createTokenTemp creates the temporary file writeTokenFile fills before
+// renaming it over the token file; tests replace it to simulate write and
+// close failures.
+var createTokenTemp = func(dir, pattern string) (tokenTempFile, error) {
+	return os.CreateTemp(dir, pattern)
+}
+
 // GenerateToken creates a new random token and saves it.
 func GenerateToken() (string, error) {
 	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
+	if _, err := randRead(b); err != nil {
 		return "", fmt.Errorf("generating token: %w", err)
 	}
 	tok := tokenPrefix + hex.EncodeToString(b)
@@ -38,23 +57,17 @@ func GenerateToken() (string, error) {
 }
 
 // writeTokenFile replaces the token file atomically, so a running server
-// reloading it never reads a partly written token.
+// reloading it never reads a partly written token. os.CreateTemp already
+// creates the file with mode 0600, so the token is never world-readable.
 func writeTokenFile(path, tok string) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), tokenFile+".*.tmp")
+	tmp, err := createTokenTemp(filepath.Dir(path), tokenFile+".*.tmp")
 	if err != nil {
 		return err
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath) //nolint:errcheck
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close() //nolint:errcheck
-		return err
-	}
-	if _, err := tmp.WriteString(tok + "\n"); err != nil {
-		tmp.Close() //nolint:errcheck
-		return err
-	}
-	if err := tmp.Close(); err != nil {
+	_, writeErr := tmp.WriteString(tok + "\n")
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmpPath, path)
