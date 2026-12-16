@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -151,7 +150,7 @@ func TestSyncFileBackedTasksIgnoresMissingFile(t *testing.T) {
 	var deleted []string
 	stubDeleteAgentFile(t, func(_ string, file string) error {
 		deleted = append(deleted, filepath.ToSlash(file))
-		return fmt.Errorf("gone: %w", os.ErrNotExist)
+		return &os.PathError{Op: "remove", Path: file, Err: os.ErrNotExist}
 	})
 
 	require.NoError(t, syncFileBackedTasks(prev, cfg))
