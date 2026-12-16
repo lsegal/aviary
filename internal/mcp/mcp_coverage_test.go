@@ -68,12 +68,20 @@ func setupDispatcherWithScheduler(t *testing.T) (*Dispatcher, *scheduler.Schedul
 }
 
 // setupTaskScheduleCompile is setupSchedulerDeps with the task compiler
-// stubbed by compile, restored only after background compiles finish.
+// stubbed by compile, restored only after background compiles finish. Unless
+// the caller stubbed the tool catalog already, compiles see a fixed one: the
+// real catalog builds a whole MCP server, which takes seconds under -race and
+// once pushed the package past its test timeout (#2854).
 func setupTaskScheduleCompile(t *testing.T, cfg *config.Config, compile func(ctx context.Context, agentName, prompt, target string, runDiscovery bool) (*compiledTaskResult, error)) *Dispatcher {
 	t.Helper()
-	prevCompiler := tryCompileTaskPromptFunc
-	t.Cleanup(func() { tryCompileTaskPromptFunc = prevCompiler })
+	prevCompiler, prevTools := tryCompileTaskPromptFunc, compileToolsFunc
+	t.Cleanup(func() { tryCompileTaskPromptFunc, compileToolsFunc = prevCompiler, prevTools })
 	tryCompileTaskPromptFunc = compile
+	if compileToolsFunc == nil {
+		compileToolsFunc = func(context.Context, string) ([]agent.ToolInfo, error) {
+			return []agent.ToolInfo{{Name: "exec"}, {Name: "task_run"}}, nil
+		}
+	}
 	setupSchedulerDeps(t, cfg)
 	return NewDispatcher("https://localhost:16677", "")
 }
