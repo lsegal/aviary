@@ -1,6 +1,7 @@
 package cliagent
 
 import (
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -67,4 +68,35 @@ func TestHeadlessMCPWithoutServerOrSupport(t *testing.T) {
 	require.NoError(t, err)
 	cleanup()
 	assert.False(t, ok)
+}
+
+func TestHeadlessMCPWiringErrorRunsCleanups(t *testing.T) {
+	// Temp files go to a directory of the test's own, so the allow file
+	// written before the settings file fails is observable, and removed.
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMP", dir)
+	t.Setenv("TEMP", dir)
+	definition := clidefs.Definition{
+		Name: "wiredcli",
+		MCP: &clidefs.MCP{
+			Args:      []string{"--settings", "{mcpFile}"},
+			AllowFile: &clidefs.MCPAllowFile{Extension: ".toml", Lines: []string{`mcpName = "{mcpName}"`}},
+			// NaN has no JSON form, so rendering the settings file fails
+			// after the allow file was written.
+			File: map[string]any{"timeout": math.NaN()},
+		},
+	}
+
+	args, env, cleanup, ok, err := HeadlessMCP(definition, "http://127.0.0.1:9/mcp", "tok")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "rendering the MCP settings file")
+	assert.False(t, ok)
+	assert.Nil(t, args)
+	assert.Nil(t, env)
+	require.NotNil(t, cleanup)
+	cleanup()
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the allow file written before the failure is removed")
 }
