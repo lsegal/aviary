@@ -63,7 +63,6 @@ const (
 // roundResult collects what one provider stream produced.
 type roundResult struct {
 	text        strings.Builder
-	streamedLen int
 	mediaURLs   []string
 	nativeCalls []llm.ToolCall
 }
@@ -501,10 +500,8 @@ func (p *promptRun) runRound(req llm.Request, toolNames map[string]struct{}) rou
 		p.emitCanceled()
 		return roundStop
 	}
+	// Text was already emitted as it streamed.
 	answer := strings.TrimSpace(res.text.String())
-	if answer != "" && res.streamedLen == 0 {
-		p.emit(StreamEvent{Type: StreamEventText, Text: answer})
-	}
 	if len(res.nativeCalls) > 0 && p.toolClient != nil {
 		if canceled := p.runNativeToolCalls(answer, res.nativeCalls, toolNames); canceled {
 			return roundStop
@@ -629,7 +626,6 @@ func (p *promptRun) handleStreamEvent(event llm.Event, res *roundResult) (roundO
 	switch event.Type {
 	case llm.EventTypeText:
 		res.text.WriteString(event.Text)
-		res.streamedLen += len(event.Text)
 		p.emit(StreamEvent{Type: StreamEventText, Text: event.Text})
 	case llm.EventTypeMedia:
 		if event.MediaURL != "" {

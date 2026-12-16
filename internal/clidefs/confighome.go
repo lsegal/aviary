@@ -341,10 +341,9 @@ func (t WorkspaceTrust) record(overlay string, workspaces []string) error {
 	for _, key := range trusted {
 		setPath(settings, t.Path, key)
 	}
-	data, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
+	// settings holds only what JSON decoded plus true values, which always
+	// encode.
+	data, _ := json.MarshalIndent(settings, "", "  ")
 	return writeReplacing(path, data)
 }
 
@@ -371,10 +370,7 @@ func updateTrustedList(listPath string, workspaces []string) ([]string, error) {
 		}
 		return nil, nil
 	}
-	list, err := json.Marshal(trusted)
-	if err != nil {
-		return nil, err
-	}
+	list, _ := json.Marshal(trusted) // a []string always encodes
 	if err := writeReplacing(listPath, list); err != nil {
 		return nil, err
 	}
