@@ -22,6 +22,10 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 )
 
+// deleteCheckpointFile is an indirection for deleting checkpoint files so
+// tests can simulate a failed delete.
+var deleteCheckpointFile = store.DeleteJSON
+
 // forEachCheckpointFile calls fn with the path of every JSON checkpoint file
 // stored for agentName. A missing or unreadable directory is skipped.
 func forEachCheckpointFile(agentName string, fn func(path string)) {
@@ -44,7 +48,7 @@ func deleteSessionCheckpoints(agentName, sid string) {
 	forEachCheckpointFile(agentName, func(p string) {
 		v, rerr := store.ReadJSON[agent.RunCheckpoint](p)
 		if rerr != nil {
-			if derr := store.DeleteJSON(p); derr != nil {
+			if derr := deleteCheckpointFile(p); derr != nil {
 				slog.Warn("mcp: failed to delete unreadable checkpoint", "agent", agentName, "path", p, "err", derr)
 			}
 			return
@@ -52,7 +56,7 @@ func deleteSessionCheckpoints(agentName, sid string) {
 		if v.SessionID != sid {
 			return
 		}
-		if derr := store.DeleteJSON(p); derr != nil {
+		if derr := deleteCheckpointFile(p); derr != nil {
 			slog.Warn("mcp: failed to delete checkpoint", "agent", agentName, "path", p, "err", derr)
 		}
 	})
@@ -119,10 +123,9 @@ func sessionLogContent(msg domain.Message) string {
 	if err := json.Unmarshal([]byte(content), &pretty); err != nil {
 		return content
 	}
-	if p, err := json.MarshalIndent(pretty, "", "  "); err == nil {
-		return string(p)
-	}
-	return content
+	// Re-encoding a value json.Unmarshal just produced cannot fail.
+	p, _ := json.MarshalIndent(pretty, "", "  ")
+	return string(p)
 }
 
 // browserTypeAction describes a browser tool that sends text to an element.
