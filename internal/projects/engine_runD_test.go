@@ -106,12 +106,14 @@ func (r runDFailingRunner) Run(_ context.Context, issue Issue) error {
 // every later save of the work state fails.
 func runDBlockState(t *testing.T, statePath string) {
 	t.Helper()
-	if err := os.Remove(statePath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(statePath, "blocker"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	// The engine may still be saving the file, so a save landing between the
+	// remove and the mkdir puts it back; retry until the directory holds.
+	waitFor(t, "the state path to be blocked by a directory", func() bool {
+		if err := os.Remove(statePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+		return os.MkdirAll(filepath.Join(statePath, "blocker"), 0o700) == nil
+	})
 }
 
 // runDJobStatus reads the published status of job number.
@@ -350,7 +352,7 @@ func TestRunDLogsAFailedOwnershipAnswer(t *testing.T) {
 
 // runDPausable starts an engine running issue #7 on runner until ctx ends, and
 // returns once #7 was dispatched and a channel closed when Run returns.
-func runDPausable(t *testing.T, ctx context.Context, w *Engine, runner *pausableRunner) <-chan struct{} {
+func runDPausable(ctx context.Context, t *testing.T, w *Engine, runner *pausableRunner) <-chan struct{} {
 	t.Helper()
 	stopped := make(chan struct{})
 	go func() {
@@ -377,7 +379,7 @@ func TestRunDPauseRepliesWhenTheEngineStopsFirst(t *testing.T) {
 		Issues: src, Runner: runDOutput{runner}, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour, checkpointGit: (&recordingGit{}).run,
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	stopped := runDPausable(t, ctx, w, runner)
+	stopped := runDPausable(ctx, t, w, runner)
 	t.Cleanup(func() {
 		cancel()
 		select {
