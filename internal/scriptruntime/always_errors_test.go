@@ -19,6 +19,10 @@ func TestAlwaysErrors(t *testing.T) {
 		`obj:error("x")`:                                                false,
 		`print("before") error("after")`:                                false,
 		`error(`:                                                        false,
+		`local msg = "a" .. "b" .. 1 error(msg)`:                        true,
+		`local msg = "a" .. name error(msg)`:                            false,
+		`local msg = "no exec"`:                                         false,
+		"-- nothing to do\n":                                            false,
 	} {
 		assert.Equal(t, want, AlwaysErrors(script), script)
 	}
