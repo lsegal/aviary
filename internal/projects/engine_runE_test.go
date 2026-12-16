@@ -440,7 +440,7 @@ func TestRunEStateReloadFailuresAreReported(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := newRunESource()
 	logs := &syncBuffer{}
-	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath, Issues: src, Runner: newRunEGateRunner(), Out: logs}
+	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath, Issues: src, Runner: newRunEGateRunner(), Out: logs, reloadDebounce: 20 * time.Millisecond}
 	stop := startEngine(t, w)
 	// The first poll writes the state file, which the engine reloads and
 	// resyncs from on its own; a corrupt file the resync poll overwrites is

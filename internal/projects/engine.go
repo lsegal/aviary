@@ -404,8 +404,11 @@ type Engine struct {
 	Projects ProjectStateSource
 	// probeInterval overrides the project board probe interval in tests.
 	probeInterval time.Duration
-	Status        IssueStatuser
-	UI            UIReporter
+	// reloadDebounce overrides how long a state file change settles before
+	// it is reloaded, in tests.
+	reloadDebounce time.Duration
+	Status         IssueStatuser
+	UI             UIReporter
 	// Registry is the agent registry this run was configured with. The
 	// settings API reports the agents it holds, so the dashboard's agent
 	// selector offers a config-defined agent without a code change. A nil
@@ -730,6 +733,15 @@ func (w *Engine) projectBoardProbeInterval() time.Duration {
 		return w.probeInterval
 	}
 	return projectProbeInterval
+}
+
+// stateReloadWait is how long a change to the state file settles before the
+// run reloads it.
+func (w *Engine) stateReloadWait() time.Duration {
+	if w.reloadDebounce > 0 {
+		return w.reloadDebounce
+	}
+	return stateReloadDebounce
 }
 
 // projectProbeTargets lists the targets whose boards need fingerprint probing.
@@ -5183,10 +5195,10 @@ func (w *Engine) Run(ctx context.Context) error {
 			}
 		case <-stateChanges:
 			if stateReloadTimer == nil {
-				stateReloadTimer = time.NewTimer(stateReloadDebounce)
+				stateReloadTimer = time.NewTimer(w.stateReloadWait())
 				stateReload = stateReloadTimer.C
 			} else {
-				restartTimer(stateReloadTimer, stateReloadDebounce)
+				restartTimer(stateReloadTimer, w.stateReloadWait())
 			}
 		case <-stateReload:
 			stateReloadTimer = nil
