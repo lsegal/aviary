@@ -363,6 +363,10 @@ import {
 } from "../lib/channels";
 import type { DataOwner } from "../lib/deleteData";
 import {
+	firstGeneralFieldError,
+	generalFieldErrors as validateGeneralFields,
+} from "../lib/generalSettingsValidation";
+import {
 	HEADER_ACTION_CLS,
 	HEADER_COLLAPSE_CLS,
 	HEADER_COLLAPSE_ICON_CLS,
@@ -372,10 +376,6 @@ import { normalizedModelList } from "../lib/modelList";
 import { projectSaveNotice } from "../lib/projectSaveNotice";
 import { projectTargets } from "../lib/projectSettings";
 import { projectPath } from "../lib/projects";
-import {
-	firstGeneralFieldError,
-	generalFieldErrors as validateGeneralFields,
-} from "../lib/generalSettingsValidation";
 import { providerBaseURIError } from "../lib/providerBaseURI";
 import { SETTINGS_TABS } from "../lib/systemNav";
 import {
