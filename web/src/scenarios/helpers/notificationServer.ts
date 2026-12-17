@@ -143,23 +143,27 @@ export function setup(
 		sockets.push(ws);
 		ws.send(health);
 	});
+	/** Sends event on every connection once the app is connected. */
+	async function broadcast(event: Record<string, unknown>) {
+		await expect
+			.poll(
+				() =>
+					page
+						.locator(
+							'[data-testid="connection-status"][data-state="connected"]',
+						)
+						.elements().length,
+			)
+			.toBeGreaterThan(0);
+		for (const ws of sockets) ws.send(JSON.stringify(event));
+	}
 	return {
 		state,
+		broadcast,
 		/** Pushes n as the server does, adding it to the history. */
 		async push(n: Note) {
-			await expect
-				.poll(
-					() =>
-						page
-							.locator(
-								'[data-testid="connection-status"][data-state="connected"]',
-							)
-							.elements().length,
-				)
-				.toBeGreaterThan(0);
 			state.history.unshift(n);
-			for (const ws of sockets)
-				ws.send(JSON.stringify({ type: "notification", notification: n }));
+			await broadcast({ type: "notification", notification: n });
 		},
 	};
 }
