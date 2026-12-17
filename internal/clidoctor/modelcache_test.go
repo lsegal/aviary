@@ -251,3 +251,82 @@ func TestModelCacheInvalidation(t *testing.T) {
 		t.Errorf("catalog asked %d times, want 6", fake.catalogCalls())
 	}
 }
+
+func TestNewModelCacheDefaultsNonPositiveTTL(t *testing.T) {
+	for _, ttl := range []time.Duration{0, -time.Minute} {
+		if got := NewModelCache(ttl).ttl; got != DefaultModelCacheTTL {
+			t.Errorf("NewModelCache(%v).ttl = %v, want %v", ttl, got, DefaultModelCacheTTL)
+		}
+	}
+	if got := NewModelCache(time.Minute).ttl; got != time.Minute {
+		t.Errorf("NewModelCache(1m).ttl = %v, want 1m", got)
+	}
+}
+
+func TestModelCacheInvalidateNamedKeepsOthers(t *testing.T) {
+	cache := NewModelCache(time.Hour)
+	listing := modelListing{Discovered: true}
+	cache.store("codex", "k", listing)
+	cache.store("claude", "k", listing)
+	cache.store("gemini", "k", listing)
+
+	cache.Invalidate("codex", "gemini")
+
+	for name, want := range map[string]cacheState{"codex": cacheMiss, "gemini": cacheMiss, "claude": cacheFresh} {
+		if _, got := cache.lookup(name, "k"); got != want {
+			t.Errorf("lookup(%q) state = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestModelCacheRefreshRunsOncePerCLI(t *testing.T) {
+	cache := NewModelCache(time.Hour)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var mu sync.Mutex
+	probes := 0
+	probe := func() modelListing {
+		mu.Lock()
+		probes++
+		mu.Unlock()
+		close(started)
+		<-release
+		return modelListing{Discovered: true}
+	}
+
+	cache.refreshInBackground("codex", "k", probe)
+	<-started
+	// A second refresh while the first is in flight is dropped.
+	cache.refreshInBackground("codex", "k", func() modelListing {
+		t.Error("second refresh ran while the first was in flight")
+		return modelListing{}
+	})
+	close(release)
+	cache.background.Wait()
+
+	if probes != 1 {
+		t.Fatalf("probes = %d, want 1", probes)
+	}
+	if _, state := cache.lookup("codex", "k"); state != cacheFresh {
+		t.Fatalf("state after refresh = %v, want fresh", state)
+	}
+	cache.mu.Lock()
+	inFlight := cache.refreshing["codex"]
+	cache.mu.Unlock()
+	if inFlight {
+		t.Fatal("refresh still marked in flight after it finished")
+	}
+
+	// Once finished, the next refresh runs again.
+	ran := make(chan struct{})
+	cache.refreshInBackground("codex", "k", func() modelListing {
+		close(ran)
+		return modelListing{Discovered: true}
+	})
+	cache.background.Wait()
+	select {
+	case <-ran:
+	default:
+		t.Fatal("refresh after the first finished did not run")
+	}
+}
