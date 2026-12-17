@@ -188,16 +188,28 @@ func TestOriginatingWorkStateReadsStackedPullRequestBase(t *testing.T) {
 
 // fakePausingSource answers per issue number, so a dependent issue's stacked
 // pull request and its blocker's pull request can be told apart.
+// fakePausingSource answers each issue's work state from states, failing the
+// numbers in errs.
 type fakePausingSource struct {
 	*fakeSource
 	mu     sync.Mutex
 	states map[int]OriginatingWorkState
+	errs   map[int]bool
 }
 
 func (f *fakePausingSource) OriginatingWorkState(_ context.Context, _ string, number int) (OriginatingWorkState, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.errs[number] {
+		return OriginatingWorkState{}, errors.New("read failed")
+	}
 	return f.states[number], nil
+}
+
+func (f *fakePausingSource) setState(number int, state OriginatingWorkState) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.states[number] = state
 }
 
 func (f *fakePausingSource) StacksEnabled(context.Context, string) (bool, error) { return true, nil }

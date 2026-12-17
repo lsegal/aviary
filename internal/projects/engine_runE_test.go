@@ -3,11 +3,9 @@ package projects
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,64 +16,9 @@ import (
 	"github.com/lsegal/aviary/internal/transcript"
 )
 
-// runESource lists a fixed set of issues and can be switched to fail every
-// listing (each failure worded differently, so the engine's repeat-quiet poll
-// error logging reports every one) or to block until the poll's context ends.
-type runESource struct {
-	mu      sync.Mutex
-	calls   int
-	issues  []Issue
-	failing bool
-	block   bool
-	entered chan struct{}
-}
-
-func newRunESource(issues ...Issue) *runESource {
-	return &runESource{issues: issues, entered: make(chan struct{}, 1)}
-}
-
-func (s *runESource) ListIssues(ctx context.Context, _ string) ([]Issue, error) {
-	s.mu.Lock()
-	n := s.calls
-	s.calls++
-	failing, block := s.failing, s.block
-	issues := slices.Clone(s.issues)
-	s.mu.Unlock()
-	if block {
-		select {
-		case s.entered <- struct{}{}:
-		default:
-		}
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	if failing {
-		return nil, fmt.Errorf("runE listing failure %d", n)
-	}
-	return issues, nil
-}
-
-func (s *runESource) setFailing(failing bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.failing = failing
-}
-
-func (s *runESource) armBlock() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.block = true
-}
-
-func (s *runESource) callCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.calls
-}
-
-// runEHydratingSource is a runESource that can also read issues back, which
+// runEHydratingSource is a fakeSource that can also read issues back, which
 // turns on the engine's paused watch.
-type runEHydratingSource struct{ *runESource }
+type runEHydratingSource struct{ *fakeSource }
 
 func (runEHydratingSource) HydrateIssue(context.Context, string, *Issue) error { return nil }
 
@@ -189,13 +132,6 @@ func (b *runEBoard) callCount() int {
 	return b.calls
 }
 
-func runEWaitLog(t *testing.T, logs *syncBuffer, want string) {
-	t.Helper()
-	if !eventually(func() bool { return strings.Contains(logs.String(), want) }) {
-		t.Fatalf("log never contained %q:\n%s", want, logs.String())
-	}
-}
-
 func runEWaitStarted(t *testing.T, started <-chan int, want int) {
 	t.Helper()
 	select {
@@ -208,23 +144,18 @@ func runEWaitStarted(t *testing.T, started <-chan int, want int) {
 	}
 }
 
-func runEWaitCalls(t *testing.T, src *runESource, want int) {
-	t.Helper()
-	waitFor(t, fmt.Sprintf("%d issue listing(s)", want), func() bool { return src.callCount() >= want })
-}
-
 // A poll the handoff nudge runs that fails is reported as a handoff poll
 // error instead of being dropped.
 func TestRunEHandoffNudgePollErrorIsReported(t *testing.T) {
-	src := newRunESource()
+	src := listingSource()
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: newRunEGateRunner(), Out: logs}
 	stop := startEngine(t, w)
-	runEWaitCalls(t, src, 1)
+	waitForListCalls(t, src, 1)
 	src.setFailing(true)
 	w.nudgePoll()
-	runEWaitLog(t, logs, "handoff poll #")
-	if !strings.Contains(logs.String(), "runE listing failure") {
+	waitForLog(t, logs, "handoff poll #")
+	if !strings.Contains(logs.String(), "fake listing failure") {
 		t.Fatalf("handoff poll error does not carry the listing failure:\n%s", logs)
 	}
 	if err := stop(); err != nil {
@@ -235,11 +166,11 @@ func TestRunEHandoffNudgePollErrorIsReported(t *testing.T) {
 // A periodic poll still running when the engine is told to stop ends the run
 // cleanly rather than reporting the cancelled listing as a poll error.
 func TestRunETickPollInterruptedByShutdownStopsCleanly(t *testing.T) {
-	src := newRunESource()
+	src := listingSource()
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: newRunEGateRunner(), Out: logs}
 	stop := startEngine(t, w)
-	runEWaitCalls(t, src, 1)
+	waitForListCalls(t, src, 1)
 	src.armBlock()
 	select {
 	case <-src.entered:
@@ -263,12 +194,12 @@ func TestRunETickPollInterruptedByShutdownStopsCleanly(t *testing.T) {
 func TestRunELowBudgetSkipsPeriodicTicks(t *testing.T) {
 	rest := newGHREST()
 	rest.record(map[string]string{"x-ratelimit-remaining": "1000", "x-ratelimit-limit": "5000", "x-ratelimit-reset": strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)})
-	src := newRunESource()
+	src := listingSource()
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: 2 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: newRunEGateRunner(), Out: logs, githubAPI: rest}
 	stop := startEngine(t, w)
-	runEWaitLog(t, logs, "GitHub REST budget is low")
-	runEWaitCalls(t, src, 3)
+	waitForLog(t, logs, "GitHub REST budget is low")
+	waitForListCalls(t, src, 3)
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -280,18 +211,18 @@ func TestRunELowBudgetSkipsPeriodicTicks(t *testing.T) {
 // Work deferred for capacity is polled for again when a slot frees, and a
 // failure of that poll is reported.
 func TestRunEFreeSlotPollErrorIsReported(t *testing.T) {
-	src := newRunESource(Issue{Number: 1}, Issue{Number: 2})
+	src := listingSource(Issue{Number: 1}, Issue{Number: 2})
 	runner := newRunEGateRunner()
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: runner, Out: logs}
 	stop := startEngine(t, w)
 	runEWaitStarted(t, runner.started, 1)
-	runEWaitLog(t, logs, "issue #2 not claimed: every agent slot is busy")
+	waitForLog(t, logs, "issue #2 not claimed: every agent slot is busy")
 	src.setFailing(true)
 	runner.open(1)
 	// The poll the release triggers is the first after poll #1: a signal
 	// left over from startup must not poll while every slot is still busy.
-	runEWaitLog(t, logs, "free slot poll #2 error")
+	waitForLog(t, logs, "free slot poll #2 error")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +231,7 @@ func TestRunEFreeSlotPollErrorIsReported(t *testing.T) {
 // Webhook deliveries whose refresh fails report it, and so do the follow-up
 // refreshes they schedule.
 func TestRunEWebhookRefreshErrorsAreReported(t *testing.T) {
-	src := newRunESource()
+	src := listingSource()
 	events := make(chan WebhookEvent)
 	logs := &syncBuffer{}
 	w := &Engine{
@@ -308,11 +239,11 @@ func TestRunEWebhookRefreshErrorsAreReported(t *testing.T) {
 		Issues: src, Runner: newRunEGateRunner(), Out: logs, UseWebhooks: true, Events: events, fallbackInterval: time.Hour,
 	}
 	stop := startEngine(t, w)
-	runEWaitCalls(t, src, 1)
+	waitForListCalls(t, src, 1)
 	src.setFailing(true)
 	sendWebhookEvent(t, events, WebhookEvent{Kind: "issues", Action: "opened", Repository: "o/r", IssueNumber: 9})
-	runEWaitLog(t, logs, "webhook-triggered poll #")
-	runEWaitLog(t, logs, "webhook follow-up poll #")
+	waitForLog(t, logs, "webhook-triggered poll #")
+	waitForLog(t, logs, "webhook follow-up poll #")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +252,7 @@ func TestRunEWebhookRefreshErrorsAreReported(t *testing.T) {
 // A webhook refresh still listing when the engine stops ends the run
 // cleanly.
 func TestRunEWebhookRefreshInterruptedByShutdownStopsCleanly(t *testing.T) {
-	src := newRunESource()
+	src := listingSource()
 	events := make(chan WebhookEvent)
 	logs := &syncBuffer{}
 	w := &Engine{
@@ -329,7 +260,7 @@ func TestRunEWebhookRefreshInterruptedByShutdownStopsCleanly(t *testing.T) {
 		Issues: src, Runner: newRunEGateRunner(), Out: logs, UseWebhooks: true, Events: events, fallbackInterval: time.Hour,
 	}
 	stop := startEngine(t, w)
-	runEWaitCalls(t, src, 1)
+	waitForListCalls(t, src, 1)
 	src.armBlock()
 	sendWebhookEvent(t, events, WebhookEvent{Kind: "issues", Action: "opened", Repository: "o/r", IssueNumber: 9})
 	select {
@@ -349,7 +280,7 @@ func TestRunEWebhookRefreshInterruptedByShutdownStopsCleanly(t *testing.T) {
 // reuses the follow-up already scheduled, and a run finishing retries the
 // queued mention.
 func TestRunEDirectMentionPollErrorsKeepTheMentionPending(t *testing.T) {
-	src := newRunESource(Issue{Number: 1})
+	src := listingSource(Issue{Number: 1})
 	runner := newRunEGateRunner()
 	events := make(chan WebhookEvent)
 	logs := &syncBuffer{}
@@ -362,12 +293,12 @@ func TestRunEDirectMentionPollErrorsKeepTheMentionPending(t *testing.T) {
 	src.setFailing(true)
 	mention := WebhookEvent{Kind: "issue_comment", Action: "created", Repository: "o/r", IssueNumber: 7, CommentBody: "Please look @/aviary:SELF"}
 	sendWebhookEvent(t, events, mention)
-	runEWaitLog(t, logs, "direct-mention poll #")
-	runEWaitLog(t, logs, "issue #7 direct mention is still pending; scheduling follow-up refresh")
+	waitForLog(t, logs, "direct-mention poll #")
+	waitForLog(t, logs, "issue #7 direct mention is still pending; scheduling follow-up refresh")
 	sendWebhookEvent(t, events, mention)
-	runEWaitLog(t, logs, "issue #7 direct mention is still pending; using the scheduled follow-up refresh")
+	waitForLog(t, logs, "issue #7 direct mention is still pending; using the scheduled follow-up refresh")
 	runner.open(1)
-	runEWaitLog(t, logs, "queued direct-mention poll #")
+	waitForLog(t, logs, "queued direct-mention poll #")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +308,7 @@ func TestRunEDirectMentionPollErrorsKeepTheMentionPending(t *testing.T) {
 // finishes; once it exits, the rerun reselects its model, and a failure of
 // that rerun's poll is reported.
 func TestRunERetryAfterStopWaitsForTheStoppedRunAndReselects(t *testing.T) {
-	src := newRunESource(Issue{Number: 1}, Issue{Number: 2})
+	src := listingSource(Issue{Number: 1}, Issue{Number: 2})
 	gates := newRunEGateRunner()
 	gates.stubborn[1] = true
 	logs := &syncBuffer{}
@@ -429,7 +360,7 @@ func TestRunERetryAfterStopWaitsForTheStoppedRunAndReselects(t *testing.T) {
 	case <-time.After(runLoopWait):
 		t.Fatal("the retry did not report the stopped run's exit")
 	}
-	runEWaitLog(t, logs, "retry poll #")
+	waitForLog(t, logs, "retry poll #")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -440,14 +371,14 @@ func TestRunERetryAfterStopWaitsForTheStoppedRunAndReselects(t *testing.T) {
 // is reported.
 func TestRunEStateReloadFailuresAreReported(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	src := newRunESource()
+	src := listingSource()
 	logs := &syncBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath, Issues: src, Runner: newRunEGateRunner(), Out: logs, reloadDebounce: 20 * time.Millisecond}
 	stop := startEngine(t, w)
 	// The first poll writes the state file, which the engine reloads and
 	// resyncs from on its own; a corrupt file the resync poll overwrites is
 	// written again.
-	runEWaitLog(t, logs, "state reloaded; scheduling resync")
+	waitForLog(t, logs, "state reloaded; scheduling resync")
 	if !eventually(func() bool {
 		if raw, err := os.ReadFile(statePath); err != nil || string(raw) != "not json" {
 			if err := os.WriteFile(statePath, []byte("not json"), 0o600); err != nil {
@@ -463,7 +394,7 @@ func TestRunEStateReloadFailuresAreReported(t *testing.T) {
 	if err := os.WriteFile(statePath, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runEWaitLog(t, logs, "state reload poll #")
+	waitForLog(t, logs, "state reload poll #")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +405,7 @@ func TestRunEStateReloadFailuresAreReported(t *testing.T) {
 // the failed poll.
 func TestRunEProjectBoardProbeFailuresAreReported(t *testing.T) {
 	user, org := "https://github.com/users/o/projects/3", "https://github.com/orgs/o/projects/4"
-	src := newRunESource()
+	src := listingSource()
 	board := &runEBoard{err: errors.New("runE board unavailable")}
 	logs := &syncBuffer{}
 	w := &Engine{
@@ -483,15 +414,15 @@ func TestRunEProjectBoardProbeFailuresAreReported(t *testing.T) {
 		fallbackInterval: time.Hour, probeInterval: 2 * time.Millisecond,
 	}
 	stop := startEngine(t, w)
-	runEWaitLog(t, logs, "project board probe for "+user+" failed: runE board unavailable")
-	runEWaitLog(t, logs, "not probing 1 project board(s) that push board changes over webhooks: "+org)
+	waitForLog(t, logs, "project board probe for "+user+" failed: runE board unavailable")
+	waitForLog(t, logs, "not probing 1 project board(s) that push board changes over webhooks: "+org)
 	board.set("before", nil)
 	seen := board.callCount()
 	waitFor(t, "two healthy board probes", func() bool { return board.callCount() >= seen+2 })
 	src.setFailing(true)
 	board.set("after", nil)
-	runEWaitLog(t, logs, "project board change detected for "+user+"; refreshing")
-	runEWaitLog(t, logs, "project board poll #")
+	waitForLog(t, logs, "project board change detected for "+user+"; refreshing")
+	waitForLog(t, logs, "project board poll #")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +431,7 @@ func TestRunEProjectBoardProbeFailuresAreReported(t *testing.T) {
 // In push mode reaping and the paused watch run on their own tickers, and
 // their failing polls are reported.
 func TestRunEReapAndPausedWatchPollErrorsAreReported(t *testing.T) {
-	src := newRunESource()
+	src := listingSource()
 	logs := &syncBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
@@ -508,14 +439,14 @@ func TestRunEReapAndPausedWatchPollErrorsAreReported(t *testing.T) {
 		fallbackInterval: time.Hour, reapInterval: 2 * time.Millisecond, pausedInterval: 40 * time.Millisecond,
 	}
 	stop := startEngine(t, w)
-	runEWaitLog(t, logs, "reaping abandoned work every 2ms")
-	runEWaitLog(t, logs, "watching paused work every 40ms")
+	waitForLog(t, logs, "reaping abandoned work every 2ms")
+	waitForLog(t, logs, "watching paused work every 40ms")
 	// Enough reap polls for the paused watch to tick a few times, some
 	// right after a reap poll already ran the watch.
-	runEWaitCalls(t, src, 100)
+	waitForListCalls(t, src, 100)
 	src.setFailing(true)
-	runEWaitLog(t, logs, "reap poll #")
-	runEWaitLog(t, logs, "paused watch poll #")
+	waitForLog(t, logs, "reap poll #")
+	waitForLog(t, logs, "paused watch poll #")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +488,7 @@ func TestRunEIssueJobRefusesPauseBeforeItsRunStartsAndUnknownActions(t *testing.
 	runner := &relayRunner{sessions: make(chan AgentSession, 1), block: true}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: newRunESource(Issue{Number: 7, Target: "o/r"}), Runner: runner, checkpointGit: git, UI: &snapshotReporter{},
+		Issues: listingSource(Issue{Number: 7, Target: "o/r"}), Runner: runner, checkpointGit: git, UI: &snapshotReporter{},
 	}
 	w.SetTempDirs([]string{root})
 	stop := startEngine(t, w)
@@ -585,7 +516,7 @@ func runEStartScheduled(t *testing.T, runner AgentRunner, concurrency int) (*Eng
 	t.Helper()
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: concurrency,
-		Issues: newRunESource(), Runner: runner, UI: &snapshotReporter{}, Transcripts: newTranscriptStore(""),
+		Issues: listingSource(), Runner: runner, UI: &snapshotReporter{}, Transcripts: newTranscriptStore(""),
 	}
 	return w, startEngine(t, w)
 }
@@ -724,7 +655,7 @@ func TestRunEDiscussionQueuedOutputQuotaSwitchAndStop(t *testing.T) {
 	runner := &runEQuotaRunner{sessions: make(chan AgentSession, 2), block: true}
 	w := &Engine{
 		Targets: []string{target}, Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: newRunESource(), Discussions: &fakeDiscussionSource{batches: [][]Discussion{{{Number: 8, Title: "Q"}}}},
+		Issues: listingSource(), Discussions: &fakeDiscussionSource{batches: [][]Discussion{{{Number: 8, Title: "Q"}}}},
 		Runner: runner, UI: &snapshotReporter{}, Transcripts: newTranscriptStore(""),
 	}
 	if err := w.jobInbox().add(key, InboxMessage{Source: "workflow bot/triage", Text: "runE queued note", At: time.Now()}); err != nil {

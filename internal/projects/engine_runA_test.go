@@ -14,17 +14,6 @@ import (
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
-// runAWaitDone waits for done to close, failing the test after a generous
-// deadline.
-func runAWaitDone(t *testing.T, what string, done <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-done:
-	case <-time.After(runLoopWait):
-		t.Fatalf("timed out waiting for %s", what)
-	}
-}
-
 // runAChecker is a WorkClosureChecker answering from a function.
 type runAChecker struct {
 	read func(ctx context.Context, repo string, number int) (OriginatingWorkState, error)
@@ -290,9 +279,9 @@ func TestRunAWatchLogsAFailedInitialClosureCheck(t *testing.T) {
 		defer close(done)
 		w.watchForIssueUpdates(ctx, Issue{Number: 2, Target: "o/r"}, issueWatch{checker: checker, observed: func(OriginatingWorkState) { observed = true }}, cancel, ready)
 	}()
-	runAWaitDone(t, "the watch to start", ready)
+	waitForReceive(t, "the watch to start", ready)
 	cancel(nil)
-	runAWaitDone(t, "the watch to stop", done)
+	waitForReceive(t, "the watch to stop", done)
 	if !strings.Contains(logs.String(), "issue #2 initial closure check failed: state down") {
 		t.Fatalf("log = %q, want the failed initial check", logs)
 	}
@@ -313,7 +302,7 @@ func TestRunAWatchStopsWorkClosedBeforeItStarted(t *testing.T) {
 		defer close(done)
 		w.watchForIssueUpdates(ctx, Issue{Number: 3, Target: "o/r"}, issueWatch{checker: checker}, cancel, ready)
 	}()
-	runAWaitDone(t, "the watch to stop the run", done)
+	waitForReceive(t, "the watch to stop the run", done)
 	if cause := context.Cause(ctx); !errors.Is(cause, errWorkClosedByUser) || !strings.Contains(cause.Error(), "issue #3 was closed without a merge") {
 		t.Fatalf("cause = %v, want the closure", cause)
 	}
@@ -348,7 +337,7 @@ func TestRunAWatchRelaysInboxOnANudgeAndLogsFailedChecks(t *testing.T) {
 			return relay
 		}}, cancel, ready)
 	}()
-	runAWaitDone(t, "the watch to start", ready)
+	waitForReceive(t, "the watch to start", ready)
 	// A nudged tick whose read fails logs it and keeps watching.
 	nudge <- struct{}{}
 	waitForLog(t, logs, "issue #5 closure check failed: tick down")
@@ -359,7 +348,7 @@ func TestRunAWatchRelaysInboxOnANudgeAndLogsFailedChecks(t *testing.T) {
 	relay = true
 	relayMu.Unlock()
 	nudge <- struct{}{}
-	runAWaitDone(t, "the watch to relay the inbox", done)
+	waitForReceive(t, "the watch to relay the inbox", done)
 	update, ok := workUpdateFor(context.Cause(ctx))
 	if !ok || !strings.Contains(update.instruction, "build is red") {
 		t.Fatalf("cause = %v, want the inbox relayed", context.Cause(ctx))
@@ -494,7 +483,7 @@ func TestRunAWatchForCompetingClaimWithoutCommentsReturns(t *testing.T) {
 			// No cancel is expected: without a comment client the watch returns before cancelling.
 		})
 	}()
-	runAWaitDone(t, "the watch with no comment client to return", done)
+	waitForReceive(t, "the watch with no comment client to return", done)
 }
 
 func TestRunAWatchForCompetingClaimLogsFailedReads(t *testing.T) {
@@ -513,7 +502,7 @@ func TestRunAWatchForCompetingClaimLogsFailedReads(t *testing.T) {
 		t.Fatalf("cause = %v, want a failed read not to cancel the run", context.Cause(ctx))
 	}
 	cancel(nil)
-	runAWaitDone(t, "the watch to stop", done)
+	waitForReceive(t, "the watch to stop", done)
 }
 
 func TestRunAWatchPollProgressNeedsAnInterval(t *testing.T) {
@@ -526,7 +515,7 @@ func TestRunAWatchPollProgressNeedsAnInterval(t *testing.T) {
 			return time.Time{}
 		})
 	}()
-	runAWaitDone(t, "watchPollProgress to return", done)
+	waitForReceive(t, "watchPollProgress to return", done)
 }
 
 func TestRunAWebhookContinuationSweepSkipsInvalidAndSelfReferences(t *testing.T) {

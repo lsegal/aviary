@@ -113,15 +113,23 @@ func scheduledJob(w *Engine, number int) (JobSnapshot, bool) {
 	return JobSnapshot{}, false
 }
 
+// waitForReceive waits for a value from ch, or for ch to close, failing the
+// test with what when neither happens, and returns what it received.
+func waitForReceive[T any](t *testing.T, what string, ch <-chan T) T {
+	t.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-time.After(runLoopWait):
+		t.Fatalf("timed out waiting for %s", what)
+		var zero T
+		return zero
+	}
+}
+
 // waitForSession drains the next session the runner was launched with, so a
 // test can tell the run it dispatched from the one it was resumed with.
 func waitForSession(t *testing.T, sessions <-chan AgentSession) AgentSession {
 	t.Helper()
-	select {
-	case session := <-sessions:
-		return session
-	case <-time.After(runLoopWait):
-		t.Fatal("timed out waiting for the agent to be launched")
-		return AgentSession{}
-	}
+	return waitForReceive(t, "the agent to be launched", sessions)
 }
