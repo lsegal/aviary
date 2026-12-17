@@ -510,3 +510,104 @@ func TestDiscordMentionsUser(t *testing.T) {
 	assert.False(t, discordMentionsUser(mentions, "BOT2"))
 	assert.False(t, discordMentionsUser(nil, "BOT1"))
 }
+
+func TestDiscordChannel_SendReplyAndGetID(t *testing.T) {
+	var gotPath, gotBody string
+	session := newDiscordRESTSession(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		gotPath = r.Method + " " + r.URL.Path
+		gotBody = string(body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"M2"}`))
+	})
+	ch := NewDiscordChannel("token123", nil, "m", nil)
+	ch.session = session
+
+	id, err := ch.SendReplyAndGetID("C9", ReplyTarget{MessageID: "M1"}, "yes")
+	require.NoError(t, err)
+	assert.Equal(t, "M2", id)
+	assert.Equal(t, "POST /api/v"+discordgo.APIVersion+"/channels/C9/messages", gotPath)
+	assert.Contains(t, gotBody, `"content":"yes"`)
+	assert.Contains(t, gotBody, `"message_id":"M1"`)
+	assert.Contains(t, gotBody, `"fail_if_not_exists":false`)
+}
+
+func TestDiscordChannel_SendReplyAndGetIDAPIError(t *testing.T) {
+	session := newDiscordRESTSession(t, func(w http.ResponseWriter, _ *http.Request) { discordAPIError(w) })
+	ch := NewDiscordChannel("token123", nil, "m", nil)
+	ch.session = session
+
+	id, err := ch.SendReplyAndGetID("C9", ReplyTarget{MessageID: "M1"}, "yes")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Missing Access")
+	assert.Empty(t, id)
+}
+
+func TestDiscordChannel_SendReaction(t *testing.T) {
+	var requests []string
+	session := newDiscordRESTSession(t, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.EscapedPath())
+		w.WriteHeader(http.StatusNoContent)
+	})
+	ch := NewDiscordChannel("token123", nil, "m", nil)
+	ch.session = session
+
+	require.NoError(t, ch.SendReaction("C9", ReactionTarget{MessageID: "M1"}, "👀", false))
+	require.NoError(t, ch.SendReaction("C9", ReactionTarget{MessageID: "M1"}, "👀", true))
+	base := "/api/v" + discordgo.APIVersion + "/channels/C9/messages/M1/reactions/%F0%9F%91%80/"
+	assert.Equal(t, []string{"PUT " + base + "@me", "DELETE " + base + "@me"}, requests)
+}
+
+func TestDiscordChannel_SendReactionErrors(t *testing.T) {
+	err := (&DiscordChannel{}).SendReaction("C9", ReactionTarget{MessageID: "M1"}, "👀", false)
+	require.EqualError(t, err, "discord: not connected")
+
+	session := newDiscordRESTSession(t, func(w http.ResponseWriter, _ *http.Request) { discordAPIError(w) })
+	ch := NewDiscordChannel("token123", nil, "m", nil)
+	ch.session = session
+	for _, remove := range []bool{false, true} {
+		err := ch.SendReaction("C9", ReactionTarget{MessageID: "M1"}, "👀", remove)
+		require.Error(t, err, "remove=%v", remove)
+		assert.Contains(t, err.Error(), "Missing Access")
+	}
+}
+
+func TestDiscordChannel_ReactionHandlersFilter(t *testing.T) {
+	ch := NewDiscordChannel("tok", []config.AllowFromEntry{{From: "u1", AllowedGroups: "*"}}, "m", nil)
+	state := discordgo.NewState()
+	state.User = &discordgo.User{ID: "bot"}
+	ch.session = &discordgo.Session{State: state}
+	complete := func(user string) *discordgo.MessageReaction {
+		return &discordgo.MessageReaction{UserID: user, MessageID: "m1", ChannelID: "c1", Emoji: discordgo.Emoji{Name: "👍"}}
+	}
+
+	// No handler registered: an allowed reaction is dropped without panicking.
+	ch.onReactionAdd(nil, &discordgo.MessageReactionAdd{MessageReaction: complete("u1")})
+
+	var got []IncomingReaction
+	ch.OnReaction(func(r IncomingReaction) { got = append(got, r) })
+
+	ch.onReactionAdd(nil, nil)
+	ch.onReactionAdd(nil, &discordgo.MessageReactionAdd{})
+	ch.onReactionRemove(nil, nil)
+	ch.onReactionRemove(nil, &discordgo.MessageReactionRemove{})
+	for name, r := range map[string]*discordgo.MessageReaction{
+		"empty user":    {MessageID: "m1", ChannelID: "c1", Emoji: discordgo.Emoji{Name: "👍"}},
+		"empty message": {UserID: "u1", ChannelID: "c1", Emoji: discordgo.Emoji{Name: "👍"}},
+		"empty channel": {UserID: "u1", MessageID: "m1", Emoji: discordgo.Emoji{Name: "👍"}},
+		"empty emoji":   {UserID: "u1", MessageID: "m1", ChannelID: "c1"},
+		"bot's own":     complete("bot"),
+	} {
+		ch.handleReaction(r, "", false)
+		assert.Empty(t, got, name)
+	}
+
+	ch.onReactionAdd(nil, &discordgo.MessageReactionAdd{
+		MessageReaction: complete("u1"),
+		Member:          &discordgo.Member{Nick: "", User: &discordgo.User{ID: "u1", GlobalName: "Una", Username: "una"}},
+	})
+	require.Len(t, got, 1)
+	assert.Equal(t, "Una", got[0].SenderName)
+	assert.Equal(t, "u1", got[0].From)
+	assert.False(t, got[0].Remove)
+}
