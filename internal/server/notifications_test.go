@@ -226,6 +226,32 @@ func TestNotificationPreferencesHandler_SaveReadReset(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
+func TestNotificationPreferencesHandler_StalePageKeepsOtherChanges(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		notificationPreferencesHandler(rec, httptest.NewRequest(http.MethodPut, "/api/preferences/notifications", strings.NewReader(body)))
+		return rec
+	}
+
+	// Tab A turns sound on; tab B, still holding the defaults, sends only
+	// the quiet hours it changed (#2908).
+	require.Equal(t, http.StatusOK, put(`{"sound":{"enabled":true}}`).Code)
+	rec := put(`{"quietHours":{"enabled":true}}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var prefs store.NotificationPreferences
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &prefs))
+	assert.True(t, prefs.Sound.Enabled, "tab A's change is kept")
+	assert.True(t, prefs.QuietHours.Enabled)
+	saved, err := notify.ReadSettings()
+	require.NoError(t, err)
+	assert.Equal(t, prefs, saved)
+
+	assert.Equal(t, http.StatusBadRequest, put(`{"enabled":"yes"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, put(`[true]`).Code)
+}
+
 func TestObserveRun_RepeatedFailuresMergeUntilASuccess(t *testing.T) {
 	settings := notify.DefaultSettings()
 	settings.Repeats.Streak = false
@@ -421,6 +447,8 @@ func TestScheduledRunNoOp(t *testing.T) {
 }
 
 func TestNewNotifier_WiresTheLiveChannel(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
 	for _, cfg := range []*config.Config{nil, {}} {
 		s := &Server{cfg: cfg}
 		n := s.newNotifier()
@@ -428,9 +456,13 @@ func TestNewNotifier_WiresTheLiveChannel(t *testing.T) {
 		require.NotNil(t, n.Publish)
 		require.NotNil(t, n.Changed)
 		require.NotNil(t, n.Connected)
+		t.Cleanup(func() { notify.OnSettingsChanged(nil) })
 		// With no web UI clients these broadcast to nobody.
 		n.Publish(notify.Notification{Title: "hello"})
 		n.Changed()
+		// Saved settings announce themselves to open pages.
+		_, err := notify.WriteSettings(nil)
+		require.NoError(t, err)
 		assert.Equal(t, wsClientCount() > 0, n.Connected())
 	}
 }
