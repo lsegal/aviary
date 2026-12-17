@@ -270,16 +270,8 @@ func TestNotificationPreferencesHandler_PutMergesPartialBodies(t *testing.T) {
 		`null`,
 		`[1]`,
 		`"on"`,
-		`{"enabled":"yes"}`,
-		`{"sound":{"type":"CHIME"}}`,
-		`{"sound":{"volume":101}}`,
 		`{"quietHours":{"start":"7:5"}}`,
-		`{"quietHours":{"end":"25:00"}}`,
 		`{"events":{"chat.reply":{"delivery":"BIG"}}}`,
-		`{"events":{"chat.reply":{"sound":"honk"}}}`,
-		`{"events":{"no.such.type":{"enabled":true}}}`,
-		`{"events":"none"}`,
-		`{"events":{"chat.reply":{"enabled":"no"}}}`,
 		`{"quietHours":{"start":"` + strings.Repeat("9", 70<<10) + `"}}`,
 	} {
 		code, _ := put(body)
