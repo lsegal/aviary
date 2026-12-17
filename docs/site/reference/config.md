@@ -458,7 +458,7 @@ scheduler:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `concurrency` | int or `"auto"` | `"auto"` | Maximum concurrent task jobs. `"auto"` uses `runtime.NumCPU()`. |
+| `concurrency` | int or `"auto"` | `"auto"` | Maximum concurrent task jobs. `"auto"` uses Go's `GOMAXPROCS` (the number of CPUs available to the process). A change applies when the config reloads: running jobs finish, and the new limit governs which queued jobs start. |
 | `precompute_tasks` | bool | `true` | Pre-compile prompt tasks when they are scheduled, rather than at run time |
 
 ---

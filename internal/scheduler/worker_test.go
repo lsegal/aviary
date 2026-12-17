@@ -600,3 +600,39 @@ func TestWorkerPool_LongProjectRunOutlivesLapsedLease(t *testing.T) {
 	assert.Empty(t, saved.Error)
 	assert.Equal(t, "Filed one issue", saved.Output)
 }
+
+// liveWorkers returns how many worker goroutines the pool is running.
+func (p *WorkerPool) liveWorkers() int {
+	p.sizeMu.Lock()
+	defer p.sizeMu.Unlock()
+	return p.workers
+}
+
+func TestWorkerPool_ResizeGrowsAndShrinksLiveWorkers(t *testing.T) {
+	setupSchedulerDataDir(t)
+	p := NewWorkerPool(NewJobQueue(), nil, 1)
+
+	// Before Start, Resize only records the size.
+	p.Resize(2)
+	assert.Equal(t, 2, p.Size())
+	assert.Equal(t, 0, p.liveWorkers())
+
+	p.Start(context.Background())
+	assert.Equal(t, 2, p.liveWorkers())
+
+	p.Resize(4)
+	assert.Equal(t, 4, p.Size())
+	assert.Equal(t, 4, p.liveWorkers())
+
+	// Shrinking wakes idle workers, which exit well before the poll interval.
+	p.Resize(1)
+	assert.Equal(t, 1, p.Size())
+	assert.Eventually(t, func() bool { return p.liveWorkers() == 1 }, pollInterval/2, 10*time.Millisecond)
+
+	p.Resize(0)
+	assert.Equal(t, runtime.GOMAXPROCS(0), p.Size())
+
+	p.Stop()
+	p.Resize(3)
+	assert.Equal(t, runtime.GOMAXPROCS(0), p.Size(), "a halted pool is not resized")
+}

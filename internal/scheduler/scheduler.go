@@ -98,6 +98,11 @@ func New(agents *agent.Manager, workers int) (*Scheduler, error) {
 	return s, nil
 }
 
+// Workers returns how many task jobs the worker pool runs at once.
+func (s *Scheduler) Workers() int {
+	return s.pool.Size()
+}
+
 // Start begins wake detection, file watching, and worker pool processing.
 func (s *Scheduler) Start(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
