@@ -170,11 +170,8 @@ func (c *DiscordChannel) SendMedia(channelID, caption, filePath string) error {
 // Start opens the Discord WebSocket connection.
 func (c *DiscordChannel) Start(ctx context.Context) error {
 	c.logf("discord: starting session")
-	s, err := discordgo.New("Bot " + c.token)
-	if err != nil {
-		c.logf("discord: creating session failed: %v", err)
-		return fmt.Errorf("discord: creating session: %w", err)
-	}
+	// discordgo.New never returns an error; it only builds the session value.
+	s, _ := discordgo.New("Bot " + c.token)
 	c.session = s
 
 	s.AddHandler(c.onMessageCreate)
@@ -188,7 +185,8 @@ func (c *DiscordChannel) Start(ctx context.Context) error {
 	if open == nil {
 		open = (*discordgo.Session).Open
 	}
-	if err := open(s); err != nil {
+	err := open(s)
+	if err != nil {
 		c.logf("discord: opening session failed: %v", err)
 		return fmt.Errorf("discord: opening session: %w", err)
 	}
