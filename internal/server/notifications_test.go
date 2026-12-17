@@ -226,6 +226,66 @@ func TestNotificationPreferencesHandler_SaveReadReset(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
+func TestNotificationPreferencesHandler_PutMergesPartialBodies(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+	put := func(body string) (int, store.NotificationPreferences) {
+		rec := httptest.NewRecorder()
+		notificationPreferencesHandler(rec, httptest.NewRequest(http.MethodPut, "/api/preferences/notifications", strings.NewReader(body)))
+		var prefs store.NotificationPreferences
+		if rec.Code == http.StatusOK {
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &prefs))
+		}
+		return rec.Code, prefs
+	}
+	defaults := notify.DefaultSettings()
+
+	code, prefs := put(`{}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, defaults, prefs, "an empty object changes nothing")
+
+	code, prefs = put(`{"sound":{"enabled":true}}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.True(t, prefs.Enabled, "omitted master switch stays on")
+	assert.True(t, prefs.System)
+	assert.True(t, prefs.InApp)
+	assert.True(t, prefs.Sound.Enabled)
+	assert.Equal(t, defaults.Sound.Volume, prefs.Sound.Volume, "omitted volume is kept")
+	assert.Equal(t, defaults.Sound.Type, prefs.Sound.Type)
+
+	code, prefs = put(`{"repeats":{"windowMinutes":30,"streakCount":3},"events":{"chat.reply":{"enabled":false}},"enabled":null}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.True(t, prefs.Enabled, "null keeps the current value")
+	assert.True(t, prefs.Sound.Enabled, "the earlier PUT is kept")
+	assert.Equal(t, store.NotificationRepeats{Suppress: true, WindowMinutes: 30, Streak: true, StreakCount: 3}, *prefs.Repeats)
+	assert.Equal(t, store.NotificationEvent{Enabled: false, Delivery: notify.DeliverySmall}, prefs.Events[notify.TypeChatReply], "omitted delivery is kept")
+	assert.Equal(t, defaults.Events[notify.TypeCodeLoopFailed], prefs.Events[notify.TypeCodeLoopFailed])
+
+	saved, err := notify.ReadSettings()
+	require.NoError(t, err)
+	assert.Equal(t, prefs, saved)
+
+	for _, body := range []string{
+		`null`,
+		`[1]`,
+		`"on"`,
+		`{"enabled":"yes"}`,
+		`{"sound":{"type":"CHIME"}}`,
+		`{"sound":{"volume":101}}`,
+		`{"quietHours":{"start":"7:5"}}`,
+		`{"quietHours":{"end":"25:00"}}`,
+		`{"events":{"chat.reply":{"delivery":"BIG"}}}`,
+		`{"events":{"chat.reply":{"sound":"honk"}}}`,
+		`{"events":{"no.such.type":{"enabled":true}}}`,
+	} {
+		code, _ := put(body)
+		assert.Equal(t, http.StatusBadRequest, code, body)
+	}
+	after, err := notify.ReadSettings()
+	require.NoError(t, err)
+	assert.Equal(t, saved, after, "rejected bodies save nothing")
+}
+
 func TestObserveRun_RepeatedFailuresMergeUntilASuccess(t *testing.T) {
 	settings := notify.DefaultSettings()
 	settings.Repeats.Streak = false
