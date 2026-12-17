@@ -19,7 +19,9 @@ import {
 	SIDEBAR_MIN_WIDTH,
 	useSidebarLayout,
 } from "../composables/useSidebarLayout";
+import { useSidebarOrder } from "../composables/useSidebarOrder";
 import { navEditGroupsKey } from "../lib/navEditGroups";
+import { pageKey } from "../lib/pageRefresh";
 import type { ProjectSummary } from "../lib/projects";
 import { useAgentFilesStore } from "../stores/agentFiles";
 import { useAuthStore } from "../stores/auth";
@@ -49,6 +51,14 @@ const mocks = vi.hoisted(() => ({
 	server: {} as Record<string, unknown>,
 	projects: null as unknown as { value: unknown[] },
 	showHeader: vi.fn(),
+	headerEnabled: null as unknown as { value: boolean },
+	pull: null as unknown as {
+		canPull: () => boolean;
+		onRefresh: () => Promise<void>;
+	},
+	serviceWorkerWaiting: vi.fn(),
+	askToLeave: vi.fn(),
+	unsaved: { value: false },
 }));
 
 vi.mock("../composables/useMCP", () => ({
@@ -66,7 +76,36 @@ vi.mock("../composables/useDisplayPrefs", () => ({
 vi.mock("../composables/useScrollAwayHeader", async () => {
 	const { ref } = await import("vue");
 	return {
-		useScrollAwayHeader: () => ({ offset: ref(0), reset: mocks.showHeader }),
+		useScrollAwayHeader: (_el: unknown, enabled: { value: boolean }) => {
+			mocks.headerEnabled = enabled;
+			return { offset: ref(0), reset: mocks.showHeader };
+		},
+	};
+});
+// Pull-to-refresh runs for real; its refresh callback is captured so a test
+// can run it without a touch gesture.
+vi.mock("../composables/usePullToRefresh", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("../composables/usePullToRefresh")>();
+	return {
+		usePullToRefresh: (...args: Parameters<typeof actual.usePullToRefresh>) => {
+			mocks.pull = { canPull: args[1], onRefresh: args[2] };
+			return actual.usePullToRefresh(...args);
+		},
+	};
+});
+vi.mock("../lib/serviceWorker", () => ({
+	serviceWorkerWaiting: mocks.serviceWorkerWaiting,
+}));
+vi.mock("../composables/useUnsavedChanges", async (importOriginal) => {
+	const { ref } = await import("vue");
+	mocks.unsaved = ref(false);
+	return {
+		...(await importOriginal<
+			typeof import("../composables/useUnsavedChanges")
+		>()),
+		hasUnsavedChanges: mocks.unsaved,
+		askToLeave: mocks.askToLeave,
 	};
 });
 
@@ -84,6 +123,7 @@ interface ServerState {
 	releaseUrl: Ref<string>;
 	restart: Ref<unknown>;
 	upgradeDialogOpen: Ref<boolean>;
+	newBuild: Ref<boolean>;
 	reconnect: ReturnType<typeof vi.fn>;
 	openUpgradeDialog: ReturnType<typeof vi.fn>;
 	triggerUpgrade: ReturnType<typeof vi.fn>;
@@ -193,6 +233,10 @@ beforeEach(() => {
 	setActivePinia(createPinia());
 	mocks.callTool.mockReset();
 	mocks.showHeader.mockReset();
+	mocks.serviceWorkerWaiting.mockReset().mockResolvedValue(false);
+	mocks.askToLeave.mockReset();
+	mocks.unsaved.value = false;
+	useSidebarOrder().order.value = {};
 	mocks.projects = ref<ProjectSummary[]>([]);
 	server = {
 		status: ref("connected"),
@@ -208,6 +252,7 @@ beforeEach(() => {
 		releaseUrl: ref(""),
 		restart: ref(null),
 		upgradeDialogOpen: ref(false),
+		newBuild: ref(false),
 		reconnect: vi.fn(),
 		openUpgradeDialog: vi.fn(),
 		triggerUpgrade: vi.fn(),
@@ -1183,5 +1228,221 @@ describe("AppLayout version and update status", () => {
 		server.upgradeDialogOpen.value = true;
 		dialog.vm.$emit("close");
 		expect(server.upgradeDialogOpen.value).toBe(false);
+	});
+});
+
+describe("AppLayout sidebar and rail status controls", () => {
+	it("wires the sidebar footer's status controls to the server", async () => {
+		server.upgradeAvailable.value = true;
+		const w = await mountAt("/agents");
+		const sidebar = byTestId(w, "sidebar");
+		sidebar.findComponent(UpdateStatusBanner).vm.$emit("cancel");
+		expect(server.cancelRestart).toHaveBeenCalledTimes(1);
+		const error = sidebar.findComponent(AutoUpdateError);
+		error.vm.$emit("retry");
+		error.vm.$emit("remove-lock");
+		expect(server.triggerUpgrade).toHaveBeenNthCalledWith(1, "now");
+		expect(server.triggerUpgrade).toHaveBeenNthCalledWith(2, "now", {
+			removeStaleLock: true,
+		});
+		sidebar.findComponent(VersionIndicator).vm.$emit("upgrade");
+		expect(server.openUpgradeDialog).toHaveBeenCalledTimes(1);
+		sidebar.findComponent(ConnectionIndicator).vm.$emit("retry");
+		expect(server.reconnect).toHaveBeenCalledTimes(1);
+		sidebar.findComponent(SidebarGearMenu).vm.$emit("restart");
+		expect(server.triggerRestart).toHaveBeenCalledTimes(1);
+	});
+
+	it("wires the rail's connection and restart controls to the server", async () => {
+		useSidebarLayout().collapsed.value = true;
+		const w = await mountAt("/agents");
+		const rail = byTestId(w, "sidebar-rail");
+		const conn = rail.findComponent(ConnectionIndicator);
+		const gear = rail.findComponent(SidebarGearMenu);
+		expect(gear.props("rail")).toBe(true);
+		conn.vm.$emit("retry");
+		expect(server.reconnect).toHaveBeenCalledTimes(1);
+		gear.vm.$emit("restart");
+		expect(server.triggerRestart).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("AppLayout config loading", () => {
+	it("fetches the config on setup when logged in without one", async () => {
+		useAuthStore().token = "t";
+		const settings = useSettingsStore();
+		const fetchConfig = vi
+			.spyOn(settings, "fetchConfig")
+			.mockResolvedValue(undefined as never);
+		await mountAt("/agents");
+		expect(fetchConfig).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not fetch the config when it is already loaded", async () => {
+		useAuthStore().token = "t";
+		setAgents(agent("alice"));
+		const fetchConfig = vi
+			.spyOn(useSettingsStore(), "fetchConfig")
+			.mockResolvedValue(undefined as never);
+		await mountAt("/agents");
+		expect(fetchConfig).not.toHaveBeenCalled();
+	});
+});
+
+describe("AppLayout pull to refresh", () => {
+	function stubReload() {
+		const reload = vi.fn();
+		vi.stubGlobal("location", { ...window.location, reload });
+		return reload;
+	}
+
+	it("pulls only with the header's title row fully shown", async () => {
+		await mountAt("/agents");
+		expect(mocks.pull.canPull()).toBe(true);
+	});
+
+	it("scrolls the header away only when it has crumbs and is not compact", async () => {
+		const w = await mountAt("/agents", { crumbs: [{ label: "Page" }] });
+		expect(mocks.headerEnabled.value).toBe(true);
+		await w.setProps({ compactHeader: true });
+		expect(mocks.headerEnabled.value).toBe(false);
+	});
+
+	it("reloads the page for a new build", async () => {
+		const reload = stubReload();
+		server.newBuild.value = true;
+		await mountAt("/agents");
+		const key = pageKey.value;
+		await mocks.pull.onRefresh();
+		expect(reload).toHaveBeenCalledTimes(1);
+		expect(mocks.serviceWorkerWaiting).not.toHaveBeenCalled();
+		expect(pageKey.value).toBe(key);
+	});
+
+	it("reloads the page when a service worker is waiting", async () => {
+		const reload = stubReload();
+		mocks.serviceWorkerWaiting.mockResolvedValue(true);
+		await mountAt("/agents");
+		const key = pageKey.value;
+		await mocks.pull.onRefresh();
+		expect(reload).toHaveBeenCalledTimes(1);
+		expect(pageKey.value).toBe(key);
+	});
+
+	it("keeps the page when the user declines to drop unsaved changes", async () => {
+		const reload = stubReload();
+		mocks.unsaved.value = true;
+		mocks.askToLeave.mockResolvedValue(false);
+		await mountAt("/agents");
+		const fetchConfig = vi.spyOn(useSettingsStore(), "fetchConfig");
+		const key = pageKey.value;
+		await mocks.pull.onRefresh();
+		expect(mocks.askToLeave).toHaveBeenCalledTimes(1);
+		expect(fetchConfig).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
+		expect(pageKey.value).toBe(key);
+	});
+
+	it("fetches the config again and remounts the page", async () => {
+		mocks.unsaved.value = true;
+		mocks.askToLeave.mockResolvedValue(true);
+		useAuthStore().token = "t";
+		setAgents(agent("alice"));
+		await mountAt("/agents");
+		const fetchConfig = vi
+			.spyOn(useSettingsStore(), "fetchConfig")
+			.mockResolvedValue(undefined as never);
+		const key = pageKey.value;
+		await mocks.pull.onRefresh();
+		expect(fetchConfig).toHaveBeenCalledTimes(1);
+		expect(pageKey.value).toBe(key + 1);
+	});
+
+	it("remounts the page without fetching the config when logged out", async () => {
+		await mountAt("/agents");
+		const fetchConfig = vi.spyOn(useSettingsStore(), "fetchConfig");
+		const key = pageKey.value;
+		await mocks.pull.onRefresh();
+		expect(mocks.askToLeave).not.toHaveBeenCalled();
+		expect(fetchConfig).not.toHaveBeenCalled();
+		expect(pageKey.value).toBe(key + 1);
+	});
+});
+
+describe("AppLayout saved section order", () => {
+	function saveOrder(order: Record<string, string[]>) {
+		useSidebarOrder().order.value = order;
+	}
+
+	it("lists a Channels page's channels in the user's order", async () => {
+		setAgents(
+			agent("alice", {
+				channels: [
+					{ type: "slack", name: "a" },
+					{ type: "slack", name: "b" },
+				],
+			}),
+			agent("bob"),
+		);
+		saveOrder({ "channels:alice": ["b", "a"] });
+		const w = await mountAt("/agents/alice/channels");
+		const links = w
+			.findAllComponents(RouterLinkStub)
+			.map((l) => l.props("to"))
+			.filter(
+				(to) =>
+					typeof to === "string" && to.startsWith("/agents/alice/channels/"),
+			);
+		expect(links).toEqual([
+			"/agents/alice/channels/b",
+			"/agents/alice/channels/a",
+		]);
+	});
+
+	it("lists a Tasks page's tasks in the user's order", async () => {
+		setAgents(
+			agent("alice", { tasks: [{ name: "one" }, { name: "two" }] }),
+			agent("bob"),
+		);
+		saveOrder({ "tasks:alice": ["two", "one"] });
+		const w = await mountAt("/agents/alice/tasks");
+		const text = byTestId(w, "mobile-subnav").text();
+		expect(text.indexOf("two")).toBeLessThan(text.indexOf("one"));
+	});
+
+	it("lists the rail flyouts' items in the user's order", async () => {
+		setAgents(
+			agent("solo", {
+				projects: ["acme/a", "acme/b"],
+				channels: [
+					{ type: "slack", name: "x" },
+					{ type: "slack", name: "y" },
+				],
+				tasks: [{ name: "t1" }, { name: "t2" }],
+			}),
+		);
+		mocks.projects.value = [project("acme/a"), project("acme/b")];
+		useChatSessionsStore().$patch((s) => {
+			(s as unknown as { byAgent: Record<string, unknown[]> }).byAgent = {
+				solo: [
+					{ id: "c1", title: "First" },
+					{ id: "c2", title: "Second" },
+				],
+			};
+		});
+		saveOrder({
+			"projects:solo": ["acme/b", "acme/a"],
+			"channels:solo": ["y", "x"],
+			"tasks:solo": ["t2", "t1"],
+			"chats:solo": ["c2", "c1"],
+		});
+		useSidebarLayout().collapsed.value = true;
+		const w = await mountAt("/agents/solo/chat");
+		const keys = (id: string) =>
+			(railItem(w, id).props("items") as { key: string }[]).map((i) => i.key);
+		expect(keys("sidebar-rail-projects")).toEqual(["acme/b", "acme/a"]);
+		expect(keys("sidebar-rail-channels")).toEqual(["y", "x"]);
+		expect(keys("sidebar-rail-tasks")).toEqual(["t2", "t1"]);
+		expect(keys("sidebar-rail-chat")).toEqual(["c2", "c1"]);
 	});
 });
