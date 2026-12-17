@@ -880,6 +880,25 @@ const codingSkillsStatus = {
 	outdated: 1,
 };
 
+// System → Models with a configured Ollama endpoint, so the page lists its
+// models with the "via endpoint" badge next to the built-in catalog.
+const systemModelsFixtures = {
+	config_get: {
+		...docsConfig,
+		models: {
+			...docsConfig.models,
+			providers: {
+				...docsConfig.models?.providers,
+				ollama: { base_uri: "http://localhost:11434" },
+			},
+		},
+	},
+	models_list: ({ provider }) =>
+		provider === "ollama"
+			? ["ollama/llama3.3:70b", "ollama/qwen3:32b", "ollama/gemma3:27b"]
+			: [],
+};
+
 const systemSkillsFixtures = {
 	skills_list: systemSkillsList,
 	coding_skills_list: codingSkillsStatus,
@@ -1969,6 +1988,8 @@ async function captureSimple({
 	theme,
 	storage = {},
 	reducedMotion = "no-preference",
+	// Optional interaction to run on the loaded page before the screenshot.
+	prepare,
 }) {
 	if (!wanted(outputName)) return;
 	const page = await browser.newPage({
@@ -1985,6 +2006,7 @@ async function captureSimple({
 			}
 		}, storage);
 		await openPage(page, pathname, readySelector);
+		await prepare?.(page);
 		await page.screenshot({
 			path: path.join(outputDir, themedOutputName(outputName, theme)),
 			fullPage: false,
@@ -2152,12 +2174,18 @@ async function main() {
 
 			await captureSimple({
 				browser,
-				fixtures: {},
+				fixtures: systemModelsFixtures,
 				pathname: "/system/models",
-				readySelector: '[data-testid="models-count"]',
+				readySelector: '[data-provider-filter="ollama"]',
 				outputName: "system-models.png",
 				viewport: { width: 1040, height: 1120 },
 				theme,
+				// Endpoint models sort after the catalog, below the fold, so
+				// filter to the Ollama endpoint to show its "via endpoint" cards.
+				prepare: async (page) => {
+					await page.locator('[data-provider-filter="ollama"]').click();
+					await page.getByText("via endpoint").first().waitFor();
+				},
 			});
 
 			await captureSimple({
