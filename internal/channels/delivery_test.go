@@ -1,6 +1,8 @@
 package channels
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -105,4 +107,51 @@ func TestStageOutgoingMedia_TargetNotWritable(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	assert.Empty(t, entries)
+}
+
+func TestStageOutgoingMedia_SourceOpenFails(t *testing.T) {
+	useTempDataDir(t)
+	src := writeSource(t, "chart.png", pngBytes)
+
+	openErr := errors.New("open denied")
+	var opened string
+	orig := openStagingSource
+	openStagingSource = func(name string) (*os.File, error) {
+		opened = name
+		return nil, openErr
+	}
+	t.Cleanup(func() { openStagingSource = orig })
+
+	target, err := StageOutgoingMedia("slack", src)
+	require.ErrorIs(t, err, openErr)
+	assert.Empty(t, target)
+	assert.Equal(t, src, opened)
+
+	// The staging directory is created, but no file is staged into it.
+	entries, err := os.ReadDir(store.OutgoingMediaDir("slack"))
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+func TestStageOutgoingMedia_CopyFails(t *testing.T) {
+	useTempDataDir(t)
+	src := writeSource(t, "chart.png", pngBytes)
+
+	copyErr := errors.New("disk full")
+	orig := copyStagingMedia
+	copyStagingMedia = func(dst io.Writer, srcReader io.Reader) (int64, error) {
+		assert.NotNil(t, dst)
+		assert.NotNil(t, srcReader)
+		return 0, copyErr
+	}
+	t.Cleanup(func() { copyStagingMedia = orig })
+
+	target, err := StageOutgoingMedia("slack", src)
+	require.ErrorIs(t, err, copyErr)
+	assert.Empty(t, target)
+
+	// The source is left untouched when staging fails.
+	got, err := os.ReadFile(src)
+	require.NoError(t, err)
+	assert.Equal(t, pngBytes, got)
 }
