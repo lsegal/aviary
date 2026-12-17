@@ -13,7 +13,10 @@ export interface PreferenceSaves<T> {
 	 * save that is still the latest one puts back the last confirmed prefs
 	 * and shows an error toast. Resolves whether the save succeeded.
 	 */
-	track(reply: Promise<unknown>, normalize: (reply: unknown) => T): Promise<boolean>;
+	track(
+		reply: Promise<unknown>,
+		normalize: (reply: unknown) => T,
+	): Promise<boolean>;
 }
 
 export function preferenceSaves<T>(

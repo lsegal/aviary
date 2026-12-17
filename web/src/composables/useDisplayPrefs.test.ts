@@ -137,7 +137,11 @@ describe("useDisplayPrefs", () => {
 	it("puts the display back when a reset fails", async () => {
 		localStorage.setItem(
 			DISPLAY_STORAGE_KEY,
-			JSON.stringify({ theme: "dark", textSize: "large", toolCalls: "verbose" }),
+			JSON.stringify({
+				theme: "dark",
+				textSize: "large",
+				toolCalls: "verbose",
+			}),
 		);
 		const { prefs, reset } = (await load())();
 		fetchMock.mockImplementation(() => Promise.reject(new Error("offline")));
