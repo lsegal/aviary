@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -150,6 +151,26 @@ func TestChannelRemoveDeletesItsWorkflows(t *testing.T) {
 	assert.Empty(t, s.ListTasks())
 }
 
+// compileWaitTimeout bounds how long a test waits on a background compile,
+// so a stuck compile fails the test instead of the package's timeout.
+const compileWaitTimeout = time.Minute
+
+// waitBackgroundCompiles waits for background compiles to finish, failing t
+// after compileWaitTimeout.
+func waitBackgroundCompiles(t *testing.T) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		backgroundCompiles.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(compileWaitTimeout):
+		require.FailNow(t, "background compiles did not finish")
+	}
+}
+
 // TestChannelChangeDuringCompileSticks covers a channel renamed or removed
 // while its workflow compiles: the finished compile must not write back the
 // workflow it read beforehand (#2537).
@@ -168,10 +189,14 @@ func TestChannelChangeDuringCompileSticks(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Contains(t, out, "Precompiling")
-		<-started
+		select {
+		case <-started:
+		case <-time.After(compileWaitTimeout):
+			require.FailNow(t, "the workflow's background compile never reached the compiler")
+		}
 		return d, func() {
 			release()
-			backgroundCompiles.Wait()
+			waitBackgroundCompiles(t)
 		}
 	}
 
