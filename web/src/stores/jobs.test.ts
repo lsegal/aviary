@@ -136,3 +136,133 @@ describe("tasks overview dates are the viewer's local days", () => {
 		expect(charted).toBe(store.jobs.length);
 	});
 });
+
+describe("jobs store agent switching and failures", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		callTool.mockReset();
+	});
+
+	/** A callTool result the test resolves by hand. */
+	function deferred() {
+		let resolve!: (v: string) => void;
+		const promise = new Promise<string>((r) => {
+			resolve = r;
+		});
+		return { promise, resolve };
+	}
+
+	it("keeps the runs when the same agent is set again", async () => {
+		callTool.mockResolvedValue(
+			JSON.stringify([job("j1", "2026-12-04T11:00:00Z", "completed")]),
+		);
+		const store = useJobsStore();
+		store.setAgent("bot");
+		await store.fetch();
+		expect(callTool).toHaveBeenCalledTimes(1);
+		store.setAgent("bot");
+		expect(store.agent).toBe("bot");
+		expect(store.jobs.map((j) => j.id)).toEqual(["j1"]);
+		expect(callTool).toHaveBeenCalledTimes(1);
+	});
+
+	it("drops a jobs response for an agent switched away from", async () => {
+		const pending = deferred();
+		callTool.mockReturnValueOnce(pending.promise);
+		const store = useJobsStore();
+		store.setAgent("bot");
+		const done = store.fetch();
+		store.setAgent("other");
+		pending.resolve(
+			JSON.stringify([job("j1", "2026-12-04T11:00:00Z", "completed")]),
+		);
+		await done;
+		expect(store.agent).toBe("other");
+		expect(store.jobs).toEqual([]);
+		expect(store.loading).toBe(false);
+	});
+
+	it("keeps the agent's task compiles newest first", async () => {
+		const compile = (id: string, agent_id: string, created_at: string) => ({
+			id,
+			agent_id,
+			status: "succeeded",
+			created_at,
+			updated_at: created_at,
+		});
+		callTool.mockResolvedValueOnce(
+			JSON.stringify([
+				compile("c1", "bot", "2026-12-03T11:00:00Z"),
+				compile("c2", "other", "2026-12-04T11:00:00Z"),
+				compile("c3", "bot", "2026-12-05T11:00:00Z"),
+			]),
+		);
+		const store = useJobsStore();
+		store.setAgent("bot");
+		await store.fetchTaskCompiles();
+		expect(store.taskCompiles.map((c) => c.id)).toEqual(["c3", "c1"]);
+	});
+
+	it("drops a task compiles response for an agent switched away from", async () => {
+		const pending = deferred();
+		callTool.mockReturnValueOnce(pending.promise);
+		const store = useJobsStore();
+		store.setAgent("bot");
+		const done = store.fetchTaskCompiles();
+		store.setAgent("other");
+		pending.resolve(
+			JSON.stringify([
+				{
+					id: "c1",
+					agent_id: "bot",
+					status: "succeeded",
+					created_at: "2026-12-04T11:00:00Z",
+					updated_at: "2026-12-04T11:00:00Z",
+				},
+			]),
+		);
+		await done;
+		expect(store.taskCompiles).toEqual([]);
+		expect(store.compilesLoading).toBe(false);
+	});
+
+	it.each([
+		["an Error", new Error("boom"), "boom"],
+		["a string", "plain failure", "plain failure"],
+	])("stores %s thrown by the jobs fetch", async (_, thrown, message) => {
+		callTool.mockRejectedValueOnce(thrown);
+		const store = useJobsStore();
+		store.setAgent("bot");
+		await store.fetch();
+		expect(store.error).toBe(message);
+		expect(store.loading).toBe(false);
+	});
+
+	it.each([
+		["an Error", new Error("no logs"), "Error: no logs"],
+		["a string", "gone", "Error: gone"],
+	])(
+		"returns an error string when job_logs throws %s",
+		async (_, thrown, text) => {
+			callTool.mockRejectedValueOnce(thrown);
+			const store = useJobsStore();
+			await expect(store.fetchLogs("j1")).resolves.toBe(text);
+			expect(callTool).toHaveBeenCalledWith("job_logs", { id: "j1" });
+		},
+	);
+
+	it.each([
+		["an Error", new Error("no session"), "no session"],
+		["a string", "unreachable", "unreachable"],
+	])(
+		"returns no session messages when the fetch throws %s",
+		async (_, thrown, message) => {
+			callTool.mockRejectedValueOnce(thrown);
+			const store = useJobsStore();
+			await expect(store.fetchSessionMessages("bot", "s1")).resolves.toEqual(
+				[],
+			);
+			expect(store.error).toBe(message);
+		},
+	);
+});
