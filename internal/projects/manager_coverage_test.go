@@ -174,6 +174,10 @@ func TestProjectModelWithoutSpecs(t *testing.T) {
 	if got := sharedUnblockModel(engineSettings{UnblockAgent: "codex/"}); got.Model != "codex/" || got.Source != unblockSourceShared {
 		t.Fatalf("shared unblock model naming an unparsable agent = %+v", got)
 	}
+	pooled := sharedUnblockModel(engineSettings{UnblockAgent: "codex", UnblockModel: "gpt-5, gpt-5.5"})
+	if pooled.Model != "codex/gpt-5" || !slices.Equal(pooled.Primaries, []string{"codex/gpt-5", "codex/gpt-5.5"}) || pooled.Balance == "" {
+		t.Fatalf("shared unblock model over several models = %+v", pooled)
+	}
 }
 
 // TestStatusCLIsSkipBlankSpecs checks a blank agent spec lists no provider.
