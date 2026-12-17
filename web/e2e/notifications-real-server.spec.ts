@@ -58,11 +58,15 @@ async function putPrefs(aviary: AviaryServer, change: unknown) {
 	expect(res.status, res.text).toBe(200);
 }
 
+/** The sidebar's bell (the mobile header has another). */
+const bell = (page: Page) =>
+	page.getByTestId("sidebar-footer-actions").getByTestId("notification-bell");
+
 async function openNotifications(page: Page, aviary: AviaryServer) {
 	await page.goto(`${aviary.url}/system/notifications`);
 	await expect(page.getByTestId("settings-notifications")).toBeVisible();
 	// The bell's history loads with the settings, from the same server.
-	await expect(page.getByTestId("notification-bell")).toBeVisible();
+	await expect(bell(page)).toBeVisible();
 }
 
 const toggle = (page: Page, id: string) => page.getByTestId(id);
@@ -270,7 +274,7 @@ test("during quiet hours a notification reaches only the bell; the test notifica
 		},
 	});
 	await page.goto(`${aviary.url}/system/settings`);
-	await expect(page.getByTestId("notification-bell")).toBeVisible();
+	await expect(bell(page)).toBeVisible();
 
 	const res = await api(
 		aviary,
@@ -285,8 +289,12 @@ test("during quiet hours a notification reaches only the bell; the test notifica
 	});
 
 	// The bell hears of it over the same push a toast would come by.
-	await expect(page.getByTestId("notification-unread")).toHaveText("1");
-	await page.getByTestId("notification-bell").click();
+	await expect(
+		page
+			.getByTestId("sidebar-footer-actions")
+			.getByTestId("notification-unread"),
+	).toHaveText("1");
+	await bell(page).click();
 	await expect(
 		page.getByTestId("notification-item").filter({ hasText: "Quiet e2e" }),
 	).toBeVisible();
