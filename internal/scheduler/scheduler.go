@@ -149,6 +149,8 @@ func (s *Scheduler) Reconcile(cfg *config.Config) {
 		return
 	}
 
+	s.pool.Resize(cfg.Scheduler.Workers())
+
 	desired := make(map[string]struct{})
 	wasDisabled := s.disabled
 	s.disabled = make(map[string]config.TaskConfig)
