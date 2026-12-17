@@ -83,6 +83,8 @@ type restartState struct {
 	auto       *saferestart.AutoUpdate
 	// stopHotReloadWait stops waiting on forgo for an earlier dev update.
 	stopHotReloadWait context.CancelFunc
+	// running counts restart goroutines that have not returned yet.
+	running sync.WaitGroup
 }
 
 // restartSnapshot is what newly connected dashboards are told about a restart
@@ -239,9 +241,14 @@ func (s *Server) startRestart(when string, upgrade bool, version string, force b
 	saferestart.Hold(true)
 	st := s.RestartStatus()
 	publishRestartStatus(st)
-	// Read the poll interval here, not in the goroutine, which can outlive
-	// whoever started the restart.
-	go s.runRestart(when, cancel, idlePoll)
+	// Read the poll interval and MCP call gate here, not in the goroutine,
+	// which can outlive whoever started the restart.
+	poll, gate := idlePoll, saferestart.MCPCalls
+	s.restart.running.Add(1)
+	go func() {
+		defer s.restart.running.Done()
+		s.runRestart(when, cancel, poll, gate)
+	}()
 	return st, nil
 }
 
@@ -370,7 +377,7 @@ func (s *Server) cancelRestart() (saferestart.Status, error) {
 	return st, nil
 }
 
-func (s *Server) runRestart(when string, cancel <-chan struct{}, poll time.Duration) {
+func (s *Server) runRestart(when string, cancel <-chan struct{}, poll time.Duration, gate *saferestart.Gate) {
 	if when == saferestart.WhenIdle {
 		ticker := time.NewTicker(poll)
 		defer ticker.Stop()
@@ -385,7 +392,7 @@ func (s *Server) runRestart(when string, cancel <-chan struct{}, poll time.Durat
 		}
 	}
 
-	unlock := s.drainMCPCalls(cancel)
+	unlock := s.drainMCPCalls(cancel, gate)
 	if unlock == nil {
 		return
 	}
@@ -416,14 +423,14 @@ func (s *Server) runRestart(when string, cancel <-chan struct{}, poll time.Durat
 	}
 }
 
-// drainMCPCalls waits for in-flight MCP calls to finish, then takes the
-// exclusive restart lock so no new call starts while the restart runs. Unless
+// drainMCPCalls waits for in-flight MCP calls on gate to finish, then takes
+// the exclusive restart lock so no new call starts while the restart runs. Unless
 // the restart is forced, it defers the restart while calls are active, logging
 // why and publishing the count; new calls are refused after the grace period,
 // and the restart stops waiting after the max wait. It returns the lock's
 // unlock, or nil when the restart was canceled or the server stopped while it
 // waited.
-func (s *Server) drainMCPCalls(cancel <-chan struct{}) (unlock func()) {
+func (s *Server) drainMCPCalls(cancel <-chan struct{}, gate *saferestart.Gate) (unlock func()) {
 	s.restart.mu.Lock()
 	select {
 	case <-cancel:
@@ -444,7 +451,7 @@ func (s *Server) drainMCPCalls(cancel <-chan struct{}) (unlock func()) {
 		case <-ctx.Done():
 		}
 	}()
-	unlock, abandoned, err := saferestart.MCPCalls.Lock(ctx, saferestart.LockOptions{
+	unlock, abandoned, err := gate.Lock(ctx, saferestart.LockOptions{
 		Force:  force,
 		Cancel: cancel,
 		OnWait: func(active int) {
