@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv/fakemodel"
 )
 
 // setupTitleTest gives an agent "assistant" a fresh data dir and replaces the
@@ -277,4 +280,82 @@ func TestSessionClear_KeepsSessionAndRefusesDeletingMain(t *testing.T) {
 	res, err = c.CallTool(context.Background(), "session_clear", map[string]any{"agent": "assistant", "session_id": "missing"})
 	require.NoError(t, err)
 	assert.True(t, res.IsError)
+}
+
+func TestAutoTitleSession_SkipsChatAlreadyBeingTitled(t *testing.T) {
+	var calls atomic.Int32
+	setupTitleTest(t, func(context.Context, string, string) (string, error) {
+		calls.Add(1)
+		return "Packing list", nil
+	})
+	sess, err := agent.NewSessionManager().Create("assistant")
+	require.NoError(t, err)
+
+	key := sess.AgentID + "/" + sess.ID
+	titlingSessions.Store(key, struct{}{})
+	autoTitleSession("assistant", sess, "what should I pack?")
+	assert.Equal(t, int32(0), calls.Load())
+	assert.Empty(t, agent.SessionTitle("assistant", sess.ID))
+
+	// Once the in-flight title finishes, the chat can be titled again.
+	titlingSessions.Delete(key)
+	autoTitleSession("assistant", sess, "what should I pack?")
+	assert.Equal(t, int32(1), calls.Load())
+	assert.Equal(t, "Packing list", agent.SessionTitle("assistant", sess.ID))
+	_, busy := titlingSessions.Load(key)
+	assert.False(t, busy)
+}
+
+func TestAutoTitleSession_SaveFailureLeavesNoSession(t *testing.T) {
+	var calls atomic.Int32
+	setupTitleTest(t, func(context.Context, string, string) (string, error) {
+		calls.Add(1)
+		return "Orphan chat", nil
+	})
+	sess := &domain.Session{ID: "sess_missing", AgentID: "assistant"}
+
+	autoTitleSession("assistant", sess, "hello")
+	assert.Equal(t, int32(1), calls.Load())
+	assert.Empty(t, agent.SessionTitle("assistant", sess.ID))
+	assert.Empty(t, store.FindSessionPath("assistant", sess.ID))
+	_, busy := titlingSessions.Load(sess.AgentID + "/" + sess.ID)
+	assert.False(t, busy)
+}
+
+func TestGenerateSessionTitle_Errors(t *testing.T) {
+	t.Run("unknown agent", func(t *testing.T) {
+		useTempStore(t)
+		require.NoError(t, config.Save("", &config.Config{}))
+		_, err := generateSessionTitle(context.Background(), "ghost", "hi")
+		require.ErrorContains(t, err, `agent "ghost" not found`)
+	})
+	t.Run("agent without a model", func(t *testing.T) {
+		useTempStore(t)
+		require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "bare"}}}))
+		_, err := generateSessionTitle(context.Background(), "bare", "hi")
+		require.ErrorContains(t, err, `agent "bare" has no model configured`)
+	})
+	t.Run("provider unavailable", func(t *testing.T) {
+		useTempStore(t)
+		require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("openai/gpt-test")}}}))
+		path := filepath.Join(store.SubDir(store.DirAuth), "credentials.json")
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte("{not json"), 0o600))
+		title, err := generateSessionTitle(context.Background(), "bot", "hi")
+		require.Error(t, err)
+		assert.Empty(t, title)
+	})
+}
+
+func TestGenerateSessionTitle_AsksTheAgentModel(t *testing.T) {
+	model := fakemodel.New(fakemodel.Reply("Weekend ", "trip plans"))
+	saveBaseURIConfig(t, model.Serve(t))
+
+	title, err := generateSessionTitle(context.Background(), "beta", "help me plan a weekend trip")
+	require.NoError(t, err)
+	assert.Equal(t, "Weekend trip plans", title)
+	reqs := model.Requests()
+	require.NotEmpty(t, reqs)
+	assert.Equal(t, "help me plan a weekend trip", reqs[0].LastUserText())
+	assert.Contains(t, reqs[0].Body, "You name chat conversations")
 }
