@@ -363,6 +363,10 @@ import {
 } from "../lib/channels";
 import type { DataOwner } from "../lib/deleteData";
 import {
+	firstGeneralFieldError,
+	generalFieldErrors as validateGeneralFields,
+} from "../lib/generalSettingsValidation";
+import {
 	HEADER_ACTION_CLS,
 	HEADER_COLLAPSE_CLS,
 	HEADER_COLLAPSE_ICON_CLS,
@@ -1327,6 +1331,15 @@ const selectedAgentAsSingletonList = computed(() =>
 const concurrencyInput = ref("");
 const serverPortInput = ref("");
 const cdpPortInput = ref("");
+// Invalid numeric input is reported inline and blocks Save instead of being
+// saved as the default (#2915).
+const generalFieldErrors = computed(() =>
+	validateGeneralFields({
+		concurrency: concurrencyInput.value,
+		serverPort: serverPortInput.value,
+		cdpPort: cdpPortInput.value,
+	}),
+);
 let saveSuccessTimer: ReturnType<typeof setTimeout> | null = null;
 // The draft as last loaded or saved; reactive so the dirty flag follows saves.
 const lastSavedSnapshot = ref("");
@@ -3201,8 +3214,9 @@ function normalizedDraftConfig(): AppConfig {
 	if (!conc || conc.toLowerCase() === "auto") {
 		normalized.scheduler.concurrency = "";
 	} else {
-		const n = Number.parseInt(conc, 10);
-		normalized.scheduler.concurrency = Number.isNaN(n) || n < 1 ? "" : n;
+		// Invalid input stays as typed so the server rejects it rather than
+		// saving it as "auto"; saveAll blocks it before then.
+		normalized.scheduler.concurrency = /^\d+$/.test(conc) ? Number(conc) : conc;
 	}
 	normalized.scheduler.precompute_tasks =
 		normalized.scheduler.precompute_tasks === false ? false : undefined;
@@ -3404,9 +3418,14 @@ function flashHeaderNotice(message: string) {
 	}, 3200);
 }
 async function saveAll() {
+	okMessage.value = "";
+	const fieldError = firstGeneralFieldError(generalFieldErrors.value);
+	if (fieldError) {
+		errorMessage.value = `Settings not saved. ${fieldError}`;
+		return;
+	}
 	saving.value = true;
 	errorMessage.value = "";
-	okMessage.value = "";
 	try {
 		await persistDraftConfig();
 	} catch (e) {
@@ -3438,6 +3457,9 @@ async function persistDraftConfig() {
 		draft.value.browser.cdp_port > 0
 			? String(draft.value.browser.cdp_port)
 			: "";
+	concurrencyInput.value = draft.value.scheduler.concurrency
+		? String(draft.value.scheduler.concurrency)
+		: "";
 	revertAvailable.value = true;
 	flashHeaderNotice(notice);
 }
@@ -4017,6 +4039,7 @@ const settingsContext = proxyRefs({
 	completeOpenAI,
 	completeCopilot,
 	concurrencyInput,
+	generalFieldErrors,
 	configuredProviders,
 	chatDisplayName,
 	configuredTaskChannelOptions,

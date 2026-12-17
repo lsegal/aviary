@@ -300,6 +300,78 @@ test("settings leaves server and cdp ports unset until the user enters them", as
 	});
 });
 
+test("settings blocks saving invalid concurrency and ports (#2915)", async () => {
+	const saved: Record<string, unknown>[] = [];
+	mockMCP({
+		config_get: {
+			server: {
+				port: 24877,
+				tls: { cert: "", key: "" },
+				external_access: false,
+				no_tls: false,
+			},
+			agents: [],
+			models: { providers: {}, defaults: { model: "", fallbacks: [] } },
+			browser: { binary: "", cdp_port: 9333 },
+			scheduler: { concurrency: 3 },
+			skills: {},
+		},
+		config_save: (args?: { config?: string }) => {
+			saved.push(JSON.parse(String(args?.config ?? "{}")));
+			return {};
+		},
+		skills_list: [],
+		tool_list: [],
+	});
+
+	await renderApp("/system/settings");
+
+	const concurrency = page.getByPlaceholder("auto or number");
+	const cdpPort = page.getByPlaceholder("9222");
+	const port = page.getByPlaceholder("16677");
+	const save = page.getByRole("button", { name: "Save Changes" });
+	await expect.element(concurrency).toHaveValue("3");
+
+	await concurrency.fill("abc");
+	await expect
+		.element(page.getByTestId("concurrency-error"))
+		.toHaveTextContent(
+			'Concurrency must be "auto" or a whole number of at least 1, not "abc".',
+		);
+	await expect.element(concurrency).toHaveAttribute("aria-invalid", "true");
+	await save.click();
+	await expect
+		.element(page.getByText(/Settings not saved\. Concurrency/))
+		.toBeVisible();
+
+	await concurrency.fill(" 5 ");
+	await cdpPort.fill("70000");
+	await port.fill("99999");
+	await expect
+		.element(page.getByTestId("cdp-port-error"))
+		.toHaveTextContent("CDP port must be between 1 and 65535, not 70000.");
+	await expect
+		.element(page.getByTestId("server-port-error"))
+		.toHaveTextContent("Server port must be between 1 and 65535, not 99999.");
+	await save.click();
+	await expect
+		.element(page.getByText(/Settings not saved\. CDP/))
+		.toBeVisible();
+	expect(saved).toHaveLength(0);
+
+	await cdpPort.fill("9334");
+	await port.fill("24878");
+	await save.click();
+	await expect.poll(() => saved.length).toBe(1);
+	expect(saved[0]).toMatchObject({
+		server: { port: 24878 },
+		browser: { cdp_port: 9334 },
+		scheduler: { concurrency: 5 },
+	});
+	await expect.element(concurrency).toHaveValue("5");
+	expect(page.getByTestId("concurrency-error").elements()).toHaveLength(0);
+});
+
 test("settings can disable browser tab reuse", async () => {
 	let savedConfig: Record<string, unknown> | null = null;
 	mockMCP({

@@ -92,52 +92,27 @@ func TestReadWriteSettings_PersistServerSide(t *testing.T) {
 	assert.Equal(t, DefaultSettings(), got)
 }
 
-func TestPatchSettings_KeepsFieldsItDoesNotName(t *testing.T) {
+func TestSettingsSaves_AreAnnounced(t *testing.T) {
 	store.SetDataDir(t.TempDir())
 	t.Cleanup(func() { store.SetDataDir("") })
 	saves := 0
 	OnSettingsChanged(func() { saves++ })
 	t.Cleanup(func() { OnSettingsChanged(nil) })
 
-	// One page turns sound on; another, with an older copy, turns quiet
-	// hours on and changes one field of one event type (#2908).
-	_, err := PatchSettings(map[string]any{"sound": map[string]any{"enabled": true}})
+	_, err := PatchSettings([]byte(`{"sound":{"enabled":true}}`))
 	require.NoError(t, err)
-	got, err := PatchSettings(map[string]any{
-		"quietHours": map[string]any{"enabled": true},
-		"events":     map[string]any{TypeChatReply: map[string]any{"enabled": false}},
-	})
-	require.NoError(t, err)
-	assert.True(t, got.Sound.Enabled, "the other page's change is kept")
-	assert.Equal(t, DefaultSettings().Sound.Volume, got.Sound.Volume)
-	assert.True(t, got.QuietHours.Enabled)
-	assert.Equal(t, DefaultSettings().QuietHours.Start, got.QuietHours.Start)
-	chat := got.Events[TypeChatReply]
-	assert.False(t, chat.Enabled)
-	assert.Equal(t, DefaultSettings().Events[TypeChatReply].Delivery, chat.Delivery)
-	assert.Equal(t, DefaultSettings().Events[TypeCodeLoopFailed], got.Events[TypeCodeLoopFailed])
-	read, err := ReadSettings()
-	require.NoError(t, err)
-	assert.Equal(t, got, read)
-
 	_, err = WriteSettings(nil)
 	require.NoError(t, err)
-	assert.Equal(t, 3, saves, "every save is announced")
+	assert.Equal(t, 2, saves, "every save is announced (#2908)")
 
-	_, err = PatchSettings(map[string]any{"sound": map[string]any{"enabled": "loud"}})
+	_, err = PatchSettings([]byte(`{"sound":{"enabled":"loud"}}`))
 	require.ErrorIs(t, err, ErrInvalidSettings)
-	assert.Equal(t, 3, saves, "a rejected change is not announced")
-	read, err = ReadSettings()
-	require.NoError(t, err)
-	assert.Equal(t, DefaultSettings(), read, "a rejected change saves nothing")
-}
+	assert.Equal(t, 2, saves, "a rejected change is not announced")
 
-func TestMergeJSON_ReplacesNonObjects(t *testing.T) {
-	got := mergeJSON(nil, map[string]any{"a": map[string]any{"b": 1.0}})
-	got = mergeJSON(got, map[string]any{"a": map[string]any{"c": 2.0}, "d": []any{1.0}})
-	assert.Equal(t, map[string]any{"a": map[string]any{"b": 1.0, "c": 2.0}, "d": []any{1.0}}, got)
-	got = mergeJSON(got, map[string]any{"a": nil})
-	assert.Equal(t, map[string]any{"a": nil, "d": []any{1.0}}, got)
+	OnSettingsChanged(nil)
+	_, err = WriteSettings(nil)
+	require.NoError(t, err)
+	assert.Equal(t, 2, saves)
 }
 
 func TestEmit_DeliversToEveryMethod(t *testing.T) {

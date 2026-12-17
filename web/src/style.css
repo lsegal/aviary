@@ -87,6 +87,14 @@ body {
 	@apply w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500;
 }
 
+.field-input[aria-invalid="true"] {
+	@apply border-red-400 focus:border-red-500 dark:border-red-700;
+}
+
+.field-error {
+	@apply mt-1 text-xs text-red-600 dark:text-red-400;
+}
+
 .field-label {
 	@apply mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400;
 }

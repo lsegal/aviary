@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -446,11 +447,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// notificationPreferencesHandler reads (GET), changes (PUT) or resets
-// (DELETE) the notification settings, with the event types and sounds the
-// settings page offers. A PUT changes only the fields its body names and
-// keeps the rest as stored, so a page with an older copy does not undo a
-// change made elsewhere (#2908).
+// notificationPreferencesHandler reads (GET), updates (PUT) or resets
+// (DELETE) the notification settings. PUT merges its JSON object into the
+// current settings, so fields it leaves out keep their values.
 func notificationPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	var (
 		prefs store.NotificationPreferences
@@ -460,14 +459,14 @@ func notificationPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		prefs, err = notify.ReadSettings()
 	case http.MethodPut:
-		var change map[string]any
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPreferencesBytes)).Decode(&change); err != nil {
+		body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPreferencesBytes))
+		if readErr != nil {
 			http.Error(w, "invalid notification preferences", http.StatusBadRequest)
 			return
 		}
-		prefs, err = notify.PatchSettings(change)
+		prefs, err = notify.PatchSettings(body)
 		if errors.Is(err, notify.ErrInvalidSettings) {
-			http.Error(w, "invalid notification preferences", http.StatusBadRequest)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 	case http.MethodDelete:

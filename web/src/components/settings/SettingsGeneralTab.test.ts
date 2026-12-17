@@ -2,6 +2,7 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reactive } from "vue";
+import type { GeneralFieldErrors } from "../../lib/generalSettingsValidation";
 import ModelSelector from "../ModelSelector.vue";
 import SecretSelect from "../SecretSelect.vue";
 import { AppSelect } from "../ui/select";
@@ -40,6 +41,11 @@ function makeContext(overrides: Record<string, unknown> = {}) {
 		cdpPortInput: "9222",
 		serverPortInput: "16677",
 		concurrencyInput: "",
+		generalFieldErrors: {
+			concurrency: null,
+			serverPort: null,
+			cdpPort: null,
+		} as GeneralFieldErrors,
 		updateCDPPortInput: vi.fn(),
 		updateServerPortInput: vi.fn(),
 		webSearchSecretRef: "",
@@ -174,6 +180,38 @@ describe("SettingsGeneralTab", () => {
 		expect(ctx.updateServerPortInput.mock.calls[0][0].target.value).toBe(
 			"8080",
 		);
+	});
+
+	it("shows inline errors for invalid numeric fields", async () => {
+		const { wrapper, ctx } = mountTab();
+		for (const id of [
+			"cdp-port-error",
+			"concurrency-error",
+			"server-port-error",
+		]) {
+			expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false);
+		}
+		expect(
+			inputByPlaceholder(wrapper, "9222").attributes("aria-invalid"),
+		).toBeUndefined();
+		ctx.generalFieldErrors = {
+			concurrency: "bad concurrency",
+			serverPort: "bad server port",
+			cdpPort: "bad cdp port",
+		};
+		await wrapper.vm.$nextTick();
+		const cases = [
+			["9222", "cdp-port-error", "bad cdp port"],
+			["auto or number", "concurrency-error", "bad concurrency"],
+			["16677", "server-port-error", "bad server port"],
+		];
+		for (const [placeholder, id, text] of cases) {
+			const input = inputByPlaceholder(wrapper, placeholder);
+			const error = wrapper.find(`[data-testid="${id}"]`);
+			expect(error.text()).toBe(text);
+			expect(input.attributes("aria-invalid")).toBe("true");
+			expect(input.attributes("aria-describedby")).toBe(error.attributes("id"));
+		}
 	});
 
 	it("toggles browser checkboxes", async () => {
