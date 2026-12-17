@@ -253,9 +253,10 @@ func TestNotificationPreferencesHandler_PutMergesPartialBodies(t *testing.T) {
 	assert.Equal(t, defaults.Sound.Volume, prefs.Sound.Volume, "omitted volume is kept")
 	assert.Equal(t, defaults.Sound.Type, prefs.Sound.Type)
 
-	code, prefs = put(`{"repeats":{"windowMinutes":30,"streakCount":3},"events":{"chat.reply":{"enabled":false}},"enabled":null}`)
+	code, prefs = put(`{"repeats":{"windowMinutes":30,"streakCount":3},"events":{"chat.reply":{"enabled":false}},"enabled":null,"sound":null}`)
 	require.Equal(t, http.StatusOK, code)
 	assert.True(t, prefs.Enabled, "null keeps the current value")
+	assert.True(t, prefs.Sound.Enabled, "a null object keeps the current values")
 	assert.True(t, prefs.Sound.Enabled, "the earlier PUT is kept")
 	assert.Equal(t, store.NotificationRepeats{Suppress: true, WindowMinutes: 30, Streak: true, StreakCount: 3}, *prefs.Repeats)
 	assert.Equal(t, store.NotificationEvent{Enabled: false, Delivery: notify.DeliverySmall}, prefs.Events[notify.TypeChatReply], "omitted delivery is kept")
@@ -277,9 +278,12 @@ func TestNotificationPreferencesHandler_PutMergesPartialBodies(t *testing.T) {
 		`{"events":{"chat.reply":{"delivery":"BIG"}}}`,
 		`{"events":{"chat.reply":{"sound":"honk"}}}`,
 		`{"events":{"no.such.type":{"enabled":true}}}`,
+		`{"events":"none"}`,
+		`{"events":{"chat.reply":{"enabled":"no"}}}`,
+		`{"quietHours":{"start":"` + strings.Repeat("9", 70<<10) + `"}}`,
 	} {
 		code, _ := put(body)
-		assert.Equal(t, http.StatusBadRequest, code, body)
+		assert.Equal(t, http.StatusBadRequest, code, body[:min(len(body), 60)])
 	}
 	after, err := notify.ReadSettings()
 	require.NoError(t, err)

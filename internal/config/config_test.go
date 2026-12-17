@@ -2184,3 +2184,28 @@ func TestValidate_TaskIdleTimeout(t *testing.T) {
 	assert.Contains(t, issueMessages(Validate(task("whenever"), nil), field)[0], `invalid duration "whenever"`)
 	assert.Equal(t, []string{"idle_timeout must not be negative"}, issueMessages(Validate(task("-1m"), nil), field))
 }
+
+func TestSchedulerConfigWorkers(t *testing.T) {
+	for _, tc := range []struct {
+		value any
+		want  int
+	}{
+		{nil, 0},
+		{"auto", 0},
+		{"", 0},
+		{"3", 0},
+		{0, 0},
+		{-2, 0},
+		{4, 4},
+		{int64(6), 6},
+		{float64(2), 2},
+		{2.5, 0},
+		{float64(-1), 0},
+	} {
+		assert.Equal(t, tc.want, SchedulerConfig{Concurrency: tc.value}.Workers(), "%#v", tc.value)
+	}
+
+	var cfg Config
+	require.NoError(t, yaml.Unmarshal([]byte("scheduler:\n  concurrency: 1\n"), &cfg))
+	assert.Equal(t, 1, cfg.Scheduler.Workers())
+}

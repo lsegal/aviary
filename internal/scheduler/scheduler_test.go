@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1264,4 +1265,20 @@ func TestScheduler_HooksReachTaskRuns(t *testing.T) {
 		"report stale <nil>",
 		"deliver session:ops Labeled 2 issues",
 	}, events)
+}
+
+func TestScheduler_ReconcileAppliesConcurrency(t *testing.T) {
+	setupSchedulerDataDir(t)
+	s, err := New(agent.NewManager(nil), 2)
+	require.NoError(t, err)
+	assert.Equal(t, 2, s.Workers())
+
+	s.Reconcile(&config.Config{Scheduler: config.SchedulerConfig{Concurrency: 5}})
+	assert.Equal(t, 5, s.Workers())
+
+	s.Reconcile(&config.Config{Scheduler: config.SchedulerConfig{Concurrency: "auto"}})
+	assert.Equal(t, runtime.GOMAXPROCS(0), s.Workers())
+
+	s.Reconcile(&config.Config{})
+	assert.Equal(t, runtime.GOMAXPROCS(0), s.Workers())
 }

@@ -1,6 +1,6 @@
 # Notifications
 
-Aviary tells you when something happens while you're looking elsewhere: an agent replies in another chat, a Code Loop job fails or waits on you, or a scheduled task or workflow finishes or fails. Notifications are controlled from **Settings → Notifications**, and the settings are saved on the server, so they follow you to every browser and device. You can also edit them from a terminal with `aviary configure notifications`, or the **Notifications** entry in `aviary configure`.
+Aviary tells you when something happens while you're looking elsewhere: an agent replies in another chat, a Code Loop job fails or waits on you, or a scheduled task or workflow finishes or fails. Notifications are controlled from **Settings → Notifications** (gear menu → **Settings** → **Notifications**), and the settings are saved on the server, so every browser and device uses the same ones. An open page reads them only when it loads, though: a change made on another device or from a terminal shows up after you reload the page, and saving from a page that was open before the change overwrites it, so reload first. You can also edit them from a terminal with `aviary configure notifications`, or the **Notifications** entry in `aviary configure`.
 
 ![Settings → Notifications](/screenshots/system-notifications-light.png){.light-only}
 ![Settings → Notifications](/screenshots/system-notifications-dark.png){.dark-only}
@@ -69,9 +69,9 @@ Sound is **off** by default. Turn it on to pick a sound (chime, bell, ping, pop,
 
 ## Quiet hours
 
-With **Quiet hours** on, notifications between the two times (in the server's time zone) go to the bell only, with no banner, toast, system notification or sound.
+With **Quiet hours** on, notifications between the **From** and **To** times (in the server's time zone) go to the bell only, with no banner, toast, system notification or sound. When **To** is earlier than **From**, such as `22:00`–`07:00`, quiet hours run past midnight. Equal times, such as `00:00`–`00:00`, mean quiet hours never apply, not that they last all day; to silence notifications all day, turn the **Notifications** switch off instead.
 
-**Test notification** sends a sample through every enabled method.
+**Test notification** sends a sample through every enabled method. It ignores quiet hours, so it still shows and plays during them.
 
 ## Notify from tasks and workflows
 
@@ -95,4 +95,4 @@ curl -k -X POST https://localhost:16677/api/notifications \
   -d '{"title":"Deploy finished","body":"v2.3 is live","severity":"success"}'
 ```
 
-`GET /api/notifications` lists the history, `POST /api/notifications/read` marks notifications read (`{"ids": [...]}`, or all with no IDs), and `DELETE /api/notifications` clears it. The settings are read and written at `/api/preferences/notifications` (`GET`, `PUT`, and `DELETE` to reset), or with the `notification_settings_get` and `notification_settings_set` tools. `PUT` takes a JSON object and merges it into the current settings: fields and event types it leaves out, or sets to `null`, keep their values, so `{"sound":{"enabled":true}}` turns sound on and changes nothing else. A body that is not an object, or has a value the settings page does not offer (an unknown sound, delivery style or event type, a volume outside 0–100, or a quiet-hours time that is not `HH:MM`), gets `400` and saves nothing.
+`GET /api/notifications` lists the history, `POST /api/notifications/read` marks notifications read (`{"ids": [...]}`, or all with no IDs), and `DELETE /api/notifications` clears it. The settings are read and written at `/api/preferences/notifications` (`GET`, `PUT`, and `DELETE` to reset), or with the `notification_settings_get` and `notification_settings_set` tools. `PUT` takes a JSON object and merges it into the current settings: fields and event types it leaves out keep their values, so `{"sound":{"enabled":true}}` turns sound on and changes nothing else. A body that is not an object, or has a value the settings page does not offer (an unknown sound, delivery style or event type, a volume outside 0–100, or a quiet-hours time that is not `HH:MM`), gets `400` and saves nothing.
