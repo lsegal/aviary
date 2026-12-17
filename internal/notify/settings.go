@@ -1,6 +1,9 @@
 package notify
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -179,6 +182,115 @@ func WriteSettings(next *store.NotificationPreferences) (store.NotificationPrefe
 		p.Notifications = &saved
 	})
 	return saved, err
+}
+
+// ErrInvalidSettings is returned by PatchSettings for a patch that is not a
+// JSON object or holds a value Aviary does not offer.
+var ErrInvalidSettings = errors.New("invalid notification preferences")
+
+// PatchSettings merges patch, a JSON object, into the saved notification
+// settings and saves the result. Fields and event types patch leaves out, or
+// sets to null, keep their current values; nested objects merge the same way
+// (#2910). A patch that is not an object, or names an unknown event type,
+// sound, delivery style or quiet-hours clock, is rejected with
+// ErrInvalidSettings and nothing is saved.
+func PatchSettings(patch []byte) (store.NotificationPreferences, error) {
+	var changes map[string]any
+	if err := json.Unmarshal(patch, &changes); err != nil || changes == nil {
+		return store.NotificationPreferences{}, fmt.Errorf("%w: the body must be a JSON object", ErrInvalidSettings)
+	}
+	var (
+		saved    store.NotificationPreferences
+		patchErr error
+	)
+	_, err := store.UpdatePreferences(func(p *store.Preferences) {
+		next, err := mergeSettings(Normalize(p.Notifications), changes)
+		if err != nil {
+			patchErr = err
+			return
+		}
+		saved = Normalize(&next)
+		p.Notifications = &saved
+	})
+	if patchErr != nil {
+		return store.NotificationPreferences{}, patchErr
+	}
+	return saved, err
+}
+
+// mergeSettings applies changes to current and validates the result.
+func mergeSettings(current store.NotificationPreferences, changes map[string]any) (store.NotificationPreferences, error) {
+	data, err := json.Marshal(current)
+	if err != nil {
+		return current, err
+	}
+	var base map[string]any
+	if err := json.Unmarshal(data, &base); err != nil {
+		return current, err
+	}
+	merged, err := json.Marshal(mergeJSON(base, changes))
+	if err != nil {
+		return current, err
+	}
+	var next store.NotificationPreferences
+	if err := json.Unmarshal(merged, &next); err != nil {
+		return current, fmt.Errorf("%w: %v", ErrInvalidSettings, err)
+	}
+	if err := validateSettings(next); err != nil {
+		return current, err
+	}
+	return next, nil
+}
+
+// mergeJSON merges changes into base: objects merge key by key, null keeps
+// the base value, and anything else replaces it.
+func mergeJSON(base, changes map[string]any) map[string]any {
+	for k, v := range changes {
+		switch v := v.(type) {
+		case nil:
+		case map[string]any:
+			if b, ok := base[k].(map[string]any); ok {
+				base[k] = mergeJSON(b, v)
+			} else {
+				base[k] = v
+			}
+		default:
+			base[k] = v
+		}
+	}
+	return base
+}
+
+// validateSettings rejects values the settings page does not offer, which
+// Normalize would otherwise replace silently.
+func validateSettings(prefs store.NotificationPreferences) error {
+	invalid := func(format string, args ...any) error {
+		return fmt.Errorf("%w: %s", ErrInvalidSettings, fmt.Sprintf(format, args...))
+	}
+	if !slices.Contains(Sounds, prefs.Sound.Type) {
+		return invalid("sound.type %q is not one of %s", prefs.Sound.Type, strings.Join(Sounds, ", "))
+	}
+	if prefs.Sound.Volume < 0 || prefs.Sound.Volume > 100 {
+		return invalid("sound.volume %d is not between 0 and 100", prefs.Sound.Volume)
+	}
+	if _, ok := parseClock(prefs.QuietHours.Start); !ok {
+		return invalid("quietHours.start %q is not an HH:MM time", prefs.QuietHours.Start)
+	}
+	if _, ok := parseClock(prefs.QuietHours.End); !ok {
+		return invalid("quietHours.end %q is not an HH:MM time", prefs.QuietHours.End)
+	}
+	for typ, ev := range prefs.Events {
+		if _, ok := eventType(typ); !ok {
+			return invalid("unknown event type %q", typ)
+		}
+		if ev.Delivery != DeliveryBig && ev.Delivery != DeliverySmall && ev.Delivery != DeliverySystem {
+			return invalid("events.%s.delivery %q is not big, small or system", typ, ev.Delivery)
+		}
+		if ev.Sound != "" && ev.Sound != SoundNone && !slices.Contains(Sounds, ev.Sound) {
+			return invalid("events.%s.sound %q is not none or one of %s", typ, ev.Sound, strings.Join(Sounds, ", "))
+		}
+	}
+	return nil
 }
 
 // parseClock reads "HH:MM" as minutes after midnight.
