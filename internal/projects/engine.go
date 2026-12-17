@@ -4985,6 +4985,12 @@ func (w *Engine) Run(ctx context.Context) error {
 		case request := <-w.jobActionRequests():
 			serveJobAction(request, false)
 		case <-slotFreed:
+			if sem.free() == 0 {
+				// A stale signal, such as the one applying the project limits
+				// leaves at startup: nothing is free yet, so keep waiting for
+				// the release that frees a slot (issue #2898).
+				continue
+			}
 			deferredForCapacity = false
 			if err := poll(nil); err != nil && ctx.Err() == nil {
 				reportPollError("free slot", err)

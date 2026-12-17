@@ -116,7 +116,12 @@ func setupSafeRestart(t *testing.T, current string, check update.CheckResult) (*
 	// Stop a restart the test left waiting before the next test's setup.
 	ctx, stop := context.WithCancel(context.Background())
 	srv.runCtx = ctx
-	t.Cleanup(stop)
+	// Cleanups run last-registered first, so the restart goroutine has
+	// returned before the cleanup above restores the globals it reads.
+	t.Cleanup(func() {
+		stop()
+		srv.restart.running.Wait()
+	})
 	return srv, p, &log
 }
 
