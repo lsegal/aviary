@@ -610,6 +610,22 @@ type SchedulerConfig struct {
 	PrecomputeTasks *bool `yaml:"precompute_tasks,omitempty" json:"precompute_tasks,omitempty"`
 }
 
+// Workers returns the configured task worker count, or 0 for "auto": unset,
+// "auto", or a value that is not a positive whole number.
+func (s SchedulerConfig) Workers() int {
+	switch val := s.Concurrency.(type) {
+	case int:
+		return max(val, 0)
+	case int64:
+		return int(max(val, 0))
+	case float64:
+		if val >= 1 && val == float64(int(val)) {
+			return int(val)
+		}
+	}
+	return 0
+}
+
 // DefaultCDPPort is the default Chrome DevTools Protocol port used when not set in config.
 const DefaultCDPPort = 9222
 
