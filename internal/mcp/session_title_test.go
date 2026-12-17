@@ -359,3 +359,17 @@ func TestGenerateSessionTitle_AsksTheAgentModel(t *testing.T) {
 	assert.Equal(t, "help me plan a weekend trip", reqs[0].LastUserText())
 	assert.Contains(t, reqs[0].Body, "You name chat conversations")
 }
+
+func TestAutoTitleSession_CapsPromptSentToModel(t *testing.T) {
+	var got atomic.Value
+	setupTitleTest(t, func(_ context.Context, _, prompt string) (string, error) {
+		got.Store(prompt)
+		return "Long prompt", nil
+	})
+	sess, err := agent.NewSessionManager().Create("assistant")
+	require.NoError(t, err)
+
+	autoTitleSession("assistant", sess, "  "+strings.Repeat("é", sessionTitlePromptCap+50)+"  ")
+	assert.Equal(t, strings.Repeat("é", sessionTitlePromptCap), got.Load())
+	assert.Equal(t, "Long prompt", agent.SessionTitle("assistant", sess.ID))
+}
