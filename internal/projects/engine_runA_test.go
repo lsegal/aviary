@@ -490,7 +490,9 @@ func TestRunAWatchForCompetingClaimWithoutCommentsReturns(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		w.watchForCompetingClaim(context.Background(), ownershipTarget{Repo: "o/r", Number: 1}, 1, time.Now(), func(error) {})
+		w.watchForCompetingClaim(context.Background(), ownershipTarget{Repo: "o/r", Number: 1}, 1, time.Now(), func(error) {
+			// No cancel is expected: without a comment client the watch returns before cancelling.
+		})
 	}()
 	runAWaitDone(t, "the watch with no comment client to return", done)
 }
