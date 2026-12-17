@@ -2,6 +2,9 @@ package projects
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -55,5 +58,106 @@ func TestCommandRunnerRecordsJobUsage(t *testing.T) {
 func TestJobUsageNameFallsBackToIssueKey(t *testing.T) {
 	if got := jobUsageName(Issue{Number: 3, Target: "o/r"}); got != "o/r#3" {
 		t.Fatalf("jobUsageName() = %q, want the issue key", got)
+	}
+}
+
+// TestTranscriptStoreForFallsBackToMemory covers a store whose transcript
+// directory cannot be created: For still returns a working in-memory log.
+func TestTranscriptStoreForFallsBackToMemory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := newTranscriptStore(file)
+	log := store.For("o/r#1")
+	if log == nil {
+		t.Fatal("For() = nil, want an in-memory transcript")
+	}
+	log.System("kept in memory")
+	if got := log.Events(10); len(got) != 1 || got[0].Text != "kept in memory" {
+		t.Fatalf("Events() = %+v, want the recorded event", got)
+	}
+	if store.For("o/r#1") != log {
+		t.Fatal("For() opened the transcript again, want the same log")
+	}
+	if info, err := os.Stat(file); err != nil || info.IsDir() {
+		t.Fatalf("store dir changed: info=%v err=%v", info, err)
+	}
+}
+
+func TestTranscriptStoreNilAndEmptyKey(t *testing.T) {
+	var nilStore *transcriptStore
+	if nilStore.For("o/r#1") != nil || nilStore.Lookup("o/r#1") != nil {
+		t.Fatal("nil store returned a transcript")
+	}
+	if got := nilStore.Latest("o/r#1", 5); got == nil || len(got) != 0 {
+		t.Fatalf("nil store Latest() = %#v, want an empty non-nil slice", got)
+	}
+	nilStore.remove("o/r#1")
+
+	store := newTranscriptStore("")
+	if store.For("") != nil || store.Lookup("") != nil {
+		t.Fatal("empty key returned a transcript")
+	}
+	if got := store.Latest("", 5); got == nil || len(got) != 0 {
+		t.Fatalf("empty key Latest() = %#v, want an empty non-nil slice", got)
+	}
+	store.For("o/r#1").System("kept")
+	store.remove("")
+	if got := store.Latest("o/r#1", 5); len(got) != 1 {
+		t.Fatalf("remove(\"\") dropped another transcript: Latest() = %+v", got)
+	}
+}
+
+// TestTranscriptStoreLookupOpensStoredTranscript covers Lookup opening a
+// transcript stored by an earlier run, and remove deleting it.
+func TestTranscriptStoreLookupOpensStoredTranscript(t *testing.T) {
+	dir := t.TempDir()
+	earlier := newTranscriptStore(dir)
+	earlier.For("o/r#2").System("from an earlier run")
+
+	store := newTranscriptStore(dir)
+	log := store.Lookup("o/r#2")
+	if log == nil {
+		t.Fatal("Lookup() = nil, want the stored transcript")
+	}
+	if got := log.Events(10); len(got) != 1 || got[0].Text != "from an earlier run" {
+		t.Fatalf("Lookup() events = %+v, want the stored event", got)
+	}
+	if store.For("o/r#2") != log {
+		t.Fatal("For() after Lookup() returned a different log")
+	}
+
+	store.remove("o/r#2")
+	if _, err := os.Stat(filepath.Join(dir, transcriptDirName("o/r#2"))); !os.IsNotExist(err) {
+		t.Fatalf("stored transcript after remove: err = %v, want not exist", err)
+	}
+}
+
+// TestTranscriptStoreLatestBoundsTails covers the cache of stored tails being
+// cleared once it holds maxTails entries.
+func TestTranscriptStoreLatestBoundsTails(t *testing.T) {
+	dir := t.TempDir()
+	newTranscriptStore(dir).For("o/r#3").System("stored")
+
+	store := newTranscriptStore(dir)
+	for i := range maxTails {
+		store.tails[fmt.Sprintf("o/r#%d", 1000+i)] = transcriptTail{limit: 1, events: []transcript.Event{}}
+	}
+	got := store.Latest("o/r#3", 5)
+	if len(got) != 1 || got[0].Text != "stored" {
+		t.Fatalf("Latest() = %+v, want the stored event", got)
+	}
+	if len(store.tails) != 1 {
+		t.Fatalf("tails = %d entries, want the full cache cleared to the new one", len(store.tails))
+	}
+	if _, ok := store.tails["o/r#3"]; !ok {
+		t.Fatal("tails lack the transcript Latest just read")
+	}
+	if store.logs["o/r#3"] != nil {
+		t.Fatal("Latest() opened the transcript, want it read from disk only")
+	}
+	if again := store.Latest("o/r#3", 5); len(again) != 1 || &again[0] != &got[0] {
+		t.Fatalf("second Latest() = %+v, want the cached tail", again)
 	}
 }
