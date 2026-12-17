@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,12 +20,14 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 )
 
-// The live channel's notification events: a new notification to show, and
-// a change to the history (read, cleared, or a repeat merged) for the bell
-// to reload.
+// The live channel's notification events: a new notification to show, a
+// change to the history (read, cleared, or a repeat merged) for the bell
+// to reload, and a change to the notification settings for open pages to
+// reload (#2908).
 const (
-	wsNotification        = "notification"
-	wsNotificationsChange = "notifications_changed"
+	wsNotification         = "notification"
+	wsNotificationsChange  = "notifications_changed"
+	wsNotificationSettings = "notification_settings_changed"
 )
 
 // newNotifier creates the server's notification service (#1215), pushing to
@@ -36,6 +39,7 @@ func (s *Server) newNotifier() *notify.Service {
 		wsBroadcast(wsEvent{Type: wsNotification, Notification: &note})
 	}
 	n.Changed = func() { wsBroadcast(wsEvent{Type: wsNotificationsChange}) }
+	notify.OnSettingsChanged(func() { wsBroadcast(wsEvent{Type: wsNotificationSettings}) })
 	n.Connected = func() bool { return wsClientCount() > 0 }
 	n.System = notify.SystemNotifier(func() string {
 		if s.cfg == nil {
@@ -442,9 +446,11 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// notificationPreferencesHandler reads (GET), replaces (PUT) or resets
+// notificationPreferencesHandler reads (GET), changes (PUT) or resets
 // (DELETE) the notification settings, with the event types and sounds the
-// settings page offers.
+// settings page offers. A PUT changes only the fields its body names and
+// keeps the rest as stored, so a page with an older copy does not undo a
+// change made elsewhere (#2908).
 func notificationPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	var (
 		prefs store.NotificationPreferences
@@ -454,12 +460,16 @@ func notificationPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		prefs, err = notify.ReadSettings()
 	case http.MethodPut:
-		var next store.NotificationPreferences
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPreferencesBytes)).Decode(&next); err != nil {
+		var change map[string]any
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPreferencesBytes)).Decode(&change); err != nil {
 			http.Error(w, "invalid notification preferences", http.StatusBadRequest)
 			return
 		}
-		prefs, err = notify.WriteSettings(&next)
+		prefs, err = notify.PatchSettings(change)
+		if errors.Is(err, notify.ErrInvalidSettings) {
+			http.Error(w, "invalid notification preferences", http.StatusBadRequest)
+			return
+		}
 	case http.MethodDelete:
 		prefs, err = notify.WriteSettings(nil)
 	default:

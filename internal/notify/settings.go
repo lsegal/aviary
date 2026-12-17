@@ -1,8 +1,12 @@
 package notify
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lsegal/aviary/internal/store"
@@ -178,7 +182,105 @@ func WriteSettings(next *store.NotificationPreferences) (store.NotificationPrefe
 		saved = Normalize(next)
 		p.Notifications = &saved
 	})
+	if err == nil {
+		settingsSaved()
+	}
 	return saved, err
+}
+
+// ErrInvalidSettings is returned by PatchSettings when the change does not
+// fit the notification settings, such as a string where a switch belongs.
+var ErrInvalidSettings = errors.New("invalid notification settings")
+
+// PatchSettings changes only the settings named in change, a JSON object
+// shaped like store.NotificationPreferences, and keeps the rest as stored
+// (#2908). Nested objects merge field by field, so {"sound":{"enabled":true}}
+// leaves the sound's type and volume alone; a value that is not an object
+// replaces what is stored. It reads and writes under one lock, so changes
+// from different pages or devices combine instead of overwriting each other.
+func PatchSettings(change map[string]any) (store.NotificationPreferences, error) {
+	var (
+		saved    store.NotificationPreferences
+		mergeErr error
+	)
+	_, err := store.UpdatePreferences(func(p *store.Preferences) {
+		current := Normalize(p.Notifications)
+		var merged store.NotificationPreferences
+		merged, mergeErr = mergeSettings(current, change)
+		if mergeErr != nil {
+			saved = current
+			return
+		}
+		saved = Normalize(&merged)
+		p.Notifications = &saved
+	})
+	if err == nil {
+		err = mergeErr
+	}
+	if err == nil {
+		settingsSaved()
+	}
+	return saved, err
+}
+
+// mergeSettings applies change to current through their JSON forms.
+func mergeSettings(current store.NotificationPreferences, change map[string]any) (store.NotificationPreferences, error) {
+	data, err := json.Marshal(current)
+	if err != nil {
+		return current, err
+	}
+	var base map[string]any
+	if err := json.Unmarshal(data, &base); err != nil {
+		return current, err
+	}
+	data, err = json.Marshal(mergeJSON(base, change))
+	if err != nil {
+		return current, err
+	}
+	var merged store.NotificationPreferences
+	if err := json.Unmarshal(data, &merged); err != nil {
+		return current, fmt.Errorf("%w: %v", ErrInvalidSettings, err)
+	}
+	return merged, nil
+}
+
+// mergeJSON sets every key of change on base, merging objects found in
+// both, and returns base.
+func mergeJSON(base, change map[string]any) map[string]any {
+	if base == nil {
+		base = map[string]any{}
+	}
+	for k, v := range change {
+		inner, isObject := v.(map[string]any)
+		existing, wasObject := base[k].(map[string]any)
+		if isObject && wasObject {
+			base[k] = mergeJSON(existing, inner)
+			continue
+		}
+		base[k] = v
+	}
+	return base
+}
+
+// settingsChanged is called after the notification settings are saved, so
+// a server can tell open pages to reload them.
+var settingsChanged atomic.Pointer[func()]
+
+// OnSettingsChanged sets the function called after every save of the
+// notification settings through WriteSettings or PatchSettings; nil clears
+// it.
+func OnSettingsChanged(fn func()) {
+	if fn == nil {
+		settingsChanged.Store(nil)
+		return
+	}
+	settingsChanged.Store(&fn)
+}
+
+func settingsSaved() {
+	if fn := settingsChanged.Load(); fn != nil {
+		(*fn)()
+	}
 }
 
 // parseClock reads "HH:MM" as minutes after midnight.
