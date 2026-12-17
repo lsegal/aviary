@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -225,8 +226,12 @@ func TestManagerStartRunWiresObserversAndTools(t *testing.T) {
 	if runner.JobTools == nil {
 		t.Fatal("the runner was not handed the job tool server")
 	}
-	if root, err := runner.CloneRoot(); err != nil || root == "" {
-		t.Fatalf("clone root = %q, %v", root, err)
+	// The runner picks clone roots through the engine, whatever room the
+	// host's temp directories have.
+	root, err := runner.CloneRoot()
+	wantRoot, wantErr := run.engine.CloneRoot()
+	if root != wantRoot || fmt.Sprint(err) != fmt.Sprint(wantErr) {
+		t.Fatalf("runner clone root = %q, %v; engine's = %q, %v", root, err, wantRoot, wantErr)
 	}
 
 	settings.Concurrency = 0
