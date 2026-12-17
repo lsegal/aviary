@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"os/exec"
@@ -675,6 +676,12 @@ func (v *validator) checkScheduler(s SchedulerConfig) {
 	case int:
 		if val <= 0 {
 			v.warnf("scheduler.concurrency", "concurrency %d is not positive; will behave as \"auto\" (GOMAXPROCS)", val)
+		}
+	case float64:
+		if val != math.Trunc(val) {
+			v.errorf("scheduler.concurrency", "concurrency %v is not a whole number; must be \"auto\" or a positive integer", val)
+		} else if val <= 0 {
+			v.warnf("scheduler.concurrency", "concurrency %v is not positive; will behave as \"auto\" (GOMAXPROCS)", val)
 		}
 	default:
 		v.errorf("scheduler.concurrency", "unexpected type %T (value %v); must be \"auto\" or a positive integer", s.Concurrency, s.Concurrency)

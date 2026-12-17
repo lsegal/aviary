@@ -2184,3 +2184,40 @@ func TestValidate_TaskIdleTimeout(t *testing.T) {
 	assert.Contains(t, issueMessages(Validate(task("whenever"), nil), field)[0], `invalid duration "whenever"`)
 	assert.Equal(t, []string{"idle_timeout must not be negative"}, issueMessages(Validate(task("-1m"), nil), field))
 }
+
+func TestValidate_SchedulerFloatConcurrency(t *testing.T) {
+	for _, issue := range Validate(&Config{Scheduler: SchedulerConfig{Concurrency: float64(3)}}, nil) {
+		assert.NotEqual(t, "scheduler.concurrency", issue.Field, issue.Message)
+	}
+	assert.True(t, hasIssue(Validate(&Config{Scheduler: SchedulerConfig{Concurrency: 2.5}}, nil), "not a whole number"))
+	assert.True(t, hasIssue(Validate(&Config{Scheduler: SchedulerConfig{Concurrency: float64(-2)}}, nil), "not positive"))
+}
+
+func TestSchedulerConfig_UnmarshalJSONConcurrency(t *testing.T) {
+	var cfg Config
+	require.NoError(t, json.Unmarshal([]byte(`{"scheduler":{"concurrency":3,"precompute_tasks":false}}`), &cfg))
+	assert.Equal(t, 3, cfg.Scheduler.Concurrency)
+	require.NotNil(t, cfg.Scheduler.PrecomputeTasks)
+	assert.False(t, *cfg.Scheduler.PrecomputeTasks)
+	for _, issue := range Validate(&cfg, nil) {
+		assert.NotEqual(t, "scheduler.concurrency", issue.Field, issue.Message)
+	}
+
+	var auto SchedulerConfig
+	require.NoError(t, json.Unmarshal([]byte(`{"concurrency":"auto"}`), &auto))
+	assert.Equal(t, "auto", auto.Concurrency)
+
+	var frac SchedulerConfig
+	require.NoError(t, json.Unmarshal([]byte(`{"concurrency":2.5}`), &frac))
+	assert.Equal(t, 2.5, frac.Concurrency)
+
+	var bad SchedulerConfig
+	require.Error(t, json.Unmarshal([]byte(`{"concurrency":[1]`), &bad))
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "aviary.yaml")
+	require.NoError(t, Save(path, &cfg))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "concurrency: 3\n")
+}
