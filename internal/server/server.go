@@ -118,7 +118,7 @@ func New(cfg *config.Config, token string) *Server {
 	// Create scheduler (non-fatal if it fails). Loading never compiles or
 	// analyzes tasks: that happens when a task is saved or run.
 	endPhase := trace.Phase("scheduler load")
-	if sched, err := scheduler.New(s.agents, 0); err == nil {
+	if sched, err := scheduler.New(s.agents, cfg.Scheduler.Workers()); err == nil {
 		s.sched = sched
 		s.sched.Reconcile(cfg)
 	} else {
