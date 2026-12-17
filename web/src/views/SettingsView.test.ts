@@ -223,13 +223,70 @@ describe("loading and saving", () => {
 		expect(saved.projects).toEqual({ repos: [] });
 		expect(m.wrapper.text()).toContain("disk full");
 
-		m.ctx.concurrencyInput = "0";
+		m.ctx.concurrencyInput = " AUTO ";
 		m.ctx.draft.projects = {};
 		await buttonByText(m.wrapper, "Save Changes").trigger("click");
 		await m.settle();
 		const second = fakes.settings.saveConfig.mock.calls[1][0];
 		expect(second.scheduler.concurrency).toBe("");
 		expect(second.projects).toBeUndefined();
+		// The field shows what was saved, not what was typed (#2915).
+		expect(m.ctx.concurrencyInput).toBe("");
+		m.wrapper.unmount();
+	});
+
+	it("blocks saving invalid concurrency and ports instead of saving defaults", async () => {
+		const m = await mountSettings(
+			"/system/settings",
+			makeConfig({
+				scheduler: { concurrency: 3 },
+				browser: { binary: "", cdp_port: 9333, reuse_tabs: true },
+				server: { ...makeConfig().server, port: 24877 },
+			}),
+		);
+		const save = () => buttonByText(m.wrapper, "Save Changes").trigger("click");
+		for (const bad of ["abc", "0", "-2", "5x"]) {
+			m.ctx.concurrencyInput = bad;
+			await save();
+			await m.settle();
+			expect(m.wrapper.text()).toContain(
+				`Settings not saved. Concurrency must be "auto" or a whole number of at least 1, not "${bad}".`,
+			);
+			expect(m.ctx.generalFieldErrors.concurrency).toContain(bad);
+		}
+		m.ctx.concurrencyInput = "3";
+
+		const input = document.createElement("input");
+		input.value = "70000";
+		m.ctx.updateCDPPortInput({ target: input });
+		await save();
+		await m.settle();
+		expect(m.wrapper.text()).toContain(
+			"Settings not saved. CDP port must be between 1 and 65535, not 70000.",
+		);
+		input.value = "9333";
+		m.ctx.updateCDPPortInput({ target: input });
+
+		input.value = "99999";
+		m.ctx.updateServerPortInput({ target: input });
+		await save();
+		await m.settle();
+		expect(m.wrapper.text()).toContain(
+			"Settings not saved. Server port must be between 1 and 65535, not 99999.",
+		);
+		expect(fakes.settings.saveConfig).not.toHaveBeenCalled();
+
+		input.value = "24878";
+		m.ctx.updateServerPortInput({ target: input });
+		m.ctx.concurrencyInput = " 5 ";
+		await save();
+		await m.settle();
+		const saved = fakes.settings.saveConfig.mock.calls[0][0];
+		expect(saved.scheduler.concurrency).toBe(5);
+		expect(saved.browser.cdp_port).toBe(9333);
+		expect(saved.server.port).toBe(24878);
+		expect(m.wrapper.text()).not.toContain("Settings not saved");
+		expect(m.ctx.concurrencyInput).toBe("5");
 		m.wrapper.unmount();
 	});
 

@@ -6,6 +6,7 @@ import {
 	fetchMock,
 	reply,
 	requestBodies,
+	stored,
 	usePreferencesHarness,
 } from "../test/preferencesHarness";
 
@@ -116,6 +117,41 @@ describe("useDisplayPrefs", () => {
 		expect(root().textSize).toBe("default");
 		expect(localStorage.getItem(DISPLAY_STORAGE_KEY)).toBeNull();
 		expect(requestBodies(ENDPOINT, "DELETE")).toEqual([undefined]);
+	});
+
+	it("puts the display back and shows an error when a save fails", async () => {
+		const { prefs, set } = (await load())();
+		const { useToasts } = await import("./useToasts");
+		fetchMock.mockImplementation(() => reply(undefined, false));
+		await expect(set({ theme: "dark" })).resolves.toBe(false);
+		expect(prefs.value.theme).toBe("system");
+		expect(useToasts().toasts.value).toEqual([
+			expect.objectContaining({
+				message: "Couldn't save display settings; the change was undone.",
+				tone: "error",
+				testId: "display-save-error",
+			}),
+		]);
+	});
+
+	it("puts the display back when a reset fails", async () => {
+		localStorage.setItem(
+			DISPLAY_STORAGE_KEY,
+			JSON.stringify({
+				theme: "dark",
+				textSize: "large",
+				toolCalls: "verbose",
+			}),
+		);
+		const { prefs, reset } = (await load())();
+		fetchMock.mockImplementation(() => Promise.reject(new Error("offline")));
+		await expect(reset()).resolves.toBe(false);
+		expect(prefs.value.textSize).toBe("large");
+		expect(stored(DISPLAY_STORAGE_KEY)).toEqual({
+			theme: "dark",
+			textSize: "large",
+			toolCalls: "verbose",
+		});
 	});
 
 	it("follows the OS theme while the theme is System", async () => {

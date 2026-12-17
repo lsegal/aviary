@@ -11,6 +11,7 @@ import {
 } from "../lib/notifications";
 import router from "../router";
 import { useAuthStore } from "../stores/auth";
+import { preferenceSaves } from "./preferenceSaves";
 import { useTaskPause } from "./useTaskPause";
 import { useToasts } from "./useToasts";
 
@@ -75,6 +76,13 @@ function showPrefs(next: NotificationPrefs) {
 		// Private browsing can refuse storage; the server copy still applies.
 	}
 }
+
+const saves = preferenceSaves(
+	prefs.value,
+	showPrefs,
+	"notification settings",
+	"notifications-save-error",
+);
 
 interface HistoryReply {
 	notifications: AppNotification[];
@@ -228,7 +236,10 @@ export function useNotifications() {
 	if (!prefsLoaded && auth.isLoggedIn) {
 		prefsLoaded = true;
 		void request<unknown>("GET", PREFS_ENDPOINT).then((remote) => {
-			if (remote) showPrefs(normalizeNotificationPrefs(remote));
+			if (!remote) return;
+			const next = normalizeNotificationPrefs(remote);
+			saves.confirm(next);
+			showPrefs(next);
 		});
 	}
 	return {
@@ -245,16 +256,25 @@ export function useNotifications() {
 		open,
 		pauseTask,
 		dismissBanner,
-		/** Changes some settings, here and on the server. */
+		/**
+		 * Changes some settings, here and on the server; a failed save puts
+		 * them back and says so. Resolves whether the save succeeded.
+		 */
 		set(change: Partial<NotificationPrefs>) {
 			const next = { ...prefs.value, ...change };
 			showPrefs(next);
-			void request("PUT", PREFS_ENDPOINT, next);
+			return saves.track(
+				request("PUT", PREFS_ENDPOINT, next),
+				normalizeNotificationPrefs,
+			);
 		},
-		/** Restores the default settings, here and on the server. */
+		/** Restores the default settings, here and on the server, as set does. */
 		reset() {
 			showPrefs(defaultNotificationPrefs());
-			void request("DELETE", PREFS_ENDPOINT);
+			return saves.track(
+				request("DELETE", PREFS_ENDPOINT),
+				normalizeNotificationPrefs,
+			);
 		},
 		/** Asks the browser for permission to show system notifications. */
 		async requestPermission() {
