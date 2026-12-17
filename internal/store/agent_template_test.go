@@ -1,10 +1,14 @@
 package store
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -327,4 +331,192 @@ func TestRenameMatchingAgentDirs_UnreadableTargetErrors(t *testing.T) {
 	err := RenameMatchingAgentDirs(prev, next)
 	assert.ErrorContains(t, err, `stat new agent dir for "new"`)
 	assert.DirExists(t, AgentDir("old"))
+}
+
+// failingTemplateFS serves a small agent scaffold whose reads can be made to
+// fail: stat of the root fails when failRoot is set, and ReadFile of failFile
+// fails.
+type failingTemplateFS struct {
+	fstest.MapFS
+	failRoot bool
+	failFile string
+}
+
+var errTemplateRead = errors.New("template read failed")
+
+func (f failingTemplateFS) Open(name string) (fs.File, error) {
+	if f.failRoot && name == "." {
+		return nil, errTemplateRead
+	}
+	return f.MapFS.Open(name)
+}
+
+func (f failingTemplateFS) Stat(name string) (fs.FileInfo, error) {
+	if f.failRoot && name == "." {
+		return nil, errTemplateRead
+	}
+	return f.MapFS.Stat(name)
+}
+
+func (f failingTemplateFS) ReadFile(name string) ([]byte, error) {
+	if name == f.failFile {
+		return nil, errTemplateRead
+	}
+	return f.MapFS.ReadFile(name)
+}
+
+func useAgentTemplateFS(t *testing.T, fsys fs.FS) {
+	t.Helper()
+	orig := agentTemplateFS
+	agentTemplateFS = func() fs.FS { return fsys }
+	t.Cleanup(func() { agentTemplateFS = orig })
+}
+
+func TestSyncAgentTemplate_TemplateWalkErrorIsReturned(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	useAgentTemplateFS(t, failingTemplateFS{MapFS: fstest.MapFS{}, failRoot: true})
+
+	err := SyncAgentTemplate("bot")
+	require.ErrorIs(t, err, errTemplateRead)
+	assert.NoDirExists(t, AgentDir("bot"))
+}
+
+func TestSyncAgentTemplate_TemplateReadErrorIsReturned(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	useAgentTemplateFS(t, failingTemplateFS{
+		MapFS:    fstest.MapFS{"RULES.md": {Data: []byte("rules\n")}},
+		failFile: "RULES.md",
+	})
+
+	err := SyncAgentTemplate("bot")
+	require.ErrorIs(t, err, errTemplateRead)
+	assert.DirExists(t, AgentDir("bot"))
+	assert.NoFileExists(t, filepath.Join(AgentDir("bot"), "RULES.md"))
+}
+
+func TestSyncAgentTemplate_UnreadableTargetIsReturned(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	// A directory where a template file belongs cannot be read as a file.
+	require.NoError(t, os.MkdirAll(filepath.Join(AgentDir("bot"), "RULES.md"), 0o700))
+
+	err := SyncAgentTemplate("bot")
+	require.Error(t, err)
+	assert.False(t, os.IsNotExist(err))
+	assert.DirExists(t, filepath.Join(AgentDir("bot"), "RULES.md"))
+}
+
+func TestSyncAgentTemplate_KeepsExistingNonMarkdownFile(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	target := filepath.Join(AgentDir("bot"), "tasks", "_ADD_TASKS_HERE")
+	writeTestFile(t, target, "user content\n")
+
+	require.NoError(t, SyncAgentTemplate("bot"))
+	data, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, "user content\n", string(data))
+}
+
+func TestMergeTemplateFile_NonMarkdownIsUnchanged(t *testing.T) {
+	merged, changed := mergeTemplateFile("tasks/_ADD_TASKS_HERE", []byte("src"), []byte("dest"))
+	assert.False(t, changed)
+	assert.Equal(t, "dest", string(merged))
+}
+
+func TestSyncedMarkdownSection_CRLFHeading(t *testing.T) {
+	content := "# Title\r\n\r\n" + syncedByAviaryHeading + "\r\nsynced line\r\n## Next\r\nuser\r\n"
+	start, end, section, ok := syncedMarkdownSection(content)
+	require.True(t, ok)
+	assert.Equal(t, strings.Index(content, syncedByAviaryHeading), start)
+	assert.Equal(t, strings.Index(content, "## Next"), end)
+	assert.Equal(t, syncedByAviaryHeading+"\r\nsynced line\r\n", section)
+}
+
+func TestSyncedMarkdownSection_HeadingAtEndOfContent(t *testing.T) {
+	content := "intro\n" + syncedByAviaryHeading
+	start, end, section, ok := syncedMarkdownSection(content)
+	require.True(t, ok)
+	assert.Equal(t, len("intro\n"), start)
+	assert.Equal(t, len(content), end)
+	assert.Equal(t, syncedByAviaryHeading, section)
+}
+
+func TestAgentTemplatePaths_TemplateWalkErrorIsReturned(t *testing.T) {
+	useAgentTemplateFS(t, failingTemplateFS{MapFS: fstest.MapFS{}, failRoot: true})
+
+	paths, err := agentTemplatePaths()
+	require.ErrorIs(t, err, errTemplateRead)
+	assert.Nil(t, paths)
+}
+
+func TestIsTemplateOnlyDir_TemplateWalkErrorIsReturned(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "RULES.md"), "rules")
+	useAgentTemplateFS(t, failingTemplateFS{MapFS: fstest.MapFS{}, failRoot: true})
+
+	ok, err := isTemplateOnlyDir(dir)
+	require.ErrorIs(t, err, errTemplateRead)
+	assert.False(t, ok)
+}
+
+func TestRenameMatchingAgentDirs_TargetStatErrorIsReturned(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports over-long path components differently")
+	}
+	setupAgentTemplateDataDir(t)
+	require.NoError(t, os.MkdirAll(AgentDir("old"), 0o700))
+	// A name longer than any filesystem's component limit makes Stat fail
+	// with ENAMETOOLONG rather than "not exist".
+	longName := strings.Repeat("n", 300)
+
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: longName, Model: config.Models("m")}}}
+
+	err := RenameMatchingAgentDirs(prev, next)
+	assert.ErrorContains(t, err, `stat new agent dir for "`+longName+`"`)
+	assert.DirExists(t, AgentDir("old"))
+}
+
+// readOnlyAgentsDir makes the agents directory unwritable so entries in it can
+// be neither removed nor renamed.
+func readOnlyAgentsDir(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permissions are not enforced on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	agentsDir := filepath.Join(DataDir(), DirAgents)
+	require.NoError(t, os.Chmod(agentsDir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(agentsDir, 0o700) })
+}
+
+func TestRenameMatchingAgentDirs_RemoveTemplateTargetErrorIsReturned(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	writeTestFile(t, filepath.Join(AgentDir("old"), "sessions", "s.jsonl"), "{}")
+	require.NoError(t, SyncAgentTemplate("new"))
+	// RemoveAll empties the scaffold's subdirectories but cannot unlink the
+	// new agent directory itself from a read-only parent.
+	readOnlyAgentsDir(t)
+
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
+
+	err := RenameMatchingAgentDirs(prev, next)
+	assert.ErrorContains(t, err, "remove template dir")
+	assert.FileExists(t, filepath.Join(AgentDir("old"), "sessions", "s.jsonl"))
+}
+
+func TestRenameMatchingAgentDirs_RenameErrorIsReturned(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	writeTestFile(t, filepath.Join(AgentDir("old"), "sessions", "s.jsonl"), "{}")
+	readOnlyAgentsDir(t)
+
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
+
+	err := RenameMatchingAgentDirs(prev, next)
+	assert.ErrorContains(t, err, `rename agent dir "old" -> "new"`)
+	assert.FileExists(t, filepath.Join(AgentDir("old"), "sessions", "s.jsonl"))
+	assert.NoDirExists(t, AgentDir("new"))
 }

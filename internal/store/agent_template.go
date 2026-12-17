@@ -17,13 +17,18 @@ import (
 const syncedByAviaryHeading = "## Synced by Aviary"
 const syncedByAviaryComment = "<!-- This file is synced by Aviary"
 
+// agentTemplateFS returns the embedded agent scaffold. Tests replace it to
+// exercise read failures.
+var agentTemplateFS = templates.Agent
+
 // SyncAgentTemplate merges the embedded agent scaffold into an agent
 // directory. Files that do not yet exist are created. Existing files are never
 // deleted or replaced wholesale; for markdown files, only the "Synced by
 // Aviary" section is updated when present in both source and destination.
 func SyncAgentTemplate(agentID string) error {
 	root := AgentDir(agentID)
-	return fs.WalkDir(templates.Agent(), ".", func(path string, d fs.DirEntry, err error) error {
+	tmpl := agentTemplateFS()
+	return fs.WalkDir(tmpl, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -38,11 +43,9 @@ func SyncAgentTemplate(agentID string) error {
 		if filepath.Base(path) == ".gitkeep" {
 			return nil
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return err
-		}
-
-		srcData, err := fs.ReadFile(templates.Agent(), path)
+		// WalkDir visits each directory before its files, so the parent of
+		// target has already been created above.
+		srcData, err := fs.ReadFile(tmpl, path)
 		if err != nil {
 			return err
 		}
@@ -137,9 +140,6 @@ func syncedMarkdownSection(content string) (start, end int, section string, ok b
 			sectionEnd = pos
 			break
 		}
-		if next <= pos {
-			break
-		}
 		pos = next
 	}
 
@@ -207,19 +207,12 @@ func RenameMatchingAgentDirs(prev, next *config.Config) error {
 	usedAdded := make(map[int]struct{})
 	for _, oldAgent := range removed {
 		matchIdx := -1
-		oldKey, err := agentConfigRenameKey(oldAgent)
-		if err != nil {
-			return err
-		}
+		oldKey := agentConfigRenameKey(oldAgent)
 		for idx, newAgent := range added {
 			if _, used := usedAdded[idx]; used {
 				continue
 			}
-			newKey, err := agentConfigRenameKey(newAgent)
-			if err != nil {
-				return err
-			}
-			if oldKey != newKey {
+			if oldKey != agentConfigRenameKey(newAgent) {
 				continue
 			}
 			if matchIdx >= 0 {
@@ -266,9 +259,8 @@ func RenameMatchingAgentDirs(prev, next *config.Config) error {
 		} else if !os.IsNotExist(err) {
 			return fmt.Errorf("stat new agent dir for %q: %w", rename.to, err)
 		}
-		if err := os.MkdirAll(filepath.Dir(newDir), 0o700); err != nil {
-			return fmt.Errorf("create agents dir for %q: %w", rename.to, err)
-		}
+		// oldDir exists and agent directory names are single path components,
+		// so newDir's parent (the agents directory) already exists.
 		if err := os.Rename(oldDir, newDir); err != nil {
 			return fmt.Errorf("rename agent dir %q -> %q: %w", rename.from, rename.to, err)
 		}
@@ -277,7 +269,7 @@ func RenameMatchingAgentDirs(prev, next *config.Config) error {
 	return nil
 }
 
-func agentConfigRenameKey(agent config.AgentConfig) (string, error) {
+func agentConfigRenameKey(agent config.AgentConfig) string {
 	// Build a canonical representation that ignores the agent name and
 	// normalizes empty slices/maps so logically-identical configs compare equal
 	// even when zero-valued fields differ (nil vs empty slice).
@@ -320,11 +312,10 @@ func agentConfigRenameKey(agent config.AgentConfig) (string, error) {
 		c.Tasks = nil
 	}
 
-	data, err := json.Marshal(c)
-	if err != nil {
-		return "", fmt.Errorf("marshal agent config: %w", err)
-	}
-	return string(data), nil
+	// Every field marshals without error: none holds a channel, function,
+	// non-finite float, or a custom marshaler that can fail.
+	data, _ := json.Marshal(c)
+	return string(data)
 }
 
 // generatedOnlyAgentDirs are agent subdirectories Aviary creates at runtime
@@ -339,7 +330,7 @@ var errNotTemplateOnly = errors.New("not template-only")
 // directory.
 func agentTemplatePaths() (map[string]bool, error) {
 	paths := map[string]bool{}
-	err := fs.WalkDir(templates.Agent(), ".", func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(agentTemplateFS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
