@@ -50,7 +50,9 @@
 							<div>
 								<label class="field-label">CDP port</label>
 								<input :value="cdpPortInput" type="text" inputmode="numeric" pattern="[0-9]*" class="field-input"
+									:aria-invalid="generalFieldErrors.cdpPort ? 'true' : undefined" aria-describedby="settings-cdp-port-error"
 									placeholder="9222" @input="updateCDPPortInput" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+								<p v-if="generalFieldErrors.cdpPort" id="settings-cdp-port-error" class="field-error" data-testid="cdp-port-error">{{ generalFieldErrors.cdpPort }}</p>
 							</div>
 						</div>
 						<div class="mt-4 flex flex-wrap gap-6">
@@ -78,7 +80,10 @@
 						<div class="grid gap-4 lg:grid-cols-2">
 							<div>
 								<label class="field-label">Concurrency</label>
-								<input v-model="concurrencyInput" type="text" class="field-input" placeholder="auto or number" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+								<input v-model="concurrencyInput" type="text" class="field-input" placeholder="auto or number"
+									:aria-invalid="generalFieldErrors.concurrency ? 'true' : undefined" aria-describedby="settings-concurrency-error"
+									autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+								<p v-if="generalFieldErrors.concurrency" id="settings-concurrency-error" class="field-error" data-testid="concurrency-error">{{ generalFieldErrors.concurrency }}</p>
 							</div>
 						</div>
 					</div>
@@ -109,7 +114,9 @@
 							<div>
 								<label class="field-label">Port</label>
 								<input :value="serverPortInput" type="text" inputmode="numeric" pattern="[0-9]*" class="field-input"
+									:aria-invalid="generalFieldErrors.serverPort ? 'true' : undefined" aria-describedby="settings-server-port-error"
 									placeholder="16677" @input="updateServerPortInput" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+								<p v-if="generalFieldErrors.serverPort" id="settings-server-port-error" class="field-error" data-testid="server-port-error">{{ generalFieldErrors.serverPort }}</p>
 							</div>
 							<div>
 								<label class="field-label">TLS Cert</label>
