@@ -1,3 +1,5 @@
+// @vitest-environment happy-dom
+import { mount } from "@vue/test-utils";
 import { expect, it } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -56,4 +58,32 @@ it("puts what the task does in the chip's tooltip (#1691)", async () => {
 		NOW,
 	);
 	expect(html).toMatch(/title="[^"]*\nAdds missing codecs\."/);
+});
+
+it("emits open with the run's id when its chip is clicked (#2874)", async () => {
+	const wrapper = mount(UpNextStrip, {
+		props: { runs: [due("soon", 3), due("next", 4)], now: NOW },
+	});
+	try {
+		const runChips = wrapper.findAll('[data-testid="up-next-run"]');
+		expect(runChips).toHaveLength(2);
+		await runChips[1].trigger("click");
+		expect(wrapper.emitted("open")).toEqual([["a/next"]]);
+	} finally {
+		wrapper.unmount();
+	}
+});
+
+it("names the project in the tooltip when showProject is set", () => {
+	const wrapper = mount(UpNextStrip, {
+		props: { runs: [due("soon", 3)], now: NOW, showProject: true },
+	});
+	try {
+		const title = wrapper
+			.get('[data-testid="up-next-run"]')
+			.attributes("title");
+		expect(title).toMatch(/^o\/r · /);
+	} finally {
+		wrapper.unmount();
+	}
 });
