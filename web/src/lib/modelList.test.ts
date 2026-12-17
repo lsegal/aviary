@@ -41,6 +41,21 @@ describe("model lists", () => {
 		expect(modelListArg("claude/opus")).toBe("claude/opus");
 	});
 
+	it("skips entries that are neither names nor model objects", () => {
+		const mixed = [
+			"claude/opus",
+			null,
+			undefined,
+			3,
+			{ weight: 2 },
+			{ model: "codex/gpt-5", weight: 2 },
+		];
+		expect(modelListLabel(mixed)).toBe("claude/opus, codex/gpt-5 ×2");
+		expect(modelListArg(mixed)).toBe("claude/opus,codex/gpt-5*2");
+		expect(modelListLabel(undefined)).toBe("");
+		expect(modelListArg(42)).toBe("");
+	});
+
 	it("defaults the balance to round robin", () => {
 		expect(modelBalance(undefined)).toBe("round_robin");
 		expect(modelBalance("random")).toBe("random");
