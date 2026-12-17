@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	settings: { config: null as unknown, fetchConfig: undefined as unknown },
 	receive: vi.fn(),
 	refresh: vi.fn(),
+	reloadPrefs: vi.fn(),
 	applyProjectEvent: vi.fn<(e: unknown) => boolean>(),
 }));
 mocks.settings.fetchConfig = mocks.fetchConfig;
@@ -26,6 +27,7 @@ vi.mock("./useNotifications", () => ({
 	useNotifications: () => ({
 		receive: mocks.receive,
 		refresh: mocks.refresh,
+		reloadPrefs: mocks.reloadPrefs,
 	}),
 }));
 vi.mock("./projectListStore", () => ({
@@ -86,6 +88,7 @@ beforeEach(() => {
 		mocks.fetchConfig,
 		mocks.receive,
 		mocks.refresh,
+		mocks.reloadPrefs,
 		mocks.applyProjectEvent,
 	])
 		fn.mockReset();
@@ -137,6 +140,10 @@ describe("useServerStatus connection", () => {
 		expect(mocks.receive).toHaveBeenCalledWith(note);
 
 		ws.send({ type: "notifications_changed" });
+		expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+		ws.send({ type: "notification_settings_changed" });
+		expect(mocks.reloadPrefs).toHaveBeenCalledTimes(1);
 		expect(mocks.refresh).toHaveBeenCalledTimes(1);
 
 		const restart = { phase: "waiting", jobs: [], held: false };

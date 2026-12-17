@@ -34,6 +34,17 @@ export interface Note {
 	pauseTask?: string;
 }
 
+// Merges a PUT's change into the stored prefs, nested objects field by
+// field, as the server does (#2908).
+function mergePrefs(base: unknown, change: unknown): unknown {
+	const isObject = (v: unknown): v is Record<string, unknown> =>
+		typeof v === "object" && v !== null && !Array.isArray(v);
+	if (!isObject(base) || !isObject(change)) return change;
+	const out: Record<string, unknown> = { ...base };
+	for (const [k, v] of Object.entries(change)) out[k] = mergePrefs(out[k], v);
+	return out;
+}
+
 let seq = 0;
 export function note(over: Partial<Note> = {}): Note {
 	seq += 1;
@@ -114,8 +125,9 @@ export function setup(
 	route("/api/preferences/notifications", async (r) => {
 		const req = r.request();
 		if (req.method() === "PUT") {
-			state.prefs = req.postDataJSON();
-			state.puts.push(state.prefs);
+			const change = req.postDataJSON();
+			state.puts.push(change);
+			state.prefs = mergePrefs(state.prefs, change) as Record<string, unknown>;
 		}
 		if (req.method() === "DELETE") state.prefs = {};
 		await r.fulfill({

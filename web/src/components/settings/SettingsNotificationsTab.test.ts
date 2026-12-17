@@ -2,6 +2,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Ref, ref } from "vue";
+import type { NotificationPrefsChange } from "../../composables/useNotifications";
 import {
 	defaultNotificationPrefs,
 	EVENT_TYPES,
@@ -41,8 +42,8 @@ beforeEach(() => {
 	notifications.prefs = ref(defaultNotificationPrefs());
 	notifications.permission = ref<SystemPermission>("default");
 	notifications.set.mockReset();
-	notifications.set.mockImplementation((change: Partial<NotificationPrefs>) => {
-		notifications.prefs.value = { ...notifications.prefs.value, ...change };
+	notifications.set.mockImplementation((change: NotificationPrefsChange) => {
+		notifications.prefs.value = merge(notifications.prefs.value, change);
 	});
 	notifications.reset.mockReset();
 	notifications.test.mockReset();
@@ -83,7 +84,22 @@ function select(w: VueWrapper, id: string): SelectWrapper {
 	return found;
 }
 
-function lastChange(): Partial<NotificationPrefs> {
+// Merges a change the way useNotifications does: nested objects field by
+// field.
+function merge<T>(base: T, change: unknown): T {
+	if (
+		typeof base !== "object" ||
+		base === null ||
+		typeof change !== "object" ||
+		change === null
+	)
+		return change as T;
+	const out = { ...base } as Record<string, unknown>;
+	for (const [k, v] of Object.entries(change)) out[k] = merge(out[k], v);
+	return out as T;
+}
+
+function lastChange(): NotificationPrefsChange {
 	return notifications.set.mock.lastCall?.[0];
 }
 
@@ -178,14 +194,15 @@ describe("SettingsNotificationsTab", () => {
 		);
 		expect((box.element as HTMLInputElement).checked).toBe(false);
 		await box.setValue(true);
-		expect(lastChange().events?.["codeloop.done"]).toEqual({
+		// Only what changed is sent, so other pages' changes are kept (#2908).
+		expect(lastChange()).toEqual({
+			events: { "codeloop.done": { enabled: true } },
+		});
+		expect(notifications.prefs.value.events["codeloop.done"]).toEqual({
 			enabled: true,
 			delivery: "small",
 			sound: "bell",
 		});
-		expect(lastChange().events?.["chat.reply"]).toEqual(
-			notifications.prefs.value.events["chat.reply"],
-		);
 		expect((box.element as HTMLInputElement).checked).toBe(true);
 	});
 
@@ -212,8 +229,8 @@ describe("SettingsNotificationsTab", () => {
 		expect(radios()[0].classes()).not.toContain("shadow-sm");
 
 		await radios()[0].trigger("click");
-		expect(lastChange().events?.["chat.reply"]).toMatchObject({
-			delivery: "big",
+		expect(lastChange()).toEqual({
+			events: { "chat.reply": { delivery: "big" } },
 		});
 		expect(checked()).toEqual(["big"]);
 	});
@@ -229,10 +246,8 @@ describe("SettingsNotificationsTab", () => {
 
 		sound.vm.$emit("update:modelValue", "pop");
 		await flushPromises();
-		expect(lastChange().events?.["chat.reply"]).toEqual({
-			enabled: true,
-			delivery: "small",
-			sound: "pop",
+		expect(lastChange()).toEqual({
+			events: { "chat.reply": { sound: "pop" } },
 		});
 		expect(select(w, "notification-event-sound").props("modelValue")).toBe(
 			"pop",
@@ -250,24 +265,23 @@ describe("SettingsNotificationsTab", () => {
 		expect(type.props("disabled")).toBe(false);
 		type.vm.$emit("update:modelValue", "marimba");
 		await flushPromises();
-		expect(lastChange()).toEqual({
-			sound: { enabled: true, type: "marimba", volume: 60 },
-		});
+		expect(lastChange()).toEqual({ sound: { type: "marimba" } });
 
 		const volume = byId(w, "notifications-volume");
 		(volume.element as HTMLInputElement).value = "35";
 		await volume.trigger("change");
-		expect(lastChange()).toEqual({
-			sound: { enabled: true, type: "marimba", volume: 35 },
-		});
+		expect(lastChange()).toEqual({ sound: { volume: 35 } });
 		expect(w.text()).toContain("Volume 35%");
 
 		await byId(w, "notifications-sound-preview").trigger("click");
 		expect(sounds.playSound).toHaveBeenCalledWith("marimba", 35);
 
 		await byId(w, "notifications-sound").trigger("click");
-		expect(lastChange()).toEqual({
-			sound: { enabled: false, type: "marimba", volume: 35 },
+		expect(lastChange()).toEqual({ sound: { enabled: false } });
+		expect(notifications.prefs.value.sound).toEqual({
+			enabled: false,
+			type: "marimba",
+			volume: 35,
 		});
 		expect(
 			byId(w, "notifications-sound-preview").attributes("disabled"),
@@ -283,16 +297,15 @@ describe("SettingsNotificationsTab", () => {
 			byId(w, "notifications-quiet-start").attributes("disabled"),
 		).toBeDefined();
 		await byId(w, "notifications-quiet").trigger("click");
-		expect(lastChange()).toEqual({
-			quietHours: { enabled: true, start: "22:00", end: "07:00" },
-		});
+		expect(lastChange()).toEqual({ quietHours: { enabled: true } });
 		await byId(w, "notifications-quiet-start").setValue("21:30");
-		expect(lastChange()).toEqual({
-			quietHours: { enabled: true, start: "21:30", end: "07:00" },
-		});
+		expect(lastChange()).toEqual({ quietHours: { start: "21:30" } });
 		await byId(w, "notifications-quiet-end").setValue("06:15");
-		expect(lastChange()).toEqual({
-			quietHours: { enabled: true, start: "21:30", end: "06:15" },
+		expect(lastChange()).toEqual({ quietHours: { end: "06:15" } });
+		expect(notifications.prefs.value.quietHours).toEqual({
+			enabled: true,
+			start: "21:30",
+			end: "06:15",
 		});
 	});
 
@@ -302,14 +315,7 @@ describe("SettingsNotificationsTab", () => {
 		expect(windowSel.props("modelValue")).toBe(360);
 		windowSel.vm.$emit("update:modelValue", "60");
 		await flushPromises();
-		expect(lastChange()).toEqual({
-			repeats: {
-				suppress: true,
-				windowMinutes: 60,
-				streak: true,
-				streakCount: 5,
-			},
-		});
+		expect(lastChange()).toEqual({ repeats: { windowMinutes: 60 } });
 
 		select(w, "notifications-streak-count").vm.$emit("update:modelValue", "10");
 		await flushPromises();
