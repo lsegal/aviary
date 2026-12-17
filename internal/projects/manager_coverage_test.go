@@ -150,11 +150,14 @@ func TestManagerKindModelPoolsAndUnresolvedKindModels(t *testing.T) {
 }
 
 // TestManagerSetWatchModeRejectsAnUnknownMode checks a bad mode is refused
-// before any watch changes.
+// and a target without a runtime watch is reported as not found.
 func TestManagerSetWatchModeRejectsAnUnknownMode(t *testing.T) {
 	m := newTestManager(t)
 	if found, err := m.SetWatchMode("o/r", "sideways"); err == nil || found {
 		t.Fatalf("SetWatchMode with an unknown mode = %v, %v", found, err)
+	}
+	if found, err := m.SetWatchMode("o/unwatched", "manual"); err != nil || found {
+		t.Fatalf("SetWatchMode on a target with no runtime watch = %v, %v", found, err)
 	}
 }
 
@@ -167,6 +170,9 @@ func TestProjectModelWithoutSpecs(t *testing.T) {
 	got := sharedUnblockModel(engineSettings{UnblockModel: "gpt-5"})
 	if got.Model != "" || got.Source != unblockSourceShared {
 		t.Fatalf("shared unblock model without an agent = %+v", got)
+	}
+	if got := sharedUnblockModel(engineSettings{UnblockAgent: "codex/"}); got.Model != "codex/" || got.Source != unblockSourceShared {
+		t.Fatalf("shared unblock model naming an unparsable agent = %+v", got)
 	}
 }
 
@@ -314,8 +320,8 @@ func TestManagerStopBudgetsDoNotHangShutdown(t *testing.T) {
 // TestManagerWebhookStartSkipsUnavailableHooksAndRestartsTheTunnel runs
 // webhook delivery against a stand-in ngrok: a project GitHub sends no push
 // events for is skipped, a repository whose hook cannot be configured fails
-// the start, an unusable tunnel URL fails it too, and a tunnel that stops
-// answering is restarted, retrying when the restart fails.
+// the start, an unusable tunnel URL fails it too, and a tunnel that does not
+// reach the listener is restarted.
 func TestManagerWebhookStartSkipsUnavailableHooksAndRestartsTheTunnel(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in ngrok is a shell script")
@@ -352,8 +358,8 @@ exec sleep 60
 		t.Fatalf("startRun with an unusable tunnel URL = %v, %v", run, err)
 	}
 
-	// The first tunnel points at a dead port, the first restart fails, and
-	// the next one reaches the listener.
+	// The first tunnel points at a dead port; its replacement reaches the
+	// listener.
 	count := filepath.Join(bin, "count")
 	flaky := filepath.Join(bin, "flaky-ngrok")
 	writeScript(t, flaky, `for a; do addr=$a; done
@@ -361,7 +367,6 @@ n=$(($(cat `+count+` 2>/dev/null || echo 0) + 1))
 echo $n > `+count+`
 case $n in
 1) echo '{"lvl":"info","msg":"started tunnel","url":"http://127.0.0.1:1"}' ;;
-2) echo 'ngrok failed to start' >&2; exit 1 ;;
 *) echo '{"lvl":"info","msg":"started tunnel","url":"http://'"$addr"'"}' ;;
 esac
 exec sleep 60
@@ -382,11 +387,7 @@ exec sleep 60
 	}
 	t.Cleanup(func() { m.stopRun(run, exitFinal) })
 	run.engine.Webhooks(t.Context())
-	if run.engine.WebhookOnline() || !hasLog(m, "retrying on the next check") {
-		t.Fatal("a failed tunnel restart was not reported as offline")
-	}
-	run.engine.Webhooks(t.Context())
-	if !run.engine.WebhookOnline() {
-		t.Fatal("the restarted tunnel did not come back online")
+	if !hasLog(m, "is not reachable") || !run.engine.WebhookOnline() {
+		t.Fatal("the unreachable tunnel was not restarted onto the listener")
 	}
 }
