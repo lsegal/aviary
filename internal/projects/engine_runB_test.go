@@ -19,18 +19,6 @@ import (
 	"github.com/lsegal/aviary/internal/scheduler"
 )
 
-// runBWriteState saves work as the engine's state file at path.
-func runBWriteState(t *testing.T, path string, work map[string]workState) {
-	t.Helper()
-	raw, err := json.Marshal(work)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // runBStatuser records every status it is asked to set and fails each one
 // named in fail.
 type runBStatuser struct {
@@ -58,42 +46,6 @@ func (s *runBStatuser) set(status string) bool {
 		}
 	}
 	return false
-}
-
-// runBStateSource lists issues from its fakeSource and answers each issue's
-// work state from states, failing the numbers in errs.
-type runBStateSource struct {
-	*fakeSource
-	mu     sync.Mutex
-	states map[int]OriginatingWorkState
-	errs   map[int]bool
-	reads  map[int]int
-}
-
-func runBSource(batches ...[]Issue) *runBStateSource {
-	return &runBStateSource{fakeSource: &fakeSource{batches: batches}, states: map[int]OriginatingWorkState{}, errs: map[int]bool{}, reads: map[int]int{}}
-}
-
-func (s *runBStateSource) OriginatingWorkState(_ context.Context, _ string, number int) (OriginatingWorkState, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.reads[number]++
-	if s.errs[number] {
-		return OriginatingWorkState{}, errors.New("read failed")
-	}
-	return s.states[number], nil
-}
-
-func (s *runBStateSource) setState(number int, state OriginatingWorkState) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.states[number] = state
-}
-
-func (s *runBStateSource) readCount(number int) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.reads[number]
 }
 
 func TestRunBRejectsInvalidConfiguration(t *testing.T) {
@@ -223,7 +175,9 @@ func (r runBOutputRunner) RunSessionWithOutput(ctx context.Context, issue Issue,
 func startRunBQueuedEngine(t *testing.T) (*Engine, *pausableRunner, *syncBuffer, func() error) {
 	t.Helper()
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	runBWriteState(t, statePath, map[string]workState{"o/r#8": {Status: "active", SessionID: "session-8", Agent: "codex"}})
+	if err := saveWorkState(statePath, map[int]workState{8: {Status: "active", SessionID: "session-8", Agent: "codex"}}); err != nil {
+		t.Fatal(err)
+	}
 	runner := &pausableRunner{sessions: make(chan Issue, 4), exit: make(chan struct{})}
 	close(runner.exit)
 	logs := &syncBuffer{}
@@ -386,8 +340,10 @@ func TestRunBRestartsARejectedRunOnANewlyAssignedModel(t *testing.T) {
 // board cannot be updated; the failure is only logged.
 func TestRunBFinishesAClosedManualPauseDespiteAStatusError(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	runBWriteState(t, statePath, map[string]workState{"o/r#7": {Status: "paused", SessionID: "session-7", Agent: "codex", Paused: &core.PausedWork{Kind: core.PausedManual}}})
-	src := runBSource([]Issue{})
+	if err := saveWorkState(statePath, map[int]workState{7: {Status: "paused", SessionID: "session-7", Agent: "codex", Paused: &core.PausedWork{Kind: core.PausedManual}}}); err != nil {
+		t.Fatal(err)
+	}
+	src := &countingPausingSource{fakePausingSource: pausingSource([]Issue{})}
 	src.setState(7, OriginatingWorkState{IssueState: "closed"})
 	statuses := &runBStatuser{fail: "Done"}
 	logs := &syncBuffer{}
@@ -410,7 +366,7 @@ func TestRunBFinishesAClosedManualPauseDespiteAStatusError(t *testing.T) {
 // and a project board error is only logged (issues #685 and #787).
 func TestRunBCompletesAFailedJobWhenItsPullRequestMerges(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	src := runBSource([]Issue{{Number: 7, Repository: "o/r"}}, []Issue{})
+	src := &countingPausingSource{fakePausingSource: pausingSource([]Issue{{Number: 7, Repository: "o/r"}}, []Issue{})}
 	src.setState(7, OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Number: 15, State: "open"}}})
 	statuses := &runBStatuser{fail: "Done"}
 	var usageMu sync.Mutex
@@ -430,8 +386,8 @@ func TestRunBCompletesAFailedJobWhenItsPullRequestMerges(t *testing.T) {
 
 	waitForJob(t, w, 7, func(job JobSnapshot) bool { return job.Status == "failed" })
 	// The failed work is read back by later polls that no longer list it.
-	before := src.readCount(7)
-	waitFor(t, "failed #7 read back", func() bool { return src.readCount(7) > before+1 })
+	before := src.reads(7)
+	waitFor(t, "failed #7 read back", func() bool { return src.reads(7) > before+1 })
 
 	src.setState(7, OriginatingWorkState{IssueState: "closed", PullRequests: []PullRequestWorkState{{Number: 15, State: "closed", Merged: true, MergedAt: time.Now(), Additions: 12, Deletions: 3}}})
 	waitForJob(t, w, 7, func(job JobSnapshot) bool { return job.Status == "complete" })
@@ -459,7 +415,9 @@ func TestRunBCompletesAFailedJobWhenItsPullRequestMerges(t *testing.T) {
 // pull request to stack on.
 func TestRunBResumesABlockedPauseOnItsBlockersPullRequest(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	runBWriteState(t, statePath, map[string]workState{"o/r#7": {Status: "paused", SessionID: "session-7", Agent: "claude", Paused: &core.PausedWork{Kind: core.PausedBlocked, WaitingOn: []string{"#12"}}}})
+	if err := saveWorkState(statePath, map[int]workState{7: {Status: "paused", SessionID: "session-7", Agent: "claude", Paused: &core.PausedWork{Kind: core.PausedBlocked, WaitingOn: []string{"#12"}}}}); err != nil {
+		t.Fatal(err)
+	}
 	// #12 has the open pull request #14.
 	src := pausingSource(blockedOn12("open"))
 	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}
@@ -479,7 +437,9 @@ func TestRunBResumesABlockedPauseOnItsBlockersPullRequest(t *testing.T) {
 // stays paused.
 func TestRunBRoutesAMentionOnAPausedJob(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	runBWriteState(t, statePath, map[string]workState{"o/r#7": {Status: "paused", SessionID: "session-7", Agent: "codex", Paused: &core.PausedWork{Kind: core.PausedManual}}})
+	if err := saveWorkState(statePath, map[int]workState{7: {Status: "paused", SessionID: "session-7", Agent: "codex", Paused: &core.PausedWork{Kind: core.PausedManual}}}); err != nil {
+		t.Fatal(err)
+	}
 	src := &fakeSource{batches: [][]Issue{{{Number: 7}}}}
 	runner := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 4)}
 	comments := newFakeCommentClient()
@@ -555,14 +515,16 @@ func TestRunBRestartsCompletedWorkWhosePullRequestWasRejected(t *testing.T) {
 func TestRunBReadBacksSkipInvalidKeysAndUnreadableWork(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	manual := &core.PausedWork{Kind: core.PausedManual}
-	runBWriteState(t, statePath, map[string]workState{
+	if err := saveScopedWorkState(statePath, map[string]workState{
 		"o/r#abc": {Status: "paused", Paused: manual},
 		"o/r#8":   {Status: "paused", SessionID: "session-8", Agent: "codex", Paused: manual},
 		"o/r#0":   {Status: "failed"},
 		"o/r#9":   {Status: "failed"},
-	})
-	src := runBSource([]Issue{})
-	src.errs[8], src.errs[9] = true, true
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	src := &countingPausingSource{fakePausingSource: pausingSource([]Issue{})}
+	src.errs = map[int]bool{8: true, 9: true}
 	logs := &syncBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
@@ -570,8 +532,8 @@ func TestRunBReadBacksSkipInvalidKeysAndUnreadableWork(t *testing.T) {
 	}
 	runEngine(t, w)
 
-	waitFor(t, "unreadable work read back on several polls", func() bool { return src.readCount(8) >= 3 && src.readCount(9) >= 3 })
-	if reads := src.readCount(0); reads != 0 {
+	waitFor(t, "unreadable work read back on several polls", func() bool { return src.reads(8) >= 3 && src.reads(9) >= 3 })
+	if reads := src.reads(0); reads != 0 {
 		t.Fatalf("a key naming no issue was read back %d times", reads)
 	}
 	raw, err := os.ReadFile(statePath)

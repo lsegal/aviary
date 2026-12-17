@@ -28,10 +28,35 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 )
 
+// fakeSource lists its batches in order, repeating the last one. It can be
+// switched to fail every listing (each failure worded differently, so the
+// engine's repeat-quiet poll error logging reports every one) or to block
+// until the poll's context ends, signalling entered when it does.
 type fakeSource struct {
 	mu      sync.Mutex
 	calls   int
 	batches [][]Issue
+	failing bool
+	block   bool
+	entered chan struct{}
+}
+
+// listingSource returns a fakeSource that always lists issues, ready to be
+// switched to failing or blocking listings.
+func listingSource(issues ...Issue) *fakeSource {
+	return &fakeSource{batches: [][]Issue{issues}, entered: make(chan struct{}, 1)}
+}
+
+func (f *fakeSource) setFailing(failing bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failing = failing
+}
+
+func (f *fakeSource) armBlock() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.block = true
 }
 
 type fakeClosureSource struct {
@@ -47,11 +72,23 @@ func (f *fakeClosureSource) OriginatingWorkState(_ context.Context, _ string, _ 
 	return f.state, f.err
 }
 
-func (f *fakeSource) ListIssues(_ context.Context, _ string) ([]Issue, error) {
+func (f *fakeSource) ListIssues(ctx context.Context, _ string) ([]Issue, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	n := f.calls
 	f.calls++
+	if f.block {
+		f.mu.Unlock()
+		select {
+		case f.entered <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	defer f.mu.Unlock()
+	if f.failing {
+		return nil, fmt.Errorf("fake listing failure %d", n)
+	}
 	if n >= len(f.batches) {
 		return f.batches[len(f.batches)-1], nil
 	}

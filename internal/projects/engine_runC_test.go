@@ -21,35 +21,6 @@ func runCCorruptState(t *testing.T, path string) {
 	}
 }
 
-// runCStartEngine runs w until the test ends and returns a channel that
-// receives what Run returned, plus a function that stops it.
-func runCStartEngine(t *testing.T, w *Engine) (<-chan error, context.CancelFunc) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	finished := make(chan struct{})
-	go func() {
-		done <- w.Run(ctx)
-		close(finished)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-finished
-	})
-	return done, cancel
-}
-
-func runCAwaitRun(t *testing.T, done <-chan error) error {
-	t.Helper()
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(runLoopWait):
-		t.Fatal("Run did not return")
-		return nil
-	}
-}
-
 // runCStepRunner applies one session update per step the test sends, then
 // runs until its context ends.
 type runCStepRunner struct {
@@ -398,14 +369,13 @@ func TestRunCQueuedResumedJobLetsTheEngineStop(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7}, {Number: 8}}}}, Runner: runner, Out: logs,
 	}
-	done, cancel := runCStartEngine(t, w)
+	stop := startEngine(t, w)
 	first := waitForSession(t, runner.sessions)
 	if !first.Resume {
 		t.Fatalf("first session = %+v, want a resumed one", first)
 	}
 	waitForLog(t, logs, "queued (tasks: 1 running, 1 queued)")
-	cancel()
-	if err := runCAwaitRun(t, done); err != nil && !errors.Is(err, context.Canceled) {
+	if err := stop(); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run() = %v, want a clean stop", err)
 	}
 	select {
@@ -436,11 +406,10 @@ func TestRunCEngineStopDuringAWakeupWaitDoesNotResumeTheAgent(t *testing.T) {
 		Issues: src, Runner: runner, Active: &activeAgents{}, Out: &syncBuffer{}, UI: reporter,
 		closureInterval: time.Hour, wakeupDelayOverride: time.Hour,
 	}
-	done, cancel := runCStartEngine(t, w)
+	stop := startEngine(t, w)
 	waitForSession(t, runner.sessions)
 	waitForJobStatus(t, reporter, 7, "waiting")
-	cancel()
-	if err := runCAwaitRun(t, done); err != nil && !errors.Is(err, context.Canceled) {
+	if err := stop(); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run() = %v, want a clean stop", err)
 	}
 	if calls := runner.callCount(); calls != 1 {

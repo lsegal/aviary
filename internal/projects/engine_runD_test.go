@@ -116,20 +116,6 @@ func runDBlockState(t *testing.T, statePath string) {
 	})
 }
 
-// runDJobStatus reads the published status of job number.
-func runDJobStatus(w *Engine, number int) string {
-	snapshot := w.published.Load()
-	if snapshot == nil {
-		return ""
-	}
-	for _, job := range snapshot.Jobs {
-		if job.Number == number {
-			return job.Status
-		}
-	}
-	return ""
-}
-
 // A pull request closed without merging restarts a job whose models balance
 // several primaries on a newly assigned model in a fresh session (issue
 // #2718), rather than resuming the rejected attempt.
@@ -350,23 +336,6 @@ func TestRunDLogsAFailedOwnershipAnswer(t *testing.T) {
 	waitForLog(t, logs, "issue #7 failed to respond to ownership ask: comment rejected")
 }
 
-// runDPausable starts an engine running issue #7 on runner until ctx ends, and
-// returns once #7 was dispatched and a channel closed when Run returns.
-func runDPausable(ctx context.Context, t *testing.T, w *Engine, runner *pausableRunner) <-chan struct{} {
-	t.Helper()
-	stopped := make(chan struct{})
-	go func() {
-		_ = w.Run(ctx)
-		close(stopped)
-	}()
-	select {
-	case <-runner.sessions:
-	case <-time.After(runLoopWait):
-		t.Fatal("issue #7 was not dispatched")
-	}
-	return stopped
-}
-
 // A pause whose run outlives the engine replies that the job is still
 // stopping, rather than waiting forever on an agent that has not exited.
 func TestRunDPauseRepliesWhenTheEngineStopsFirst(t *testing.T) {
@@ -378,22 +347,24 @@ func TestRunDPauseRepliesWhenTheEngineStopsFirst(t *testing.T) {
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: runDOutput{runner}, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour, checkpointGit: (&recordingGit{}).run,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := runDPausable(ctx, t, w, runner)
+	stop := startEngine(t, w)
+	// Cleanups run last-registered first, so the runner is let go before
+	// startEngine's cleanup waits for Run to return.
 	t.Cleanup(func() {
-		cancel()
 		select {
 		case <-runner.exit:
 		default:
 			close(runner.exit)
 		}
-		<-stopped
 	})
+	waitForReceive(t, "issue #7 to be dispatched", runner.sessions)
 
 	paused := make(chan error, 1)
 	go func() { paused <- w.handleJobAction(t.Context(), jobAction{Action: "pause", Target: "o/r", Number: 7}) }()
-	waitFor(t, "the job to start stopping", func() bool { return runDJobStatus(w, 7) == "stopping" })
-	cancel()
+	waitForJob(t, w, 7, func(job JobSnapshot) bool { return job.Status == "stopping" })
+	// Stop the engine without waiting for Run: it returns only once the
+	// runner, still held by the test, exits.
+	go func() { _ = stop() }()
 	select {
 	case err := <-paused:
 		if err == nil || !strings.Contains(err.Error(), "job is still stopping") {
@@ -436,7 +407,7 @@ func TestRunDPauseReportsARunThatFinishedFirst(t *testing.T) {
 	waitForLog(t, logs, "issue #7 stopping agent:")
 	paused := make(chan error, 1)
 	go func() { paused <- w.handleJobAction(t.Context(), jobAction{Action: "pause", Target: "o/r", Number: 7}) }()
-	waitFor(t, "the job to start stopping", func() bool { return runDJobStatus(w, 7) == "stopping" })
+	waitForJob(t, w, 7, func(job JobSnapshot) bool { return job.Status == "stopping" })
 	close(runner.exit)
 	select {
 	case err := <-paused:
