@@ -141,6 +141,22 @@ describe("useCrumbSwitcher", () => {
 		expect(result.value).toBeNull();
 	});
 
+	it("is null with no switcher open", async () => {
+		const { result } = await run(undefined);
+
+		expect(result.value).toBeNull();
+	});
+
+	it("is null for a switcher kind it does not know", async () => {
+		const { result } = await run({
+			kind: "unknown",
+			agent: "bot",
+			current: "daily",
+		} as unknown as CrumbSwitcher);
+
+		expect(result.value).toBeNull();
+	});
+
 	it("loads the agent's files once the leaf becomes a file", async () => {
 		callTool.mockResolvedValue('["AGENTS.md","notes.md"]');
 		const { switcher, result } = await run(undefined);

@@ -65,7 +65,7 @@ export function useCrumbSwitcher(
 
 	// Nothing to switch to until the siblings have loaded.
 	return computed(() =>
-		switcher.value && items.value.length
+		items.value.length && switcher.value
 			? { title: SWITCHER_TITLES[switcher.value.kind], items: items.value }
 			: null,
 	);
