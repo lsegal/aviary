@@ -12,6 +12,7 @@ import {
 } from "../lib/notifications";
 import router from "../router";
 import { useAuthStore } from "../stores/auth";
+import { preferenceSaves } from "./preferenceSaves";
 import { useTaskPause } from "./useTaskPause";
 import { useToasts } from "./useToasts";
 
@@ -45,6 +46,8 @@ let prefsLoaded = false;
 // Counts local changes, so a server reply that answers an older change
 // does not undo a newer one still on its way.
 let prefsChanges = 0;
+// Changes sent but not yet confirmed by the latest save.
+let unsaved: NotificationPrefsChange = {};
 // What was delivered, by ID and count, so a push that reaches more than one
 // open connection is shown once.
 const delivered = new Set<string>();
@@ -80,6 +83,13 @@ function showPrefs(next: NotificationPrefs) {
 	}
 }
 
+const saves = preferenceSaves(
+	prefs.value,
+	showPrefs,
+	"notification settings",
+	"notifications-save-error",
+);
+
 /**
  * A change to some notification settings: any top-level field, or only
  * some fields of a nested one, such as one event type's delivery.
@@ -114,21 +124,30 @@ function mergeChange<T>(base: T, change: unknown): T {
 async function reloadPrefs() {
 	const seen = prefsChanges;
 	const remote = await request<unknown>("GET", PREFS_ENDPOINT);
-	if (remote && seen === prefsChanges)
-		showPrefs(normalizeNotificationPrefs(remote));
+	if (!remote) return;
+	const next = normalizeNotificationPrefs(remote);
+	saves.confirm(next);
+	if (seen === prefsChanges) showPrefs(next);
 }
 
 /**
  * Changes some settings here at once, and on the server by sending only
  * what changed, which the server merges into what it has; its reply,
- * carrying changes made elsewhere, is then shown.
+ * carrying changes made elsewhere, is then shown. A failed save puts them
+ * back and says so. Resolves whether the save succeeded.
  */
-async function setPrefs(change: NotificationPrefsChange) {
+async function setPrefs(change: NotificationPrefsChange): Promise<boolean> {
 	const seq = ++prefsChanges;
 	showPrefs(normalizeNotificationPrefs(mergeChange(prefs.value, change)));
-	const saved = await request<unknown>("PUT", PREFS_ENDPOINT, change);
-	if (saved && seq === prefsChanges)
-		showPrefs(normalizeNotificationPrefs(saved));
+	// Each save also carries the changes not yet confirmed, so a newer save
+	// still lands an older one that failed while it was in flight.
+	unsaved = mergeChange(unsaved, change);
+	const reply = request<unknown>("PUT", PREFS_ENDPOINT, unsaved);
+	const ok = await saves.track(reply, normalizeNotificationPrefs);
+	if (seq !== prefsChanges) return ok;
+	unsaved = {};
+	if (ok) showPrefs(normalizeNotificationPrefs(await reply));
+	return ok;
 }
 
 function reloadPrefsWhenShown() {
@@ -306,15 +325,22 @@ export function useNotifications() {
 		open,
 		pauseTask,
 		dismissBanner,
-		/** Changes some settings, here and on the server. */
+		/**
+		 * Changes some settings, here and on the server; a failed save puts
+		 * them back and says so. Resolves whether the save succeeded.
+		 */
 		set(change: NotificationPrefsChange) {
 			return setPrefs(change);
 		},
-		/** Restores the default settings, here and on the server. */
+		/** Restores the default settings, here and on the server, as set does. */
 		reset() {
 			prefsChanges++;
+			unsaved = {};
 			showPrefs(defaultNotificationPrefs());
-			void request("DELETE", PREFS_ENDPOINT);
+			return saves.track(
+				request("DELETE", PREFS_ENDPOINT),
+				normalizeNotificationPrefs,
+			);
 		},
 		/** Asks the browser for permission to show system notifications. */
 		async requestPermission() {

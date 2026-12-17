@@ -23,9 +23,18 @@ const pollInterval = 5 * time.Second
 
 // WorkerPool pulls jobs from the queue and executes them via agent runners.
 type WorkerPool struct {
-	queue    *JobQueue
-	agents   *agent.Manager
-	n        int
+	queue  *JobQueue
+	agents *agent.Manager
+	// sizeMu guards n, workers and started. n is the configured worker
+	// count; workers is how many worker goroutines are running. When n
+	// drops below workers, workers exit before claiming another job.
+	sizeMu  sync.Mutex
+	n       int
+	workers int
+	started bool
+	// shrunk is closed and replaced when the pool shrinks, waking idle
+	// workers so the extra ones exit.
+	shrunk   chan struct{}
 	wg       sync.WaitGroup
 	stopOnce sync.Once
 	stop     chan struct{}
@@ -122,16 +131,22 @@ type activeJob struct {
 	cancel    context.CancelFunc
 }
 
+// workerCount returns n, or GOMAXPROCS when n <= 0 ("auto").
+func workerCount(n int) int {
+	if n <= 0 {
+		return runtime.GOMAXPROCS(0)
+	}
+	return n
+}
+
 // NewWorkerPool creates a WorkerPool with n concurrent workers.
 // If n <= 0, GOMAXPROCS is used.
 func NewWorkerPool(q *JobQueue, agents *agent.Manager, n int) *WorkerPool {
-	if n <= 0 {
-		n = runtime.GOMAXPROCS(0)
-	}
 	return &WorkerPool{
 		queue:  q,
 		agents: agents,
-		n:      n,
+		n:      workerCount(n),
+		shrunk: make(chan struct{}),
 		stop:   make(chan struct{}),
 		active: make(map[string]activeJob),
 	}
@@ -142,15 +157,85 @@ func (p *WorkerPool) Start(ctx context.Context) {
 	p.ctxMu.Lock()
 	p.ctx = ctx
 	p.ctxMu.Unlock()
-	for range p.n {
+	p.sizeMu.Lock()
+	defer p.sizeMu.Unlock()
+	if p.started || p.halted() {
+		return
+	}
+	p.started = true
+	p.spawnLocked(ctx, p.n)
+}
+
+// spawnLocked starts count workers. The caller holds sizeMu.
+func (p *WorkerPool) spawnLocked(ctx context.Context, count int) {
+	for range count {
+		p.workers++
 		p.wg.Add(1)
 		go p.run(ctx)
+	}
+}
+
+// Size returns the configured number of workers.
+func (p *WorkerPool) Size() int {
+	p.sizeMu.Lock()
+	defer p.sizeMu.Unlock()
+	return p.n
+}
+
+// Resize sets the number of workers to n, or GOMAXPROCS when n <= 0. Growing
+// starts workers at once; shrinking lets running jobs finish, and the extra
+// workers exit before claiming another job.
+func (p *WorkerPool) Resize(n int) {
+	n = workerCount(n)
+	p.sizeMu.Lock()
+	defer p.sizeMu.Unlock()
+	if n == p.n || p.halted() {
+		return
+	}
+	slog.Info("scheduler: resizing task worker pool", "from", p.n, "to", n)
+	p.n = n
+	if p.workers > n {
+		close(p.shrunk)
+		p.shrunk = make(chan struct{})
+		return
+	}
+	if !p.started {
+		return
+	}
+	p.ctxMu.RLock()
+	ctx := p.ctx
+	p.ctxMu.RUnlock()
+	p.spawnLocked(ctx, n-p.workers)
+}
+
+// retire reports whether this worker should exit because the pool shrank,
+// and if so counts it out. Otherwise it returns the channel that closes the
+// next time the pool shrinks.
+func (p *WorkerPool) retire() (bool, <-chan struct{}) {
+	p.sizeMu.Lock()
+	defer p.sizeMu.Unlock()
+	if p.workers <= p.n {
+		return false, p.shrunk
+	}
+	p.workers--
+	return true, nil
+}
+
+// halted reports whether Halt was called.
+func (p *WorkerPool) halted() bool {
+	select {
+	case <-p.stop:
+		return true
+	default:
+		return false
 	}
 }
 
 // Halt stops workers from claiming queued jobs. Running jobs keep running;
 // each worker exits once its current job ends.
 func (p *WorkerPool) Halt() {
+	p.sizeMu.Lock()
+	defer p.sizeMu.Unlock()
 	p.stopOnce.Do(func() { close(p.stop) })
 }
 
@@ -170,10 +255,15 @@ func (p *WorkerPool) run(ctx context.Context) {
 			return
 		default:
 		}
+		exit, shrunk := p.retire()
+		if exit {
+			return
+		}
 
 		if p.held.Load() {
 			select {
 			case <-time.After(pollInterval):
+			case <-shrunk:
 			case <-p.stop:
 				return
 			case <-ctx.Done():
@@ -189,6 +279,7 @@ func (p *WorkerPool) run(ctx context.Context) {
 		if job == nil {
 			select {
 			case <-time.After(pollInterval):
+			case <-shrunk:
 			case <-p.stop:
 				return
 			case <-ctx.Done():

@@ -238,6 +238,14 @@ describe("useNotifications prefs", () => {
 		expect(n.prefs.value.quietHours.enabled).toBe(true);
 	});
 
+	it("set sends only the change once earlier saves are confirmed", async () => {
+		const n = await load();
+		await n.set({ inApp: false });
+		await n.set({ system: false });
+		const [, init] = calls("PUT", "/api/preferences/notifications")[1];
+		expect(JSON.parse(init.body as string)).toEqual({ system: false });
+	});
+
 	it("set ignores a reply that a newer change has overtaken", async () => {
 		fetchReplies["PUT /api/preferences/notifications"] = {
 			json: { ...defaultNotificationPrefs(), inApp: false },
@@ -247,13 +255,6 @@ describe("useNotifications prefs", () => {
 		n.reset();
 		await first;
 		expect(n.prefs.value).toEqual(defaultNotificationPrefs());
-	});
-
-	it("set keeps the local change when the server refuses", async () => {
-		fetchReplies["PUT /api/preferences/notifications"] = { ok: false };
-		const n = await load();
-		await n.set({ system: false });
-		expect(n.prefs.value.system).toBe(false);
 	});
 
 	it("reloadPrefs shows changes saved elsewhere", async () => {
@@ -270,7 +271,9 @@ describe("useNotifications prefs", () => {
 		fetchReplies["GET /api/preferences/notifications"] = {
 			json: defaultNotificationPrefs(),
 		};
-		fetchReplies["PUT /api/preferences/notifications"] = { ok: false };
+		fetchReplies["PUT /api/preferences/notifications"] = {
+			json: { ...defaultNotificationPrefs(), enabled: false },
+		};
 		const reload = n.reloadPrefs();
 		void n.set({ enabled: false });
 		await reload;
@@ -322,6 +325,82 @@ describe("useNotifications prefs", () => {
 		n.reset();
 		expect(n.prefs.value).toEqual(defaultNotificationPrefs());
 		expect(calls("DELETE", "/api/preferences/notifications")).toHaveLength(1);
+	});
+	it("set puts the prefs back and shows an error when the save fails", async () => {
+		fetchReplies["PUT /api/preferences/notifications"] = { ok: false };
+		const n = await load();
+		await expect(n.set({ enabled: false })).resolves.toBe(false);
+		expect(n.prefs.value.enabled).toBe(true);
+		expect(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}").enabled).toBe(
+			true,
+		);
+		expect(mocks.showToast).toHaveBeenCalledWith(
+			"Couldn't save notification settings; the change was undone.",
+			"error",
+			{ testId: "notifications-save-error" },
+		);
+	});
+
+	it("set puts back the server's prefs when the server can't be reached", async () => {
+		mocks.isLoggedIn.value = true;
+		fetchReplies["GET /api/preferences/notifications"] = {
+			json: { ...defaultNotificationPrefs(), inApp: false },
+		};
+		fetchReplies["PUT /api/preferences/notifications"] = { throws: true };
+		const n = await load();
+		await vi.runAllTimersAsync();
+		await n.set({ system: false });
+		expect(n.prefs.value.inApp).toBe(false);
+		expect(n.prefs.value.system).toBe(true);
+		expect(mocks.showToast).toHaveBeenCalledTimes(1);
+	});
+
+	it("set keeps a saved change and reverts a later failed one to it", async () => {
+		fetchReplies["PUT /api/preferences/notifications"] = {
+			json: { ...defaultNotificationPrefs(), inApp: false },
+		};
+		const n = await load();
+		await expect(n.set({ inApp: false })).resolves.toBe(true);
+		fetchReplies["PUT /api/preferences/notifications"] = { ok: false };
+		await n.set({ system: false });
+		expect(n.prefs.value.inApp).toBe(false);
+		expect(n.prefs.value.system).toBe(true);
+	});
+
+	it("set leaves a failed save to a newer one still in flight", async () => {
+		const n = await load();
+		fetchReplies["PUT /api/preferences/notifications"] = { ok: false };
+		const first = n.set({ inApp: false });
+		// The server's reply is what it saved, merging both changes, since
+		// the newer save carries the failed one too (#2908).
+		fetchReplies["PUT /api/preferences/notifications"] = {
+			ok: true,
+			json: { ...defaultNotificationPrefs(), inApp: false, system: false },
+		};
+		const second = n.set({ system: false });
+		const [, init] = calls("PUT", "/api/preferences/notifications")[1];
+		expect(JSON.parse(init.body as string)).toEqual({
+			inApp: false,
+			system: false,
+		});
+		await Promise.all([first, second]);
+		expect(n.prefs.value.inApp).toBe(false);
+		expect(n.prefs.value.system).toBe(false);
+		expect(mocks.showToast).not.toHaveBeenCalled();
+	});
+
+	it("reset puts the prefs back and shows an error when the save fails", async () => {
+		const stored = { ...defaultNotificationPrefs(), enabled: false };
+		localStorage.setItem(PREFS_KEY, JSON.stringify(stored));
+		fetchReplies["DELETE /api/preferences/notifications"] = { ok: false };
+		const n = await load();
+		await expect(n.reset()).resolves.toBe(false);
+		expect(n.prefs.value.enabled).toBe(false);
+		expect(mocks.showToast).toHaveBeenCalledWith(
+			"Couldn't save notification settings; the change was undone.",
+			"error",
+			{ testId: "notifications-save-error" },
+		);
 	});
 });
 

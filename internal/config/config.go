@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -608,6 +609,39 @@ type WebSearchConfig struct {
 type SchedulerConfig struct {
 	Concurrency     any   `yaml:"concurrency,omitempty"      json:"concurrency,omitempty"` // "auto" or a number
 	PrecomputeTasks *bool `yaml:"precompute_tasks,omitempty" json:"precompute_tasks,omitempty"`
+}
+
+// UnmarshalJSON decodes SchedulerConfig, turning a whole-number concurrency
+// into an int. encoding/json decodes numbers in an any field as float64,
+// which validation rejects and which would not round-trip to YAML as an
+// integer.
+func (s *SchedulerConfig) UnmarshalJSON(b []byte) error {
+	type plain SchedulerConfig
+	var decoded plain
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		return err
+	}
+	if f, ok := decoded.Concurrency.(float64); ok && f == math.Trunc(f) && math.Abs(f) <= math.MaxInt32 {
+		decoded.Concurrency = int(f)
+	}
+	*s = SchedulerConfig(decoded)
+	return nil
+}
+
+// Workers returns the configured task worker count, or 0 for "auto": unset,
+// "auto", or a value that is not a positive whole number.
+func (s SchedulerConfig) Workers() int {
+	switch val := s.Concurrency.(type) {
+	case int:
+		return max(val, 0)
+	case int64:
+		return int(max(val, 0))
+	case float64:
+		if val >= 1 && val == float64(int(val)) {
+			return int(val)
+		}
+	}
+	return 0
 }
 
 // DefaultCDPPort is the default Chrome DevTools Protocol port used when not set in config.

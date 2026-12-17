@@ -12,6 +12,7 @@ import {
 	storePreferencesLocally,
 } from "../lib/preferencesApi";
 import { useAuthStore } from "../stores/auth";
+import { preferenceSaves } from "./preferenceSaves";
 
 // The user's display preferences (#1093). As with the navigation
 // preferences, the server keeps them per user so they follow the user
@@ -49,26 +50,45 @@ function show(next: DisplayPrefs) {
 	apply();
 }
 
+const saves = preferenceSaves(
+	prefs.value,
+	show,
+	"display settings",
+	"display-save-error",
+);
+
 export function useDisplayPrefs() {
 	if (!loaded && useAuthStore().isLoggedIn) {
 		loaded = true;
 		void requestPreferences(ENDPOINT, "GET").then((remote) => {
-			if (remote) show(normalizeDisplayPrefs(remote));
+			if (!remote) return;
+			const next = normalizeDisplayPrefs(remote);
+			saves.confirm(next);
+			show(next);
 		});
 	}
 	return {
 		prefs,
-		/** Changes some preferences, here and on the server. */
+		/**
+		 * Changes some preferences, here and on the server; a failed save
+		 * puts them back and says so. Resolves whether the save succeeded.
+		 */
 		set(change: Partial<DisplayPrefs>) {
 			const next = { ...prefs.value, ...change };
 			show(next);
-			void requestPreferences(ENDPOINT, "PUT", next);
+			return saves.track(
+				requestPreferences(ENDPOINT, "PUT", next),
+				normalizeDisplayPrefs,
+			);
 		},
-		/** Restores the default display, here and on the server. */
+		/** Restores the default display, here and on the server, as set does. */
 		reset() {
 			show(defaultDisplayPrefs());
 			clearPreferencesLocally(DISPLAY_STORAGE_KEY);
-			void requestPreferences(ENDPOINT, "DELETE");
+			return saves.track(
+				requestPreferences(ENDPOINT, "DELETE"),
+				normalizeDisplayPrefs,
+			);
 		},
 	};
 }
