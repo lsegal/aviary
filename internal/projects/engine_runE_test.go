@@ -289,7 +289,9 @@ func TestRunEFreeSlotPollErrorIsReported(t *testing.T) {
 	runEWaitLog(t, logs, "issue #2 not claimed: every agent slot is busy")
 	src.setFailing(true)
 	runner.open(1)
-	runEWaitLog(t, logs, "free slot poll #")
+	// The poll the release triggers is the first after poll #1: a signal
+	// left over from startup must not poll while every slot is still busy.
+	runEWaitLog(t, logs, "free slot poll #2 error")
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
