@@ -2,6 +2,7 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reactive } from "vue";
+import type { GeneralFieldErrors } from "../../lib/generalSettingsValidation";
 import ModelSelector from "../ModelSelector.vue";
 import SecretSelect from "../SecretSelect.vue";
 import { AppSelect } from "../ui/select";
@@ -40,7 +41,11 @@ function makeContext(overrides: Record<string, unknown> = {}) {
 		cdpPortInput: "9222",
 		serverPortInput: "16677",
 		concurrencyInput: "",
-		generalFieldErrors: { concurrency: null, serverPort: null, cdpPort: null },
+		generalFieldErrors: {
+			concurrency: null,
+			serverPort: null,
+			cdpPort: null,
+		} as GeneralFieldErrors,
 		updateCDPPortInput: vi.fn(),
 		updateServerPortInput: vi.fn(),
 		webSearchSecretRef: "",
