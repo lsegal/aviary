@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { type AviaryServer, test } from "./helpers/aviaryServer";
 
 // Settings → General's numeric fields against a real server (#2918): the
@@ -57,13 +57,10 @@ async function saveSucceeds(page: Page) {
 	expect(body).toContain("config saved");
 }
 
-/** The error a rejected numeric field shows, inline or in the page banner. */
-function fieldError(page: Page, field: RegExp) {
-	return page
-		.getByTestId("settings-scroll")
-		.locator(".text-red-700, .text-red-600, [role=alert]")
-		.filter({ hasText: field })
-		.first();
+/** Expects input's inline error, and the input marked invalid. */
+async function expectFieldError(page: Page, input: Locator, testId: string) {
+	await expect(page.getByTestId(testId)).toBeVisible();
+	await expect(input).toHaveAttribute("aria-invalid", "true");
 }
 
 test.describe("scheduler concurrency", () => {
@@ -129,7 +126,7 @@ test.describe("scheduler concurrency", () => {
 			await concurrency(page).fill(typed);
 			await save(page);
 
-			await expect(fieldError(page, /concurrency/i)).toBeVisible();
+			await expectFieldError(page, concurrency(page), "concurrency-error");
 			expect(await readYaml(aviary)).toBe(before);
 		});
 	}
@@ -147,7 +144,7 @@ test.describe("browser CDP port", () => {
 		await cdpPort(page).fill("70000");
 		await save(page);
 
-		await expect(fieldError(page, /CDP port/i)).toBeVisible();
+		await expectFieldError(page, cdpPort(page), "cdp-port-error");
 		expect(value(await readYaml(aviary), "browser", "cdp_port")).toBe("9333");
 	});
 
@@ -193,7 +190,7 @@ test("an out-of-range server port shows an error and does not drop the port", as
 	await serverPort(page).fill("99999");
 	await save(page);
 
-	await expect(fieldError(page, /port/i)).toBeVisible();
+	await expectFieldError(page, serverPort(page), "server-port-error");
 	expect(dropped).toEqual([]);
 	expect(await readYaml(aviary)).toBe(before);
 	expect(value(before, "server", "port")).toBe(port);
