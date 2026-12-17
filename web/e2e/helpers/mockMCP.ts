@@ -129,10 +129,14 @@ export async function mockMCP(page: Page, fixtures: ToolFixtures = {}) {
 
 	// Notification settings and the bell's history (#1215), kept the same
 	// way; the history starts empty.
-	let notificationPrefs = {};
+	let notificationPrefs: Record<string, unknown> = {};
 	await page.route("/api/preferences/notifications", async (route) => {
 		const method = route.request().method();
-		if (method === "PUT") notificationPrefs = route.request().postDataJSON();
+		if (method === "PUT")
+			notificationPrefs = mergePrefs(
+				notificationPrefs,
+				route.request().postDataJSON(),
+			) as Record<string, unknown>;
 		if (method === "DELETE") notificationPrefs = {};
 		await route.fulfill({
 			status: 200,
@@ -297,4 +301,15 @@ export function setAuthToken(
 		},
 		{ t: token, onboarding },
 	);
+}
+
+// Merges a PUT's change into the stored prefs, nested objects field by
+// field, as the server does (#2908).
+function mergePrefs(base: unknown, change: unknown): unknown {
+	const isObject = (v: unknown): v is Record<string, unknown> =>
+		typeof v === "object" && v !== null && !Array.isArray(v);
+	if (!isObject(base) || !isObject(change)) return change;
+	const out: Record<string, unknown> = { ...base };
+	for (const [k, v] of Object.entries(change)) out[k] = mergePrefs(out[k], v);
+	return out;
 }

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lsegal/aviary/internal/store"
@@ -182,6 +183,9 @@ func WriteSettings(next *store.NotificationPreferences) (store.NotificationPrefe
 		saved = Normalize(next)
 		p.Notifications = &saved
 	})
+	if err == nil {
+		settingsSaved()
+	}
 	return saved, err
 }
 
@@ -213,7 +217,31 @@ func PatchSettings(patch []byte) (store.NotificationPreferences, error) {
 	if patchErr != nil {
 		return store.NotificationPreferences{}, patchErr
 	}
+	if err == nil {
+		settingsSaved()
+	}
 	return saved, err
+}
+
+// settingsChanged is called after the notification settings are saved, so
+// a server can tell open pages to reload them (#2908).
+var settingsChanged atomic.Pointer[func()]
+
+// OnSettingsChanged sets the function called after every save of the
+// notification settings through WriteSettings or PatchSettings; nil clears
+// it.
+func OnSettingsChanged(fn func()) {
+	if fn == nil {
+		settingsChanged.Store(nil)
+		return
+	}
+	settingsChanged.Store(&fn)
+}
+
+func settingsSaved() {
+	if fn := settingsChanged.Load(); fn != nil {
+		(*fn)()
+	}
 }
 
 // mergeSettings decodes patch over current and validates the result. Event

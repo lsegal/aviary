@@ -152,6 +152,11 @@ export function useServerStatus() {
 					void notifications.refresh();
 					return;
 				}
+				// Notification settings saved in another tab, device or tool.
+				if (data.type === "notification_settings_changed") {
+					void notifications.reloadPrefs();
+					return;
+				}
 				if (data.type === "restart" && data.restart) {
 					restart.value = data.restart;
 					return;

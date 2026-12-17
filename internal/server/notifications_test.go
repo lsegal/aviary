@@ -477,6 +477,8 @@ func TestScheduledRunNoOp(t *testing.T) {
 }
 
 func TestNewNotifier_WiresTheLiveChannel(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
 	for _, cfg := range []*config.Config{nil, {}} {
 		s := &Server{cfg: cfg}
 		n := s.newNotifier()
@@ -484,9 +486,13 @@ func TestNewNotifier_WiresTheLiveChannel(t *testing.T) {
 		require.NotNil(t, n.Publish)
 		require.NotNil(t, n.Changed)
 		require.NotNil(t, n.Connected)
+		t.Cleanup(func() { notify.OnSettingsChanged(nil) })
 		// With no web UI clients these broadcast to nobody.
 		n.Publish(notify.Notification{Title: "hello"})
 		n.Changed()
+		// Saved settings announce themselves to open pages.
+		_, err := notify.WriteSettings(nil)
+		require.NoError(t, err)
 		assert.Equal(t, wsClientCount() > 0, n.Connected())
 	}
 }

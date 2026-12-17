@@ -21,12 +21,14 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 )
 
-// The live channel's notification events: a new notification to show, and
-// a change to the history (read, cleared, or a repeat merged) for the bell
-// to reload.
+// The live channel's notification events: a new notification to show, a
+// change to the history (read, cleared, or a repeat merged) for the bell
+// to reload, and a change to the notification settings for open pages to
+// reload (#2908).
 const (
-	wsNotification        = "notification"
-	wsNotificationsChange = "notifications_changed"
+	wsNotification         = "notification"
+	wsNotificationsChange  = "notifications_changed"
+	wsNotificationSettings = "notification_settings_changed"
 )
 
 // newNotifier creates the server's notification service (#1215), pushing to
@@ -38,6 +40,7 @@ func (s *Server) newNotifier() *notify.Service {
 		wsBroadcast(wsEvent{Type: wsNotification, Notification: &note})
 	}
 	n.Changed = func() { wsBroadcast(wsEvent{Type: wsNotificationsChange}) }
+	notify.OnSettingsChanged(func() { wsBroadcast(wsEvent{Type: wsNotificationSettings}) })
 	n.Connected = func() bool { return wsClientCount() > 0 }
 	n.System = notify.SystemNotifier(func() string {
 		if s.cfg == nil {

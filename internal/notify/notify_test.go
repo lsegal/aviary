@@ -92,6 +92,29 @@ func TestReadWriteSettings_PersistServerSide(t *testing.T) {
 	assert.Equal(t, DefaultSettings(), got)
 }
 
+func TestSettingsSaves_AreAnnounced(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+	saves := 0
+	OnSettingsChanged(func() { saves++ })
+	t.Cleanup(func() { OnSettingsChanged(nil) })
+
+	_, err := PatchSettings([]byte(`{"sound":{"enabled":true}}`))
+	require.NoError(t, err)
+	_, err = WriteSettings(nil)
+	require.NoError(t, err)
+	assert.Equal(t, 2, saves, "every save is announced (#2908)")
+
+	_, err = PatchSettings([]byte(`{"sound":{"enabled":"loud"}}`))
+	require.ErrorIs(t, err, ErrInvalidSettings)
+	assert.Equal(t, 2, saves, "a rejected change is not announced")
+
+	OnSettingsChanged(nil)
+	_, err = WriteSettings(nil)
+	require.NoError(t, err)
+	assert.Equal(t, 2, saves)
+}
+
 func TestEmit_DeliversToEveryMethod(t *testing.T) {
 	ts := newTestService()
 	ts.settings.Server = true

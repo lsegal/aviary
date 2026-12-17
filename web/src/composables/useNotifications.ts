@@ -4,6 +4,7 @@ import {
 	type AppNotification,
 	defaultNotificationPrefs,
 	isViewing,
+	type NotificationEventPrefs,
 	type NotificationPrefs,
 	normalizeNotificationPrefs,
 	type SystemPermission,
@@ -42,6 +43,11 @@ const unread = ref(0);
 const banners = ref<AppNotification[]>([]);
 const permission = ref<SystemPermission>(systemPermission());
 let prefsLoaded = false;
+// Counts local changes, so a server reply that answers an older change
+// does not undo a newer one still on its way.
+let prefsChanges = 0;
+// Changes sent but not yet confirmed by the latest save.
+let unsaved: NotificationPrefsChange = {};
 // What was delivered, by ID and count, so a push that reaches more than one
 // open connection is shown once.
 const delivered = new Set<string>();
@@ -83,6 +89,70 @@ const saves = preferenceSaves(
 	"notification settings",
 	"notifications-save-error",
 );
+
+/**
+ * A change to some notification settings: any top-level field, or only
+ * some fields of a nested one, such as one event type's delivery.
+ */
+export type NotificationPrefsChange = Partial<
+	Pick<NotificationPrefs, "enabled" | "system" | "inApp" | "server">
+> & {
+	sound?: Partial<NotificationPrefs["sound"]>;
+	quietHours?: Partial<NotificationPrefs["quietHours"]>;
+	repeats?: Partial<NotificationPrefs["repeats"]>;
+	events?: Record<string, Partial<NotificationEventPrefs>>;
+};
+
+function isObject(v: unknown): v is Record<string, unknown> {
+	return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** base with change's fields set, merging objects found in both. */
+function mergeChange<T>(base: T, change: unknown): T {
+	if (!isObject(base) || !isObject(change)) return change as T;
+	const out: Record<string, unknown> = { ...base };
+	for (const [k, v] of Object.entries(change))
+		out[k] = isObject(out[k]) && isObject(v) ? mergeChange(out[k], v) : v;
+	return out as T;
+}
+
+/**
+ * Reloads the settings from the server, so a change made in another tab,
+ * device, the CLI or an agent's tool shows here and is not undone by this
+ * page's next change (#2908).
+ */
+async function reloadPrefs() {
+	const seen = prefsChanges;
+	const remote = await request<unknown>("GET", PREFS_ENDPOINT);
+	if (!remote) return;
+	const next = normalizeNotificationPrefs(remote);
+	saves.confirm(next);
+	if (seen === prefsChanges) showPrefs(next);
+}
+
+/**
+ * Changes some settings here at once, and on the server by sending only
+ * what changed, which the server merges into what it has; its reply,
+ * carrying changes made elsewhere, is then shown. A failed save puts them
+ * back and says so. Resolves whether the save succeeded.
+ */
+async function setPrefs(change: NotificationPrefsChange): Promise<boolean> {
+	const seq = ++prefsChanges;
+	showPrefs(normalizeNotificationPrefs(mergeChange(prefs.value, change)));
+	// Each save also carries the changes not yet confirmed, so a newer save
+	// still lands an older one that failed while it was in flight.
+	unsaved = mergeChange(unsaved, change);
+	const reply = request<unknown>("PUT", PREFS_ENDPOINT, unsaved);
+	const ok = await saves.track(reply, normalizeNotificationPrefs);
+	if (seq !== prefsChanges) return ok;
+	unsaved = {};
+	if (ok) showPrefs(normalizeNotificationPrefs(await reply));
+	return ok;
+}
+
+function reloadPrefsWhenShown() {
+	if (document.visibilityState === "visible") void reloadPrefs();
+}
 
 interface HistoryReply {
 	notifications: AppNotification[];
@@ -235,12 +305,10 @@ export function useNotifications() {
 	const auth = useAuthStore();
 	if (!prefsLoaded && auth.isLoggedIn) {
 		prefsLoaded = true;
-		void request<unknown>("GET", PREFS_ENDPOINT).then((remote) => {
-			if (!remote) return;
-			const next = normalizeNotificationPrefs(remote);
-			saves.confirm(next);
-			showPrefs(next);
-		});
+		void reloadPrefs();
+		// A change made while this page was hidden, such as from the CLI,
+		// shows when it comes back.
+		document.addEventListener("visibilitychange", reloadPrefsWhenShown);
 	}
 	return {
 		prefs,
@@ -250,6 +318,7 @@ export function useNotifications() {
 		permission,
 		hasUnread: computed(() => unread.value > 0),
 		refresh,
+		reloadPrefs,
 		receive,
 		markRead,
 		clear,
@@ -260,16 +329,13 @@ export function useNotifications() {
 		 * Changes some settings, here and on the server; a failed save puts
 		 * them back and says so. Resolves whether the save succeeded.
 		 */
-		set(change: Partial<NotificationPrefs>) {
-			const next = { ...prefs.value, ...change };
-			showPrefs(next);
-			return saves.track(
-				request("PUT", PREFS_ENDPOINT, next),
-				normalizeNotificationPrefs,
-			);
+		set(change: NotificationPrefsChange) {
+			return setPrefs(change);
 		},
 		/** Restores the default settings, here and on the server, as set does. */
 		reset() {
+			prefsChanges++;
+			unsaved = {};
 			showPrefs(defaultNotificationPrefs());
 			return saves.track(
 				request("DELETE", PREFS_ENDPOINT),

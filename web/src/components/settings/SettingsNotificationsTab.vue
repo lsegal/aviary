@@ -187,7 +187,10 @@
 // style and sound, sound itself (off by default), quiet hours, and a test.
 // Like Display, every change saves at once, on the server.
 import { computed, onMounted } from "vue";
-import { useNotifications } from "../../composables/useNotifications";
+import {
+	type NotificationPrefsChange,
+	useNotifications,
+} from "../../composables/useNotifications";
 import { playSound } from "../../lib/notificationSounds";
 import {
 	DELIVERIES,
@@ -210,25 +213,22 @@ onMounted(() => {
 	permission.value = systemPermission();
 });
 
-function set(change: Partial<NotificationPrefs>) {
-	notifications.set(change);
+// Each change sends only the fields it touches, so a change made in
+// another tab or device since this page loaded is kept (#2908).
+function set(change: NotificationPrefsChange) {
+	void notifications.set(change);
 }
 function setSound(change: Partial<NotificationPrefs["sound"]>) {
-	set({ sound: { ...prefs.value.sound, ...change } });
+	set({ sound: change });
 }
 function setQuiet(change: Partial<NotificationPrefs["quietHours"]>) {
-	set({ quietHours: { ...prefs.value.quietHours, ...change } });
+	set({ quietHours: change });
 }
 function setRepeats(change: Partial<NotificationPrefs["repeats"]>) {
-	set({ repeats: { ...prefs.value.repeats, ...change } });
+	set({ repeats: change });
 }
 function setEvent(type: string, change: Partial<NotificationEventPrefs>) {
-	set({
-		events: {
-			...prefs.value.events,
-			[type]: { ...prefs.value.events[type], ...change },
-		},
-	});
+	set({ events: { [type]: change } });
 }
 
 async function sendTest() {
