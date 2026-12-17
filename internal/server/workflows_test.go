@@ -401,3 +401,12 @@ func TestWorkflowStillHandlesMessageWhenRecordingFails(t *testing.T) {
 	assert.Equal(t, "broken", jobs[0].TriggerContext.SessionID)
 	assert.Empty(t, jobs[0].TriggerContext.Before)
 }
+
+func TestNewSizesSchedulerFromConcurrency(t *testing.T) {
+	setupServerDataDir(t)
+	resetSlogForTest()
+	srv := New(&config.Config{Scheduler: config.SchedulerConfig{Concurrency: 1}}, "tok")
+	require.NotNil(t, srv.sched)
+	t.Cleanup(srv.sched.Stop)
+	assert.Equal(t, 1, srv.sched.Workers())
+}
