@@ -400,3 +400,17 @@ func TestSkillsListTool_WithAgents(t *testing.T) {
 
 	_ = out
 }
+
+func TestConfigSave_NumericSchedulerConcurrency(t *testing.T) {
+	useTempStore(t)
+	require.NoError(t, config.Save("", &config.Config{}))
+
+	d := useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
+	out, err := d.CallTool(context.Background(), "config_save", map[string]any{"config": `{"scheduler":{"concurrency":3}}`})
+	require.NoError(t, err)
+	assert.Contains(t, out, "saved")
+
+	saved, err := config.Load("")
+	require.NoError(t, err)
+	assert.Equal(t, 3, saved.Scheduler.Concurrency)
+}
