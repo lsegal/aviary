@@ -405,8 +405,8 @@ func (m *Manager) goBackground(work func()) {
 }
 
 // backgroundStopBudget bounds how long Shutdown waits for background work,
-// such as a removed project's data being deleted.
-const backgroundStopBudget = 5 * time.Second
+// such as a removed project's data being deleted. Tests shorten it.
+var backgroundStopBudget = 5 * time.Second
 
 func (m *Manager) waitBackground() {
 	done := make(chan struct{})

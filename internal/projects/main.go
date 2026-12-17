@@ -42,7 +42,8 @@ var errProjectIssueNotFound = errors.New("project issue not found")
 
 // shutdownDrainBudget is how long the watch may take to wind down once
 // shutdown starts, after the checkpoint, before aviary stops waiting for it.
-const shutdownDrainBudget = 30 * time.Second
+// Tests shorten it.
+var shutdownDrainBudget = 30 * time.Second
 
 // splitAllowedCommenters parses the comma-separated --allowed-commenters
 // value into a list of GitHub logins, dropping empty entries left by stray
