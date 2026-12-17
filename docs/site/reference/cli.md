@@ -283,12 +283,24 @@ Authenticate with AI providers via OAuth or API key, and list, add, or remove th
 aviary configure providers
 ```
 
+The providers are Anthropic, OpenAI, Gemini, GitHub Copilot, Meta (Muse), vLLM and Ollama. The `aviary configure` menu's **Providers & Auth** row counts how many are connected, such as `3/7 connected`. An endpoint provider (vLLM, Ollama) counts when it has a base URI. Any other provider counts when it has an OAuth token or an API key, and counts once when it has both.
+
 Each provider row shows its status:
 
 - OAuth sign-ins show `oauth: Authorized`, `oauth: Expired: re-authorize`, or `oauth: Invalid token: re-authorize`. A provider with both an OAuth token and an API key adds `+ api key`, as in `oauth: Authorized + api key`.
 - Ollama and vLLM, whenever they have a `models.providers.<provider>` block, are listed as `endpoint · <base URI or Default endpoint> · bearer token` (or `no bearer token`).
 
-Press Enter on a row to configure or add a credential. The Ollama and vLLM endpoint form works like the web UI's:
+Press Enter on a row to configure or add a credential. Anthropic, OpenAI and Gemini offer **API key** or **OAuth sign-in**. GitHub Copilot offers **Personal Access Token**, stored as `github-copilot:default`, or **GitHub sign-in (device flow)**, stored as `github-copilot:oauth`. These are the same keys the web UI and `aviary auth login github-copilot` use. Meta (Muse) takes an API key only.
+
+OAuth sign-in runs the same flows as [`aviary auth login`](#aviary-auth-login) and stores a refreshable token under `<provider>:oauth`:
+
+- **Anthropic** opens the PKCE consent URL in your browser and also shows it. Paste the code the consent page shows after you approve, and press Enter to exchange it.
+- **OpenAI** and **Gemini** start the browser PKCE flow with a local callback, and show the consent URL in case the browser opened on another machine. The Gemini step also shows a note: Google sign-in needs a Gemini Code Assist Enterprise account. With a personal Google account, use a Gemini API key instead.
+- **GitHub Copilot** shows the verification URL and a device code to enter there, then polls until you finish.
+
+Esc cancels a sign-in that is still waiting. A sign-in that fails returns to the method picker with `Sign-in failed: …`.
+
+The Ollama and vLLM endpoint form works like the web UI's:
 
 - A non-blank **Base URI** must be a valid `http` or `https` URL. An invalid one shows an error and nothing is saved. A blank Base URI uses the default endpoint.
 - A blank token field keeps the stored bearer token. When a token is stored, a **Remove token** checkbox (Tab to it, Space toggles) deletes it.
