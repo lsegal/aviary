@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -442,9 +444,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// notificationPreferencesHandler reads (GET), replaces (PUT) or resets
-// (DELETE) the notification settings, with the event types and sounds the
-// settings page offers.
+// notificationPreferencesHandler reads (GET), updates (PUT) or resets
+// (DELETE) the notification settings. PUT merges its JSON object into the
+// current settings, so fields it leaves out keep their values.
 func notificationPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	var (
 		prefs store.NotificationPreferences
@@ -454,12 +456,16 @@ func notificationPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		prefs, err = notify.ReadSettings()
 	case http.MethodPut:
-		var next store.NotificationPreferences
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPreferencesBytes)).Decode(&next); err != nil {
+		body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPreferencesBytes))
+		if readErr != nil {
 			http.Error(w, "invalid notification preferences", http.StatusBadRequest)
 			return
 		}
-		prefs, err = notify.WriteSettings(&next)
+		prefs, err = notify.PatchSettings(body)
+		if errors.Is(err, notify.ErrInvalidSettings) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	case http.MethodDelete:
 		prefs, err = notify.WriteSettings(nil)
 	default:

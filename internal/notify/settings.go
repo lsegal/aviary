@@ -1,6 +1,10 @@
 package notify
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -179,6 +183,99 @@ func WriteSettings(next *store.NotificationPreferences) (store.NotificationPrefe
 		p.Notifications = &saved
 	})
 	return saved, err
+}
+
+// ErrInvalidSettings is returned by PatchSettings for a patch that is not a
+// JSON object or holds a value Aviary does not offer.
+var ErrInvalidSettings = errors.New("invalid notification preferences")
+
+// PatchSettings merges patch, a JSON object, into the saved notification
+// settings and saves the result. Fields and event types patch leaves out
+// keep their current values, and nested objects such as sound, quietHours,
+// repeats and each event merge the same way (#2910). A patch that is not an
+// object, or names an unknown event type, sound, delivery style or
+// quiet-hours clock, is rejected with ErrInvalidSettings and nothing is
+// saved.
+func PatchSettings(patch []byte) (store.NotificationPreferences, error) {
+	var (
+		saved    store.NotificationPreferences
+		patchErr error
+	)
+	_, err := store.UpdatePreferences(func(p *store.Preferences) {
+		next, err := mergeSettings(Normalize(p.Notifications), patch)
+		if err != nil {
+			patchErr = err
+			return
+		}
+		saved = Normalize(&next)
+		p.Notifications = &saved
+	})
+	if patchErr != nil {
+		return store.NotificationPreferences{}, patchErr
+	}
+	return saved, err
+}
+
+// mergeSettings decodes patch over current and validates the result. Event
+// types are decoded one by one so an event's omitted fields keep their
+// values too.
+func mergeSettings(current store.NotificationPreferences, patch []byte) (store.NotificationPreferences, error) {
+	var changes struct {
+		Events map[string]json.RawMessage `json:"events"`
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(patch, &probe); err != nil || probe == nil {
+		return current, fmt.Errorf("%w: the body must be a JSON object", ErrInvalidSettings)
+	}
+	if err := json.Unmarshal(patch, &changes); err != nil {
+		return current, fmt.Errorf("%w: %v", ErrInvalidSettings, err)
+	}
+	events := maps.Clone(current.Events)
+	for typ, raw := range changes.Events {
+		ev, ok := events[typ]
+		if !ok {
+			return current, fmt.Errorf("%w: unknown event type %q", ErrInvalidSettings, typ)
+		}
+		if err := json.Unmarshal(raw, &ev); err != nil {
+			return current, fmt.Errorf("%w: events.%s: %v", ErrInvalidSettings, typ, err)
+		}
+		events[typ] = ev
+	}
+	current.Events = nil
+	if err := json.Unmarshal(patch, &current); err != nil {
+		return current, fmt.Errorf("%w: %v", ErrInvalidSettings, err)
+	}
+	current.Events = events
+	return current, validateSettings(current)
+}
+
+// validateSettings rejects values the settings page does not offer, which
+// Normalize would otherwise replace silently.
+func validateSettings(prefs store.NotificationPreferences) error {
+	invalid := func(format string, args ...any) error {
+		return fmt.Errorf("%w: %s", ErrInvalidSettings, fmt.Sprintf(format, args...))
+	}
+	if !slices.Contains(Sounds, prefs.Sound.Type) {
+		return invalid("sound.type %q is not one of %s", prefs.Sound.Type, strings.Join(Sounds, ", "))
+	}
+	if prefs.Sound.Volume < 0 || prefs.Sound.Volume > 100 {
+		return invalid("sound.volume %d is not between 0 and 100", prefs.Sound.Volume)
+	}
+	if _, ok := parseClock(prefs.QuietHours.Start); !ok {
+		return invalid("quietHours.start %q is not an HH:MM time", prefs.QuietHours.Start)
+	}
+	if _, ok := parseClock(prefs.QuietHours.End); !ok {
+		return invalid("quietHours.end %q is not an HH:MM time", prefs.QuietHours.End)
+	}
+	for typ, ev := range prefs.Events {
+		if ev.Delivery != DeliveryBig && ev.Delivery != DeliverySmall && ev.Delivery != DeliverySystem {
+			return invalid("events.%s.delivery %q is not big, small or system", typ, ev.Delivery)
+		}
+		if ev.Sound != "" && ev.Sound != SoundNone && !slices.Contains(Sounds, ev.Sound) {
+			return invalid("events.%s.sound %q is not none or one of %s", typ, ev.Sound, strings.Join(Sounds, ", "))
+		}
+	}
+	return nil
 }
 
 // parseClock reads "HH:MM" as minutes after midnight.
