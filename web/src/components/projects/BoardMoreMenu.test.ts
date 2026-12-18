@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { CLIStatus, ProjectStatus } from "../../lib/projects";
+import BoardDetailsList from "./BoardDetailsList.vue";
 import BoardMoreMenu from "./BoardMoreMenu.vue";
 
 // #2208: the Code Loop board's "…" menu, rendered with the real radix-vue
@@ -180,6 +181,16 @@ describe("BoardMoreMenu", () => {
 		expect(get("board-logs").getAttribute("aria-checked")).toBe("false");
 		await choose("board-logs");
 		expect(w.emitted("update:logsOpen")).toEqual([[true]]);
+	});
+
+	it("checks Logs while the log panel is open", async () => {
+		const w = await mountMenu({ logsInMenu: true, logsOpen: true });
+		await openMenu();
+		const logs = get("board-logs");
+		expect(logs.getAttribute("aria-checked")).toBe("true");
+		expect(logs.querySelectorAll("svg")).toHaveLength(2);
+		await choose("board-logs");
+		expect(w.emitted("update:logsOpen")).toEqual([[false]]);
 	});
 
 	it("disables clear actions with nothing to clear and omits them with no targets", async () => {
@@ -455,6 +466,39 @@ describe("BoardMoreMenu", () => {
 				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 			);
 			expect(outer).toHaveBeenCalledTimes(1);
+		});
+
+		it("passes a saved filter on from the details", async () => {
+			const w = await mountMenu({
+				hidden: ["board-info"],
+				status: status(),
+				filterTarget: "o/r",
+			});
+			await openMenu();
+			w.findComponent(BoardDetailsList).vm.$emit("saved");
+			expect(w.emitted("saved")).toHaveLength(1);
+		});
+
+		it("keeps Escape inside the details while a filter is being edited", async () => {
+			const w = await mountMenu({
+				hidden: ["board-info"],
+				status: status(),
+				filterTarget: "o/r",
+			});
+			await openMenu();
+			const list = w.findComponent(BoardDetailsList);
+			list.vm.$emit("update:editing", true);
+			await flushPromises();
+			expect(list.props("editing")).toBe(true);
+			const details = get("board-more-info").lastElementChild;
+			if (!details) throw new Error("no details");
+			const outer = vi.fn();
+			get("board-more-items").addEventListener("keydown", outer);
+			details.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+			expect(outer).not.toHaveBeenCalled();
+			expect(find("board-more-items")).not.toBeNull();
 		});
 
 		it("shows the instance ID and copies it", async () => {
