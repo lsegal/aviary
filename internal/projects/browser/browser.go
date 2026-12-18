@@ -85,8 +85,7 @@ func Start(ctx context.Context, config Config) (*Browser, error) {
 		return nil, err
 	}
 	// The endpoint reported by the browser is already a complete
-	// /devtools/browser/ WebSocket URL on a loopback address, which chromedp
-	// dials as it is.
+	// /devtools/browser/ WebSocket URL, which chromedp uses as it is.
 	allocCtx, cancelAlloc := remote.NewAllocator(ctx, process.WSURL)
 	browser := &Browser{
 		ctx:         ctx,

@@ -1670,7 +1670,7 @@ func TestWatcher(t *testing.T) {
 		}
 
 		w.Stop()
-		assert.NoError(t, <-done, "a stopped watcher returns cleanly")
+		assert.NoError(t, <-done)
 	})
 }
 
