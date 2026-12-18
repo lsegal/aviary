@@ -6,6 +6,15 @@ import { ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { LogEntry } from "../../composables/useLogs";
 
+// The user's saved sidebar order is read once, when its module loads, so seed
+// it first: the "Ordered" agent's tasks are arranged by it (#2102).
+vi.hoisted(() => {
+	localStorage.setItem(
+		"aviary.sidebar.order",
+		JSON.stringify({ "tasks:Ordered": ["third", "first", "second"] }),
+	);
+});
+
 // Every store call goes through the MCP; route it by tool name.
 const callTool = vi.fn();
 vi.mock("../../composables/useMCP", () => ({ useMCP: () => ({ callTool }) }));
@@ -277,6 +286,24 @@ describe("TasksOverview rows", () => {
 	});
 });
 
+describe("TasksOverview order", () => {
+	it("arranges tasks in the user's saved sidebar order", async () => {
+		const { wrapper } = await setup({
+			agent: "Ordered",
+			tasks: [
+				{ name: "first", prompt: "One" },
+				{ name: "second", prompt: "Two" },
+				{ name: "third", prompt: "Three" },
+			],
+		});
+		expect(
+			wrapper
+				.findAll('[data-testid="task-card"]')
+				.map((c) => c.attributes("data-task")),
+		).toEqual(["third", "first", "second"]);
+	});
+});
+
 describe("TasksOverview filters and search", () => {
 	const TASKS: AgentTask[] = [
 		{ name: "alpha", prompt: "First one" },
@@ -432,6 +459,17 @@ describe("TasksOverview summary", () => {
 		};
 		expect(calls("job_query")[0][1]).toMatchObject(custom);
 		expect(calls("task_compile_query")[0][1]).toMatchObject(custom);
+
+		callTool.mockClear();
+		const end = wrapper.find('input[aria-label="End date"]');
+		await end.setValue("2026-11-10");
+		await end.trigger("change");
+		await flushPromises();
+		expect(jobs.endDate).toBe("2026-11-10");
+		expect(calls("job_query")[0][1]).toMatchObject({
+			// The end day is inclusive: the bound is the next local midnight.
+			end: expect.stringMatching(/^2026-11-11T00:00:00[+-]\d\d:\d\d$/),
+		});
 	});
 
 	it("shows the jobs store's error and toggles more analytics", async () => {
@@ -587,6 +625,28 @@ describe("TasksOverview actions", () => {
 			byTestId(wrapper, "more-analytics-toggle").attributes("aria-expanded"),
 		).toBe("true");
 		expect(byTestId(wrapper, "jobs-by-day").exists()).toBe(true);
+		expect(byTestId(wrapper, "job-task-filter").text()).toContain(
+			"Aviary/nightly",
+		);
+
+		await wrapper
+			.find('button[aria-label="Show every task\'s runs"]')
+			.trigger("click");
+		expect(byTestId(wrapper, "job-task-filter").exists()).toBe(false);
+	});
+
+	it("acts on a task from its list row", async () => {
+		localStorage.setItem("aviary.tasks.layout", "list");
+		const { wrapper } = await setup();
+		await action(wrapper, "nightly", "settings");
+		expect(openItemDialog).toHaveBeenLastCalledWith({
+			kind: "task",
+			agent: "Aviary",
+			mode: "edit",
+			name: "nightly",
+		});
+		// The row's actions do not also open the task.
+		expect(router.currentRoute.value.path).toBe("/agents/Aviary/tasks");
 	});
 });
 
