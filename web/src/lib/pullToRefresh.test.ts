@@ -56,6 +56,16 @@ describe("PullGesture", () => {
 		expect(g.move(0, 400)).toBe(false);
 	});
 
+	it("ignores a release while already refreshing", () => {
+		const g = new PullGesture();
+		g.start(0, 0, true);
+		g.move(0, 400);
+		expect(g.end()).toBe(true);
+		expect(g.end()).toBe(false);
+		expect(g.phase).toBe("refreshing");
+		expect(g.distance).toBe(PULL_THRESHOLD);
+	});
+
 	it("never pulls where the page may not", () => {
 		const g = new PullGesture();
 		g.start(0, 0, false);
@@ -109,5 +119,12 @@ describe("canStartPull", () => {
 		const outside = document.createElement("p");
 		document.body.append(outside);
 		expect(canStartPull(outside, root)).toBe(false);
+	});
+
+	it("does not pull when the walk up never reaches the pane", () => {
+		pane('<p id="row">row</p>');
+		const detached = document.createElement("main");
+		detached.contains = () => true;
+		expect(canStartPull(document.getElementById("row"), detached)).toBe(false);
 	});
 });
