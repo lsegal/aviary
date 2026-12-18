@@ -251,7 +251,7 @@ test.describe("failed sidebar saves (#2976)", () => {
 	}) => {
 		await openDisplay(page, aviary);
 		await failNavigation(page, "PUT");
-		const label = await firstRow(page).innerText();
+		const label = (await firstRow(page).textContent()) ?? "";
 
 		await firstRow(page).getByTestId("nav-edit-visibility").click();
 		await expect(page.getByTestId("nav-save-error")).toBeVisible();
@@ -290,7 +290,8 @@ test("the acknowledgement emoji keeps a whole ZWJ emoji and rejects text (#2977)
 }) => {
 	// Nineteen UTF-16 code units, but one emoji.
 	const family = "👩🏻‍👩🏻‍👧🏻‍👦🏻";
-	const savedEmoji = new RegExp(`ack_emoji: "?${family}"?\n`);
+	const savedEmoji = async () =>
+		(await aviary.cli("config", "chat.ack_emoji")).trim();
 	await openDisplay(page, aviary);
 	const input = page.getByTestId("chat-ack-emoji");
 	await expect(input).toBeEnabled();
@@ -298,12 +299,12 @@ test("the acknowledgement emoji keeps a whole ZWJ emoji and rejects text (#2977)
 	await input.fill(family);
 	await input.press("Enter");
 	await expect(input).toHaveValue(family);
-	await expect.poll(() => aviaryYaml(aviary)).toMatch(savedEmoji);
+	await expect.poll(savedEmoji).toBe(family);
 
 	await input.fill("ok");
 	await input.press("Enter");
 	await expect(page.getByTestId("chat-settings-error")).toContainText(
 		"must be a single emoji",
 	);
-	expect(await aviaryYaml(aviary)).toMatch(savedEmoji);
+	expect(await savedEmoji()).toBe(family);
 });
