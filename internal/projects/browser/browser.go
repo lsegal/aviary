@@ -84,9 +84,9 @@ func Start(ctx context.Context, config Config) (*Browser, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The endpoint reported by the browser is already a complete WebSocket
-	// URL, which chromedp connects to as it is.
-	allocCtx, cancelAlloc := remote.NewAllocator(ctx, process.WSURL)
+	// The endpoint reported by the browser is already a complete WebSocket URL,
+	// so chromedp is told not to rewrite it.
+	allocCtx, cancelAlloc := remote.NewAllocator(ctx, process.WSURL, remote.NoModifyURL)
 	browser := &Browser{
 		ctx:         ctx,
 		config:      config,
@@ -149,7 +149,7 @@ func (b *Browser) relaunch() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	allocCtx, cancelAlloc := remote.NewAllocator(b.ctx, process.WSURL)
+	allocCtx, cancelAlloc := remote.NewAllocator(b.ctx, process.WSURL, remote.NoModifyURL)
 	b.cmd, b.allocCtx, b.cancelAlloc = process, allocCtx, cancelAlloc
 	b.tabs = map[string]*Tab{}
 	b.used, b.resume = map[string]time.Time{}, map[string]string{}
