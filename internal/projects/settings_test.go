@@ -22,8 +22,8 @@ func TestConcurrencySemaphoreResizeGrowAllowsMoreAcquires(t *testing.T) {
 	acquired := make(chan error, 1)
 	go func() { acquired <- sem.acquire(ctx, "") }()
 	select {
-	case <-acquired:
-		t.Fatal("second acquire succeeded before resize grew capacity")
+	case err := <-acquired:
+		t.Fatalf("second acquire succeeded before resize grew capacity: %v", err)
 	case <-time.After(20 * time.Millisecond):
 	}
 	sem.resize(2)
@@ -64,8 +64,8 @@ func TestConcurrencySemaphoreResizeShrinkWithholdsReleasedSlot(t *testing.T) {
 	second := make(chan error, 1)
 	go func() { second <- sem.acquire(context.Background(), "") }()
 	select {
-	case <-second:
-		t.Fatal("a second concurrent acquire succeeded after shrinking to 1")
+	case err := <-second:
+		t.Fatalf("a second concurrent acquire succeeded after shrinking to 1: %v", err)
 	case <-time.After(20 * time.Millisecond):
 	}
 }

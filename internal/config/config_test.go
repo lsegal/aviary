@@ -1670,7 +1670,9 @@ func TestWatcher(t *testing.T) {
 		}
 
 		w.Stop()
-		<-done
+		if err := <-done; err != nil {
+			t.Logf("watcher returned: %v", err)
+		}
 	})
 }
 
