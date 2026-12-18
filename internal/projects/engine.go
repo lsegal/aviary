@@ -3753,6 +3753,11 @@ func (w *Engine) Run(ctx context.Context) error {
 				}
 				for {
 					runCtx, cancelRun := context.WithCancelCause(ctx)
+					// watchers tracks this attempt's issue and claim watchers.
+					// They save the work state, so the attempt waits for them
+					// once it is cancelled; otherwise one could still be
+					// writing after Run has returned (issue #2985).
+					var watchers sync.WaitGroup
 					workMu.Lock()
 					cancellations[key] = cancelRun
 					workMu.Unlock()
@@ -3810,7 +3815,7 @@ func (w *Engine) Run(ctx context.Context) error {
 					if closureChecker != nil || w.Comments != nil {
 						ready := make(chan struct{})
 						closureReady = ready
-						go w.watchForIssueUpdates(runCtx, i, watch, cancelRun, ready)
+						watchers.Go(func() { w.watchForIssueUpdates(runCtx, i, watch, cancelRun, ready) })
 					}
 					if closureReady != nil {
 						select {
@@ -3820,7 +3825,7 @@ func (w *Engine) Run(ctx context.Context) error {
 					}
 					if w.Comments != nil {
 						target := ownershipTargetFor(runCtx, closureChecker, i)
-						go w.watchForCompetingClaim(runCtx, target, i.Number, time.Now(), cancelRun)
+						watchers.Go(func() { w.watchForCompetingClaim(runCtx, target, i.Number, time.Now(), cancelRun) })
 					}
 					waitInterrupted := false
 					if pending := wait; pending != nil && runCtx.Err() == nil {
@@ -3838,6 +3843,7 @@ func (w *Engine) Run(ctx context.Context) error {
 						if closed {
 							w.logf("issue #%d closed while its agent waited for %s; cancelling the wait", i.Number, pending.For)
 							cancelRun(nil)
+							watchers.Wait()
 							workMu.Lock()
 							delete(cancellations, key)
 							workMu.Unlock()
@@ -3879,6 +3885,7 @@ func (w *Engine) Run(ctx context.Context) error {
 						wakeups = 0
 					}
 					cancelRun(nil)
+					watchers.Wait()
 					workMu.Lock()
 					delete(cancellations, key)
 					state := work[key]
