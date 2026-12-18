@@ -189,9 +189,13 @@ describe("changes made before the server's copy arrives (#2975)", () => {
 		await settle();
 		expect(nav.prefs.value).toEqual(expected);
 		expect(stored(STORAGE_KEY)).toEqual(expected);
+		// The second save also carries the first, not yet confirmed.
 		expect(requestBodies(ENDPOINT, "PUT")).toEqual([
 			{ hidden: { systemPages: ["logs"] } },
-			{ order: { agentPages: ["chat", "jobs"] } },
+			{
+				hidden: { systemPages: ["logs"] },
+				order: { agentPages: ["chat", "jobs"] },
+			},
 		]);
 	});
 
@@ -254,6 +258,79 @@ describe("editing preferences", () => {
 		expect(nav.prefs.value).toEqual({ order: {}, hidden: {} });
 		expect(stored(STORAGE_KEY)).toBeNull();
 		expect(requestBodies(ENDPOINT, "DELETE")).toHaveLength(1);
+	});
+
+	it("puts a hidden page back and shows an error when a save fails (#2976)", async () => {
+		const { useNavPrefs } = await load();
+		const { useToasts } = await import("./useToasts");
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation(() => reply("disk full", false));
+		await expect(nav.setHidden("agentPages", "chat", true)).resolves.toBe(
+			false,
+		);
+		expect(nav.isHidden("agentPages", "chat")).toBe(false);
+		expect(stored(STORAGE_KEY)).toEqual({ order: {}, hidden: {} });
+		expect(useToasts().toasts.value).toEqual([
+			expect.objectContaining({
+				message: "Couldn't save sidebar settings; the change was undone.",
+				tone: "error",
+				testId: "nav-save-error",
+			}),
+		]);
+	});
+
+	it("puts a reorder back to the last saved order when a save fails", async () => {
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation((_url, init) => reply(JSON.parse(init.body)));
+		await expect(nav.setOrder("agentPages", ["jobs", "chat"])).resolves.toBe(
+			true,
+		);
+		fetchMock.mockImplementation(() => Promise.reject(new Error("offline")));
+		await expect(nav.setOrder("agentPages", ["chat", "jobs"])).resolves.toBe(
+			false,
+		);
+		const saved = { order: { agentPages: ["jobs", "chat"] }, hidden: {} };
+		expect(nav.prefs.value).toEqual(saved);
+		expect(stored(STORAGE_KEY)).toEqual(saved);
+	});
+
+	it("puts the preferences back when a reset fails", async () => {
+		const saved = { order: {}, hidden: { systemPages: ["logs"] } };
+		localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation(() => reply(undefined, false));
+		await expect(nav.reset()).resolves.toBe(false);
+		expect(nav.prefs.value).toEqual(saved);
+		expect(stored(STORAGE_KEY)).toEqual(saved);
+	});
+
+	it("lands an earlier change that failed in flight with the next save", async () => {
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation(() => reply(undefined, false));
+		const first = nav.setHidden("systemPages", "logs", true);
+		const merged = {
+			order: { agentPages: ["chat"] },
+			hidden: { systemPages: ["logs"] },
+		};
+		fetchMock.mockImplementation(() => reply(merged));
+		const second = nav.setOrder("agentPages", ["chat"]);
+		expect(requestBodies(ENDPOINT, "PUT")[1]).toEqual({
+			hidden: { systemPages: ["logs"] },
+			order: { agentPages: ["chat"] },
+		});
+		await Promise.all([first, second]);
+		expect(nav.prefs.value).toEqual(merged);
+	});
+
+	it("resolves true when a reset succeeds", async () => {
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation(() => reply({ order: {}, hidden: {} }));
+		await expect(nav.reset()).resolves.toBe(true);
+		expect(stored(STORAGE_KEY)).toBeNull();
 	});
 
 	it("shares state between callers, including showHidden", async () => {

@@ -14,13 +14,16 @@ import {
 	storePreferencesLocally,
 } from "../lib/preferencesApi";
 import { useAuthStore } from "../stores/auth";
+import { preferenceSaves } from "./preferenceSaves";
 
 // The user's navigation order and visibility (#1003). The server keeps them
 // per user so they follow the user across devices; this browser keeps a
 // copy, read before the first render and used whenever the server's can't
-// be read or saved. A change sends the server only the list it changed, so
-// a tab or device left open doesn't undo a change made elsewhere; open
-// pages reload them when another saves them (#2974).
+// be read. A change sends the server only the list it changed, so a tab or
+// device left open doesn't undo a change made elsewhere; open pages reload
+// them when another saves them (#2974). A save the server refuses or never
+// receives is undone and reported (#2976), as on the Display and
+// Notifications settings (#2916).
 
 const STORAGE_KEY = "aviary.nav.prefs";
 const ENDPOINT = "/api/preferences/navigation";
@@ -45,6 +48,8 @@ let loaded = false;
 // Counts local changes, so a server reply that answers an older change
 // does not undo a newer one still on its way.
 let changes = 0;
+// Lists changed but not yet confirmed by the latest save.
+let unsaved: NavChange = {};
 
 /** Some lists of the navigation preferences, as the server merges them. */
 interface NavChange {
@@ -57,12 +62,20 @@ function show(next: NavPrefs) {
 	storePreferencesLocally(STORAGE_KEY, next);
 }
 
+const saves = preferenceSaves(
+	prefs.value,
+	show,
+	"sidebar settings",
+	"nav-save-error",
+);
+
 /**
- * Shows the change here and sends it to the server, which merges it into
- * what it has and replies with the result, carrying changes made
- * elsewhere.
+ * Shows the change here at once and sends it to the server, which merges
+ * it into what it has and replies with the result, carrying changes made
+ * elsewhere. A failed save puts the sidebar back and says so. Resolves
+ * whether the save succeeded.
  */
-async function save(change: NavChange) {
+async function save(change: NavChange): Promise<boolean> {
 	const seq = ++changes;
 	show(
 		normalizeNavPrefs({
@@ -70,8 +83,23 @@ async function save(change: NavChange) {
 			hidden: { ...prefs.value.hidden, ...change.hidden },
 		}),
 	);
-	const reply = await requestPreferences(ENDPOINT, "PUT", change);
-	if (reply && seq === changes) show(normalizeNavPrefs(reply));
+	// Each save also carries the lists not yet confirmed, so a newer save
+	// still lands an older one that failed while it was in flight.
+	unsaved = mergeNavChange(unsaved, change);
+	const reply = requestPreferences(ENDPOINT, "PUT", unsaved);
+	const ok = await saves.track(reply, normalizeNavPrefs);
+	if (seq !== changes) return ok;
+	unsaved = {};
+	if (ok) show(normalizeNavPrefs(await reply));
+	return ok;
+}
+
+/** The lists of a and b, with b's where both name one. */
+function mergeNavChange(a: NavChange, b: NavChange): NavChange {
+	const out: NavChange = {};
+	for (const field of ["order", "hidden"] as const)
+		if (a[field] || b[field]) out[field] = { ...a[field], ...b[field] };
+	return out;
 }
 
 /** Empties the lists value holds that this version doesn't arrange. */
@@ -90,8 +118,11 @@ function staleListsRemoval(value: unknown): NavChange {
 async function load() {
 	const seen = changes;
 	const remote = await requestPreferences(ENDPOINT, "GET");
-	if (!remote || seen !== changes) return;
-	show(normalizeNavPrefs(remote));
+	if (!remote) return;
+	const next = normalizeNavPrefs(remote);
+	saves.confirm(next);
+	if (seen !== changes) return;
+	show(next);
 	// Drop a saved top-row order (#1015) from the server's copy too.
 	if (hasStaleNavLists(remote)) void save(staleListsRemoval(remote));
 }
@@ -121,7 +152,7 @@ export function useNavPrefs() {
 		/** Saves the list's order, given the keys it shows now in order. */
 		setOrder(list: NavList, shown: string[]) {
 			const order = withOrder(prefs.value.order[list], shown);
-			void save({ order: { [list]: order } });
+			return save({ order: { [list]: order } });
 		},
 		isHidden(list: NavList, key: string): boolean {
 			return prefs.value.hidden[list]?.includes(key) ?? false;
@@ -129,14 +160,21 @@ export function useNavPrefs() {
 		setHidden(list: NavList, key: string, hide: boolean) {
 			const rest = (prefs.value.hidden[list] ?? []).filter((k) => k !== key);
 			const hidden = hide ? [...rest, key] : rest;
-			void save({ hidden: { [list]: hidden } });
+			return save({ hidden: { [list]: hidden } });
 		},
-		/** Restores the built-in order and visibility, here and on the server. */
+		/**
+		 * Restores the built-in order and visibility, here and on the server,
+		 * as a save does. Resolves whether the reset succeeded.
+		 */
 		reset() {
 			changes++;
+			unsaved = {};
 			prefs.value = emptyNavPrefs();
 			clearPreferencesLocally(STORAGE_KEY);
-			void requestPreferences(ENDPOINT, "DELETE");
+			return saves.track(
+				requestPreferences(ENDPOINT, "DELETE"),
+				normalizeNavPrefs,
+			);
 		},
 	};
 }
