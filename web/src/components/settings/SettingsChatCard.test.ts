@@ -105,6 +105,29 @@ describe("SettingsChatCard", () => {
 		expect(saved.at(-1)?.chat).toEqual({});
 	});
 
+	it("keeps a whole ZWJ emoji and refuses values that are not a single emoji", async () => {
+		serve();
+		const w = await mountCard();
+		const input = w.get('[data-testid="chat-ack-emoji"]');
+		expect(input.attributes("maxlength")).toBeUndefined();
+		const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}";
+		for (const bad of ["hello", family + family, "👍👍"]) {
+			await input.setValue(bad);
+			await input.trigger("change");
+			await flushPromises();
+			expect(saved).toHaveLength(0);
+			expect(w.get('[data-testid="chat-settings-error"]').text()).toContain(
+				"must be a single emoji",
+			);
+		}
+
+		await input.setValue(family);
+		await input.trigger("change");
+		await flushPromises();
+		expect(saved.at(-1)?.chat).toEqual({ ack_emoji: family });
+		expect(w.find('[data-testid="chat-settings-error"]').exists()).toBe(false);
+	});
+
 	it("shows a save error", async () => {
 		serve();
 		const w = await mountCard();

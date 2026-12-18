@@ -499,7 +499,7 @@ chat:
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `ack_reactions` | bool | `true` | Let agents react to a user's message to acknowledge it, instead of or as well as replying in text. When `false`, the agent's react tool refuses. |
-| `ack_emoji` | string | `"👍"` | The emoji agents acknowledge with when they don't pick one. |
+| `ack_emoji` | string | `"👍"` | The emoji agents acknowledge with when they don't pick one. Must be a single emoji, such as `"✅"` or a ZWJ sequence; other text is rejected. |
 | `show_reactions` | bool | `true` | Show emoji reactions under messages. |
 | `show_reply_quotes` | bool | `true` | Show the quoted message above a reply. |
 
