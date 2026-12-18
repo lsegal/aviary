@@ -159,6 +159,60 @@ describe("editing preferences", () => {
 		expect(requestBodies(ENDPOINT, "DELETE")).toHaveLength(1);
 	});
 
+	it("puts a hidden page back and shows an error when a save fails (#2976)", async () => {
+		const { useNavPrefs } = await load();
+		const { useToasts } = await import("./useToasts");
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation(() => reply("disk full", false));
+		await expect(nav.setHidden("agentPages", "chat", true)).resolves.toBe(
+			false,
+		);
+		expect(nav.isHidden("agentPages", "chat")).toBe(false);
+		expect(stored(STORAGE_KEY)).toEqual({ order: {}, hidden: {} });
+		expect(useToasts().toasts.value).toEqual([
+			expect.objectContaining({
+				message: "Couldn't save sidebar settings; the change was undone.",
+				tone: "error",
+				testId: "nav-save-error",
+			}),
+		]);
+	});
+
+	it("puts a reorder back to the last saved order when a save fails", async () => {
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation((_url, init) => reply(JSON.parse(init.body)));
+		await expect(nav.setOrder("agentPages", ["jobs", "chat"])).resolves.toBe(
+			true,
+		);
+		fetchMock.mockImplementation(() => Promise.reject(new Error("offline")));
+		await expect(nav.setOrder("agentPages", ["chat", "jobs"])).resolves.toBe(
+			false,
+		);
+		const saved = { order: { agentPages: ["jobs", "chat"] }, hidden: {} };
+		expect(nav.prefs.value).toEqual(saved);
+		expect(stored(STORAGE_KEY)).toEqual(saved);
+	});
+
+	it("puts the preferences back when a reset fails", async () => {
+		const saved = { order: {}, hidden: { systemPages: ["logs"] } };
+		localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation(() => reply(undefined, false));
+		await expect(nav.reset()).resolves.toBe(false);
+		expect(nav.prefs.value).toEqual(saved);
+		expect(stored(STORAGE_KEY)).toEqual(saved);
+	});
+
+	it("resolves true when a reset succeeds", async () => {
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		fetchMock.mockImplementation(() => reply({ order: {}, hidden: {} }));
+		await expect(nav.reset()).resolves.toBe(true);
+		expect(stored(STORAGE_KEY)).toBeNull();
+	});
+
 	it("shares state between callers, including showHidden", async () => {
 		const { useNavPrefs } = await load();
 		const a = useNavPrefs();
