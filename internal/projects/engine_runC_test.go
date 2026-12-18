@@ -463,3 +463,68 @@ func TestRunCWakeupOfAnUnresumableSessionFinishesTheRun(t *testing.T) {
 		t.Fatalf("agent ran %d times, want the wakeup dropped", calls)
 	}
 }
+
+// runCHeldCheckSource holds the first issue state read made by a job's issue
+// watcher (the only reader using the shared batch), ignoring cancellation,
+// until the test releases it.
+type runCHeldCheckSource struct {
+	*fakeSource
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *runCHeldCheckSource) OriginatingWorkState(ctx context.Context, _ string, _ int) (OriginatingWorkState, error) {
+	if sharedWorkStateRead(ctx) == 0 {
+		return OriginatingWorkState{IssueState: "open"}, nil
+	}
+	first := false
+	s.once.Do(func() { first = true })
+	if first {
+		close(s.entered)
+		<-s.release
+	}
+	return OriginatingWorkState{IssueState: "open"}, nil
+}
+
+// A run's issue watcher saves the work state, so stopping the engine waits
+// for it rather than returning while it can still write beside the state file
+// (issue #2985).
+func TestRunCStopWaitsForAJobsIssueWatcher(t *testing.T) {
+	source := &runCHeldCheckSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}}}}, entered: make(chan struct{}), release: make(chan struct{})}
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(source.release)
+		}
+	}
+	t.Cleanup(release)
+	runner := &heldRunner{sessions: make(chan Issue, 1), finish: make(chan struct{})}
+	w := &Engine{
+		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
+		Issues: source, Runner: runner, Out: &syncBuffer{}, Comments: newFakeCommentClient(), Identity: "SELF",
+	}
+	stop := startEngine(t, w)
+	select {
+	case <-source.entered:
+	case <-time.After(runLoopWait):
+		t.Fatal("the issue watcher never read the issue state")
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- stop() }()
+	select {
+	case err := <-stopped:
+		t.Fatalf("engine stopped (%v) while its issue watcher was still running", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatalf("engine stopped with %v", err)
+		}
+	case <-time.After(runLoopWait):
+		t.Fatal("engine never stopped after its issue watcher finished")
+	}
+}
