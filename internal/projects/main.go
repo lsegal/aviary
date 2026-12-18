@@ -745,10 +745,8 @@ func (g GHCLI) ListUnansweredDiscussions(ctx context.Context, repo string) ([]Di
 	if !target.IsDiscussion {
 		return nil, fmt.Errorf("target %q is not a GitHub Discussions board", repo)
 	}
-	owner, name, ok := strings.Cut(target.Repo, "/")
-	if !ok {
-		return nil, fmt.Errorf("invalid repository %q", target.Repo)
-	}
+	// ParseTarget only accepts a discussions URL naming OWNER/REPO.
+	owner, name, _ := strings.Cut(target.Repo, "/")
 	output, err := g.run(ctx, "api", "graphql", "-f", "query="+discussionsQuery, "-F", "owner="+owner, "-F", "name="+name)
 	if err != nil {
 		return nil, fmt.Errorf("list discussions for %s: %w: %s", target.Repo, err, strings.TrimSpace(string(output)))
@@ -1284,10 +1282,8 @@ func (g GHCLI) SetIssueStatus(ctx context.Context, repo string, issue Issue, sta
 // It only runs when SetIssueStatus is asked to move an issue's status and
 // no project target was given directly.
 func (g GHCLI) repositoryProjectItems(ctx context.Context, repo string, number int) ([]repositoryProjectItem, error) {
-	parts := strings.SplitN(repo, "/", 2)
-	if len(parts) != 2 {
-		return nil, fmt.Errorf("invalid repository %q", repo)
-	}
+	// SetIssueStatus passes a parsed repository target, always OWNER/REPO.
+	owner, name, _ := strings.Cut(repo, "/")
 	const query = `query($owner:String!,$repo:String!,$number:Int!,$endCursor:String){
   repository(owner:$owner,name:$repo){
     issue(number:$number){
@@ -1301,7 +1297,7 @@ func (g GHCLI) repositoryProjectItems(ctx context.Context, repo string, number i
 	var items []repositoryProjectItem
 	cursor := ""
 	for {
-		args := []string{"api", "graphql", "-f", "query=" + query, "-F", "owner=" + parts[0], "-F", "repo=" + parts[1], "-F", fmt.Sprintf("number=%d", number)}
+		args := []string{"api", "graphql", "-f", "query=" + query, "-F", "owner=" + owner, "-F", "repo=" + name, "-F", fmt.Sprintf("number=%d", number)}
 		if cursor != "" {
 			args = append(args, "-F", "endCursor="+cursor)
 		}
