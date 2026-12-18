@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { MCPToolInfo } from "../composables/useMCP";
 import {
+	groupTools,
 	isToolAccessibleForPreset,
+	isToolGroupAccessibleForPreset,
 	normalizePermissionsPreset,
+	resolveToolPermissions,
 	toolCategory,
 	toolCategoryLabel,
 } from "./toolPermissions";
@@ -36,5 +40,112 @@ describe("isToolAccessibleForPreset", () => {
 		expect(isToolAccessibleForPreset("standard", "browser_open")).toBe(true);
 		expect(isToolAccessibleForPreset("minimal", "browser_open")).toBe(false);
 		expect(isToolAccessibleForPreset("minimal", "web_search")).toBe(true);
+	});
+});
+
+describe("isToolGroupAccessibleForPreset", () => {
+	it("allows every group under the full preset", () => {
+		expect(isToolGroupAccessibleForPreset("full", "exec")).toBe(true);
+		expect(isToolGroupAccessibleForPreset("full", "browser")).toBe(true);
+	});
+
+	it("blocks privileged and browsing groups under the minimal preset", () => {
+		for (const group of [
+			"agent",
+			"auth",
+			"exec",
+			"file",
+			"server",
+			"browser",
+			"skills",
+			"usage",
+		]) {
+			expect(isToolGroupAccessibleForPreset("minimal", group)).toBe(false);
+		}
+		expect(isToolGroupAccessibleForPreset("minimal", "search")).toBe(true);
+		expect(isToolGroupAccessibleForPreset("minimal", "memory")).toBe(true);
+	});
+
+	it("blocks only privileged groups under the standard and default presets", () => {
+		expect(isToolGroupAccessibleForPreset("standard", "file")).toBe(false);
+		expect(isToolGroupAccessibleForPreset("standard", "browser")).toBe(true);
+		expect(isToolGroupAccessibleForPreset(undefined, "exec")).toBe(false);
+		expect(isToolGroupAccessibleForPreset("bogus", "skills")).toBe(true);
+	});
+});
+
+describe("resolveToolPermissions", () => {
+	const availableTools = [
+		"web_search",
+		"memory_get",
+		"browser_open",
+		"exec",
+		"web_search",
+	];
+
+	it("uses every preset-accessible tool when nothing restricts them", () => {
+		const resolved = resolveToolPermissions({ availableTools });
+		expect(resolved.preset).toBe("standard");
+		expect(resolved.restrictionSource).toBe("all");
+		expect(resolved.availableTools).toEqual([
+			"web_search",
+			"memory_get",
+			"browser_open",
+			"exec",
+		]);
+		expect(resolved.requestedRestrictTools).toEqual([]);
+		expect(resolved.effectiveRestrictTools).toEqual([]);
+		expect(resolved.finalTools).toEqual([
+			"web_search",
+			"memory_get",
+			"browser_open",
+		]);
+	});
+
+	it("prefers override restrictions over agent restrictions", () => {
+		const resolved = resolveToolPermissions({
+			preset: "minimal",
+			availableTools,
+			agentTools: ["memory_get"],
+			overrideRestrictTools: ["web_search", "browser_open", "web_search"],
+		});
+		expect(resolved.restrictionSource).toBe("override");
+		expect(resolved.requestedRestrictTools).toEqual([
+			"web_search",
+			"browser_open",
+		]);
+		expect(resolved.effectiveRestrictTools).toEqual(["web_search"]);
+		expect(resolved.finalTools).toEqual(["web_search"]);
+	});
+
+	it("applies agent restrictions and merges disabled tools from both sources", () => {
+		const resolved = resolveToolPermissions({
+			preset: "full",
+			availableTools,
+			agentTools: ["web_search", "memory_get", "exec"],
+			agentDisabledTools: ["exec", "exec"],
+			overrideDisabledTools: ["memory_get", "exec"],
+		});
+		expect(resolved.restrictionSource).toBe("agent");
+		expect(resolved.disabledSources).toEqual({
+			agent: ["exec"],
+			override: ["memory_get", "exec"],
+		});
+		expect(resolved.effectiveDisabledTools).toEqual(["exec", "memory_get"]);
+		expect(resolved.finalTools).toEqual(["web_search"]);
+	});
+});
+
+describe("groupTools", () => {
+	it("buckets tools by category in first-seen order", () => {
+		const tools: MCPToolInfo[] = [
+			{ name: "web_search" },
+			{ name: "file_read" },
+			{ name: "web_fetch" },
+		];
+		expect(groupTools(tools)).toEqual([
+			["search", [tools[0], tools[2]]],
+			["file", [tools[1]]],
+		]);
 	});
 });
