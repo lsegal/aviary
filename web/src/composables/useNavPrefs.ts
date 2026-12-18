@@ -41,6 +41,10 @@ const prefs = ref<NavPrefs>(storedPrefs());
 /** Shows hidden items in the sidebar and top row for this visit. */
 const showHidden = ref(false);
 let loaded = false;
+// Changes made while the server's copy is still loading (#2975): replayed
+// onto the server's copy when it arrives, or "reset" when the navigation
+// was reset, which makes the server's copy stale. Null once it has arrived.
+let early: ((prefs: NavPrefs) => NavPrefs)[] | "reset" | null = null;
 
 function show(next: NavPrefs) {
 	prefs.value = next;
@@ -63,15 +67,27 @@ function save(next: NavPrefs) {
 	);
 }
 
+/** Applies update and saves it; resolves whether the save succeeded. */
+function change(update: (prefs: NavPrefs) => NavPrefs) {
+	if (Array.isArray(early)) early.push(update);
+	return save(update(prefs.value));
+}
+
 export function useNavPrefs() {
 	if (!loaded && useAuthStore().isLoggedIn) {
 		loaded = true;
+		early = [];
 		void requestPreferences(ENDPOINT, "GET").then((remote) => {
-			if (!remote) return;
+			const changes = early;
+			early = null;
+			if (!remote || changes === "reset") return;
 			const next = normalizeNavPrefs(remote);
 			saves.confirm(next);
+			if (changes && changes.length > 0) {
+				void save(changes.reduce((p, update) => update(p), next));
+			}
 			// Drop a saved top-row order (#1015) from the server's copy too.
-			if (hasStaleNavLists(remote)) void save(next);
+			else if (hasStaleNavLists(remote)) void save(next);
 			else show(next);
 		});
 	}
@@ -80,21 +96,19 @@ export function useNavPrefs() {
 		showHidden,
 		/** Saves the list's order, given the keys it shows now in order. */
 		setOrder(list: NavList, shown: string[]) {
-			const order = withOrder(prefs.value.order[list], shown);
-			return save({
-				...prefs.value,
-				order: { ...prefs.value.order, [list]: order },
-			});
+			return change((p) => ({
+				...p,
+				order: { ...p.order, [list]: withOrder(p.order[list], shown) },
+			}));
 		},
 		isHidden(list: NavList, key: string): boolean {
 			return prefs.value.hidden[list]?.includes(key) ?? false;
 		},
 		setHidden(list: NavList, key: string, hide: boolean) {
-			const rest = (prefs.value.hidden[list] ?? []).filter((k) => k !== key);
-			const hidden = hide ? [...rest, key] : rest;
-			return save({
-				...prefs.value,
-				hidden: { ...prefs.value.hidden, [list]: hidden },
+			return change((p) => {
+				const rest = (p.hidden[list] ?? []).filter((k) => k !== key);
+				const hidden = hide ? [...rest, key] : rest;
+				return { ...p, hidden: { ...p.hidden, [list]: hidden } };
 			});
 		},
 		/**
@@ -102,6 +116,7 @@ export function useNavPrefs() {
 		 * as a save does. Resolves whether the reset succeeded.
 		 */
 		reset() {
+			if (early) early = "reset";
 			prefs.value = emptyNavPrefs();
 			clearPreferencesLocally(STORAGE_KEY);
 			return saves.track(
