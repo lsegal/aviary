@@ -3,12 +3,15 @@ package projects
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestWebhookHandlerTriggersEvents(t *testing.T) {
@@ -118,4 +121,97 @@ func TestDecodeWebhookEventIncludesCommentDetails(t *testing.T) {
 	if event.Kind != "issue_comment" || event.Action != "created" || event.Repository != "o/r" || event.IssueNumber != 54 || event.CommentBody != "Does anyone have this? /aviary:ABC" || event.CommentAuthor != "lsegal" || event.CommentID != 9001 {
 		t.Fatalf("event = %#v", event)
 	}
+}
+
+func TestWebhookHandlerRejectsRequests(t *testing.T) {
+	const secret = "test-secret"
+	body := `{"action":"opened"}`
+	tests := []struct {
+		name      string
+		method    string
+		target    string
+		body      io.Reader
+		event     string
+		signature string
+		status    int
+		allow     string
+	}{
+		{name: "method", method: http.MethodGet, target: "/webhook", body: http.NoBody, event: "issues", status: http.StatusMethodNotAllowed, allow: http.MethodPost},
+		{name: "path", method: http.MethodPost, target: "/other", body: strings.NewReader(body), event: "issues", signature: signWebhookBody(secret, body), status: http.StatusNotFound},
+		{name: "body read", method: http.MethodPost, target: "/webhook", body: iotest.ErrReader(errors.New("read failed")), event: "issues", status: http.StatusBadRequest},
+		{name: "body too large", method: http.MethodPost, target: "/webhook", body: strings.NewReader(strings.Repeat("x", 1<<20+1)), event: "issues", status: http.StatusBadRequest},
+		{name: "missing signature", method: http.MethodPost, target: "/webhook", body: strings.NewReader(body), event: "issues", status: http.StatusUnauthorized},
+		{name: "signature without prefix", method: http.MethodPost, target: "/webhook", body: strings.NewReader(body), event: "issues", signature: strings.TrimPrefix(signWebhookBody(secret, body), "sha256="), status: http.StatusUnauthorized},
+		{name: "signature not hex", method: http.MethodPost, target: "/webhook", body: strings.NewReader(body), event: "issues", signature: "sha256=zz", status: http.StatusUnauthorized},
+		{name: "signature for other secret", method: http.MethodPost, target: "/webhook", body: strings.NewReader(body), event: "issues", signature: signWebhookBody("other-secret", body), status: http.StatusUnauthorized},
+		{name: "unknown event", method: http.MethodPost, target: "/webhook", body: strings.NewReader(body), event: "star", signature: signWebhookBody(secret, body), status: http.StatusNoContent},
+		{name: "missing event", method: http.MethodPost, target: "/webhook", body: strings.NewReader(body), signature: signWebhookBody(secret, body), status: http.StatusNoContent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			events := make(chan WebhookEvent, 1)
+			req := httptest.NewRequest(tt.method, tt.target, tt.body)
+			if tt.event != "" {
+				req.Header.Set("X-GitHub-Event", tt.event)
+			}
+			if tt.signature != "" {
+				req.Header.Set("X-Hub-Signature-256", tt.signature)
+			}
+			res := httptest.NewRecorder()
+			WebhookHandler{Events: events, Secret: secret, WebhookPath: "/webhook"}.ServeHTTP(res, req)
+			if res.Code != tt.status {
+				t.Fatalf("status = %d, want %d (body %q)", res.Code, tt.status, res.Body.String())
+			}
+			if got := res.Header().Get("Allow"); got != tt.allow {
+				t.Fatalf("Allow = %q, want %q", got, tt.allow)
+			}
+			select {
+			case event := <-events:
+				t.Fatalf("rejected request queued event %#v", event)
+			default:
+			}
+		})
+	}
+}
+
+func TestWebhookHandlerAcceptsAnyPathWhenUnset(t *testing.T) {
+	events := make(chan WebhookEvent, 1)
+	req := httptest.NewRequest(http.MethodPost, "/anything", strings.NewReader(`{"action":"opened"}`))
+	req.Header.Set("X-GitHub-Event", "issues")
+	res := httptest.NewRecorder()
+	WebhookHandler{Events: events}.ServeHTTP(res, req)
+	if res.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d", res.Code, http.StatusAccepted)
+	}
+	if event := <-events; event.Kind != "issues" || event.Action != "opened" {
+		t.Fatalf("event = %#v", event)
+	}
+}
+
+// A full events channel must not block the delivery: GitHub still gets a 202
+// and the pending refresh already queued covers the dropped one.
+func TestWebhookHandlerDropsEventWhenChannelFull(t *testing.T) {
+	events := make(chan WebhookEvent, 1)
+	events <- WebhookEvent{Kind: "queued"}
+	req := httptest.NewRequest(http.MethodPost, "/webhook", strings.NewReader(`{"action":"opened"}`))
+	req.Header.Set("X-GitHub-Event", "issues")
+	res := httptest.NewRecorder()
+	WebhookHandler{Events: events, WebhookPath: "/webhook"}.ServeHTTP(res, req)
+	if res.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d", res.Code, http.StatusAccepted)
+	}
+	if event := <-events; event.Kind != "queued" {
+		t.Fatalf("queued event = %#v, want the earlier event kept", event)
+	}
+	select {
+	case event := <-events:
+		t.Fatalf("dropped delivery was queued: %#v", event)
+	default:
+	}
+}
+
+func signWebhookBody(secret, body string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(body))
+	return fmt.Sprintf("sha256=%x", mac.Sum(nil))
 }
