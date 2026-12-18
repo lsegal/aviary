@@ -12,6 +12,18 @@ linters:
     - unused
     - misspell
     - revive
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Sscanf
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+      - text: "Error return value of .*(Close|Fprint).* is not checked"
+        linters:
+          - errcheck
 
 formatters:
   enable:
@@ -23,19 +35,8 @@ formatters:
         - github.com/lsegal/aviary
 
 linters-settings:
-  errcheck:
-    exclude-functions:
-      - fmt.Sscanf
   revive:
     rules:
       - name: exported
         severity: warning
 
-issues:
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - errcheck
-    - text: "Error return value of .*(Close|Fprint).* is not checked"
-      linters:
-        - errcheck

@@ -440,7 +440,8 @@ func enterWatchServerMode(out io.Writer, tui, webUI bool) func() {
 }
 
 // waitWatchTUI runs the TUI until it quits or the server stops, then stops
-// the other and returns the first error.
+// the other and returns the first non-nil error, preferring the side that
+// stopped first.
 func waitWatchTUI(cancel context.CancelFunc, served <-chan error, runTUI func() error) error {
 	tuiDone := make(chan error, 1)
 	go func() { tuiDone <- runTUI() }()
@@ -453,7 +454,9 @@ func waitWatchTUI(cancel context.CancelFunc, served <-chan error, runTUI func() 
 		return err
 	case err := <-served:
 		cancel()
-		<-tuiDone
+		if tuiErr := <-tuiDone; err == nil {
+			err = tuiErr
+		}
 		return err
 	}
 }
