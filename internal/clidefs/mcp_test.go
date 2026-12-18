@@ -250,6 +250,10 @@ func TestMCPAndSystemPromptPlaceholderValues(t *testing.T) {
 	if inline.SystemPromptWritesFile() {
 		t.Error("SystemPromptWritesFile = true for an inline prompt")
 	}
+	foreign := Definition{SystemPrompt: &SystemPrompt{Args: []string{"{mcpUrl}"}}}
+	if got := foreign.SystemPromptArgs(SystemPromptValues{File: "/tmp/p.md"}); !reflect.DeepEqual(got, []string{"{mcpUrl}"}) {
+		t.Errorf("SystemPromptArgs = %q, want a foreign placeholder left as written", got)
+	}
 }
 
 // TestValidateMCPAndSystemPromptErrors checks the validation errors the
