@@ -49,14 +49,25 @@ func startQueueEngine(t *testing.T, runner *queueRunner, dir string, concurrency
 }
 
 // startQueueEngineWith is startQueueEngine reading issues from source.
-func startQueueEngineWith(t *testing.T, runner *queueRunner, dir string, concurrency int, source IssueSource) (*Engine, func()) {
+func startQueueEngineWith(t *testing.T, runner AgentRunner, dir string, concurrency int, source IssueSource) (*Engine, func()) {
 	t.Helper()
-	w := &Engine{
+	return startQueueEngineOn(t, newQueueEngine(runner, dir, concurrency, source))
+}
+
+// newQueueEngine is the engine startQueueEngineWith runs, for a test that
+// sets more of it before it starts.
+func newQueueEngine(runner AgentRunner, dir string, concurrency int, source IssueSource) *Engine {
+	return &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: concurrency,
 		StatePath: filepath.Join(dir, "state.json"),
 		Issues:    source,
 		Runner:    runner, UI: &snapshotReporter{},
 	}
+}
+
+// startQueueEngineOn runs w and returns a function that stops it.
+func startQueueEngineOn(t *testing.T, w *Engine) (*Engine, func()) {
+	t.Helper()
 	stopEngine := startEngine(t, w)
 	stopped := false
 	stop := func() {

@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	auth,
+	delayGet,
 	fetchMock,
 	reply,
 	requestBodies,
@@ -165,6 +166,49 @@ describe("server preferences", () => {
 		expect(gets()).toBe(2);
 		expect(prefs.value).toEqual(elsewhere);
 		document.removeEventListener("visibilitychange", onVisible);
+	});
+});
+
+describe("changes made before the server's copy arrives (#2975)", () => {
+	it("keeps them and the server's other lists", async () => {
+		auth.isLoggedIn = true;
+		// The server merges each change into its copy and replies with it.
+		const expected = {
+			order: { agentPages: ["chat", "jobs"] },
+			hidden: { agentPages: ["files"], systemPages: ["logs"] },
+		};
+		const release = delayGet(expected);
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		nav.setHidden("systemPages", "logs", true);
+		nav.setOrder("agentPages", ["chat", "jobs"]);
+		release({
+			order: { agentPages: ["jobs", "chat", "files"] },
+			hidden: { agentPages: ["files"] },
+		});
+		await settle();
+		expect(nav.prefs.value).toEqual(expected);
+		expect(stored(STORAGE_KEY)).toEqual(expected);
+		expect(requestBodies(ENDPOINT, "PUT")).toEqual([
+			{ hidden: { systemPages: ["logs"] } },
+			{ order: { agentPages: ["chat", "jobs"] } },
+		]);
+	});
+
+	it("ignores the server's copy after a reset", async () => {
+		auth.isLoggedIn = true;
+		const expected = { order: {}, hidden: { systemPages: ["logs"] } };
+		const release = delayGet(expected);
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		nav.reset();
+		nav.setHidden("systemPages", "logs", true);
+		release({ order: { agentPages: ["jobs"] }, hidden: {} });
+		await settle();
+		expect(nav.prefs.value).toEqual(expected);
+		expect(requestBodies(ENDPOINT, "PUT")).toEqual([
+			{ hidden: { systemPages: ["logs"] } },
+		]);
 	});
 });
 

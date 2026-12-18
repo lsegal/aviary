@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DISPLAY_STORAGE_KEY } from "../lib/displayPrefs";
 import {
 	auth,
+	delayGet,
 	fetchMock,
 	reply,
 	requestBodies,
@@ -79,6 +80,49 @@ describe("useDisplayPrefs", () => {
 				toolCalls: "verbose",
 			}),
 		);
+	});
+
+	it("keeps a change made before the server's copy arrives (#2975)", async () => {
+		auth.isLoggedIn = true;
+		// The server merges the change into its copy and replies with it.
+		const expected = { theme: "dark", textSize: "small", toolCalls: "verbose" };
+		const release = delayGet(expected);
+		const { prefs, set } = (await load())();
+		set({ theme: "dark" });
+		expect(root().theme).toBe("dark");
+		release({ theme: "light", textSize: "small", toolCalls: "verbose" });
+		await settle();
+		expect(prefs.value).toEqual(expected);
+		expect(root().theme).toBe("dark");
+		expect(root().textSize).toBe("small");
+		expect(stored(DISPLAY_STORAGE_KEY)).toEqual(expected);
+		// Only the change is sent, so the server's other fields are kept.
+		expect(requestBodies(ENDPOINT, "PUT")).toEqual([{ theme: "dark" }]);
+	});
+
+	it("keeps a reset made before the server's copy arrives", async () => {
+		auth.isLoggedIn = true;
+		const release = delayGet();
+		const { prefs, reset } = (await load())();
+		reset();
+		release({ theme: "light", textSize: "small", toolCalls: "verbose" });
+		await settle();
+		expect(prefs.value).toEqual({
+			theme: "system",
+			textSize: "default",
+			toolCalls: "verbose",
+		});
+		expect(requestBodies(ENDPOINT, "PUT")).toEqual([]);
+	});
+
+	it("saves nothing back when the server's copy arrives unchanged", async () => {
+		auth.isLoggedIn = true;
+		const release = delayGet();
+		const { prefs } = (await load())();
+		release({ theme: "light", textSize: "small", toolCalls: "verbose" });
+		await settle();
+		expect(prefs.value.textSize).toBe("small");
+		expect(requestBodies(ENDPOINT, "PUT")).toEqual([]);
 	});
 
 	it("set merges a partial change and applies it at once", async () => {
