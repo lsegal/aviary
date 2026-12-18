@@ -19,7 +19,7 @@
 					<label :class="rowLabel" for="chat-ack-emoji">Acknowledgement emoji</label>
 					<p :class="rowHint">The emoji agents acknowledge with. Leave empty for {{ DEFAULT_ACK_EMOJI }}.</p>
 				</div>
-				<input id="chat-ack-emoji" v-model="emoji" data-testid="chat-ack-emoji" type="text" maxlength="16"
+				<input id="chat-ack-emoji" v-model="emoji" data-testid="chat-ack-emoji" type="text"
 					:placeholder="DEFAULT_ACK_EMOJI" :disabled="busy || !ackReactions" autocomplete="off" data-1p-ignore
 					data-lpignore="true" data-form-type="other"
 					class="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1 text-center text-lg disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
@@ -60,6 +60,20 @@ import {
 } from "../../stores/settings";
 import ToggleSwitch from "../ui/ToggleSwitch.vue";
 
+const emojiChar = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
+
+// isSingleEmoji reports whether value is one grapheme that is an emoji, so
+// ZWJ sequences, flags, and keycaps count as one character (#2977). It
+// matches config validation of chat.ack_emoji.
+function isSingleEmoji(value: string): boolean {
+	const segments = [
+		...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+			value,
+		),
+	];
+	return segments.length === 1 && emojiChar.test(value);
+}
+
 const store = useSettingsStore();
 const chat = computed<ChatConfig>(() => store.config?.chat ?? {});
 const ackReactions = computed(() => chat.value.ack_reactions !== false);
@@ -89,6 +103,11 @@ async function save(change: Partial<ChatConfig>) {
 
 function saveEmoji() {
 	const value = emoji.value.trim();
+	if (value && !isSingleEmoji(value)) {
+		error.value = `Acknowledgement emoji must be a single emoji, such as ${DEFAULT_ACK_EMOJI}.`;
+		return;
+	}
+	error.value = "";
 	if (value === (chat.value.ack_emoji ?? "")) return;
 	void save({ ack_emoji: value || undefined });
 }

@@ -183,3 +183,100 @@ func TestUserDefinitionMCPAndSystemPrompt(t *testing.T) {
 		t.Errorf("systemPrompt.env needs no {approval}: %v", err)
 	}
 }
+
+// TestMCPAndSystemPromptRenderNothingUndeclared checks every renderer returns
+// its empty result for a definition without the block, or without the
+// optional part of it, instead of panicking on a nil field.
+func TestMCPAndSystemPromptRenderNothingUndeclared(t *testing.T) {
+	values := MCPValues{Name: "aviary", URL: "u", TokenEnv: "T"}
+	prompt := SystemPromptValues{Prompt: "p", File: "/tmp/p.md"}
+	for name, d := range map[string]Definition{
+		"no blocks":        {},
+		"mcp, no files":    {MCP: &MCP{ToolPrefix: "x_"}},
+		"systemPrompt nil": {SystemPrompt: nil},
+	} {
+		if ext, ok := d.MCPAllowFileExtension(); ok || ext != "" {
+			t.Errorf("%s: MCPAllowFileExtension = %q, %t", name, ext, ok)
+		}
+		if got := d.MCPAllowFile(values); got != nil {
+			t.Errorf("%s: MCPAllowFile = %q", name, got)
+		}
+		if got, err := d.MCPFile(values); got != nil || err != nil {
+			t.Errorf("%s: MCPFile = %q, %v", name, got, err)
+		}
+		if d.MCPWritesFile() || d.SystemPromptWritesFile() {
+			t.Errorf("%s: writes a file it does not declare", name)
+		}
+		if got := d.SystemPromptArgs(prompt); got != nil {
+			t.Errorf("%s: SystemPromptArgs = %q", name, got)
+		}
+	}
+	var none Definition
+	if got := none.MCPEnv(values); got != nil {
+		t.Errorf("MCPEnv = %q", got)
+	}
+	if got := none.MCPToolPrefix("aviary"); got != "" {
+		t.Errorf("MCPToolPrefix = %q", got)
+	}
+}
+
+// TestMCPAndSystemPromptPlaceholderValues checks each placeholder renders its
+// value and an unknown one is left as written.
+func TestMCPAndSystemPromptPlaceholderValues(t *testing.T) {
+	d := Definition{
+		MCP: &MCP{
+			Args:       []string{"--timeout={mcpTimeoutSec}", "--ms={mcpTimeoutMs}", "{mcpUnknown}", "{mcpUrl}/{other}"},
+			ToolPrefix: "{mcpName}_{mcpUrl}_",
+		},
+		SystemPrompt: &SystemPrompt{Args: []string{"--system={systemPromptJSON}", "--file={systemPromptFile}"}},
+	}
+	values := MCPValues{Name: "aviary", URL: "http://h/mcp", Timeout: 90 * time.Second}
+	want := []string{"--timeout=90", "--ms=90000", "{mcpUnknown}", "http://h/mcp/{other}"}
+	if got := d.MCPArgs(values); !reflect.DeepEqual(got, want) {
+		t.Errorf("MCPArgs = %q, want %q", got, want)
+	}
+	if got := d.MCPToolPrefix("aviary"); got != "aviary__" {
+		t.Errorf("MCPToolPrefix = %q, want only {mcpName} filled", got)
+	}
+	got := d.SystemPromptArgs(SystemPromptValues{Prompt: `say "<hi>"`, File: "/tmp/p.md"})
+	want = []string{`--system="say \"<hi>\""`, "--file=/tmp/p.md"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("SystemPromptArgs = %q, want %q", got, want)
+	}
+	if !d.SystemPromptWritesFile() {
+		t.Error("SystemPromptWritesFile = false with {systemPromptFile} in args")
+	}
+	inline := Definition{SystemPrompt: &SystemPrompt{Args: []string{"{systemPromptJSON}"}}}
+	if inline.SystemPromptWritesFile() {
+		t.Error("SystemPromptWritesFile = true for an inline prompt")
+	}
+	foreign := Definition{SystemPrompt: &SystemPrompt{Args: []string{"{mcpUrl}"}}}
+	if got := foreign.SystemPromptArgs(SystemPromptValues{File: "/tmp/p.md"}); !reflect.DeepEqual(got, []string{"{mcpUrl}"}) {
+		t.Errorf("SystemPromptArgs = %q, want a foreign placeholder left as written", got)
+	}
+}
+
+// TestValidateMCPAndSystemPromptErrors checks the validation errors the
+// cli_definitions table cannot reach, naming the offending field.
+func TestValidateMCPAndSystemPromptErrors(t *testing.T) {
+	approval := Args{Run: []Fragment{{Args: []string{"{approval}", "{prompt}"}}}}
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"mcp in process", Definition{InProcess: true, MCP: &MCP{ToolPrefix: "x_"}}.validateMCP(), `"mcp" is only meaningful when "inProcess" is false`},
+		{"mcp file placeholder", Definition{Args: approval, MCP: &MCP{
+			Env:        map[string]string{"S": "{mcpFile}"},
+			File:       map[string]any{"u": "{mcpUrl}", "bad": "{prompt}"},
+			ToolPrefix: "x_",
+		}}.validateMCP(), `field "mcp.file"`},
+		{"systemPrompt in process", Definition{InProcess: true, SystemPrompt: &SystemPrompt{Args: []string{"{systemPromptFile}"}}}.validateSystemPrompt(), `"systemPrompt" is only meaningful when "inProcess" is false`},
+		{"systemPrompt env name", Definition{SystemPrompt: &SystemPrompt{Env: map[string]string{"A B": "{systemPromptFile}"}}}.validateSystemPrompt(), `field "systemPrompt.env"`},
+	}
+	for _, c := range cases {
+		if c.err == nil || !strings.Contains(c.err.Error(), c.want) {
+			t.Errorf("%s: error %v, want one containing %q", c.name, c.err, c.want)
+		}
+	}
+}

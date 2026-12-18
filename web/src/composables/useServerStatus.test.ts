@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
 	receive: vi.fn(),
 	refresh: vi.fn(),
 	reloadPrefs: vi.fn(),
+	reloadDisplayPrefs: vi.fn(),
+	reloadNavPrefs: vi.fn(),
 	applyProjectEvent: vi.fn<(e: unknown) => boolean>(),
 }));
 mocks.settings.fetchConfig = mocks.fetchConfig;
@@ -30,6 +32,10 @@ vi.mock("./useNotifications", () => ({
 		reloadPrefs: mocks.reloadPrefs,
 	}),
 }));
+vi.mock("./useDisplayPrefs", () => ({
+	reloadDisplayPrefs: mocks.reloadDisplayPrefs,
+}));
+vi.mock("./useNavPrefs", () => ({ reloadNavPrefs: mocks.reloadNavPrefs }));
 vi.mock("./projectListStore", () => ({
 	applyProjectEvent: mocks.applyProjectEvent,
 }));
@@ -89,6 +95,8 @@ beforeEach(() => {
 		mocks.receive,
 		mocks.refresh,
 		mocks.reloadPrefs,
+		mocks.reloadDisplayPrefs,
+		mocks.reloadNavPrefs,
 		mocks.applyProjectEvent,
 	])
 		fn.mockReset();
@@ -145,6 +153,13 @@ describe("useServerStatus connection", () => {
 		ws.send({ type: "notification_settings_changed" });
 		expect(mocks.reloadPrefs).toHaveBeenCalledTimes(1);
 		expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+		// Display and navigation preferences saved elsewhere (#2974).
+		ws.send({ type: "display_preferences_changed" });
+		expect(mocks.reloadDisplayPrefs).toHaveBeenCalledTimes(1);
+		ws.send({ type: "navigation_preferences_changed" });
+		expect(mocks.reloadNavPrefs).toHaveBeenCalledTimes(1);
+		expect(mocks.reloadPrefs).toHaveBeenCalledTimes(1);
 
 		const restart = { phase: "waiting", jobs: [], held: false };
 		ws.send({ type: "restart", restart });

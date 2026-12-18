@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { effectScope } from "vue";
+import {
+	answerLeavePrompt,
+	installUnsavedChanges,
+	leavePrompt,
+} from "../composables/useUnsavedChanges";
 import type { AgentEntry } from "../stores/settings";
 import {
 	FakeWebSocket,
@@ -2584,5 +2590,214 @@ describe("code loop settings", () => {
 		const n = await mountSettings("/projects/settings", makeConfig());
 		expect(crumbs(n)).toEqual([{ label: "Code Loop" }, { label: "Settings" }]);
 		n.wrapper.unmount();
+	});
+});
+
+describe("coverage gaps (#2944)", () => {
+	const filesConfig = () =>
+		makeConfig({ agents: [agent("alpha"), agent("beta")] });
+
+	it("asks before overwriting a file changed on disk, then overwrites or reloads", async () => {
+		fakes.agentFiles.lists = { alpha: ["notes.md"] };
+		let disk = "disk";
+		fakes.tools.agent_file_read = () => disk;
+		const m = await mountSettings(
+			"/agents/alpha/files?file=notes.md",
+			filesConfig(),
+		);
+		await m.settle();
+		const state = m.ctx.getAgentFileState("alpha");
+		const writes: Record<string, unknown>[] = [];
+		fakes.tools.agent_file_write = (args) => {
+			writes.push(args ?? {});
+			if (args && "previous" in args)
+				throw new Error("notes.md changed since it was last read");
+			return "";
+		};
+
+		// Overwrite writes the open file without a previous content check.
+		state.content = "mine";
+		await m.ctx.saveAgentFile("alpha");
+		await m.settle();
+		const open = dialog(m, "overwrite-file-dialog");
+		expect(open.open).toBe(true);
+		expect(state.error).toBe("");
+		await (open.action as () => Promise<void>)();
+		expect(writes.at(-1)).toEqual({
+			agent: "alpha",
+			file: "notes.md",
+			content: "mine",
+		});
+		expect(state.savedContent).toBe("mine");
+		(
+			dialog(m, "overwrite-file-dialog")["onUpdate:open"] as (
+				v: boolean,
+			) => void
+		)(false);
+		await m.settle();
+		expect(dialog(m, "overwrite-file-dialog").open).toBe(false);
+
+		// Discard and reload takes the file as it now is on disk.
+		state.content = "mine again";
+		await m.ctx.saveAgentFile("alpha");
+		await m.settle();
+		expect(dialog(m, "overwrite-file-dialog").open).toBe(true);
+		disk = "theirs";
+		await (
+			dialog(m, "overwrite-file-dialog")[
+				"alternate-action"
+			] as () => Promise<void>
+		)();
+		await m.settle();
+		expect(state.content).toBe("theirs");
+		(
+			dialog(m, "overwrite-file-dialog")["onUpdate:open"] as (
+				v: boolean,
+			) => void
+		)(false);
+		(
+			dialog(m, "overwrite-file-dialog")["onUpdate:open"] as (
+				v: boolean,
+			) => void
+		)(true);
+		await m.settle();
+
+		// With no prompt open, neither answer does anything.
+		const count = writes.length;
+		await (dialog(m, "overwrite-file-dialog").action as () => Promise<void>)();
+		await (
+			dialog(m, "overwrite-file-dialog")[
+				"alternate-action"
+			] as () => Promise<void>
+		)();
+		expect(writes.length).toBe(count);
+		m.wrapper.unmount();
+	});
+
+	it("closes the discard prompt when its dialog closes", async () => {
+		fakes.agentFiles.lists = { alpha: ["notes.md"] };
+		fakes.tools.agent_file_read = () => "disk";
+		const m = await mountSettings(
+			"/agents/alpha/files?file=notes.md",
+			filesConfig(),
+		);
+		await m.settle();
+		const state = m.ctx.getAgentFileState("alpha");
+		state.content = "unsaved";
+		await m.ctx.refreshAgentFiles("alpha");
+		await m.settle();
+		expect(dialog(m, "discard-file-dialog").open).toBe(true);
+		(dialog(m, "discard-file-dialog")["onUpdate:open"] as (v: boolean) => void)(
+			true,
+		);
+		await m.settle();
+		expect(dialog(m, "discard-file-dialog").open).toBe(true);
+		(dialog(m, "discard-file-dialog")["onUpdate:open"] as (v: boolean) => void)(
+			false,
+		);
+		await m.settle();
+		expect(dialog(m, "discard-file-dialog").open).toBe(false);
+		expect(state.content).toBe("unsaved");
+		m.wrapper.unmount();
+	});
+
+	it("takes chat settings saved elsewhere into the draft as saved", async () => {
+		const m = await mountSettings("/system/display", makeConfig());
+		fakes.settings.config = {
+			...(fakes.settings.config as object),
+			chat: { ack_emoji: "👍" },
+		} as never;
+		await m.settle();
+		expect(m.ctx.draft.chat).toEqual({ ack_emoji: "👍" });
+		window.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "s", ctrlKey: true }),
+		);
+		await m.settle();
+		expect(fakes.settings.saveConfig).not.toHaveBeenCalled();
+		m.wrapper.unmount();
+	});
+
+	it("takes a chat change before any config has loaded", async () => {
+		const m = await mountSettings("/system/display", null);
+		fakes.settings.config = makeConfig({ chat: { ack_reactions: false } });
+		await m.settle();
+		expect(m.ctx.draft.chat).toEqual({ ack_reactions: false });
+		m.wrapper.unmount();
+	});
+
+	it("dates a session by its latest message, clear, or creation time", async () => {
+		const m = await mountSettings("/system/sessions", makeConfig());
+		const at = m.ctx.sessionActivityAt;
+		expect(
+			at({
+				id: "1",
+				name: "a",
+				created_at: "2026-01-01T00:00:00Z",
+				updated_at: "2026-01-03T00:00:00Z",
+				last_message_at: "2026-01-02T00:00:00Z",
+			}),
+		).toBe("2026-01-03T00:00:00Z");
+		expect(
+			at({
+				id: "2",
+				name: "b",
+				created_at: "2026-01-01T00:00:00Z",
+				last_message_at: "not a date",
+			}),
+		).toBe("2026-01-01T00:00:00Z");
+		expect(at({ id: "3", name: "c" })).toBe("");
+		m.wrapper.unmount();
+	});
+
+	it("asks before leaving an edited file for another, but not within Settings", async () => {
+		fakes.agentFiles.lists = { alpha: ["a.md", "b.md"], beta: [] };
+		fakes.tools.agent_file_read = (args) => String(args?.file);
+		const m = await mountSettings(
+			"/agents/alpha/files?file=a.md",
+			filesConfig(),
+		);
+		const scope = effectScope();
+		scope.run(() => installUnsavedChanges(m.router));
+		try {
+			await m.settle();
+			const state = m.ctx.getAgentFileState("alpha");
+			state.content = "edited";
+
+			// Opening another of the agent's files would drop the edits.
+			const toB = m.router.push("/agents/alpha/files?file=b.md");
+			await m.settle();
+			expect(leavePrompt.value).not.toBeNull();
+			answerLeavePrompt(false);
+			await toB;
+			expect(m.router.currentRoute.value.fullPath).toBe(
+				"/agents/alpha/files?file=a.md",
+			);
+
+			// The open file itself, another agent's files, and pages that are
+			// not files keep the editor mounted.
+			for (const path of [
+				"/agents/alpha/files?file=a.md&x=1",
+				"/agents/beta/files?file=x.md",
+				"/agents/alpha/files",
+				"/system/settings",
+			]) {
+				await m.router.push(path);
+				await m.settle();
+				expect(leavePrompt.value).toBeNull();
+				expect(m.router.currentRoute.value.fullPath).toBe(path);
+			}
+
+			// The Scheduled Tasks root page leaves the editor.
+			const toTasks = m.router.push("/agents/alpha/tasks");
+			await m.settle();
+			expect(leavePrompt.value).not.toBeNull();
+			answerLeavePrompt(true);
+			await toTasks;
+			expect(m.router.currentRoute.value.path).toBe("/agents/alpha/tasks");
+		} finally {
+			answerLeavePrompt(false);
+			scope.stop();
+			m.wrapper.unmount();
+		}
 	});
 });

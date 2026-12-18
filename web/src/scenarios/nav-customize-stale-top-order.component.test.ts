@@ -21,7 +21,10 @@ describe("the top row", () => {
 	test("drops a saved top-button order in favor of the Pages order", async () => {
 		mockAgents(["assistant", "coder"]);
 		// Saved before the top row followed the Pages order (#1015).
-		let saved: unknown = {
+		let saved: {
+			order: Record<string, string[]>;
+			hidden: Record<string, string[]>;
+		} = {
 			order: {
 				agentPages: ["tasks", "chat"],
 				top: ["system", "agent:coder", "agent:assistant"],
@@ -31,8 +34,22 @@ describe("the top row", () => {
 		const puts: unknown[] = [];
 		route("/api/preferences/navigation", async (r) => {
 			if (r.request().method() === "PUT") {
-				saved = r.request().postDataJSON();
-				puts.push(saved);
+				// The server saves only the lists a PUT names (#2974).
+				const change = r.request().postDataJSON();
+				puts.push(change);
+				const merge = (
+					lists: Record<string, string[]>,
+					changed: Record<string, string[]> = {},
+				) => {
+					const out = { ...lists, ...changed };
+					for (const [list, keys] of Object.entries(out))
+						if (!keys.length) delete out[list];
+					return out;
+				};
+				saved = {
+					order: merge(saved.order, change.order),
+					hidden: merge(saved.hidden, change.hidden),
+				};
 			}
 			await r.fulfill({
 				status: 200,
@@ -67,13 +84,18 @@ describe("the top row", () => {
 				// follow Scheduled Tasks as they do by default.
 				.toEqual(["tasks", "settings", "chat", "projects", "channels"]);
 			await expect.poll(() => puts.length).toBe(1);
-			expect(puts[0]).toEqual({
+			// Only the stale lists are removed from the server's copy.
+			expect(puts[0]).toEqual({ order: { top: [] }, hidden: { top: [] } });
+			const kept = {
 				order: { agentPages: ["tasks", "chat"] },
 				hidden: { agentPages: ["files"] },
-			});
-			expect(
-				JSON.parse(localStorage.getItem("aviary.nav.prefs") ?? "{}"),
-			).toEqual(puts[0]);
+			};
+			await expect.poll(() => saved).toEqual(kept);
+			await expect
+				.poll(() =>
+					JSON.parse(localStorage.getItem("aviary.nav.prefs") ?? "{}"),
+				)
+				.toEqual(kept);
 			expect(errors).toEqual([]);
 		} finally {
 			window.removeEventListener("error", onError);

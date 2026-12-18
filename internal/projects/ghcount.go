@@ -37,25 +37,29 @@ func newGHShim(binary string) (*ghShim, error) {
 		return nil, err
 	}
 	shim := &ghShim{dir: dir, countFile: filepath.Join(dir, "calls")}
-	if strings.ContainsRune(shim.countFile, '"') {
-		shim.remove()
-		return nil, fmt.Errorf("gh shim path %q contains a double quote", shim.countFile)
-	}
-	if err := os.WriteFile(shim.countFile, nil, 0o600); err != nil {
+	if err := shim.write(runtime.GOOS, binary); err != nil {
 		shim.remove()
 		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(ghShimScript(binary, shim.countFile)), 0o700); err != nil {
-		shim.remove()
-		return nil, err
-	}
-	if runtime.GOOS == "windows" {
-		if err := os.WriteFile(filepath.Join(dir, "gh.cmd"), []byte(ghShimBatch(binary, shim.countFile)), 0o700); err != nil {
-			shim.remove()
-			return nil, err
-		}
 	}
 	return shim, nil
+}
+
+// write writes the shim's empty count file and its scripts calling binary for
+// goos into its directory.
+func (s *ghShim) write(goos, binary string) error {
+	if strings.ContainsRune(s.countFile, '"') {
+		return fmt.Errorf("gh shim path %q contains a double quote", s.countFile)
+	}
+	if err := os.WriteFile(s.countFile, nil, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, "gh"), []byte(ghShimScript(binary, s.countFile)), 0o700); err != nil {
+		return err
+	}
+	if goos == "windows" {
+		return os.WriteFile(filepath.Join(s.dir, "gh.cmd"), []byte(ghShimBatch(binary, s.countFile)), 0o700)
+	}
+	return nil
 }
 
 // ghShimScript is the POSIX shell shim: it records its first two arguments,
@@ -107,7 +111,12 @@ func (s *ghShim) env(environ []string) []string {
 // pathKey reports whether name is the PATH variable, which Windows names
 // case-insensitively.
 func pathKey(name string) bool {
-	if runtime.GOOS == "windows" {
+	return pathKeyOn(runtime.GOOS, name)
+}
+
+// pathKeyOn is pathKey for goos.
+func pathKeyOn(goos, name string) bool {
+	if goos == "windows" {
 		return strings.EqualFold(name, "PATH")
 	}
 	return name == "PATH"
@@ -216,14 +225,19 @@ func ghShimFor(environ []string) *ghShim {
 
 // lookPathIn finds file on the PATH in environ, as the run itself would.
 func lookPathIn(file string, environ []string) (string, error) {
+	return lookPathOn(runtime.GOOS, file, environ)
+}
+
+// lookPathOn is lookPathIn for goos.
+func lookPathOn(goos, file string, environ []string) (string, error) {
 	path := ""
 	for _, entry := range environ {
-		if name, value, ok := strings.Cut(entry, "="); ok && pathKey(name) {
+		if name, value, ok := strings.Cut(entry, "="); ok && pathKeyOn(goos, name) {
 			path = value
 		}
 	}
 	exts := []string{""}
-	if runtime.GOOS == "windows" {
+	if goos == "windows" {
 		exts = []string{".exe", ".cmd", ".bat"}
 	}
 	for _, dir := range filepath.SplitList(path) {
@@ -232,7 +246,7 @@ func lookPathIn(file string, environ []string) (string, error) {
 		}
 		for _, ext := range exts {
 			candidate := filepath.Join(dir, file+ext)
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0) {
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() && (goos == "windows" || info.Mode()&0o111 != 0) {
 				return candidate, nil
 			}
 		}
