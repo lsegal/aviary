@@ -35,6 +35,9 @@ func WriteJSON(path string, v any) error {
 		return fmt.Errorf("marshaling: %w", err)
 	}
 	data = append(data, '\n')
+	if ZZAfterStop != nil {
+		ZZAfterStop(path)
+	}
 
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -95,3 +98,6 @@ func ListJSON[T any](dir string, suffix string) ([]T, error) {
 	}
 	return results, nil
 }
+
+// ZZAfterStop is a temporary probe hook.
+var ZZAfterStop func(path string)
