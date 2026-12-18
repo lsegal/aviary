@@ -429,6 +429,26 @@ describe("useMCP initialization", () => {
 		await expect(callTool("x")).resolves.toBe("ok");
 		expect(requests[2].headers["Mcp-Session-Id"]).toBeUndefined();
 	});
+
+	it("ignores a failure draining the initialized notification body", async () => {
+		const notify = notifyOk();
+		vi.spyOn(notify, "text").mockRejectedValue(new Error("aborted"));
+		respond(initOk(), notify, toolText(2, "ok"));
+		await expect(useMCP().callTool("x")).resolves.toBe("ok");
+	});
+
+	it("parses a response without a Content-Type header as JSON", async () => {
+		const noType = new Response(
+			JSON.stringify({
+				jsonrpc: "2.0",
+				id: 2,
+				result: { content: [{ type: "text", text: "plain" }] },
+			}),
+		);
+		noType.headers.delete("Content-Type");
+		respond(initOk(), notifyOk(), noType);
+		await expect(useMCP().callTool("x")).resolves.toBe("plain");
+	});
 });
 
 describe("useMCP listTools", () => {
