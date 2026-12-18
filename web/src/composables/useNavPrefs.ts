@@ -13,11 +13,13 @@ import {
 	storePreferencesLocally,
 } from "../lib/preferencesApi";
 import { useAuthStore } from "../stores/auth";
+import { preferenceSaves } from "./preferenceSaves";
 
 // The user's navigation order and visibility (#1003). The server keeps them
 // per user so they follow the user across devices; this browser keeps a
 // copy, read before the first render and used whenever the server's can't
-// be read or saved.
+// be read. A save the server refuses or never receives is undone and
+// reported (#2976), as on the Display and Notifications settings (#2916).
 
 const STORAGE_KEY = "aviary.nav.prefs";
 const ENDPOINT = "/api/preferences/navigation";
@@ -40,10 +42,25 @@ const prefs = ref<NavPrefs>(storedPrefs());
 const showHidden = ref(false);
 let loaded = false;
 
-function save(next: NavPrefs) {
+function show(next: NavPrefs) {
 	prefs.value = next;
 	storePreferencesLocally(STORAGE_KEY, next);
-	void requestPreferences(ENDPOINT, "PUT", next);
+}
+
+const saves = preferenceSaves(
+	prefs.value,
+	show,
+	"sidebar settings",
+	"nav-save-error",
+);
+
+/** Shows next and saves it; resolves whether the save succeeded. */
+function save(next: NavPrefs) {
+	show(next);
+	return saves.track(
+		requestPreferences(ENDPOINT, "PUT", next),
+		normalizeNavPrefs,
+	);
 }
 
 export function useNavPrefs() {
@@ -52,12 +69,10 @@ export function useNavPrefs() {
 		void requestPreferences(ENDPOINT, "GET").then((remote) => {
 			if (!remote) return;
 			const next = normalizeNavPrefs(remote);
+			saves.confirm(next);
 			// Drop a saved top-row order (#1015) from the server's copy too.
-			if (hasStaleNavLists(remote)) save(next);
-			else {
-				prefs.value = next;
-				storePreferencesLocally(STORAGE_KEY, next);
-			}
+			if (hasStaleNavLists(remote)) void save(next);
+			else show(next);
 		});
 	}
 	return {
@@ -66,7 +81,7 @@ export function useNavPrefs() {
 		/** Saves the list's order, given the keys it shows now in order. */
 		setOrder(list: NavList, shown: string[]) {
 			const order = withOrder(prefs.value.order[list], shown);
-			save({ ...prefs.value, order: { ...prefs.value.order, [list]: order } });
+			return save({ ...prefs.value, order: { ...prefs.value.order, [list]: order } });
 		},
 		isHidden(list: NavList, key: string): boolean {
 			return prefs.value.hidden[list]?.includes(key) ?? false;
@@ -74,16 +89,22 @@ export function useNavPrefs() {
 		setHidden(list: NavList, key: string, hide: boolean) {
 			const rest = (prefs.value.hidden[list] ?? []).filter((k) => k !== key);
 			const hidden = hide ? [...rest, key] : rest;
-			save({
+			return save({
 				...prefs.value,
 				hidden: { ...prefs.value.hidden, [list]: hidden },
 			});
 		},
-		/** Restores the built-in order and visibility, here and on the server. */
+		/**
+		 * Restores the built-in order and visibility, here and on the server,
+		 * as a save does. Resolves whether the reset succeeded.
+		 */
 		reset() {
 			prefs.value = emptyNavPrefs();
 			clearPreferencesLocally(STORAGE_KEY);
-			void requestPreferences(ENDPOINT, "DELETE");
+			return saves.track(
+				requestPreferences(ENDPOINT, "DELETE"),
+				normalizeNavPrefs,
+			);
 		},
 	};
 }
