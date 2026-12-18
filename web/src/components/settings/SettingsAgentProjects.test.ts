@@ -3,6 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reactive, type ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import { useSidebarOrder } from "../../composables/useSidebarOrder";
+import { sidebarSection } from "../../lib/sidebarOrder";
 import type { AgentEntry } from "../../stores/settings";
 import SettingsAgentProjects from "./SettingsAgentProjects.vue";
 
@@ -910,5 +912,57 @@ describe("SettingsAgentProjects", () => {
 		expect(w().find('[data-testid="job-models"] li').text()).toContain(
 			"runs on the agent itself",
 		);
+	});
+
+	it("orders the project tabs as the sidebar does (#2102)", async () => {
+		const { order } = useSidebarOrder();
+		const saved = order.value;
+		order.value = {
+			...saved,
+			[sidebarSection("projects", "bot")]: ["acme/two", "acme/one"],
+		};
+		try {
+			const agent = agentEntry({
+				projects: [{ target: "acme/one" }, { target: "acme/two" }],
+			});
+			await mountView(agent, { agents: [agent] });
+			const rows = w().findAll('[data-testid="agent-project"]');
+			expect(rows.map((r) => r.attributes("data-target"))).toEqual([
+				"acme/two",
+				"acme/one",
+			]);
+			expect(byTestId("project-scope-panel").attributes("data-target")).toBe(
+				"acme/two",
+			);
+		} finally {
+			order.value = saved;
+		}
+	});
+
+	it("balances the selected project's models and resets to round robin (#2718)", async () => {
+		const agent = agentEntry({
+			projects: [{ target: "acme/one" }, { target: "acme/two" }],
+		});
+		await mountView(agent, { agents: [agent] });
+		expect(byTestId("model-balance").exists()).toBe(false);
+
+		await setField("project_model", "claude/opus,codex/gpt-5");
+		const balance = () =>
+			byTestId("model-balance").find('[aria-label="Model balance"]');
+		expect(balance().attributes("value")).toBe("round_robin");
+
+		(balance().element as HTMLInputElement).value = "random";
+		await balance().trigger("change");
+		await flushPromises();
+		expect(agent.projects?.[0].model_balance).toBe("random");
+		expect(agent.projects?.[1]).toEqual({ target: "acme/two" });
+		expect(balance().attributes("value")).toBe("random");
+
+		(balance().element as HTMLInputElement).value = "round_robin";
+		await balance().trigger("change");
+		await flushPromises();
+		expect(agent.projects?.[0]).not.toHaveProperty("model_balance");
+		expect(agent.projects?.[1]).toEqual({ target: "acme/two" });
+		expect(balance().attributes("value")).toBe("round_robin");
 	});
 });
