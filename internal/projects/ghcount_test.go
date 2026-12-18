@@ -289,3 +289,70 @@ func TestReportGHCallsUsesTheRunnersRepositoryAndCountsFallbacks(t *testing.T) {
 	}, logs)
 	assert.Equal(t, []AgentSession{{GHCalls: 3, GHFallbacks: 2}}, updates)
 }
+
+// A shim whose count file or scripts cannot be written fails with that
+// write's error. A directory where a file belongs makes each write fail.
+func TestGHShimWriteFailsWhenAFileCannotBeWritten(t *testing.T) {
+	for _, blocked := range []string{"calls", "gh", "gh.cmd"} {
+		t.Run(blocked, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(dir, blocked), 0o700))
+			shim := &ghShim{dir: dir, countFile: filepath.Join(dir, "calls")}
+
+			err := shim.write("windows", "/usr/bin/gh")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), blocked)
+		})
+	}
+}
+
+// Only a Windows shim writes gh.cmd beside the shell script, and its batch
+// file calls the same binary and counts into the same file.
+func TestGHShimWritesTheBatchFileOnlyForWindows(t *testing.T) {
+	unix := &ghShim{dir: t.TempDir()}
+	unix.countFile = filepath.Join(unix.dir, "calls")
+	require.NoError(t, unix.write("linux", "/usr/bin/gh"))
+	assert.FileExists(t, filepath.Join(unix.dir, "gh"))
+	assert.NoFileExists(t, filepath.Join(unix.dir, "gh.cmd"))
+
+	windows := &ghShim{dir: t.TempDir()}
+	windows.countFile = filepath.Join(windows.dir, "calls")
+	require.NoError(t, windows.write("windows", `C:\gh\gh.exe`))
+	batch, err := os.ReadFile(filepath.Join(windows.dir, "gh.cmd"))
+	require.NoError(t, err)
+	assert.Equal(t, ghShimBatch(`C:\gh\gh.exe`, windows.countFile), string(batch))
+	count, err := os.ReadFile(windows.countFile)
+	require.NoError(t, err)
+	assert.Empty(t, count, "the count file starts empty")
+}
+
+func TestPathKeyOnMatchesEachPlatformsCase(t *testing.T) {
+	assert.True(t, pathKeyOn("windows", "Path"), "Windows names PATH case-insensitively")
+	assert.False(t, pathKeyOn("windows", "PATHEXT"))
+	assert.True(t, pathKeyOn("linux", "PATH"))
+	assert.False(t, pathKeyOn("linux", "Path"))
+}
+
+// On Windows, lookPathOn reads a Path variable of any case, tries the
+// executable extensions in order, and needs no execute bit.
+func TestLookPathOnWindowsTriesExecutableExtensions(t *testing.T) {
+	bare := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bare, "gh"), nil, 0o700))
+	batch := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(batch, "gh.cmd"), nil, 0o600))
+	exe := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(exe, "gh.exe"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(exe, "gh.cmd"), nil, 0o600))
+	sep := string(os.PathListSeparator)
+
+	found, err := lookPathOn("windows", "gh", []string{"Path=" + bare + sep + batch + sep + exe})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(batch, "gh.cmd"), found, "an extensionless gh is skipped")
+
+	found, err = lookPathOn("windows", "gh", []string{"Path=" + exe})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(exe, "gh.exe"), found, ".exe comes before .cmd")
+
+	_, err = lookPathOn("windows", "gh", []string{"Path=" + bare})
+	assert.ErrorIs(t, err, exec.ErrNotFound)
+}
