@@ -102,10 +102,29 @@ export async function mockMCP(page: Page, fixtures: ToolFixtures = {}) {
 	// Navigation preferences (#1003), kept in memory as the server keeps
 	// them on disk, so they survive reloads. Specs can route the endpoint
 	// again to fail it or inspect saves.
-	let navPrefs = { order: {}, hidden: {} };
+	let navPrefs: {
+		order: Record<string, string[]>;
+		hidden: Record<string, string[]>;
+	} = { order: {}, hidden: {} };
 	await page.route("/api/preferences/navigation", async (route) => {
 		const method = route.request().method();
-		if (method === "PUT") navPrefs = route.request().postDataJSON();
+		// A PUT saves only the lists it names, as the real server does (#2974).
+		if (method === "PUT") {
+			const change = route.request().postDataJSON();
+			const merge = (
+				lists: Record<string, string[]>,
+				changed: Record<string, string[]> = {},
+			) => {
+				const out = { ...lists, ...changed };
+				for (const [list, keys] of Object.entries(out))
+					if (!keys.length) delete out[list];
+				return out;
+			};
+			navPrefs = {
+				order: merge(navPrefs.order, change.order),
+				hidden: merge(navPrefs.hidden, change.hidden),
+			};
+		}
 		if (method === "DELETE") navPrefs = { order: {}, hidden: {} };
 		await route.fulfill({
 			status: 200,
@@ -118,7 +137,9 @@ export async function mockMCP(page: Page, fixtures: ToolFixtures = {}) {
 	let displayPrefs = {};
 	await page.route("/api/preferences/display", async (route) => {
 		const method = route.request().method();
-		if (method === "PUT") displayPrefs = route.request().postDataJSON();
+		// A PUT saves only the fields it sets (#2974).
+		if (method === "PUT")
+			displayPrefs = { ...displayPrefs, ...route.request().postDataJSON() };
 		if (method === "DELETE") displayPrefs = {};
 		await route.fulfill({
 			status: 200,

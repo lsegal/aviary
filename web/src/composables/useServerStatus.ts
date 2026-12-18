@@ -4,7 +4,9 @@ import { noteServerVersion } from "../lib/version";
 import { useAuthStore } from "../stores/auth";
 import { useSettingsStore } from "../stores/settings";
 import { applyProjectEvent, type ProjectEvent } from "./projectListStore";
+import { reloadDisplayPrefs } from "./useDisplayPrefs";
 import { useMCP } from "./useMCP";
+import { reloadNavPrefs } from "./useNavPrefs";
 import { useNotifications } from "./useNotifications";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
@@ -155,6 +157,16 @@ export function useServerStatus() {
 				// Notification settings saved in another tab, device or tool.
 				if (data.type === "notification_settings_changed") {
 					void notifications.reloadPrefs();
+					return;
+				}
+				// Display or navigation preferences saved in another tab or
+				// device (#2974).
+				if (data.type === "display_preferences_changed") {
+					void reloadDisplayPrefs();
+					return;
+				}
+				if (data.type === "navigation_preferences_changed") {
+					void reloadNavPrefs();
 					return;
 				}
 				if (data.type === "restart" && data.restart) {

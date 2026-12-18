@@ -65,7 +65,7 @@ describe("server preferences", () => {
 		fetchMock.mockImplementation((_url, init) =>
 			init.method === "GET"
 				? reply({ order: { topRow: ["x"], agentPages: ["b"] }, hidden: {} })
-				: reply({}),
+				: reply({ order: { agentPages: ["b"] }, hidden: {} }),
 		);
 		const { useNavPrefs } = await load();
 		const { prefs } = useNavPrefs();
@@ -73,7 +73,98 @@ describe("server preferences", () => {
 		const expected = { order: { agentPages: ["b"] }, hidden: {} };
 		expect(prefs.value).toEqual(expected);
 		expect(stored(STORAGE_KEY)).toEqual(expected);
-		expect(requestBodies(ENDPOINT, "PUT")).toEqual([expected]);
+		// Only the stale list is removed, so the save can't undo another
+		// device's change (#2974).
+		expect(requestBodies(ENDPOINT, "PUT")).toEqual([
+			{ order: { topRow: [] }, hidden: {} },
+		]);
+	});
+
+	it("shows the server's merged reply, keeping changes made elsewhere", async () => {
+		// Another device hid Logs since this page loaded (#2974).
+		const merged = {
+			order: { agentPages: ["chat", "jobs"] },
+			hidden: { systemPages: ["logs"] },
+		};
+		fetchMock.mockImplementation(() => reply(merged));
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		nav.setOrder("agentPages", ["chat", "jobs"]);
+		expect(requestBodies(ENDPOINT, "PUT")).toEqual([
+			{ order: { agentPages: ["chat", "jobs"] } },
+		]);
+		await settle();
+		expect(nav.prefs.value).toEqual(merged);
+		expect(stored(STORAGE_KEY)).toEqual(merged);
+	});
+
+	it("ignores a save's reply that a newer change has overtaken", async () => {
+		fetchMock.mockImplementation(() =>
+			reply({ order: { agentPages: ["jobs"] }, hidden: {} }),
+		);
+		const { useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		nav.setOrder("agentPages", ["jobs"]);
+		nav.reset();
+		await settle();
+		expect(nav.prefs.value).toEqual({ order: {}, hidden: {} });
+	});
+
+	it("reloads changes saved elsewhere once loaded", async () => {
+		const { reloadNavPrefs, useNavPrefs } = await load();
+		await reloadNavPrefs();
+		expect(fetchMock).not.toHaveBeenCalled();
+
+		auth.isLoggedIn = true;
+		const { prefs } = useNavPrefs();
+		await settle();
+		const elsewhere = { order: {}, hidden: { agentPages: ["files"] } };
+		fetchMock.mockImplementation(() => reply(elsewhere));
+		await reloadNavPrefs();
+		expect(prefs.value).toEqual(elsewhere);
+		expect(stored(STORAGE_KEY)).toEqual(elsewhere);
+	});
+
+	it("drops a reload that a local change has overtaken", async () => {
+		auth.isLoggedIn = true;
+		const { reloadNavPrefs, useNavPrefs } = await load();
+		const nav = useNavPrefs();
+		await settle();
+		const local = { order: {}, hidden: { systemPages: ["logs"] } };
+		fetchMock.mockImplementation((_url, init) =>
+			reply(init.method === "GET" ? { order: {}, hidden: {} } : local),
+		);
+		const reload = reloadNavPrefs();
+		nav.setHidden("systemPages", "logs", true);
+		await reload;
+		expect(nav.prefs.value).toEqual(local);
+	});
+
+	it("reloads the server's copy when the page is shown again", async () => {
+		auth.isLoggedIn = true;
+		const add = vi.spyOn(document, "addEventListener");
+		const { useNavPrefs } = await load();
+		const { prefs } = useNavPrefs();
+		await settle();
+		const onVisible = add.mock.calls.find(
+			([type]) => type === "visibilitychange",
+		)?.[1] as () => void;
+		const gets = () => requestBodies(ENDPOINT, "GET").length;
+		expect(gets()).toBe(1);
+
+		const visibility = vi.spyOn(document, "visibilityState", "get");
+		visibility.mockReturnValue("hidden");
+		onVisible();
+		expect(gets()).toBe(1);
+
+		const elsewhere = { order: { systemPages: ["logs"] }, hidden: {} };
+		fetchMock.mockImplementation(() => reply(elsewhere));
+		visibility.mockReturnValue("visible");
+		onVisible();
+		await settle();
+		expect(gets()).toBe(2);
+		expect(prefs.value).toEqual(elsewhere);
+		document.removeEventListener("visibilitychange", onVisible);
 	});
 });
 
@@ -88,7 +179,7 @@ describe("editing preferences", () => {
 		expect(stored(STORAGE_KEY)).toEqual(expected);
 		const puts = requestBodies(ENDPOINT, "PUT");
 		expect(puts).toHaveLength(2);
-		expect(puts[1]).toEqual(expected);
+		expect(puts[1]).toEqual({ order: { agentPages: ["chat", "jobs"] } });
 	});
 
 	it("hides and shows items without duplicating them", async () => {

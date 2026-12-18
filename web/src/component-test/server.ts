@@ -401,6 +401,33 @@ function jsonRPC(id: unknown, result: unknown): FulfillOptions {
 	};
 }
 
+type NavLists = Record<string, string[]>;
+
+/** The preferences a PUT of change to name saves, as the server merges
+ * them: display saves only the fields it sets, navigation only the lists
+ * it names, an empty one removing its list (#2974). */
+function mergePreferences(
+	name: string,
+	current: unknown,
+	change: unknown,
+): unknown {
+	if (name === "display")
+		return { ...(current as object), ...(change as object) };
+	if (name !== "navigation") return change;
+	const merge = (lists: NavLists, changed: NavLists = {}) => {
+		const out = { ...lists, ...changed };
+		for (const [list, keys] of Object.entries(out))
+			if (!keys.length) delete out[list];
+		return out;
+	};
+	const cur = current as { order: NavLists; hidden: NavLists };
+	const ch = change as Partial<typeof cur>;
+	return {
+		order: merge(cur.order, ch.order),
+		hidden: merge(cur.hidden, ch.hidden),
+	};
+}
+
 /** Answers the app's sign-in, preferences, notifications and MCP requests
  * from `fixtures`, as the e2e mockMCP helper does. */
 export function mockMCP(fixtures: ToolFixtures = {}): void {
@@ -418,7 +445,12 @@ export function mockMCP(fixtures: ToolFixtures = {}): void {
 	for (const name of Object.keys(prefs)) {
 		route(`/api/preferences/${name}`, (r) => {
 			const method = r.request().method();
-			if (method === "PUT") prefs[name] = r.request().postDataJSON();
+			if (method === "PUT")
+				prefs[name] = mergePreferences(
+					name,
+					prefs[name],
+					r.request().postDataJSON(),
+				);
 			if (method === "DELETE") prefs[name] = structuredClone(empty[name]);
 			return r.fulfill({ json: prefs[name] });
 		});
