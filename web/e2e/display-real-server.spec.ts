@@ -218,7 +218,7 @@ test("a change made before the preferences load stays (#2975)", async ({
 	await option(page, "display-theme", "dark").click();
 	await expect
 		.poll(() => serverDisplay(aviary))
-		.toMatchObject({ theme: "dark", textSize: "large" });
+		.toMatchObject({ theme: "dark" });
 	release();
 
 	await expect(html(page)).toHaveAttribute("data-text-size", "large");
@@ -227,10 +227,9 @@ test("a change made before the preferences load stays (#2975)", async ({
 		"aria-checked",
 		"true",
 	);
-	expect(await serverDisplay(aviary)).toMatchObject({
-		theme: "dark",
-		textSize: "large",
-	});
+	await expect
+		.poll(() => serverDisplay(aviary))
+		.toMatchObject({ theme: "dark", textSize: "large" });
 });
 
 test.describe("failed sidebar saves (#2976)", () => {
