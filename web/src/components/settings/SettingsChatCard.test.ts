@@ -10,12 +10,15 @@ import SettingsChatCard from "./SettingsChatCard.vue";
 
 let saved: Record<string, unknown>[] = [];
 
+/** Serves a config holding chat, keeping what is saved as a server does. */
 function serve(chat?: Record<string, unknown>) {
+	let stored = JSON.stringify(chat ? { chat } : {});
 	callTool.mockImplementation(
 		async (name: string, args?: { config?: string }) => {
-			if (name === "config_get") return JSON.stringify(chat ? { chat } : {});
+			if (name === "config_get") return stored;
 			if (name === "config_save") {
-				saved.push(JSON.parse(args?.config ?? "{}"));
+				stored = args?.config ?? "{}";
+				saved.push(JSON.parse(stored));
 				return "ok";
 			}
 			throw new Error(`unexpected ${name}`);

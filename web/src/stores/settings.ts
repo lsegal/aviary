@@ -330,63 +330,67 @@ export const useSettingsStore = defineStore("settings", () => {
 	const error = ref<string | null>(null);
 	const { callTool } = useMCP();
 
+	/** The saved config from the server, with absent keys defaulted. */
+	async function readConfig(): Promise<AppConfig> {
+		const parsed = parseConfigPayload(await callTool("config_get"));
+		const base = defaultConfig();
+		// Merge to ensure all keys exist even if absent in stored config.
+		return {
+			server: {
+				...base.server,
+				...parsed.server,
+				tls: { ...base.server.tls, ...(parsed.server?.tls ?? {}) },
+			},
+			agents: (parsed.agents ?? []).map((agent) => ({
+				...agent,
+				channels: (agent.channels ?? []).map((ch) => ({
+					...ch,
+					enabled: ch.enabled !== false,
+					// Default these to true when absent.
+					show_typing: ch.show_typing !== false,
+					reply_to_replies: ch.reply_to_replies !== false,
+					react_to_emoji: ch.react_to_emoji !== false,
+					send_read_receipts: ch.send_read_receipts !== false,
+					allow_from: (ch.allow_from ?? []).map((entry) => ({
+						...entry,
+						enabled: entry.enabled !== false,
+						// Default respondToMentions to true when absent (omitempty hides false).
+						respond_to_mentions: entry.respond_to_mentions !== false,
+					})),
+				})),
+				tasks: (agent.tasks ?? []).map((task) => ({
+					...task,
+					enabled: task.enabled !== false,
+					type: agentTaskType(task.type),
+					prompt: task.prompt ?? "",
+				})),
+			})),
+			models: {
+				...parsed.models,
+				providers: parsed.models?.providers ?? {},
+				defaults: { ...base.models.defaults, ...parsed.models?.defaults },
+			},
+			browser: {
+				...base.browser,
+				...parsed.browser,
+				reuse_tabs: parsed.browser?.reuse_tabs !== false,
+			},
+			search: {
+				web: { ...base.search.web, ...(parsed.search?.web ?? {}) },
+			},
+			scheduler: { ...base.scheduler, ...parsed.scheduler },
+			skills: parsed.skills ?? {},
+			chat: parsed.chat,
+			approval: parsed.approval,
+			projects: parsed.projects,
+		};
+	}
+
 	async function fetchConfig() {
 		loading.value = true;
 		error.value = null;
 		try {
-			const raw = await callTool("config_get");
-			const parsed = parseConfigPayload(raw);
-			const base = defaultConfig();
-			// Merge to ensure all keys exist even if absent in stored config.
-			config.value = {
-				server: {
-					...base.server,
-					...parsed.server,
-					tls: { ...base.server.tls, ...(parsed.server?.tls ?? {}) },
-				},
-				agents: (parsed.agents ?? []).map((agent) => ({
-					...agent,
-					channels: (agent.channels ?? []).map((ch) => ({
-						...ch,
-						enabled: ch.enabled !== false,
-						// Default these to true when absent.
-						show_typing: ch.show_typing !== false,
-						reply_to_replies: ch.reply_to_replies !== false,
-						react_to_emoji: ch.react_to_emoji !== false,
-						send_read_receipts: ch.send_read_receipts !== false,
-						allow_from: (ch.allow_from ?? []).map((entry) => ({
-							...entry,
-							enabled: entry.enabled !== false,
-							// Default respondToMentions to true when absent (omitempty hides false).
-							respond_to_mentions: entry.respond_to_mentions !== false,
-						})),
-					})),
-					tasks: (agent.tasks ?? []).map((task) => ({
-						...task,
-						enabled: task.enabled !== false,
-						type: agentTaskType(task.type),
-						prompt: task.prompt ?? "",
-					})),
-				})),
-				models: {
-					...parsed.models,
-					providers: parsed.models?.providers ?? {},
-					defaults: { ...base.models.defaults, ...parsed.models?.defaults },
-				},
-				browser: {
-					...base.browser,
-					...parsed.browser,
-					reuse_tabs: parsed.browser?.reuse_tabs !== false,
-				},
-				search: {
-					web: { ...base.search.web, ...(parsed.search?.web ?? {}) },
-				},
-				scheduler: { ...base.scheduler, ...parsed.scheduler },
-				skills: parsed.skills ?? {},
-				chat: parsed.chat,
-				approval: parsed.approval,
-				projects: parsed.projects,
-			};
+			config.value = await readConfig();
 		} catch (e) {
 			error.value = e instanceof Error ? e.message : String(e);
 		} finally {
@@ -436,11 +440,22 @@ export const useSettingsStore = defineStore("settings", () => {
 	/** Saves a change to the chat settings straight away, leaving the rest
 	 * of the saved config as it is. */
 	async function saveChat(change: Partial<ChatConfig>): Promise<void> {
-		if (!config.value) await fetchConfig();
-		if (!config.value) throw new Error("Settings are not loaded.");
-		const next = JSON.parse(JSON.stringify(config.value)) as AppConfig;
-		next.chat = { ...(next.chat ?? {}), ...change };
-		await saveConfig(next);
+		// Start from the saved config rather than this page's copy, so a
+		// change made elsewhere since it loaded (another tab, `aviary config`)
+		// is kept (#2978). Only the chat section of this page's copy changes.
+		saving.value = true;
+		error.value = null;
+		try {
+			const next = await readConfig();
+			next.chat = { ...(next.chat ?? {}), ...change };
+			await callTool("config_save", { config: JSON.stringify(next) });
+			config.value = config.value ? { ...config.value, chat: next.chat } : next;
+		} catch (e) {
+			error.value = e instanceof Error ? e.message : String(e);
+			throw e;
+		} finally {
+			saving.value = false;
+		}
 	}
 
 	/** Renames a task, moving its file when it has one. */

@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -24,6 +24,8 @@ export interface AviaryServer {
 	agentDir: string;
 	/** Everything the server printed so far. */
 	output: () => string;
+	/** Runs an aviary CLI command against this server's config; resolves with its output. */
+	cli: (...args: string[]) => Promise<string>;
 }
 
 /** Options a spec sets with test.use. */
@@ -149,8 +151,9 @@ ${aviaryYaml}`,
 				await writeFile(path.join(dataDir, ".coding-skills-installed"), "");
 
 				let output = "";
+				const env = isolatedEnv(home, aviaryPath, aviaryPathOnly);
 				const server = spawn(BINARY, ["serve"], {
-					env: isolatedEnv(home, aviaryPath, aviaryPathOnly),
+					env,
 					stdio: ["ignore", "pipe", "pipe"],
 				});
 				const collect = (chunk: Buffer) => {
@@ -179,6 +182,18 @@ ${aviaryYaml}`,
 						dataDir,
 						agentDir,
 						output: () => output,
+						cli: (...args) =>
+							new Promise((resolve, reject) =>
+								execFile(BINARY, args, { env }, (err, stdout, stderr) =>
+									err
+										? reject(
+												new Error(
+													`aviary ${args.join(" ")}: ${err.message}\n${stderr}`,
+												),
+											)
+										: resolve(stdout + stderr),
+								),
+							),
 					});
 				} finally {
 					if (server.pid) await stop(server);
