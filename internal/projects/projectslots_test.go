@@ -94,15 +94,15 @@ func TestWaitingProjectJobStartsWhenItsProjectFrees(t *testing.T) {
 		t.Fatal("another project's job waited behind a full project")
 	}
 	select {
-	case <-acquired:
-		t.Fatal("the full project's job started before a slot of it freed")
+	case err := <-acquired:
+		t.Fatalf("the full project's job started before a slot of it freed (err %v)", err)
 	case <-time.After(20 * time.Millisecond):
 	}
 	// Another project's slot freeing does not start it.
 	sem.release("o/quiet")
 	select {
-	case <-acquired:
-		t.Fatal("the full project's job started when another project's slot freed")
+	case err := <-acquired:
+		t.Fatalf("the full project's job started when another project's slot freed (err %v)", err)
 	case <-time.After(20 * time.Millisecond):
 	}
 	sem.release("o/busy")

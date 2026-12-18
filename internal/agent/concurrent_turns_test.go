@@ -125,8 +125,8 @@ func TestCLITurn_SecondMessageRunsWhileFirstWaitsOnASlowTool(t *testing.T) {
 	// The second message finishes while the first is still in its tool call.
 	waitDone(t, promptAsync(runner, sess.ID, "fast"))
 	select {
-	case <-slow:
-		t.Fatal("the slow turn finished before its tool was released")
+	case err := <-slow:
+		t.Fatalf("the slow turn finished before its tool was released (err %v)", err)
 	default:
 	}
 	close(client.release)
