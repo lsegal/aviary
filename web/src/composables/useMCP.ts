@@ -149,8 +149,8 @@ export function useMCP() {
 
 	async function readResponse(
 		res: Response,
-		options?: {
-			expectedId?: JsonRpcID;
+		options: {
+			expectedId: JsonRpcID;
 			onEvent?: (evt: JsonRpcResponse) => void;
 		},
 	): Promise<JsonRpcResponse> {
@@ -182,17 +182,11 @@ export function useMCP() {
 							console.debug("SSE payload:", payload);
 						}
 						const parsed = JSON.parse(payload) as JsonRpcResponse;
-						options?.onEvent?.(parsed);
+						options.onEvent?.(parsed);
 						const isTerminalMessage =
 							parsed.result !== undefined || parsed.error !== undefined;
 						if (isTerminalMessage) {
 							terminalMessage = parsed;
-						}
-						if (options?.expectedId === undefined) {
-							if (isTerminalMessage) {
-								finalMessage = parsed;
-							}
-							return;
 						}
 						if (
 							parsed.id !== undefined &&
