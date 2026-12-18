@@ -213,7 +213,9 @@ func TestRunBQueuedIssueServesRequestsWhileWaitingForASlot(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		cancelTask()
-		<-taskDone
+		if err := <-taskDone; err != nil {
+			t.Logf("cancelled task ended: %v", err)
+		}
 	})
 	waitForLog(t, logs, "scheduled run o/r#1800000000 queued for schedule bot/triage")
 	scheduled := waitForJob(t, w, 1800000000, func(job JobSnapshot) bool { return job.Kind == core.JobKindSchedule })

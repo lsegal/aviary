@@ -600,7 +600,9 @@ func TestRunEScheduledRunStoppedWhileQueued(t *testing.T) {
 	if err := w.handleJobAction(ctx, jobAction{Action: "stop", Target: "o/r", Number: int(first.Unix())}); err != nil {
 		t.Fatalf("stop running run: %v", err)
 	}
-	<-errs
+	if err := <-errs; err != nil {
+		t.Logf("stopped run ended: %v", err)
+	}
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -642,7 +644,9 @@ func TestRunEScheduledStopReportsStillStoppingOnShutdown(t *testing.T) {
 	if err := <-engineDone; err != nil {
 		t.Fatal(err)
 	}
-	<-runErr
+	if err := <-runErr; err != nil {
+		t.Logf("run ended: %v", err)
+	}
 }
 
 // A discussion run starts with output queued for it, records a quota
