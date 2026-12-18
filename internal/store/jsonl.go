@@ -12,6 +12,10 @@ import (
 // exercise the direct-write fallback.
 var createTempFile = os.CreateTemp
 
+// openAppendFile opens AppendJSONL's target; tests replace it to exercise
+// the write-error path.
+var openAppendFile = os.OpenFile
+
 // AppendJSONL marshals v as a single JSON line and appends it to path.
 // The file (and any parent directories) are created if they do not exist.
 func AppendJSONL(path string, v any) error {
@@ -24,7 +28,7 @@ func AppendJSONL(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("creating dir for %s: %w", path, err)
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := openAppendFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("opening %s: %w", path, err)
 	}
