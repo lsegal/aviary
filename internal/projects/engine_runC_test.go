@@ -520,7 +520,10 @@ func TestRunCStopWaitsForAJobsIssueWatcher(t *testing.T) {
 	}
 	release()
 	select {
-	case <-stopped:
+	case err := <-stopped:
+		if err != nil {
+			t.Fatalf("engine stopped with %v", err)
+		}
 	case <-time.After(runLoopWait):
 		t.Fatal("engine never stopped after its issue watcher finished")
 	}
