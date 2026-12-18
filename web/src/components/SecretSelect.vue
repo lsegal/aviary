@@ -4,7 +4,7 @@
 		<template #value="{ option }">
 			<span class="flex min-w-0 items-center gap-3">
 				<span class="min-w-0 flex-1 truncate font-medium">{{ option?.label ?? emptyLabel }}</span>
-				<span v-if="option && badgeFor(option.value)" :class="badgeClass(badgeFor(option.value)?.tone)"
+				<span v-if="option && badgeFor(option.value)" :class="badgeFor(option.value)?.class"
 					class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em]">
 					{{ badgeFor(option.value)?.label }}
 				</span>
@@ -13,7 +13,7 @@
 		<template #option="{ option }">
 			<span class="flex min-w-0 items-center gap-3">
 				<span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
-				<span v-if="badgeFor(option.value)" :class="badgeClass(badgeFor(option.value)?.tone)"
+				<span v-if="badgeFor(option.value)" :class="badgeFor(option.value)?.class"
 					class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em]">
 					{{ badgeFor(option.value)?.label }}
 				</span>
@@ -29,9 +29,14 @@ import { AppSelect, type SelectOption } from "./ui/select";
 type BadgeTone = "secret" | "inline" | "missing";
 
 interface SecretOption extends SelectOption {
-	badge?: string;
-	badgeTone?: BadgeTone;
+	badge?: { label: string; tone: BadgeTone };
 }
+
+const BADGE_CLASSES: Record<BadgeTone, string> = {
+	secret: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+	inline: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
+	missing: "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300",
+};
 
 const ADD_VALUE = "__add_secret__";
 const RAW_VALUE = "__raw_secret__";
@@ -52,11 +57,9 @@ const emit = defineEmits<{
 	(event: "add-secret"): void;
 }>();
 
+// Callers pass an already-trimmed, non-empty value.
 function maskInlineSecret(value: string): string {
-	const trimmed = value.trim();
-	if (!trimmed) return "";
-	const prefix = trimmed.slice(0, Math.min(7, trimmed.length));
-	return `${prefix}****`;
+	return `${value.slice(0, 7)}****`;
 }
 
 const selectedValue = computed(() => {
@@ -80,24 +83,21 @@ const options = computed<SecretOption[]>(() => {
 		result.push({
 			value: MISSING_VALUE,
 			label: trimmed.slice(5),
-			badge: "Missing Secret",
-			badgeTone: "missing",
+			badge: { label: "Missing Secret", tone: "missing" },
 		});
 	}
 	if (trimmed && !trimmed.startsWith("auth:")) {
 		result.push({
 			value: RAW_VALUE,
 			label: maskInlineSecret(trimmed),
-			badge: "Inline",
-			badgeTone: "inline",
+			badge: { label: "Inline", tone: "inline" },
 		});
 	}
 	for (const name of props.secrets) {
 		result.push({
 			value: `auth:${name}`,
 			label: name,
-			badge: "Secret",
-			badgeTone: "secret",
+			badge: { label: "Secret", tone: "secret" },
 		});
 	}
 	result.push({
@@ -121,26 +121,7 @@ function select(value: string) {
 }
 
 function badgeFor(value: string) {
-	const option = options.value.find((o) => o.value === value);
-	return option?.badge ? { label: option.badge, tone: option.badgeTone } : null;
-}
-
-function badgeClass(tone?: BadgeTone, selected = false): string {
-	if (tone === "secret") {
-		return selected
-			? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
-			: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300";
-	}
-	if (tone === "inline") {
-		return selected
-			? "bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-100"
-			: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300";
-	}
-	if (tone === "missing") {
-		return selected
-			? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
-			: "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300";
-	}
-	return "";
+	const badge = options.value.find((o) => o.value === value)?.badge;
+	return badge ? { label: badge.label, class: BADGE_CLASSES[badge.tone] } : null;
 }
 </script>
