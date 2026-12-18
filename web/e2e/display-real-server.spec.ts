@@ -170,3 +170,140 @@ test("the System theme follows the device's color scheme without a reload", asyn
 	await page.emulateMedia({ colorScheme: "light" });
 	await expect(html(page)).toHaveAttribute("data-theme", "light");
 });
+
+test("two pages each keep the other's change (#2974)", async ({
+	page,
+	aviary,
+}) => {
+	const other = await page.context().newPage();
+	await openDisplay(page, aviary);
+	await openDisplay(other, aviary);
+
+	await option(page, "display-theme", "dark").click();
+	await expect
+		.poll(() => serverDisplay(aviary))
+		.toMatchObject({ theme: "dark" });
+	await option(other, "display-text-size", "large").click();
+
+	await expect
+		.poll(() => serverDisplay(aviary))
+		.toMatchObject({ theme: "dark", textSize: "large" });
+	for (const p of [page, other]) {
+		await expect(html(p)).toHaveAttribute("data-theme", "dark");
+		await expect(html(p)).toHaveAttribute("data-text-size", "large");
+	}
+});
+
+test("a change made before the preferences load stays (#2975)", async ({
+	page,
+	aviary,
+}) => {
+	await api(aviary, "PUT", "/api/preferences/display", {
+		textSize: "large",
+	});
+	// The initial load answers with the server's copy from before the change,
+	// and arrives only after the change has been saved.
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/api/preferences/display", async (route) => {
+		if (route.request().method() !== "GET") return route.continue();
+		const response = await route.fetch();
+		await held;
+		await route.fulfill({ response });
+	});
+	await openDisplay(page, aviary);
+
+	await option(page, "display-theme", "dark").click();
+	await expect
+		.poll(() => serverDisplay(aviary))
+		.toMatchObject({ theme: "dark", textSize: "large" });
+	release();
+
+	await expect(html(page)).toHaveAttribute("data-text-size", "large");
+	await expect(html(page)).toHaveAttribute("data-theme", "dark");
+	await expect(option(page, "display-theme", "dark")).toHaveAttribute(
+		"aria-checked",
+		"true",
+	);
+	expect(await serverDisplay(aviary)).toMatchObject({
+		theme: "dark",
+		textSize: "large",
+	});
+});
+
+test.describe("failed sidebar saves (#2976)", () => {
+	/** Makes the server's navigation endpoint fail method requests. */
+	async function failNavigation(page: Page, method: string) {
+		await page.route("**/api/preferences/navigation", (route) =>
+			route.request().method() === method
+				? route.fulfill({ status: 500, body: "{}" })
+				: route.continue(),
+		);
+	}
+
+	const firstRow = (page: Page) => page.getByTestId("nav-edit-row").first();
+
+	test("hiding or moving a page is undone and reported", async ({
+		page,
+		aviary,
+	}) => {
+		await openDisplay(page, aviary);
+		await failNavigation(page, "PUT");
+		const label = await firstRow(page).innerText();
+
+		await firstRow(page).getByTestId("nav-edit-visibility").click();
+		await expect(page.getByTestId("nav-save-error")).toBeVisible();
+		await expect(firstRow(page)).not.toHaveAttribute("data-hidden");
+
+		await page
+			.getByTestId("nav-save-error")
+			.getByRole("button", { name: "Dismiss" })
+			.click();
+		await firstRow(page).getByTestId("nav-edit-down").click();
+		await expect(page.getByTestId("nav-save-error")).toBeVisible();
+		await expect(firstRow(page)).toHaveText(label);
+		expect(await serverNavLists(aviary)).toEqual([]);
+	});
+
+	test("a failed Reset to defaults puts the sidebar back", async ({
+		page,
+		aviary,
+	}) => {
+		await openDisplay(page, aviary);
+		await firstRow(page).getByTestId("nav-edit-visibility").click();
+		await expect.poll(() => serverNavLists(aviary)).not.toEqual([]);
+		await expect(firstRow(page)).toHaveAttribute("data-hidden", "true");
+		await failNavigation(page, "DELETE");
+
+		await page.getByTestId("display-reset").click();
+		await expect(page.getByTestId("nav-save-error")).toBeVisible();
+		await expect(firstRow(page)).toHaveAttribute("data-hidden", "true");
+		expect(await serverNavLists(aviary)).not.toEqual([]);
+	});
+});
+
+test("the acknowledgement emoji keeps a whole ZWJ emoji and rejects text (#2977)", async ({
+	page,
+	aviary,
+}) => {
+	// Nineteen UTF-16 code units, but one emoji.
+	const family = "👩🏻‍👩🏻‍👧🏻‍👦🏻";
+	const savedEmoji = new RegExp(`ack_emoji: "?${family}"?\n`);
+	await openDisplay(page, aviary);
+	const input = page.getByTestId("chat-ack-emoji");
+	await expect(input).toBeEnabled();
+
+	await input.fill(family);
+	await input.press("Enter");
+	await expect(input).toHaveValue(family);
+	await expect.poll(() => aviaryYaml(aviary)).toMatch(savedEmoji);
+
+	await input.fill("ok");
+	await input.press("Enter");
+	await expect(page.getByTestId("chat-settings-error")).toContainText(
+		"must be a single emoji",
+	);
+	expect(await aviaryYaml(aviary)).toMatch(savedEmoji);
+});
