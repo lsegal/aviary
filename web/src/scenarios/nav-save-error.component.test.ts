@@ -39,7 +39,9 @@ test("a sidebar change the server fails to save is put back and reported", async
 	await visibility.click();
 	await expect
 		.element(page.getByTestId("nav-save-error"))
-		.toHaveTextContent("Couldn't save sidebar settings; the change was undone.");
+		.toHaveTextContent(
+			"Couldn't save sidebar settings; the change was undone.",
+		);
 	await expect
 		.element(editRow("agentPages", "chat"))
 		.not.toHaveAttribute("data-hidden", "true");

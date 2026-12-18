@@ -81,7 +81,10 @@ export function useNavPrefs() {
 		/** Saves the list's order, given the keys it shows now in order. */
 		setOrder(list: NavList, shown: string[]) {
 			const order = withOrder(prefs.value.order[list], shown);
-			return save({ ...prefs.value, order: { ...prefs.value.order, [list]: order } });
+			return save({
+				...prefs.value,
+				order: { ...prefs.value.order, [list]: order },
+			});
 		},
 		isHidden(list: NavList, key: string): boolean {
 			return prefs.value.hidden[list]?.includes(key) ?? false;
