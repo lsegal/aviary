@@ -318,7 +318,7 @@ func TestPreferencesHandlers_AnnounceSaves(t *testing.T) {
 	}, *events)
 }
 
-func TestPreferencesChanged_BroadcastsToTheLiveChannel(t *testing.T) {
+func TestPreferencesChanged_BroadcastsToTheLiveChannel(_ *testing.T) {
 	// With no web UI clients this broadcasts to nobody.
 	preferencesChanged(wsDisplayPreferences)
 }

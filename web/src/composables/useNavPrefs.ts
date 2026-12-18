@@ -2,8 +2,8 @@ import { ref } from "vue";
 import {
 	emptyNavPrefs,
 	hasStaleNavLists,
-	type NavList,
 	NAV_LISTS,
+	type NavList,
 	type NavPrefs,
 	normalizeNavPrefs,
 	withOrder,
