@@ -127,7 +127,7 @@ func TestGate_CallsDuringRestartWaitThenProceed(t *testing.T) {
 	}()
 	select {
 	case err := <-admitted:
-		t.Fatalf("a call started while the restart lock was held (err: %v)", err)
+		t.Fatalf("a call started while the restart lock was held: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	unlock()

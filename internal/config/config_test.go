@@ -1670,7 +1670,7 @@ func TestWatcher(t *testing.T) {
 		}
 
 		w.Stop()
-		<-done //nolint:errcheck // the watcher's exit error is not under test
+		assert.NoError(t, <-done)
 	})
 }
 
