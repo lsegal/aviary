@@ -122,6 +122,8 @@ function select(value: string) {
 
 function badgeFor(value: string) {
 	const badge = options.value.find((o) => o.value === value)?.badge;
-	return badge ? { label: badge.label, class: BADGE_CLASSES[badge.tone] } : null;
+	return badge
+		? { label: badge.label, class: BADGE_CLASSES[badge.tone] }
+		: null;
 }
 </script>

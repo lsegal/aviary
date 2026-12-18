@@ -263,7 +263,11 @@ describe("SecretSelect", () => {
 			name: "AppSelect",
 			setup(_, { slots }) {
 				return () =>
-					h("div", { "data-testid": "value" }, slots.value?.({ option: undefined }));
+					h(
+						"div",
+						{ class: "no-selection" },
+						slots.value?.({ option: undefined }),
+					);
 			},
 		});
 		const wrapper = mount(SecretSelect, {
@@ -272,7 +276,7 @@ describe("SecretSelect", () => {
 		});
 		wrappers.push(wrapper);
 
-		const value = wrapper.get('[data-testid="value"]');
+		const value = wrapper.get(".no-selection");
 		expect(value.text()).toBe("Pick one");
 		expect(value.find(".rounded-full").exists()).toBe(false);
 	});
