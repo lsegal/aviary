@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/rivo/uniseg"
 
 	"github.com/lsegal/aviary/internal/cliagent"
 	"github.com/lsegal/aviary/internal/clidefs"
@@ -63,6 +66,7 @@ func ValidateWith(cfg *Config, authGet func(key string) (string, error), opts Va
 	v.checkBrowser(cfg.Browser)
 	v.checkScheduler(cfg.Scheduler)
 	v.checkTranscription(cfg.Transcription)
+	v.checkChat(cfg.Chat)
 	v.checkProjects(cfg.Agents)
 	if err := cfg.ReservedTotalError(); err != nil {
 		v.errorf("agents[].projects[].reserve", "%v", err)
@@ -107,6 +111,41 @@ func (v *validator) checkTranscription(t TranscriptionConfig) {
 	if lang := strings.TrimSpace(t.Language); lang != "" && lang != "auto" && !isLanguageCode(lang) {
 		v.errorf("transcription.language", "language %q must be \"auto\" or an ISO 639-1 code such as \"en\"", lang)
 	}
+}
+
+// checkChat validates ChatConfig: agents react with chat.ack_emoji, so it
+// must be a single emoji (#2977).
+func (v *validator) checkChat(c ChatConfig) {
+	if e := strings.TrimSpace(c.AckEmoji); e != "" && !IsSingleEmoji(e) {
+		v.errorf("chat.ack_emoji", "ack_emoji %q must be a single emoji, such as %q", e, DefaultAckEmoji)
+	}
+}
+
+// IsSingleEmoji reports whether s is exactly one user-perceived character
+// (grapheme cluster) that is an emoji, including ZWJ sequences, flags,
+// keycaps, and skin-tone or presentation variants.
+func IsSingleEmoji(s string) bool {
+	if uniseg.GraphemeClusterCount(s) != 1 {
+		return false
+	}
+	for _, r := range s {
+		if isEmojiRune(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// isEmojiRune reports whether r is a pictographic emoji code point, a
+// regional indicator (flags), or the keycap combining mark.
+func isEmojiRune(r rune) bool {
+	switch {
+	case r >= 0x1F1E6 && r <= 0x1F1FF, r == 0x20E3:
+		return true
+	case r == 0x203C, r == 0x2049, r == 0x3030, r == 0x303D:
+		return true
+	}
+	return unicode.Is(unicode.So, r)
 }
 
 func isLanguageCode(s string) bool {
