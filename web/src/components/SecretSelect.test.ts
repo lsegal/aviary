@@ -242,4 +242,42 @@ describe("SecretSelect", () => {
 		expect(missing.emitted("update:modelValue")).toBeUndefined();
 		expect(missing.emitted("add-secret")).toBeUndefined();
 	});
+
+	it("treats a missing model value as no secret selected", () => {
+		const wrapper = mountSelect({
+			modelValue: undefined as unknown as string,
+			secrets: ["openai"],
+		});
+
+		expect(select(wrapper).props("modelValue")).toBe("");
+		expect(select(wrapper).props("invalid")).toBe(false);
+		expect(options(wrapper)).toEqual([
+			{ value: "", label: "No secret selected" },
+			{ value: "auth:openai", label: "openai" },
+			{ value: "__add_secret__", label: "Add new secret" },
+		]);
+	});
+
+	it("falls back to the empty label when the select has no selected option", () => {
+		const NoSelectionStub = defineComponent({
+			name: "AppSelect",
+			setup(_, { slots }) {
+				return () =>
+					h(
+						"div",
+						{ class: "no-selection" },
+						slots.value?.({ option: undefined }),
+					);
+			},
+		});
+		const wrapper = mount(SecretSelect, {
+			props: { modelValue: "", secrets: [], emptyLabel: "Pick one" },
+			global: { stubs: { AppSelect: NoSelectionStub } },
+		});
+		wrappers.push(wrapper);
+
+		const value = wrapper.get(".no-selection");
+		expect(value.text()).toBe("Pick one");
+		expect(value.find(".rounded-full").exists()).toBe(false);
+	});
 });
