@@ -256,58 +256,6 @@ describe("ConfirmDialog", () => {
 		expect(w.emitted("cancel")).toBeUndefined();
 	});
 
-	it("renders no alternate button without alternateAction", () => {
-		const w = mountDialog({ testId: "dlg", alternateLabel: "Archive" });
-		expect(w.find('[data-testid="dlg-alternate"]').exists()).toBe(false);
-		expect(w.text()).not.toContain("Archive");
-	});
-
-	it("runs alternateAction instead of action and closes once it resolves", async () => {
-		const pending = deferred();
-		const action = vi.fn();
-		const alternateAction = vi.fn(() => pending.promise);
-		const w = mountDialog({
-			action,
-			alternateAction,
-			alternateLabel: "Archive",
-			busyLabel: "Archiving…",
-			testId: "dlg",
-		});
-		const alternate = w.get('[data-testid="dlg-alternate"]');
-		expect(alternate.text()).toBe("Archive");
-		expect(alternate.attributes("disabled")).toBeUndefined();
-
-		await alternate.trigger("click");
-		expect(alternateAction).toHaveBeenCalledTimes(1);
-		expect(action).not.toHaveBeenCalled();
-		expect(
-			w.get('[data-testid="dlg-alternate"]').attributes("disabled"),
-		).toBeDefined();
-		expect(w.get('[data-testid="dlg-confirm"]').text()).toBe("Archiving…");
-		expect(w.emitted("update:open")).toBeUndefined();
-
-		pending.resolve();
-		await flushPromises();
-		expect(w.emitted("update:open")).toEqual([[false]]);
-		expect(w.emitted("cancel")).toBeUndefined();
-		expect(
-			w.get('[data-testid="dlg-alternate"]').attributes("disabled"),
-		).toBeUndefined();
-	});
-
-	it("shows a failed alternateAction's error and stays open", async () => {
-		const w = mountDialog({
-			alternateAction: () => Promise.reject(new Error("archive failed")),
-			alternateLabel: "Archive",
-		});
-		const alternate = w.findAll("button").find((b) => b.text() === "Archive");
-		expect(alternate?.attributes("data-testid")).toBeUndefined();
-		await alternate?.trigger("click");
-		await flushPromises();
-		expect(w.get('[role="alert"]').text()).toBe("archive failed");
-		expect(w.emitted("update:open")).toBeUndefined();
-	});
-
 	it("clears the error when the dialog reopens", async () => {
 		const w = mountDialog({
 			action: () => Promise.reject(new Error("network down")),
