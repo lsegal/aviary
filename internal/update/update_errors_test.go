@@ -69,6 +69,20 @@ func TestThrottledCheckDoesNotCacheCancelledCheck(t *testing.T) {
 	assert.Equal(t, 2, calls, "a check cut off by its caller must not be reused")
 }
 
+func TestThrottledCheckGivesUpWaitingWhenCancelled(t *testing.T) {
+	checkSem <- struct{}{} // another check is running
+	t.Cleanup(func() { <-checkSem })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := throttledCheck(ctx, false, func() (CheckResult, error) {
+		t.Error("check ran while another check held the slot")
+		return CheckResult{}, nil
+	})
+	assert.ErrorContains(t, err, "waiting for another version check")
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
 func TestBinaryNameFor(t *testing.T) {
 	assert.Equal(t, "aviary.exe", binaryNameFor("windows"))
 	assert.Equal(t, "aviary", binaryNameFor("linux"))
