@@ -453,9 +453,7 @@ func waitWatchTUI(cancel context.CancelFunc, served <-chan error, runTUI func() 
 		return err
 	case err := <-served:
 		cancel()
-		// The server stopping is what ends the watch, so its error is the result.
-		tuiErr := <-tuiDone
-		_ = tuiErr
+		<-tuiDone //nolint:errcheck // the server stopped first, so its error is the one returned
 		return err
 	}
 }
