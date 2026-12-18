@@ -126,6 +126,23 @@ describe("ChatToolTurn", () => {
 		wrapper?.setProps({ running: false });
 	});
 
+	it("flips the chevron as the disclosure opens and closes", async () => {
+		const w = render({ calls: [call("1", "Read")], running: false });
+		const details = w.get('[data-testid="chat-tool-turn"]');
+		const chevron = () => w.getComponent({ name: "ToolChevron" });
+		expect(chevron().props("open")).toBe(false);
+
+		(details.element as HTMLDetailsElement).open = true;
+		await details.trigger("toggle");
+		expect(chevron().props("open")).toBe(true);
+		expect(chevron().classes()).toContain("rotate-180");
+
+		(details.element as HTMLDetailsElement).open = false;
+		await details.trigger("toggle");
+		expect(chevron().props("open")).toBe(false);
+		expect(chevron().classes()).not.toContain("rotate-180");
+	});
+
 	it("summarizes a single call without a known duration", () => {
 		const w = render({ calls: [call("1", "Read")], running: false });
 		expect(label(w)).toBe("1 tool call");
