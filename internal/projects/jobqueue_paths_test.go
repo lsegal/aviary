@@ -46,14 +46,6 @@ func breakQueueFile(t *testing.T, dir string) {
 	}
 }
 
-// waitForLog waits for the engine's log to contain want.
-func waitForLog(t *testing.T, out *syncBuffer, want string) {
-	t.Helper()
-	if !eventually(func() bool { return strings.Contains(out.String(), want) }) {
-		t.Fatalf("log never contained %q:\n%s", want, out.String())
-	}
-}
-
 // A queued job whose agent takes an assigned session is given a fresh session
 // ID and the output already waiting for it, and its card follows the session,
 // checkout, model switch and GitHub calls the agent reports.
@@ -92,7 +84,7 @@ func TestQueuedJobRunsInAnAssignedSession(t *testing.T) {
 	}
 	waitStarted(t, runner.queueRunner)
 	waitForJob(t, w, 5, func(j JobSnapshot) bool {
-		return j.SessionID == "reported-session" && j.Agent == "other-agent" && j.CheckoutDirectory == "/tmp/clone" &&
+		return j.SessionID == "reported-session" && j.QuotaSwitch == runner.report.QuotaSwitch && j.CheckoutDirectory == "/tmp/clone" &&
 			j.GHCalls == 3 && j.GHFallbacks == 1
 	})
 	runner.finish <- nil
