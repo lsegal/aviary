@@ -19,7 +19,7 @@ On narrow screens the sidebar becomes a row of buttons along the top: one per ag
 
 ### Edit sidebar
 
-**Edit sidebar** opens [Settings → Display](#settings-display) at its **Sidebar** section, which has two lists: **Agent pages** (**Pages** when there is only one agent) and **System pages**. Drag an item by its handle (on touch screens, long-press the row) and the other items slide aside to make room, or move it one place with its up and down buttons or the arrow keys on its handle. Each item's eye button hides or shows it. Changes save as you go and are stored on the server per user, so they follow you to other devices (another open tab or device shows them after a reload).
+**Edit sidebar** opens [Settings → Display](#settings-display) at its **Sidebar** section, which has two lists: **Agent pages** (**Pages** when there is only one agent) and **System pages**. Drag an item by its handle (on touch screens, long-press the row) and the other items slide aside to make room, or move it one place with its up and down buttons or the arrow keys on its handle. Each item's eye button hides or shows it. Changes save as you go and are stored on the server per user, so they follow you to other devices; another open tab or device shows them right away.
 
 The **Pages** order is shared: every agent's pages in the sidebar, the collapsed rail and the top row on narrow screens all follow it. When pages are hidden, the sidebar offers **Show N hidden pages** to list them for the current visit. **Reset sidebar** restores the built-in order and shows every page again.
 
@@ -190,7 +190,7 @@ The Aviary token authenticates the web UI and API. The card shows the command th
 
 ### Settings → Display (`/system/display`) {#settings-display}
 
-Your own display preferences. Every change applies at once, with no Save button, and is stored on the server per user, so it follows you to other devices; the browser keeps a copy so pages open in your theme and size without a flash. Another open tab or device picks up a change the next time it loads the page, so reload it to see the change there. The cards appear in this order:
+Your own display preferences. Every change applies at once, with no Save button, and is stored on the server per user, so it follows you to other devices; the browser keeps a copy so pages open in your theme and size without a flash. Another open tab or device shows a change right away, and saves only what you change there, so a page left open never undoes a change made elsewhere. The cards appear in this order:
 
 - **Text size** — Small, Default, Large or Extra large; scales the whole control panel.
 - **Theme** — Light, Dark or System. System follows your device's light or dark setting and switches with it.

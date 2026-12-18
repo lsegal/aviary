@@ -18,7 +18,10 @@ import { preferenceSaves } from "./preferenceSaves";
 // preferences, the server keeps them per user so they follow the user
 // across devices, and this browser keeps a copy, applied by index.html
 // before the first paint and used whenever the server's can't be read or
-// saved. Every change applies at once, with no Save button.
+// saved. Every change applies at once, with no Save button, and sends the
+// server only what changed, so a tab or device left open doesn't undo a
+// change made elsewhere; open pages reload them when another saves them
+// (#2974).
 
 const ENDPOINT = "/api/preferences/display";
 
@@ -35,11 +38,11 @@ function storedPrefs(): DisplayPrefs {
 const prefs = ref<DisplayPrefs>(storedPrefs());
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 let loaded = false;
-// Changes made while the server's copy is still loading (#2975): the
-// fields set since, merged onto the server's copy when it arrives, or
-// "reset" when the display was reset, which makes the server's copy stale.
-// Null once it has arrived.
-let early: Partial<DisplayPrefs> | "reset" | null = null;
+// Counts local changes, so a server reply that answers an older change
+// does not undo a newer one still on its way.
+let changes = 0;
+// Changes sent but not yet confirmed by the latest save.
+let unsaved: Partial<DisplayPrefs> = {};
 
 function apply() {
 	applyDisplayPrefs(prefs.value, systemDark.matches);
@@ -62,45 +65,62 @@ const saves = preferenceSaves(
 	"display-save-error",
 );
 
+async function load() {
+	const seen = changes;
+	const remote = await requestPreferences(ENDPOINT, "GET");
+	if (!remote) return;
+	const next = normalizeDisplayPrefs(remote);
+	saves.confirm(next);
+	if (seen === changes) show(next);
+}
+
+/**
+ * Reloads the server's display preferences once this page has loaded them,
+ * so a change saved in another tab or device shows here (#2974).
+ */
+export function reloadDisplayPrefs() {
+	return loaded ? load() : Promise.resolve();
+}
+
+function reloadWhenShown() {
+	if (document.visibilityState === "visible") void reloadDisplayPrefs();
+}
+
+/**
+ * Changes some preferences here at once, and on the server by sending only
+ * what changed, which the server merges into what it has; its reply,
+ * carrying changes made elsewhere, is then shown. A failed save puts them
+ * back and says so. Resolves whether the save succeeded.
+ */
+async function set(change: Partial<DisplayPrefs>): Promise<boolean> {
+	const seq = ++changes;
+	show({ ...prefs.value, ...change });
+	// Each save also carries the changes not yet confirmed, so a newer save
+	// still lands an older one that failed while it was in flight.
+	unsaved = { ...unsaved, ...change };
+	const reply = requestPreferences(ENDPOINT, "PUT", unsaved);
+	const ok = await saves.track(reply, normalizeDisplayPrefs);
+	if (seq !== changes) return ok;
+	unsaved = {};
+	if (ok) show(normalizeDisplayPrefs(await reply));
+	return ok;
+}
+
 export function useDisplayPrefs() {
 	if (!loaded && useAuthStore().isLoggedIn) {
 		loaded = true;
-		early = {};
-		void requestPreferences(ENDPOINT, "GET").then((remote) => {
-			const changed = early;
-			early = null;
-			if (!remote || changed === "reset") return;
-			const server = normalizeDisplayPrefs(remote);
-			saves.confirm(server);
-			show({ ...server, ...changed });
-			// The saves made meanwhile sent the rest from this browser's
-			// copy; send the server's with the changes on top instead.
-			if (changed && Object.keys(changed).length > 0) {
-				void saves.track(
-					requestPreferences(ENDPOINT, "PUT", prefs.value),
-					normalizeDisplayPrefs,
-				);
-			}
-		});
+		void load();
+		// A change made while this page was hidden shows when it comes back.
+		document.addEventListener("visibilitychange", reloadWhenShown);
 	}
 	return {
 		prefs,
-		/**
-		 * Changes some preferences, here and on the server; a failed save
-		 * puts them back and says so. Resolves whether the save succeeded.
-		 */
-		set(change: Partial<DisplayPrefs>) {
-			const next = { ...prefs.value, ...change };
-			if (early && early !== "reset") early = { ...early, ...change };
-			show(next);
-			return saves.track(
-				requestPreferences(ENDPOINT, "PUT", next),
-				normalizeDisplayPrefs,
-			);
-		},
+		/** Changes some preferences, here and on the server. */
+		set,
 		/** Restores the default display, here and on the server, as set does. */
 		reset() {
-			if (early) early = "reset";
+			changes++;
+			unsaved = {};
 			show(defaultDisplayPrefs());
 			clearPreferencesLocally(DISPLAY_STORAGE_KEY);
 			return saves.track(

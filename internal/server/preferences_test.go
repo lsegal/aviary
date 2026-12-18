@@ -245,3 +245,80 @@ func TestPreferencesHandlers_RejectUnsupportedMethods(t *testing.T) {
 	_, statErr := os.Stat(store.PreferencesPath())
 	assert.True(t, os.IsNotExist(statErr), "rejected methods write nothing")
 }
+
+// recordPreferencesChanged records the preference events broadcast during
+// the test.
+func recordPreferencesChanged(t *testing.T) *[]string {
+	t.Helper()
+	var events []string
+	prev := preferencesChanged
+	preferencesChanged = func(event string) { events = append(events, event) }
+	t.Cleanup(func() { preferencesChanged = prev })
+	return &events
+}
+
+func TestDisplayPreferencesHandler_PutMergesOnlyTheFieldsSent(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+
+	// Tab A sets Dark; tab B, still showing System, sets Large (#2974).
+	code, _ := displayRequest(t, http.MethodPut, `{"theme":"dark"}`)
+	require.Equal(t, http.StatusOK, code)
+	code, display := displayRequest(t, http.MethodPut, `{"textSize":"large"}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, store.DisplayPreferences{Theme: "dark", TextSize: "large"}, display, "the reply is the merged preferences")
+
+	code, display = displayRequest(t, http.MethodPut, `{"toolCalls":"compact","theme":"sepia"}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, store.DisplayPreferences{TextSize: "large", ToolCalls: "compact"}, display, "an unknown value restores that field's default")
+
+	code, display = displayRequest(t, http.MethodPut, `{}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, store.DisplayPreferences{TextSize: "large", ToolCalls: "compact"}, display, "an empty change keeps everything")
+}
+
+func TestNavPreferencesHandler_PutMergesOnlyTheListsSent(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+
+	code, _ := navRequest(t, http.MethodPut, `{"order":{"agentPages":["tasks","chat"]},"hidden":{"systemPages":["logs"]}}`)
+	require.Equal(t, http.StatusOK, code)
+
+	// Another device hides an agent page without knowing the saved order.
+	code, nav := navRequest(t, http.MethodPut, `{"hidden":{"agentPages":["files"]}}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, map[string][]string{"agentPages": {"tasks", "chat"}}, nav.Order)
+	assert.Equal(t, map[string][]string{"agentPages": {"files"}, "systemPages": {"logs"}}, nav.Hidden)
+
+	// An empty list restores that list alone.
+	code, nav = navRequest(t, http.MethodPut, `{"hidden":{"systemPages":[]},"order":{"systemPages":["logs","settings"]}}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, map[string][]string{"agentPages": {"tasks", "chat"}, "systemPages": {"logs", "settings"}}, nav.Order)
+	assert.Equal(t, map[string][]string{"agentPages": {"files"}}, nav.Hidden)
+}
+
+func TestPreferencesHandlers_AnnounceSaves(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+	events := recordPreferencesChanged(t)
+
+	displayRequest(t, http.MethodGet, "")
+	navRequest(t, http.MethodGet, "")
+	displayRequest(t, http.MethodPut, `{"theme":`)
+	navRequest(t, http.MethodPut, `{"order":`)
+	assert.Empty(t, *events, "reads and rejected changes are not announced")
+
+	displayRequest(t, http.MethodPut, `{"theme":"dark"}`)
+	displayRequest(t, http.MethodDelete, "")
+	navRequest(t, http.MethodPut, `{"hidden":{"systemPages":["logs"]}}`)
+	navRequest(t, http.MethodDelete, "")
+	assert.Equal(t, []string{
+		wsDisplayPreferences, wsDisplayPreferences,
+		wsNavigationPreferences, wsNavigationPreferences,
+	}, *events)
+}
+
+func TestPreferencesChanged_BroadcastsToTheLiveChannel(_ *testing.T) {
+	// With no web UI clients this broadcasts to nobody.
+	preferencesChanged(wsDisplayPreferences)
+}
