@@ -5,29 +5,29 @@ class Aviary < Formula
   desc 'Aviary: the AI Agent Nest'
   homepage 'https://aviary.bot'
   license 'MIT'
-  version '1.0.209'
+  version '1.0.210'
 
   on_macos do
     on_arm do
-      url 'https://github.com/lsegal/aviary/releases/download/v1.0.209/aviary_v1.0.209_darwin_arm64.tar.gz'
-      sha256 'd0d78622a901eedb4a4e36a4b8c5d9faaa444efba31f8f2c09a8948322a7fe2d'
+      url 'https://github.com/lsegal/aviary/releases/download/v1.0.210/aviary_v1.0.210_darwin_arm64.tar.gz'
+      sha256 'fbb2264366d26f1cbab754125ef912df6be294a0bac1f410a07eb4e015711180'
     end
 
     on_intel do
-      url 'https://github.com/lsegal/aviary/releases/download/v1.0.209/aviary_v1.0.209_darwin_amd64.tar.gz'
-      sha256 'e8781c85a2f18dafe1616c3de0a5d7039cbb7da1ec8d81db820fedc9dfa51da2'
+      url 'https://github.com/lsegal/aviary/releases/download/v1.0.210/aviary_v1.0.210_darwin_amd64.tar.gz'
+      sha256 'a877dd024145450d31eea2d565b4e4f4a4b9b985e3e97d68d32d579249af6055'
     end
   end
 
   on_linux do
     on_arm do
-      url 'https://github.com/lsegal/aviary/releases/download/v1.0.209/aviary_v1.0.209_linux_arm64.tar.gz'
-      sha256 '1977519d0fbe1ab635ca1bc25873f221811dd22fb790921337c4c2534ec7a8fc'
+      url 'https://github.com/lsegal/aviary/releases/download/v1.0.210/aviary_v1.0.210_linux_arm64.tar.gz'
+      sha256 '9f7aeab9724ea75ece02fa1de67a9df9988abc01d8cb40764f47319dfaa6ef11'
     end
 
     on_intel do
-      url 'https://github.com/lsegal/aviary/releases/download/v1.0.209/aviary_v1.0.209_linux_amd64.tar.gz'
-      sha256 'd5e522e85364e9235c8ef265ac220fc1c5ef0f612b65bb240bb3f5da3ea364c4'
+      url 'https://github.com/lsegal/aviary/releases/download/v1.0.210/aviary_v1.0.210_linux_amd64.tar.gz'
+      sha256 '225905841696d2172b635525934b8f31ef23160ef69430a3b670c3cbc4d2ad80'
     end
   end
 
