@@ -35,6 +35,11 @@ function storedPrefs(): DisplayPrefs {
 const prefs = ref<DisplayPrefs>(storedPrefs());
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 let loaded = false;
+// Changes made while the server's copy is still loading (#2975): the
+// fields set since, merged onto the server's copy when it arrives, or
+// "reset" when the display was reset, which makes the server's copy stale.
+// Null once it has arrived.
+let early: Partial<DisplayPrefs> | "reset" | null = null;
 
 function apply() {
 	applyDisplayPrefs(prefs.value, systemDark.matches);
@@ -60,11 +65,22 @@ const saves = preferenceSaves(
 export function useDisplayPrefs() {
 	if (!loaded && useAuthStore().isLoggedIn) {
 		loaded = true;
+		early = {};
 		void requestPreferences(ENDPOINT, "GET").then((remote) => {
-			if (!remote) return;
-			const next = normalizeDisplayPrefs(remote);
-			saves.confirm(next);
-			show(next);
+			const changed = early;
+			early = null;
+			if (!remote || changed === "reset") return;
+			const server = normalizeDisplayPrefs(remote);
+			saves.confirm(server);
+			show({ ...server, ...changed });
+			// The saves made meanwhile sent the rest from this browser's
+			// copy; send the server's with the changes on top instead.
+			if (changed && Object.keys(changed).length > 0) {
+				void saves.track(
+					requestPreferences(ENDPOINT, "PUT", prefs.value),
+					normalizeDisplayPrefs,
+				);
+			}
 		});
 	}
 	return {
@@ -75,6 +91,7 @@ export function useDisplayPrefs() {
 		 */
 		set(change: Partial<DisplayPrefs>) {
 			const next = { ...prefs.value, ...change };
+			if (early && early !== "reset") early = { ...early, ...change };
 			show(next);
 			return saves.track(
 				requestPreferences(ENDPOINT, "PUT", next),
@@ -83,6 +100,7 @@ export function useDisplayPrefs() {
 		},
 		/** Restores the default display, here and on the server, as set does. */
 		reset() {
+			if (early) early = "reset";
 			show(defaultDisplayPrefs());
 			clearPreferencesLocally(DISPLAY_STORAGE_KEY);
 			return saves.track(
