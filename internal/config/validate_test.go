@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lsegal/aviary/internal/cliagent"
 	"github.com/stretchr/testify/assert"
+
+	"github.com/lsegal/aviary/internal/cliagent"
 )
 
 // authStore returns an authGet that finds only the given keys.
