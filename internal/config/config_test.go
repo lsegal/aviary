@@ -1670,7 +1670,7 @@ func TestWatcher(t *testing.T) {
 		}
 
 		w.Stop()
-		<-done
+		assert.NoError(t, <-done)
 	})
 }
 
