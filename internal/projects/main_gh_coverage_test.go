@@ -258,7 +258,7 @@ func TestListProjectItemFieldsOrganizationsAndPagination(t *testing.T) {
 	})
 	t.Run("stops at 1000 items", func(t *testing.T) {
 		pages := 0
-		gh, _ := ghCovFake(t, map[string]ghCovRoute{"graphql": func(args []string) ([]byte, error) {
+		gh, _ := ghCovFake(t, map[string]ghCovRoute{"graphql": func([]string) ([]byte, error) {
 			pages++
 			numbers := make([]int, 100)
 			for i := range numbers {

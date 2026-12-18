@@ -237,7 +237,7 @@ func testBrowserDiesWithAviary(t *testing.T, browser lifecycleBrowser, mode, exi
 	go func() { exited <- aviary.Wait() }()
 	t.Cleanup(func() {
 		_ = aviary.Process.Kill()
-		<-exited
+		<-exited //nolint:errcheck // a killed process's exit error is expected
 	})
 
 	pid := awaitLifecycleBrowser(t, dir, browser, exited)

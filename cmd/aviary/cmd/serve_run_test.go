@@ -404,7 +404,7 @@ func TestRunStop(t *testing.T) {
 		waited := make(chan error, 1)
 		go func() { waited <- child.Wait() }()
 		select {
-		case <-waited:
+		case <-waited: //nolint:errcheck // only the child's exit is awaited
 		case <-time.After(10 * time.Second):
 			t.Fatal("server process did not exit after the stop signal")
 		}
