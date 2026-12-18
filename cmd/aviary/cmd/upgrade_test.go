@@ -1017,14 +1017,19 @@ func TestApplyPulledCode(t *testing.T) {
 
 func TestAwaitServer(t *testing.T) {
 	origWait, origPoll := serverRestartWait, serverRestartPoll
-	serverRestartWait, serverRestartPoll = 50*time.Millisecond, time.Millisecond
+	serverRestartPoll = time.Millisecond
 	t.Cleanup(func() { serverRestartWait, serverRestartPoll = origWait, origPoll })
 	restarting := runningServer{Restart: saferestart.Status{Phase: saferestart.PhaseUpdating}}
 	back := runningServer{Restart: saferestart.Status{Phase: saferestart.PhaseIdle}}
 
 	tests := []struct {
-		name      string
-		states    []func() (runningServer, bool)
+		name   string
+		states []func() (runningServer, bool)
+		// wait bounds the wait; zero means a minute, which only a case that
+		// never sees the server come back ever reaches. Windows sleeps at
+		// least ~15ms per poll, so a short bound would time out a restart
+		// the stub ends after a few polls.
+		wait      time.Duration
 		wantErr   string
 		wantPolls int
 	}{
@@ -1041,11 +1046,16 @@ func TestAwaitServer(t *testing.T) {
 		{
 			name:    "never comes back",
 			states:  []func() (runningServer, bool){noServerState},
+			wait:    50 * time.Millisecond,
 			wantErr: "the running Aviary server did not come back within 50ms",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			serverRestartWait = tt.wait
+			if serverRestartWait == 0 {
+				serverRestartWait = time.Minute
+			}
 			polls := stubServer(t, tt.states...)
 			err := awaitServer(func(runningServer) bool { return true })
 			if tt.wantErr != "" {
