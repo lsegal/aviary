@@ -294,6 +294,53 @@ describe("saveChat", () => {
 		});
 	});
 
+	it("saves into the server's current config, keeping a change made elsewhere since it loaded", async () => {
+		let stored = { chat: { ack_emoji: "✅" }, agents: [], skills: {} };
+		callTool.mockImplementation(async (name: string) =>
+			name === "config_get" ? JSON.stringify(stored) : "",
+		);
+		const store = useSettingsStore();
+		await store.fetchConfig();
+		// Another client (aviary config) changes the file afterwards.
+		stored = {
+			chat: { ack_emoji: "✅", show_reply_quotes: false },
+			agents: [],
+			skills: { x: {} },
+		} as typeof stored;
+		await store.saveChat({ show_reactions: false });
+		const saved = JSON.parse(
+			configCalls("config_save")[0][1].config,
+		) as AppConfig;
+		expect(saved.chat).toEqual({
+			ack_emoji: "✅",
+			show_reply_quotes: false,
+			show_reactions: false,
+		});
+		expect(saved.skills).toEqual({ x: {} });
+		// Only the page's chat section follows the save.
+		expect(store.config?.skills).toEqual({});
+		expect(store.config?.chat).toEqual(saved.chat);
+		expect(store.saving).toBe(false);
+	});
+
+	it("records the error, rethrows and keeps the old chat settings on failure", async () => {
+		callTool.mockImplementation(async (name: string) => {
+			if (name === "config_save") throw new Error("disk full");
+			return JSON.stringify({ chat: { ack_emoji: "✅" }, agents: [] });
+		});
+		const store = useSettingsStore();
+		await store.fetchConfig();
+		await expect(store.saveChat({ show_reactions: false })).rejects.toThrow(
+			"disk full",
+		);
+		expect(store.error).toBe("disk full");
+		expect(store.saving).toBe(false);
+		expect(store.config?.chat).toEqual({ ack_emoji: "✅" });
+		callTool.mockRejectedValueOnce("nope");
+		await expect(store.saveChat({})).rejects.toBe("nope");
+		expect(store.error).toBe("nope");
+	});
+
 	it("fetches the config first when it is not loaded", async () => {
 		callTool.mockImplementation(async (name: string) =>
 			name === "config_get" ? "{}" : "",

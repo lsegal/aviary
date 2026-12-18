@@ -26,6 +26,18 @@ func TestValidate_TranscriptionLanguageCase(t *testing.T) {
 	assert.Empty(t, issueMessages(Validate(&Config{Transcription: TranscriptionConfig{Language: "en"}}, nil), "transcription.language"))
 }
 
+func TestValidate_ChatAckEmoji(t *testing.T) {
+	family := "\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466"
+	for _, ok := range []string{"", "👍", "✅", "❤️", "🫡", "👍🏽", family, "🇨🇦", "1️⃣", "‼️"} {
+		assert.Empty(t, issueMessages(Validate(&Config{Chat: ChatConfig{AckEmoji: ok}}, nil), "chat.ack_emoji"), "%q", ok)
+	}
+	for _, bad := range []string{"hello", "a", "👍👍", family + family, family + "\U0001F468\u200d\U0001F469", ":thumbsup:", "1"} {
+		msgs := issueMessages(Validate(&Config{Chat: ChatConfig{AckEmoji: bad}}, nil), "chat.ack_emoji")
+		assert.Len(t, msgs, 1, "%q", bad)
+		assert.True(t, anyContains(msgs, "must be a single emoji"), "%q: %q", bad, msgs)
+	}
+}
+
 func TestValidate_AgentUsesDefaultModel(t *testing.T) {
 	cfg := &Config{
 		Models: ModelsConfig{Defaults: &ModelDefaults{Model: Models("bogus")}},

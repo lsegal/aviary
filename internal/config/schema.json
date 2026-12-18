@@ -23,7 +23,7 @@
           "x-label": "Acknowledgement emoji",
           "x-placeholder": "👍",
           "x-order": 2,
-          "description": "The emoji agents acknowledge with. Defaults to 👍."
+          "description": "The emoji agents acknowledge with: a single emoji. Defaults to 👍."
         },
         "show_reactions": {
           "type": "boolean",

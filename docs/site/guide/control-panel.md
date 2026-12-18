@@ -19,7 +19,7 @@ On narrow screens the sidebar becomes a row of buttons along the top: one per ag
 
 ### Edit sidebar
 
-**Edit sidebar** opens [Settings → Display](#settings-display) at its **Sidebar** section, which has two lists: **Agent pages** (**Pages** when there is only one agent) and **System pages**. Drag an item by its handle (on touch screens, long-press the row) and the other items slide aside to make room, or move it one place with its up and down buttons or the arrow keys on its handle. Each item's eye button hides or shows it. Changes save as you go and are stored on the server per user, so they follow you to other devices.
+**Edit sidebar** opens [Settings → Display](#settings-display) at its **Sidebar** section, which has two lists: **Agent pages** (**Pages** when there is only one agent) and **System pages**. Drag an item by its handle (on touch screens, long-press the row) and the other items slide aside to make room, or move it one place with its up and down buttons or the arrow keys on its handle. Each item's eye button hides or shows it. Changes save as you go and are stored on the server per user, so they follow you to other devices; another open tab or device shows them right away.
 
 The **Pages** order is shared: every agent's pages in the sidebar, the collapsed rail and the top row on narrow screens all follow it. When pages are hidden, the sidebar offers **Show N hidden pages** to list them for the current visit. **Reset sidebar** restores the built-in order and shows every page again.
 
@@ -27,7 +27,7 @@ The **Pages** order is shared: every agent's pages in the sidebar, the collapsed
 
 The items inside an agent's **Code Loop**, **Channels**, **Scheduled Tasks** and **Chats** sections can be put in any order, within their own section. Press an item and drag it: it follows the pointer and a line marks where it will land. On touch screens, long-press the item to pick it up; a quick swipe still scrolls and a tap still opens it. From the keyboard, focus an item and press **Alt+↑** or **Alt+↓**, or use **Move up** and **Move down** in its **…** menu; each move is announced to screen readers. Once a section has its own order, its items' **…** menus offer **Reset order**, which restores the default.
 
-The order is saved on the server per user, so it follows you to other devices and the installed app. A new item takes its default place without disturbing the rest, and a deleted one drops out. The same order applies to the narrow-screen row and the collapsed rail's lists, the project tabs and project grouping on an agent's Code Loop board, the **Channels** page, the **Scheduled Tasks** page and the items behind **More**.
+The order is saved on the server per user, so it follows you to other devices and the installed app, which show it after a reload. Settings → Display's **Reset to defaults** does not reset it. A new item takes its default place without disturbing the rest, and a deleted one drops out. The same order applies to the narrow-screen row and the collapsed rail's lists, the project tabs and project grouping on an agent's Code Loop board, the **Channels** page, the **Scheduled Tasks** page and the items behind **More**.
 
 ### Navigation
 
@@ -190,14 +190,14 @@ The Aviary token authenticates the web UI and API. The card shows the command th
 
 ### Settings → Display (`/system/display`) {#settings-display}
 
-Your own display preferences. Every change applies at once, with no Save button, and is stored on the server per user, so it follows you to other devices; the browser keeps a copy so pages open in your theme and size without a flash.
+Your own display preferences. Every change applies at once, with no Save button, and is stored on the server per user, so it follows you to other devices; the browser keeps a copy so pages open in your theme and size without a flash. Another open tab or device shows a change right away, and saves only what you change there, so a page left open never undoes a change made elsewhere. The cards appear in this order:
 
 - **Text size** — Small, Default, Large or Extra large; scales the whole control panel.
 - **Theme** — Light, Dark or System. System follows your device's light or dark setting and switches with it.
 - **Tool calls** — Verbose or Compact. Verbose shows every tool call inline in chats, Code Loop chats and job transcripts, with consecutive calls to the same tool collapsed into one pill with a count (for example `project_github_read ×5`) and an aggregate status: a spinner while any call runs, otherwise the error styling and `N failed` when any call failed. Expanding the pill lists each call with its arguments and result. Compact puts all of a reply's tool calls behind one **Thinking…** disclosure that names what the reply is doing (such as *Reading GitHub…*) with a live timer, then settles to a summary such as `Thought for 42s · 12 tool calls`; a failed call marks it with the error styling and `· N failed`. The reply's text stays visible. Animations stop when your device asks for reduced motion.
-- **Sidebar** — the [Edit sidebar](#edit-sidebar) lists.
-- **Reset to defaults** — restores the default text size, theme, tool-call display and sidebar.
 - **Chat** — acknowledgement reactions, the acknowledgement emoji, show reactions, and show reply quotes. Unlike the rest of this tab, these are server settings saved to the [`chat:` config section](/reference/config#chat), so they apply to everyone. See [Chat settings](./sessions-conversations#chat-settings).
+- **Sidebar** — the [Edit sidebar](#edit-sidebar) lists.
+- **Reset to defaults** — restores the default text size, theme, tool-call display and sidebar pages (their order and which are hidden). It leaves the **Chat** settings in `aviary.yaml` unchanged, and it does not reset the order of the items inside a sidebar section; reset that per section with **Reset order** in an item's **…** menu (see [Reordering a section's items](#reordering-a-section-s-items)). With only an item order saved, the button stays disabled.
 
 An `aviary watch` session's gear menu has only **Display**, **Notifications** and **Reload app**, and Settings shows only the Display and Notifications tabs.
 
