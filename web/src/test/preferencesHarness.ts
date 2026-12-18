@@ -28,6 +28,22 @@ export function reply(body: unknown, ok = true) {
 	return Promise.resolve({ ok, json: () => Promise.resolve(body) });
 }
 
+/**
+ * Makes GET requests wait until the returned function is called with the
+ * server's copy, like a slow server; other requests reply with an empty
+ * object.
+ */
+export function delayGet(): (body: unknown) => void {
+	let release: (body: unknown) => void = () => {};
+	const pending = new Promise<unknown>((resolve) => {
+		release = resolve;
+	});
+	fetchMock.mockImplementation((_url, init) =>
+		init.method === "GET" ? pending.then((body) => reply(body)) : reply({}),
+	);
+	return release;
+}
+
 /** This browser's stored copy under key, parsed, or null. */
 export function stored(key: string): unknown {
 	const raw = localStorage.getItem(key);
