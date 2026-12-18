@@ -75,7 +75,7 @@ const cases: SyncCase[] = [
 		},
 		sample: { order: { agentPages: ["chat", "jobs"] }, hidden: {} },
 		empty: { order: {}, hidden: {} },
-		putBody: { order: { agentPages: ["chat", "jobs"] }, hidden: {} },
+		putBody: { order: { agentPages: ["chat", "jobs"] } },
 	},
 	{
 		name: "useSidebarOrder",

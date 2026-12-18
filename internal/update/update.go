@@ -210,10 +210,13 @@ func CurrentVersion(ctx context.Context) string {
 // buildRevision returns the VCS revision embedded in the binary, if any.
 var buildRevision = func() string { return buildSetting("vcs.revision") }
 
+// readBuildInfo reads the binary's embedded build info; tests replace it.
+var readBuildInfo = debug.ReadBuildInfo
+
 // buildSetting returns a setting Go embedded in the binary's build info, such
 // as vcs.revision, or "".
 func buildSetting(key string) string {
-	info, ok := debug.ReadBuildInfo()
+	info, ok := readBuildInfo()
 	if !ok {
 		return ""
 	}
@@ -393,11 +396,7 @@ func Install(ctx context.Context, opts InstallOptions) (InstallResult, error) {
 	if err := verifyChecksum(archivePath, wantSum); err != nil {
 		return InstallResult{}, err
 	}
-	binaryName := "aviary"
-	if runtime.GOOS == "windows" {
-		binaryName = "aviary.exe"
-	}
-	extractedPath, err := extractBinary(archivePath, tmpDir, binaryName)
+	extractedPath, err := extractBinary(archivePath, tmpDir, binaryNameFor(runtime.GOOS))
 	if err != nil {
 		return InstallResult{}, err
 	}
@@ -499,6 +498,15 @@ func isComparableVersion(v string) bool {
 
 func assetBaseName(version, goos, goarch string) string {
 	return fmt.Sprintf("aviary_%s_%s_%s", version, goos, goarch)
+}
+
+// binaryNameFor returns the name of the aviary executable in a release
+// archive for goos.
+func binaryNameFor(goos string) string {
+	if goos == "windows" {
+		return "aviary.exe"
+	}
+	return "aviary"
 }
 
 func downloadFile(ctx context.Context, client *http.Client, url, dest string) error {
@@ -611,15 +619,13 @@ func installBinary(src, target string) error {
 		tempTarget.Close() //nolint:errcheck
 		return fmt.Errorf("opening source binary: %w", err)
 	}
-
-	if _, err := io.Copy(tempTarget, srcFile); err != nil {
-		srcFile.Close()    //nolint:errcheck
+	// The source is only read, so closing it cannot lose data; it must be
+	// closed before the final os.Remove, which Windows refuses on open files.
+	_, err = io.Copy(tempTarget, srcFile)
+	srcFile.Close() //nolint:errcheck
+	if err != nil {
 		tempTarget.Close() //nolint:errcheck
 		return fmt.Errorf("copying source binary: %w", err)
-	}
-	if err := srcFile.Close(); err != nil {
-		tempTarget.Close() //nolint:errcheck
-		return fmt.Errorf("closing source binary: %w", err)
 	}
 	if err := tempTarget.Close(); err != nil {
 		return fmt.Errorf("closing staged binary: %w", err)
