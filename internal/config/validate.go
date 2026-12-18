@@ -435,12 +435,9 @@ func (v *validator) checkCLIModel(field, model string) {
 		v.errorf(field, "%v", err)
 		return
 	}
+	// clidefs requires every definition to name its binary.
 	definition, _ := registry.Lookup(string(backend))
-	binary := definition.Binary
-	if binary == "" {
-		binary = string(backend)
-	}
-	if _, err := exec.LookPath(binary); err != nil {
+	if _, err := exec.LookPath(definition.Binary); err != nil {
 		v.errorf(field, "%s CLI not found in PATH; install it to use model %q", backend, model)
 	}
 }

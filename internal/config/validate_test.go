@@ -1,0 +1,182 @@
+package config
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/lsegal/aviary/internal/cliagent"
+)
+
+// authStore returns an authGet that finds only the given keys.
+func authStore(keys map[string]string) func(string) (string, error) {
+	return func(key string) (string, error) {
+		if v, ok := keys[key]; ok {
+			return v, nil
+		}
+		return "", errors.New("not found")
+	}
+}
+
+func TestValidate_TranscriptionLanguageCase(t *testing.T) {
+	issues := Validate(&Config{Transcription: TranscriptionConfig{Language: "EN"}}, nil)
+	assert.Equal(t, []string{`language "EN" must be "auto" or an ISO 639-1 code such as "en"`}, issueMessages(issues, "transcription.language"))
+	assert.Empty(t, issueMessages(Validate(&Config{Transcription: TranscriptionConfig{Language: "en"}}, nil), "transcription.language"))
+}
+
+func TestValidate_AgentUsesDefaultModel(t *testing.T) {
+	cfg := &Config{
+		Models: ModelsConfig{Defaults: &ModelDefaults{Model: Models("bogus")}},
+		Agents: []AgentConfig{{Name: "bot"}},
+	}
+	msgs := issueMessages(Validate(cfg, nil), "agents[0].model")
+	assert.Len(t, msgs, 1, "the default model is checked, not reported as missing")
+	assert.True(t, anyContains(msgs, `invalid model "bogus"`), "got %q", msgs)
+}
+
+// anyContains reports whether any message contains sub.
+func anyContains(msgs []string, sub string) bool {
+	for _, m := range msgs {
+		if strings.Contains(m, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestValidate_TaskErrors(t *testing.T) {
+	agent := func(tasks ...TaskConfig) *Config {
+		return &Config{Agents: []AgentConfig{{
+			Name:     "bot",
+			Model:    Models("ollama/llama"),
+			Channels: []ChannelConfig{{Type: "slack", ID: "team", Name: "Team", AllowFrom: []AllowFromEntry{{From: "*"}}}},
+			Tasks:    tasks,
+		}}}
+	}
+	tests := []struct {
+		name  string
+		task  TaskConfig
+		field string
+		want  string
+	}{
+		{"missing name", TaskConfig{Schedule: "* * * * *", Prompt: "p"}, "agents[0].tasks[0].name", "task name is required"},
+		{"workflow without channel", TaskConfig{Name: "w", Trigger: TriggerMessage, Prompt: "p"}, "agents[0].tasks[0].channel", "workflows require the channel whose messages trigger them"},
+		{"invalid type", TaskConfig{Name: "t", Type: "shell", Schedule: "* * * * *", Prompt: "p"}, "agents[0].tasks[0].type", `invalid task type "shell"; must be "prompt", "script" or "project"`},
+		{"empty script", TaskConfig{Name: "t", Type: "script", Schedule: "* * * * *"}, "agents[0].tasks[0].prompt", "script tasks require non-empty prompt content"},
+		{"project workflow", TaskConfig{Name: "w", Type: "project", Project: "lsegal/aviary", Trigger: TriggerMessage, Channel: "Team", Prompt: "p"}, "agents[0].tasks[0].type", "workflows run prompt or script content, not project tasks"},
+		{"workflow model", TaskConfig{Name: "w", Trigger: TriggerMessage, Channel: "Team", Prompt: "p", Model: Models("nope")}, "agents[0].tasks[0].model", `invalid model "nope"`},
+		{"project task model without provider", TaskConfig{Name: "t", Type: "project", Project: "lsegal/aviary", Schedule: "* * * * *", Prompt: "p", Model: Models("/x")}, "agents[0].tasks[0].model", `invalid model "/x"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msgs := issueMessages(Validate(agent(tt.task), nil), tt.field)
+			assert.True(t, anyContains(msgs, tt.want), "got %q", msgs)
+		})
+	}
+}
+
+func TestValidate_ModelCredentials(t *testing.T) {
+	agent := func(model string) *Config {
+		return &Config{Agents: []AgentConfig{{Name: "bot", Model: Models(model)}}}
+	}
+	t.Run("google needs a gemini key", func(t *testing.T) {
+		msgs := issueMessages(Validate(agent("google/gemini-3"), authStore(nil)), "agents[0].model")
+		assert.Equal(t, []string{`credential "gemini:default" not found in auth store — run 'aviary auth set gemini:default <your-api-key>'`}, msgs)
+		assert.Empty(t, issueMessages(Validate(agent("google/gemini-3"), authStore(map[string]string{"gemini:default": "k"})), "agents[0].model"))
+	})
+	t.Run("github copilot accepts either credential", func(t *testing.T) {
+		msgs := issueMessages(Validate(agent("github-copilot/gpt-5"), authStore(nil)), "agents[0].model")
+		assert.Equal(t, []string{`credential "github-copilot:default" not found in auth store — run 'aviary auth login github-copilot' or set GH_TOKEN/GITHUB_TOKEN`}, msgs)
+		assert.Empty(t, issueMessages(Validate(agent("github-copilot/gpt-5"), authStore(map[string]string{"github-copilot:default": "k"})), "agents[0].model"))
+	})
+	t.Run("anthropic api key without oauth", func(t *testing.T) {
+		assert.Empty(t, issueMessages(Validate(agent("anthropic/claude"), authStore(map[string]string{"anthropic:default": "k"})), "agents[0].model"))
+	})
+}
+
+func TestCLIBackends_DefaultsAndFallbacks(t *testing.T) {
+	cfg := &Config{
+		Models: ModelsConfig{Defaults: &ModelDefaults{
+			Model:     Models("claude/opus"),
+			Fallbacks: []string{"codex/gpt-5", "claude/sonnet", "openai/gpt-5"},
+		}},
+		Agents: []AgentConfig{{Name: "bot", Model: Models("anthropic/claude"), Fallbacks: []string{"cli/gemini/pro"}}},
+	}
+	assert.Equal(t, []cliagent.Backend{"claude", "codex", "gemini"}, CLIBackends(cfg))
+}
+
+func TestValidate_ChannelChecks(t *testing.T) {
+	disabled := false
+	typing := true
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:  "bot",
+		Model: Models("ollama/llama"),
+		Channels: []ChannelConfig{{
+			Type:       "discord",
+			ID:         "d1",
+			URL:        "auth:  ",
+			ShowTyping: &typing,
+			AllowFrom:  []AllowFromEntry{{From: "*", Enabled: &disabled}, {From: " "}},
+		}},
+	}}}
+	issues := Validate(cfg, nil)
+	assert.Equal(t, []string{"show_typing is only supported for signal and Slack; discord apps cannot send typing indicators, including in direct messages"}, issueMessages(issues, "agents[0].channels[0].show_typing"))
+	assert.Empty(t, issueMessages(issues, "agents[0].channels[0].allowFrom[0].from"), "disabled entries are skipped")
+	assert.Equal(t, []string{`allowFrom entry must have a non-empty "from" field`}, issueMessages(issues, "agents[0].channels[0].allowFrom[1].from"))
+	assert.Empty(t, issueMessages(issues, "agents[0].channels[0].allowFrom"), "one entry is enabled")
+	assert.Equal(t, []string{`malformed auth reference "auth:  "; expected format auth:<key>`}, issueMessages(issues, "agents[0].channels[0].url"))
+}
+
+func TestValidate_ProviderAuth(t *testing.T) {
+	cfg := &Config{Models: ModelsConfig{Providers: map[string]ProviderConfig{
+		"literal": {Auth: "sk-literal"},
+		"missing": {Auth: "auth:missing:key"},
+		"present": {Auth: "auth:present:key"},
+	}}}
+	issues := Validate(cfg, authStore(map[string]string{"present:key": "v"}))
+	assert.Empty(t, issueMessages(issues, `models.providers["literal"].auth`))
+	assert.Empty(t, issueMessages(issues, `models.providers["present"].auth`))
+	assert.Equal(t, []string{`auth reference "auth:missing:key" not found in credential store — run 'aviary auth set missing:key <api-key>'`}, issueMessages(issues, `models.providers["missing"].auth`))
+}
+
+func TestValidate_SchedulerConcurrencyType(t *testing.T) {
+	issues := Validate(&Config{Scheduler: SchedulerConfig{Concurrency: true}}, nil)
+	assert.Equal(t, []string{`unexpected type bool (value true); must be "auto" or a positive integer`}, issueMessages(issues, "scheduler.concurrency"))
+}
+
+func TestValidAuthRef(t *testing.T) {
+	assert.True(t, validAuthRef("auth:key"))
+	assert.False(t, validAuthRef("auth: "))
+	assert.False(t, validAuthRef("key"))
+}
+
+func TestUniqueProviderModels_SkipsMalformed(t *testing.T) {
+	cfg := &Config{
+		Models: ModelsConfig{Defaults: &ModelDefaults{Fallbacks: []string{"", "noslash"}}},
+		Agents: []AgentConfig{{Name: "bot", Fallbacks: []string{"openai/gpt-5", "claude/opus"}}},
+	}
+	assert.Equal(t, map[string]string{"openai": "openai/gpt-5"}, UniqueProviderModels(cfg))
+}
+
+func TestValidate_ProjectsSettings(t *testing.T) {
+	cfg := &Config{Projects: ProjectsConfig{Fallbacks: []string{"openai/gpt-5"}, QuotaLowWater: 101}}
+	issues := Validate(cfg, nil)
+	assert.Equal(t, []string{"fallbacks apply only with projects.model set"}, issueMessages(issues, "projects.fallbacks"))
+	assert.Equal(t, []string{`model "openai/gpt-5" is not a model of a provider reached through a CLI; project jobs run on CLI providers, such as claude/opus`}, issueMessages(issues, "projects.fallbacks[0]"))
+	assert.Equal(t, []string{"must be a percent from 0 to 100, got 101"}, issueMessages(issues, "projects.quota_low_water"))
+	assert.Empty(t, issueMessages(Validate(&Config{Projects: ProjectsConfig{QuotaLowWater: 100}}, nil), "projects.quota_low_water"))
+}
+
+func TestValidate_ProjectNeedsTarget(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{Name: "bot", Projects: []ProjectConfig{{Target: "  "}}}}}
+	assert.Equal(t, []string{"a project needs a target"}, issueMessages(Validate(cfg, nil), "agents[0].projects[0].target"))
+}
+
+func TestValidate_ModelListEmptyEntry(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{Name: "bot", Model: ModelList{{Model: "ollama/a"}, {Model: " "}}}}}
+	issues := Validate(cfg, nil)
+	assert.Equal(t, []string{"empty model in model list"}, issueMessages(issues, "agents[0].model[1]"))
+	assert.Empty(t, issueMessages(issues, "agents[0].model[0]"))
+}
