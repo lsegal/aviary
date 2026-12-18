@@ -404,3 +404,74 @@ func assertNoRewriteTemps(t *testing.T, dir string) {
 	assert.NoError(t, err)
 	assert.Empty(t, matches)
 }
+
+// TestAppendJSONL_WriteError verifies AppendJSONL reports a write error and
+// leaves the existing file unchanged when the opened file rejects writes.
+func TestAppendJSONL_WriteError(t *testing.T) {
+	orig := openAppendFile
+	t.Cleanup(func() { openAppendFile = orig })
+	openAppendFile = func(name string, _ int, _ os.FileMode) (*os.File, error) {
+		return os.Open(name) // read-only, so Write fails
+	}
+
+	p := filepath.Join(t.TempDir(), "readonly.jsonl")
+	assert.NoError(t, os.WriteFile(p, []byte(`{"id":"old"}`+"\n"), 0o600))
+
+	err := AppendJSONL(p, jsonlItem{ID: "new"})
+	assert.ErrorContains(t, err, "writing to "+p)
+	data, readErr := os.ReadFile(p)
+	assert.NoError(t, readErr)
+	assert.Equal(t, `{"id":"old"}`+"\n", string(data))
+}
+
+// useClosedRewriteTemp makes RewriteJSONL's temp file already closed, so
+// flushing buffered entries and closing it both fail.
+func useClosedRewriteTemp(t *testing.T) {
+	t.Helper()
+	orig := createTempFile
+	t.Cleanup(func() { createTempFile = orig })
+	createTempFile = func(dir, pattern string) (*os.File, error) {
+		f, err := os.CreateTemp(dir, pattern)
+		if err != nil {
+			return nil, err
+		}
+		if err := f.Close(); err != nil {
+			return nil, err
+		}
+		return f, nil
+	}
+}
+
+// TestRewriteJSONL_FlushError verifies RewriteJSONL reports a flush error,
+// removes its temp file, and leaves the target untouched when buffered
+// entries cannot be written.
+func TestRewriteJSONL_FlushError(t *testing.T) {
+	useClosedRewriteTemp(t)
+	dir := t.TempDir()
+	p := filepath.Join(dir, "flush.jsonl")
+	assert.NoError(t, os.WriteFile(p, []byte(`{"id":"old"}`+"\n"), 0o600))
+
+	err := RewriteJSONL(p, []jsonlItem{{ID: "a", Score: 1}})
+	assert.ErrorContains(t, err, "flushing")
+	assertNoRewriteTemps(t, dir)
+	items, readErr := ReadJSONL[jsonlItem](p)
+	assert.NoError(t, readErr)
+	assert.Equal(t, []jsonlItem{{ID: "old"}}, items)
+}
+
+// TestRewriteJSONL_CloseError verifies RewriteJSONL reports a temp-file close
+// error, removes the temp file, and leaves the target untouched.
+func TestRewriteJSONL_CloseError(t *testing.T) {
+	useClosedRewriteTemp(t)
+	dir := t.TempDir()
+	p := filepath.Join(dir, "close.jsonl")
+	assert.NoError(t, os.WriteFile(p, []byte(`{"id":"old"}`+"\n"), 0o600))
+
+	// No entries means nothing is buffered, so Flush succeeds and Close fails.
+	err := RewriteJSONL(p, []jsonlItem{})
+	assert.ErrorContains(t, err, "closing temp")
+	assertNoRewriteTemps(t, dir)
+	items, readErr := ReadJSONL[jsonlItem](p)
+	assert.NoError(t, readErr)
+	assert.Equal(t, []jsonlItem{{ID: "old"}}, items)
+}
