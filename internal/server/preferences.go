@@ -11,8 +11,22 @@ import (
 // maxPreferencesBytes caps a preferences update.
 const maxPreferencesBytes = 64 << 10
 
-// navPreferencesHandler reads (GET), replaces (PUT) or resets (DELETE) the
-// web UI's navigation order and visibility (#1003).
+// The live channel's preference events: the display or navigation
+// preferences were saved, for open pages to reload them (#2974).
+const (
+	wsDisplayPreferences    = "display_preferences_changed"
+	wsNavigationPreferences = "navigation_preferences_changed"
+)
+
+// preferencesChanged tells open pages that some preferences were saved, so
+// a tab or device left open shows the change instead of undoing it with
+// its next save (#2974).
+var preferencesChanged = func(event string) { wsBroadcast(wsEvent{Type: event}) }
+
+// navPreferencesHandler reads (GET), updates (PUT) or resets (DELETE) the
+// web UI's navigation order and visibility (#1003). A PUT saves only the
+// lists it names, and an empty list restores that list's default, so two
+// devices arranging different lists don't undo each other (#2974).
 func navPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	var (
 		prefs *store.Preferences
@@ -28,7 +42,7 @@ func navPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prefs, err = store.UpdatePreferences(func(p *store.Preferences) {
-			p.Navigation = cleanNavPreferences(nav)
+			p.Navigation = mergeNavPreferences(p.Navigation, nav)
 		})
 	case http.MethodDelete:
 		prefs, err = store.UpdatePreferences(func(p *store.Preferences) {
@@ -43,8 +57,33 @@ func navPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if r.Method != http.MethodGet {
+		preferencesChanged(wsNavigationPreferences)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(prefs.Navigation)
+}
+
+// mergeNavPreferences sets the lists change names over current's: a list
+// with keys replaces that list, and an empty one removes it.
+func mergeNavPreferences(current, change store.NavPreferences) store.NavPreferences {
+	merge := func(current, change map[string][]string) map[string][]string {
+		out := map[string][]string{}
+		for list, keys := range current {
+			out[list] = keys
+		}
+		for list, keys := range change {
+			delete(out, list)
+			if kept := cleanKeys(keys); list != "" && len(kept) > 0 {
+				out[list] = kept
+			}
+		}
+		return out
+	}
+	return cleanNavPreferences(store.NavPreferences{
+		Order:  merge(current.Order, change.Order),
+		Hidden: merge(current.Hidden, change.Hidden),
+	})
 }
 
 // cleanNavPreferences drops empty lists and duplicate or empty keys.
@@ -139,9 +178,18 @@ var (
 	displayToolCalls = map[string]bool{"verbose": true, "compact": true}
 )
 
-// displayPreferencesHandler reads (GET), replaces (PUT) or resets (DELETE)
+// displayPreferencesChange is a PUT's change to the display preferences:
+// only the fields it sets are saved (#2974).
+type displayPreferencesChange struct {
+	Theme     *string `json:"theme"`
+	TextSize  *string `json:"textSize"`
+	ToolCalls *string `json:"toolCalls"`
+}
+
+// displayPreferencesHandler reads (GET), updates (PUT) or resets (DELETE)
 // the web UI's display preferences: its theme, text size and tool-call
-// display (#1093, #2720).
+// display (#1093, #2720). A PUT saves only the fields it sets, so a tab or
+// device left open doesn't undo a change made elsewhere (#2974).
 func displayPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	var (
 		prefs *store.Preferences
@@ -151,13 +199,13 @@ func displayPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		prefs, err = store.ReadPreferences()
 	case http.MethodPut:
-		var display store.DisplayPreferences
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPreferencesBytes)).Decode(&display); err != nil {
+		var change displayPreferencesChange
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPreferencesBytes)).Decode(&change); err != nil {
 			http.Error(w, "invalid display preferences", http.StatusBadRequest)
 			return
 		}
 		prefs, err = store.UpdatePreferences(func(p *store.Preferences) {
-			p.Display = cleanDisplayPreferences(display)
+			p.Display = cleanDisplayPreferences(mergeDisplayPreferences(p.Display, change))
 		})
 	case http.MethodDelete:
 		prefs, err = store.UpdatePreferences(func(p *store.Preferences) {
@@ -172,8 +220,28 @@ func displayPreferencesHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if r.Method != http.MethodGet {
+		preferencesChanged(wsDisplayPreferences)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(prefs.Display)
+}
+
+// mergeDisplayPreferences sets the fields change sets over current's.
+func mergeDisplayPreferences(current store.DisplayPreferences, change displayPreferencesChange) store.DisplayPreferences {
+	for _, f := range []struct {
+		to   *string
+		from *string
+	}{
+		{&current.Theme, change.Theme},
+		{&current.TextSize, change.TextSize},
+		{&current.ToolCalls, change.ToolCalls},
+	} {
+		if f.from != nil {
+			*f.to = *f.from
+		}
+	}
+	return current
 }
 
 // cleanDisplayPreferences drops values the web UI doesn't offer, so they
