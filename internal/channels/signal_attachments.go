@@ -249,29 +249,17 @@ func fetchSignalAttachmentData(ctx context.Context, c *SignalChannel, phone, att
 		Recipient string `json:"recipient,omitempty"`
 		GroupID   string `json:"groupId,omitempty"`
 	}
-	req := jsonrpcRequest[attachmentParams]{
-		JSONRPC: "2.0",
-		Method:  "getAttachment",
-		Params:  attachmentParams{ID: attachmentID},
-		ID:      c.idSeq.Add(1),
-	}
+	params := attachmentParams{ID: attachmentID}
 	if isGroup {
-		req.Params.GroupID = channelID
+		params.GroupID = channelID
 	} else {
-		req.Params.Recipient = source
+		params.Recipient = source
 	}
-	body, err := json.Marshal(req)
+	result, err := callRPC(ctx, c, c.getAddr(), "getAttachment", params)
 	if err != nil {
-		return nil, fmt.Errorf("signal: marshal getAttachment request: %w", err)
-	}
-	var resp jsonrpcResponse
-	if err := c.rpcCallContext(ctx, req.ID, body, &resp); err != nil {
 		return nil, err
 	}
-	if resp.Error != nil {
-		return nil, fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
-	}
-	encoded, err := decodeSignalAttachmentResult(resp.Result)
+	encoded, err := decodeSignalAttachmentResult(result)
 	if err != nil {
 		return nil, err
 	}
