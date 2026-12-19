@@ -43,7 +43,7 @@ func NewFileWatcher() (*FileWatcher, error) {
 // Add registers a named file-watch trigger.
 // glob is a filepath.Match pattern. fn is called with the matched path.
 // The directory portion of glob is watched.
-func (fw *FileWatcher) Add(name, glob string, fn func(path string)) error {
+func (fw *FileWatcher) Add(name, glob string, fn func(path string)) {
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
 
@@ -54,7 +54,6 @@ func (fw *FileWatcher) Add(name, glob string, fn func(path string)) error {
 		slog.Warn("file watcher: could not watch dir", "dir", dir, "err", err)
 	}
 	slog.Info("file watch added", "name", name, "glob", glob)
-	return nil
 }
 
 // Remove unregisters a named file-watch trigger.

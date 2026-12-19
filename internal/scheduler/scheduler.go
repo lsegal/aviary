@@ -37,7 +37,10 @@ type armed struct {
 
 // Scheduler orchestrates time-based triggers, file-watch triggers, and job execution.
 type Scheduler struct {
-	queue  *JobQueue
+	queue *JobQueue
+	// jobs is the job store the scheduler records fires, manual runs and
+	// stops in; it is queue except in tests that make it fail.
+	jobs   schedulerJobs
 	pool   *WorkerPool
 	watch  *FileWatcher
 	agents *agent.Manager
@@ -60,6 +63,19 @@ type Scheduler struct {
 	runObserver atomic.Pointer[RunObserver]
 }
 
+// schedulerJobs is the part of JobQueue the scheduler itself calls.
+type schedulerJobs interface {
+	EnqueueWithType(taskID, taskType, agentID, prompt, script, outputChannel string, maxRetries int, replyAgentID, replySessionID string) (*domain.Job, error)
+	StartImmediateWithType(taskID, taskType, agentID, prompt, script, outputChannel string, replyAgentID, replySessionID string) (*domain.Job, error)
+	SetTrigger(id, trigger string) error
+	SetTriggerContext(id string, tc *domain.TriggerContext) error
+	List(taskID string) ([]domain.Job, error)
+	Cancel(id string) error
+}
+
+// newFileWatcher creates the scheduler's file watcher; tests replace it.
+var newFileWatcher = NewFileWatcher
+
 // RunObserver learns how a task or workflow run attempt ended: its job as
 // persisted, its status, and the run history's summary of it.
 type RunObserver func(job domain.Job, status domain.TaskRunStatus, summary string)
@@ -76,7 +92,7 @@ func (s *Scheduler) SetRunObserver(fn RunObserver) {
 
 // New creates and wires a Scheduler. Call Start to begin processing.
 func New(agents *agent.Manager, workers int) (*Scheduler, error) {
-	fw, err := NewFileWatcher()
+	fw, err := newFileWatcher()
 	if err != nil {
 		return nil, fmt.Errorf("creating file watcher: %w", err)
 	}
@@ -85,6 +101,7 @@ func New(agents *agent.Manager, workers int) (*Scheduler, error) {
 
 	s := &Scheduler{
 		queue:  queue,
+		jobs:   queue,
 		pool:   NewWorkerPool(queue, agents, workers),
 		watch:  fw,
 		agents: agents,
@@ -195,9 +212,7 @@ func (s *Scheduler) Reconcile(cfg *config.Config) {
 			}
 			if tc.Watch != "" {
 				watchGlob := resolveWatchGlob(ac.Name, tc.Watch)
-				if err := s.watch.Add(key, watchGlob, func(_ string) { s.fireFromWatch(key) }); err != nil {
-					slog.Warn("scheduler: watch failed", "task", key, "glob", watchGlob, "err", err)
-				}
+				s.watch.Add(key, watchGlob, func(_ string) { s.fireFromWatch(key) })
 			}
 			slog.Info("scheduler: task registered", "key", key)
 		}
@@ -364,7 +379,7 @@ func (s *Scheduler) fireLocked(key string, spec schedule.Spec, reason string, du
 		if trigger != nil && taskType(tc) == "prompt" {
 			prompt = WorkflowPrompt(tc.Prompt, trigger)
 		}
-		job, err = s.queue.EnqueueWithType(key, taskType(tc), agentID, prompt, tc.Prompt, tc.Target, 0, "", "")
+		job, err = s.jobs.EnqueueWithType(key, taskType(tc), agentID, prompt, tc.Prompt, tc.Target, 0, "", "")
 		if err != nil {
 			slog.Warn("scheduler: enqueue failed", "task", key, "err", err)
 			run.Status = domain.TaskRunFailed
@@ -372,13 +387,13 @@ func (s *Scheduler) fireLocked(key string, spec schedule.Spec, reason string, du
 		} else {
 			run.Status = domain.TaskRunQueued
 			run.JobID = job.ID
-			if err := s.queue.SetTrigger(job.ID, reason); err != nil {
+			if err := s.jobs.SetTrigger(job.ID, reason); err != nil {
 				slog.Warn("scheduler: recording trigger failed", "task", key, "err", err)
 			} else {
 				job.Trigger = reason
 			}
 			if trigger != nil {
-				if err := s.queue.SetTriggerContext(job.ID, trigger); err != nil {
+				if err := s.jobs.SetTriggerContext(job.ID, trigger); err != nil {
 					slog.Warn("scheduler: recording trigger context failed", "task", key, "err", err)
 				} else {
 					job.TriggerContext = trigger
@@ -408,7 +423,7 @@ var (
 // hasActiveJob reports whether key has a pending or running job that is not
 // stale.
 func (s *Scheduler) hasActiveJob(key string) bool {
-	jobs, err := s.queue.List(key)
+	jobs, err := s.jobs.List(key)
 	if err != nil {
 		return false
 	}
@@ -448,7 +463,7 @@ func staleJob(j domain.Job, now time.Time) bool {
 // starts. Each takes its job's current status; a run whose job is gone is
 // marked canceled.
 func (s *Scheduler) reconcileStranded() {
-	jobs, err := s.queue.List("")
+	jobs, err := s.jobs.List("")
 	if err != nil {
 		slog.Warn("scheduler: listing jobs to reconcile stranded runs", "err", err)
 		return
@@ -698,11 +713,11 @@ func (s *Scheduler) Trigger(name string) (*domain.Job, error) {
 		return nil, fmt.Errorf("task %q not found", name)
 	}
 	agentID, _, _ := strings.Cut(key, "/")
-	job, err := s.queue.StartImmediateWithType(key, taskType(tc), agentID, tc.Prompt, tc.Prompt, tc.Target, "", "")
+	job, err := s.jobs.StartImmediateWithType(key, taskType(tc), agentID, tc.Prompt, tc.Prompt, tc.Target, "", "")
 	if err != nil {
 		return nil, err
 	}
-	if err := s.queue.SetTrigger(job.ID, "manual"); err != nil {
+	if err := s.jobs.SetTrigger(job.ID, "manual"); err != nil {
 		slog.Warn("scheduler: recording trigger failed", "task", key, "err", err)
 	} else {
 		job.Trigger = "manual"
@@ -787,7 +802,7 @@ func (s *Scheduler) StopJobs(target string) (stopped int, err error) {
 		return len(parts) == 2 && parts[1] == target
 	}
 
-	jobs, err := s.queue.List("")
+	jobs, err := s.jobs.List("")
 	if err != nil {
 		return 0, err
 	}
@@ -797,7 +812,7 @@ func (s *Scheduler) StopJobs(target string) (stopped int, err error) {
 			continue
 		}
 		if job.Status == domain.JobStatusPending {
-			if err := s.queue.Cancel(job.ID); err != nil {
+			if err := s.jobs.Cancel(job.ID); err != nil {
 				return stopped, err
 			}
 			stopped++
