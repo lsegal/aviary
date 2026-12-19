@@ -144,7 +144,7 @@ func runReleaseUpgrade(check update.CheckResult, forced bool) error {
 		fmt.Printf("Emulated upgrade to %s completed. No files were changed.\n", targetVersion)
 		return nil
 	}
-	exePath, err := os.Executable()
+	exePath, err := osExecutable()
 	if err != nil {
 		return fmt.Errorf("locating executable: %w", err)
 	}
@@ -187,6 +187,10 @@ func runReleaseUpgrade(check update.CheckResult, forced bool) error {
 		return update.SameVersion(st.CurrentVersion, installed)
 	})
 }
+
+// osExecutable locates this binary. It is a variable so tests can make it
+// fail.
+var osExecutable = os.Executable
 
 // installRelease downloads and verifies version and installs it at target,
 // returning the installed version. It is a variable so tests can stub it.
@@ -273,7 +277,7 @@ func sourceUpgradeDir(check update.CheckResult) string {
 // printDevBuildStaleness tells a dev build how far it lags the pulled head
 // and how to rebuild it.
 func printDevBuildStaleness(head, dir string) {
-	if msg, stale := update.BinaryStaleness(head); msg != "" {
+	if msg, stale := binaryStaleness(head); msg != "" {
 		fmt.Println(msg)
 		if stale {
 			fmt.Printf("Rebuild it with: %s\n", update.RebuildCommand(dir))
@@ -281,6 +285,10 @@ func printDevBuildStaleness(head, dir string) {
 	}
 	fmt.Println(releaseHint)
 }
+
+// binaryStaleness compares this binary's revision with head. It is a
+// variable so tests can stub the revision a test binary does not embed.
+var binaryStaleness = update.BinaryStaleness
 
 // applyPulledCode makes the running dev server, from the checkout just
 // pulled, run the pulled code: hot reload applies Go changes in place, and a
@@ -542,7 +550,7 @@ func doctorUpgradeTarget(check update.CheckResult) string {
 	if !running || srv.Problem != "" || update.SameVersion(srv.CurrentVersion, check.CurrentVersion) {
 		return ""
 	}
-	exe, err := os.Executable()
+	exe, err := osExecutable()
 	if err != nil {
 		return ""
 	}
