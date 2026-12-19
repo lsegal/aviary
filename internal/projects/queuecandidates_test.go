@@ -106,3 +106,66 @@ func TestQueueCandidatesNoticeWithoutClient(t *testing.T) {
 		t.Fatalf("unavailable = %q", notice)
 	}
 }
+
+func TestListOpenCandidatesRejectBadJSON(t *testing.T) {
+	g := GHCLI{runCommand: func(context.Context, ...string) ([]byte, error) { return []byte("not json"), nil }}
+	if pulls, err := g.ListOpenPullRequests(context.Background(), "o/r"); err == nil || !strings.Contains(err.Error(), "decode open pull requests for o/r") || pulls != nil {
+		t.Fatalf("ListOpenPullRequests = %v, %v", pulls, err)
+	}
+	if discussions, err := g.ListOpenDiscussions(context.Background(), "o/r"); err == nil || !strings.Contains(err.Error(), "decode open discussions for o/r") || discussions != nil {
+		t.Fatalf("ListOpenDiscussions = %v, %v", discussions, err)
+	}
+}
+
+func TestListOpenDiscussionsRejectsInvalidRepository(t *testing.T) {
+	g := GHCLI{runCommand: func(context.Context, ...string) ([]byte, error) {
+		t.Fatal("gh ran for an invalid repository")
+		return nil, nil
+	}}
+	if _, err := g.ListOpenDiscussions(context.Background(), "noslash"); err == nil || !strings.Contains(err.Error(), `invalid repository "noslash"`) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestQueueCandidatesRejectsMissingRepositoryAndUnsupportedSkill(t *testing.T) {
+	w := browserDeliveryEngine(func(context.Context, ...string) ([]byte, error) {
+		t.Fatal("gh ran for a rejected request")
+		return nil, nil
+	})
+	if result, err := w.QueueCandidates(context.Background(), "", "", SkillSafeMerge); err == nil || !strings.Contains(err.Error(), "name the repository") || result != nil {
+		t.Fatalf("missing repository = %v, %v", result, err)
+	}
+	if result, err := w.QueueCandidates(context.Background(), "o/r", "", "gh-fix"); err == nil || !strings.Contains(err.Error(), `skill "gh-fix" has nothing to list`) || result != nil {
+		t.Fatalf("unsupported skill = %v, %v", result, err)
+	}
+}
+
+func TestQueueCandidatesNameOwningJobs(t *testing.T) {
+	w := browserDeliveryEngine(func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] == "pr" {
+			return []byte(`[{"number":7,"title":"Owned"},{"number":8,"title":"Free"}]`), nil
+		}
+		return []byte(`{"data":{"repository":{"discussions":{"nodes":[{"number":3,"title":"Owned"},{"number":4,"title":"Free"}]}}}}`), nil
+	})
+	w.published.Store(&EngineSnapshot{Jobs: []JobSnapshot{
+		{Target: "o/r", Number: 7, Status: "active", Repository: "o/r"},
+		{Target: "o/r", Number: 3, Status: "queued", Repository: "o/r"},
+		{Target: "o/r", Number: 4, Status: "complete", Repository: "o/r"},
+	}})
+	result, err := w.QueueCandidates(context.Background(), "o/r", "", SkillSafeMerge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulls, _ := result["pull_requests"].([]OpenPullRequest)
+	if len(pulls) != 2 || pulls[0].OwnedBy != "o/r#7" || pulls[1].OwnedBy != "" {
+		t.Fatalf("pull_requests = %+v", pulls)
+	}
+	result, err = w.QueueCandidates(context.Background(), "o/r", "", SkillDiscuss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	discussions, _ := result["discussions"].([]OpenDiscussion)
+	if len(discussions) != 2 || discussions[0].OwnedBy != "o/r#3" || discussions[1].OwnedBy != "" {
+		t.Fatalf("discussions = %+v", discussions)
+	}
+}
