@@ -377,22 +377,24 @@ func TestRunEStateReloadFailuresAreReported(t *testing.T) {
 	stop := startEngine(t, w)
 	// The first poll writes the state file, which the engine reloads and
 	// resyncs from on its own; a corrupt file the resync poll overwrites is
-	// written again.
+	// written again. On Windows a write can fail with a sharing violation
+	// while the engine holds the file open, so a failed write is retried.
 	waitForLog(t, logs, "state reloaded; scheduling resync")
 	if !eventually(func() bool {
 		if raw, err := os.ReadFile(statePath); err != nil || string(raw) != "not json" {
-			if err := os.WriteFile(statePath, []byte("not json"), 0o600); err != nil {
-				t.Error(err)
-				return true
-			}
+			_ = os.WriteFile(statePath, []byte("not json"), 0o600)
 		}
 		return strings.Contains(logs.String(), "state reload failed: ")
 	}) {
 		t.Fatalf("a corrupt state file was never reported:\n%s", logs)
 	}
 	src.setFailing(true)
-	if err := os.WriteFile(statePath, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
+	var writeErr error
+	if !eventually(func() bool {
+		writeErr = os.WriteFile(statePath, []byte("{}"), 0o600)
+		return writeErr == nil
+	}) {
+		t.Fatalf("writing a good state file: %v", writeErr)
 	}
 	waitForLog(t, logs, "state reload poll #")
 	if err := stop(); err != nil {
