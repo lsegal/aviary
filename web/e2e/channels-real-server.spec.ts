@@ -28,7 +28,9 @@ interface ChannelSession {
 
 /** bot's channels as aviary.yaml holds them, through config_get. */
 async function savedChannels(aviary: AviaryServer): Promise<Channel[]> {
-	const cfg = JSON.parse(await new MCPClient(aviary).callTool("config_get")) as {
+	const cfg = JSON.parse(
+		await new MCPClient(aviary).callTool("config_get"),
+	) as {
 		agents?: { name: string; channels?: Channel[] }[];
 	};
 	return cfg.agents?.find((a) => a.name === "bot")?.channels ?? [];
@@ -170,9 +172,9 @@ test("channel changes made at the same time all persist", async ({
 	await openOverview(page, aviary);
 	await expect(page.getByTestId("channel-card")).toHaveCount(expected.length);
 	for (const name of expected) await expect(card(page, name)).toBeVisible();
-	await expect(card(page, "par1").getByTestId("channel-card-status")).toHaveText(
-		"Enabled",
-	);
+	await expect(
+		card(page, "par1").getByTestId("channel-card-status"),
+	).toHaveText("Enabled");
 	await expect(page.getByTestId("stat-channels")).toContainText("1 enabled");
 });
 
@@ -204,9 +206,7 @@ test.describe("overview toggles", () => {
 
 		await page.reload();
 		await expect(page.getByTestId("channel-card")).toHaveCount(4);
-		await expect(page.getByTestId("stat-channels")).toContainText(
-			"3 enabled",
-		);
+		await expect(page.getByTestId("stat-channels")).toContainText("3 enabled");
 		for (const ch of await savedChannels(aviary)) {
 			const on = ch.enabled !== false;
 			await expect(
@@ -219,6 +219,24 @@ test.describe("overview toggles", () => {
 	});
 });
 
+/** Expects the settings page of the channel at chatURL to be open. */
+async function expectChannelSettings(page: Page, chatURL: string) {
+	await expect(page).toHaveURL(`${chatURL}/settings`);
+	await expect(page.getByTestId("channel-settings-tabs")).toBeVisible();
+	await expect(page.getByTestId("channel-open-conversation")).toHaveAttribute(
+		"href",
+		new URL(chatURL).pathname,
+	);
+}
+
+/** Expects the conversation of the channel name at chatURL to be open. */
+async function expectChannelChat(page: Page, chatURL: string, name: string) {
+	await expect(page).toHaveURL(chatURL);
+	await expect(page.getByTestId("settings-title")).toHaveText(name);
+	await expect(page.getByTestId("channel-chat")).toBeVisible();
+	await expect(page.getByTestId("channel-missing")).toHaveCount(0);
+}
+
 test("a channel named with URL characters opens from the sidebar, chat and settings", async ({
 	page,
 	aviary,
@@ -226,27 +244,20 @@ test("a channel named with URL characters opens from the sidebar, chat and setti
 	const name = "a/b #1?";
 	const chatURL = `${aviary.url}/agents/bot/channels/${encodeURIComponent(name)}`;
 	await addChannel(page, aviary, name);
-	await expect(page.getByTestId("channel-settings")).toBeVisible();
-	await expect(page.getByTestId("settings-title")).toHaveText(name);
+	await expectChannelSettings(page, chatURL);
 
-	const row = page.locator(
-		`[data-testid="channel-row"][data-channel="${name}"]`,
-	);
-	await row.getByTestId("sidebar-item-link").click();
-	await expect(page).toHaveURL(chatURL);
-	await expect(page.getByTestId("settings-title")).toHaveText(name);
-	await expect(page.getByTestId("channel-missing")).toHaveCount(0);
+	await page
+		.locator(`[data-testid="channel-row"][data-channel="${name}"]`)
+		.getByTestId("sidebar-item-link")
+		.click();
+	await expectChannelChat(page, chatURL, name);
 
 	await page.getByTestId("channel-settings-link").click();
-	await expect(page).toHaveURL(`${chatURL}/settings`);
-	await expect(page.getByTestId("channel-settings")).toBeVisible();
-	await expect(page.getByTestId("settings-title")).toHaveText(name);
+	await expectChannelSettings(page, chatURL);
 
 	// Both routes open the channel when loaded directly.
 	await page.goto(chatURL);
-	await expect(page.getByTestId("settings-title")).toHaveText(name);
-	await expect(page.getByTestId("channel-missing")).toHaveCount(0);
+	await expectChannelChat(page, chatURL, name);
 	await page.goto(`${chatURL}/settings`);
-	await expect(page.getByTestId("channel-settings")).toBeVisible();
-	await expect(page.getByTestId("settings-title")).toHaveText(name);
+	await expectChannelSettings(page, chatURL);
 });
