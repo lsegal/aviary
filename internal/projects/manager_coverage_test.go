@@ -193,7 +193,9 @@ func TestStatusCLIsSkipBlankSpecs(t *testing.T) {
 // that notifies it.
 func TestManagerSetJobObserver(t *testing.T) {
 	m := newTestManager(t)
-	m.SetJobObserver(func(core.JobSnapshot, string, string) {})
+	m.SetJobObserver(func(core.JobSnapshot, string, string) {
+		// The test only checks that the observer is wired to the reporter.
+	})
 	m.reports.mu.Lock()
 	defer m.reports.mu.Unlock()
 	if m.reports.observer == nil {
