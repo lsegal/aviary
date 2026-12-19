@@ -26,7 +26,8 @@ func newBareInProcessClient(t *testing.T, middleware ...sdkmcp.Middleware) *InPr
 
 func TestInProcessClientListToolsSkipsNilTools(t *testing.T) {
 	// A server can send a JSON null in its tools array, which decodes to a
-	// nil *Tool; ListTools must drop it rather than dereference it.
+	// nil *Tool. ListTools has no nil check of its own because the SDK
+	// filters these out; this guards that it never dereferences one.
 	withNil := func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
 			res, err := next(ctx, method, req)

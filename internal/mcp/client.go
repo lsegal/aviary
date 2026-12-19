@@ -90,11 +90,9 @@ func (c *InProcessClient) ListTools(ctx context.Context) ([]ToolInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The SDK's ClientSession.ListTools already drops nil and invalid tools.
 	out := make([]ToolInfo, 0, len(res.Tools))
 	for _, t := range res.Tools {
-		if t == nil {
-			continue
-		}
 		out = append(out, ToolInfo{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
 	}
 	return out, nil
