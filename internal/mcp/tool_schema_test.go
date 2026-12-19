@@ -125,6 +125,36 @@ func TestInferredInputSchemaDereferencesPointerArgs(t *testing.T) {
 	assert.Len(t, schema.AllOf, 4)
 }
 
+// A server is built per in-process call, so each argument type's schema is
+// inferred once and its resolution reused by every later server (#3019).
+func TestToolSchemasAreSharedAcrossServers(t *testing.T) {
+	assert.Same(t, inferredInputSchema[schemaTestArgs](), inferredInputSchema[schemaTestArgs]())
+
+	probe := func(server *sdkmcp.Server) *sdkmcp.Tool {
+		tool := &sdkmcp.Tool{Name: "schema_probe"}
+		addTool(server, tool, func(_ context.Context, _ *sdkmcp.CallToolRequest, args schemaTestArgs) (*sdkmcp.CallToolResult, struct{}, error) {
+			return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "mode=" + args.Mode}}}, struct{}{}, nil
+		})
+		return tool
+	}
+	first := probe(newToolServer())
+	server := newToolServer()
+	second := probe(server)
+	assert.Same(t, first.InputSchema, second.InputSchema)
+
+	// The second server validates through the cached resolution.
+	session := connectInMemoryMCP(t, server)
+	ctx := context.Background()
+	res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: "schema_probe", Arguments: map[string]any{"mode": "slow", "a": "1"}})
+	require.NoError(t, err)
+	require.False(t, res.IsError, "%v", res.Content)
+	assert.Equal(t, "mode=slow", res.Content[0].(*sdkmcp.TextContent).Text)
+	res, err = session.CallTool(ctx, &sdkmcp.CallToolParams{Name: "schema_probe", Arguments: map[string]any{"mode": "medium", "a": "1"}})
+	if err == nil {
+		assert.True(t, res.IsError, "the enum must still be enforced")
+	}
+}
+
 func TestInferredInputSchemaReturnsNilForUnsupportedType(t *testing.T) {
 	assert.Nil(t, inferredInputSchema[chan int]())
 	assert.Nil(t, inferredInputSchema[func()]())
