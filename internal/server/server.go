@@ -1079,9 +1079,6 @@ func (s *slackThreadStreamer) FlushTools() {
 		return
 	}
 	blocks := s.toolBlocks()
-	if len(blocks) == 0 {
-		return
-	}
 	fallback := "Tool calls"
 	if s.toolMsgID == "" {
 		var (
