@@ -16,6 +16,7 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/projects"
+	"github.com/lsegal/aviary/internal/store"
 )
 
 // ── Channel tools ─────────────────────────────────────────────────────────────
@@ -635,4 +636,45 @@ func TestCFPCovRetryScheduledJobFiresTaskThroughScheduler(t *testing.T) {
 	_, err = retryScheduledJob("bot/nightly")
 	assert.EqualError(t, err, "scheduler not initialized")
 	SetDeps(full)
+}
+
+func TestCFPCovChannelCreateBoundsLongNameIDs(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	long := strings.Repeat("L", 300)
+
+	created := callJSON(t, d, "channel_create", map[string]any{"agent": "bot", "name": long, "type": "discord"})
+	assert.NotEmpty(t, created["session_id"])
+	// A second name with the same 64-character prefix gets a suffix that
+	// still fits the cap.
+	callJSON(t, d, "channel_create", map[string]any{"agent": "bot", "name": long + " two", "type": "discord"})
+
+	a := cfpAgent(t, cfpLoadConfig(t), "bot")
+	require.Len(t, a.Channels, 2)
+	first := a.Channels[a.ChannelByName(long)]
+	second := a.Channels[a.ChannelByName(long+" two")]
+	assert.Equal(t, strings.Repeat("l", maxChannelIDLen), first.ID)
+	assert.Equal(t, strings.Repeat("l", maxChannelIDLen-2)+"-2", second.ID)
+
+	// The channel's chat opens.
+	toolCallContains(t, d, "channel_sessions", map[string]any{"agent": "bot", "channel": long}, created["session_id"].(string))
+}
+
+func TestCFPCovChannelCreateSessionErrorLeavesConfigUnchanged(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	// A file where the agent's sessions directory goes makes creating the
+	// channel's session fail.
+	dir := filepath.Join(store.AgentDir("bot"), "sessions")
+	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o700))
+	require.NoError(t, os.WriteFile(dir, []byte("not a directory"), 0o600))
+
+	toolCallContains(t, d, "channel_create", map[string]any{"agent": "bot", "name": "Ops", "type": "discord"}, "creating session")
+
+	assert.Empty(t, cfpAgent(t, cfpLoadConfig(t), "bot").Channels)
+}
+
+func TestTruncateChannelID(t *testing.T) {
+	assert.Equal(t, "abc", truncateChannelID("abc", 5))
+	assert.Equal(t, "ab", truncateChannelID("ab-cd", 3))
+	assert.Equal(t, "", truncateChannelID("---", 2))
 }
