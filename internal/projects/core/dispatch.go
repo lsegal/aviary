@@ -33,13 +33,13 @@ func IssueBlocked(issue Issue) (bool, string) {
 	return true, strings.Join(blocked, ", ")
 }
 
-// OpenSubIssues returns the issue's sub-issues that are not closed, each with
-// its Repository resolved.
+// OpenSubIssues returns the issue's sub-issues that are open, each with its
+// Repository resolved. Like HasSubIssues, only an "open" state counts.
 func OpenSubIssues(issue Issue) []IssueDependency {
 	repo := IssueRepository(issue.Target, issue)
 	var open []IssueDependency
 	for _, subIssue := range issue.SubIssues {
-		if !strings.EqualFold(subIssue.State, "closed") {
+		if strings.EqualFold(subIssue.State, "open") {
 			if subIssue.Repository == "" {
 				subIssue.Repository = repo
 			}

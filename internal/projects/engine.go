@@ -1994,6 +1994,9 @@ func pausedJobReason(paused core.PausedWork) string {
 	if paused.Kind == core.PausedStacked {
 		return "its stacked pull request waits on its blocker to merge"
 	}
+	if paused.Kind == core.PausedBlocked && len(paused.WaitingOn) > 0 {
+		return "waits on " + strings.Join(paused.WaitingOn, ", ")
+	}
 	return "its pull request waits to be merged or closed"
 }
 
@@ -2909,8 +2912,10 @@ func (w *Engine) Run(ctx context.Context) error {
 		// completed then, not when it paused; an issue that was only waiting
 		// on its blockers never ran, so its record is dropped.
 		finishPaused := func(issue Issue, key string, paused core.PausedWork, reason string) {
-			ran := paused.Kind != core.PausedBlocked
 			workMu.Lock()
+			// A tracking issue whose run paused it on its sub-issues did
+			// run, so its closing books it complete.
+			ran := paused.Kind != core.PausedBlocked || work[key].SessionID != ""
 			if ran {
 				state := work[key]
 				state.Status, state.Paused = "completed", nil
@@ -4046,6 +4051,18 @@ func (w *Engine) Run(ctx context.Context) error {
 							paused = held
 						}
 						break
+					}
+					// A run that split its issue into sub-issues leaves a
+					// tracking issue open on purpose. It waits on those
+					// sub-issues rather than being kept alive, and the last
+					// one closing wakes it to close the parent (issue #3083).
+					if issueHydrator != nil {
+						tracking := i
+						if err := issueHydrator.HydrateIssue(ctx, issueRepository(i.Target, i), &tracking); err == nil && tracking.HasSubIssues {
+							paused = blockedPausedWork(tracking)
+							w.logf("issue #%d run ended with the issue open as a tracking issue; it %s", i.Number, blockedPauseReason(tracking, ""))
+							break
+						}
 					}
 					// An agent that keeps ending its turn on a blocker it
 					// cannot get past (auth, permissions, a broken tool)

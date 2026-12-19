@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/lsegal/aviary/internal/projects/core"
 )
 
 func newPublicHeader(link string) http.Header {
@@ -441,6 +443,7 @@ func TestLoadDependenciesPublicAPI(t *testing.T) {
 		responses        map[string]publicResponse
 		wantDependsOn    []IssueDependency
 		wantHasSubIssues bool
+		wantSubIssues    []int
 	}{
 		{
 			name: "body dependency and open sub-issue",
@@ -452,6 +455,7 @@ func TestLoadDependenciesPublicAPI(t *testing.T) {
 			},
 			wantDependsOn:    []IssueDependency{{Number: 4, State: "open", Repository: "owner/repo"}},
 			wantHasSubIssues: true,
+			wantSubIssues:    []int{10},
 		},
 		{
 			name: "closed and merged sub-issues",
@@ -459,6 +463,7 @@ func TestLoadDependenciesPublicAPI(t *testing.T) {
 				blockedBy: {body: `[]`},
 				subIssues: {body: `[{"number":10,"state":"closed"},{"number":11,"state":"MERGED"}]`},
 			},
+			wantSubIssues: []int{10, 11},
 		},
 		{
 			name: "blocker and open sub-issue on second pages",
@@ -470,6 +475,7 @@ func TestLoadDependenciesPublicAPI(t *testing.T) {
 			},
 			wantDependsOn:    []IssueDependency{{Number: 3, State: "closed", Repository: "owner/repo"}, {Number: 5, State: "open", Repository: "owner/repo"}},
 			wantHasSubIssues: true,
+			wantSubIssues:    []int{10, 11},
 		},
 		{
 			name: "closed sub-issues across pages",
@@ -478,6 +484,7 @@ func TestLoadDependenciesPublicAPI(t *testing.T) {
 				subIssues:             {body: `[{"number":10,"state":"closed"}]`, link: `<` + subIssues + `?page=2>; rel="next"`},
 				subIssues + "?page=2": {body: `[{"number":11,"state":"closed"}]`},
 			},
+			wantSubIssues: []int{10, 11},
 		},
 	}
 	for _, tt := range tests {
@@ -496,6 +503,19 @@ func TestLoadDependenciesPublicAPI(t *testing.T) {
 			}
 			if issue.HasSubIssues != tt.wantHasSubIssues {
 				t.Fatalf("HasSubIssues = %v, want %v", issue.HasSubIssues, tt.wantHasSubIssues)
+			}
+			var gotSubIssues []int
+			for _, subIssue := range issue.SubIssues {
+				if subIssue.Repository != "owner/repo" {
+					t.Fatalf("sub-issue %#v, want it in owner/repo", subIssue)
+				}
+				gotSubIssues = append(gotSubIssues, subIssue.Number)
+			}
+			if !reflect.DeepEqual(gotSubIssues, tt.wantSubIssues) {
+				t.Fatalf("SubIssues = %#v, want numbers %v", issue.SubIssues, tt.wantSubIssues)
+			}
+			if wantCloseable := len(tt.wantSubIssues) > 0 && !tt.wantHasSubIssues; core.TrackingIssueCloseable(*issue) != wantCloseable {
+				t.Fatalf("TrackingIssueCloseable = %v, want %v", !wantCloseable, wantCloseable)
 			}
 		})
 	}
