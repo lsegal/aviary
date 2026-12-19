@@ -68,13 +68,19 @@ func ChannelOwner(a config.AgentConfig, sess *domain.Session) int {
 	return a.ChannelForSession(sess.Name, channelType, configuredID)
 }
 
+// listSessions lists agentName's sessions; tests replace it to make listing
+// fail, which a file layout cannot do portably.
+var listSessions = func(agentName string) ([]*domain.Session, error) {
+	return agent.NewSessionManager().List(agentName)
+}
+
 // ChannelSessions lists the sessions of a.Channels[idx]: its own session
 // first, then the conversations it received, most recent first.
 func ChannelSessions(a config.AgentConfig, idx int) ([]*domain.Session, error) {
 	if idx < 0 || idx >= len(a.Channels) {
 		return nil, fmt.Errorf("channel index %d out of range", idx)
 	}
-	all, err := agent.NewSessionManager().List(a.Name)
+	all, err := listSessions(a.Name)
 	if err != nil {
 		return nil, err
 	}

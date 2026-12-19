@@ -1,6 +1,7 @@
 package sessiontarget
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -22,6 +24,17 @@ func blockSessionsDir(t *testing.T, agentName string) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o700))
 	require.NoError(t, os.WriteFile(dir, []byte("not a directory"), 0o600))
 }
+
+// failListing makes listing sessions fail with errList for the rest of the
+// test.
+func failListing(t *testing.T) {
+	t.Helper()
+	orig := listSessions
+	listSessions = func(string) ([]*domain.Session, error) { return nil, errList }
+	t.Cleanup(func() { listSessions = orig })
+}
+
+var errList = errors.New("listing sessions: disk gone")
 
 // removeOnRelease removes the session file of victim as soon as the first
 // session is removed, as a concurrent delete would, and restores the observer
@@ -65,13 +78,12 @@ func TestEnsureChannelTargetWriteError(t *testing.T) {
 
 func TestChannelSessionsListError(t *testing.T) {
 	setupStore(t)
-	blockSessionsDir(t, "bot")
+	failListing(t)
 	a := config.AgentConfig{Name: "bot", Channels: []config.ChannelConfig{{Type: "slack", ID: "ws"}}}
 
 	sessions, err := ChannelSessions(a, 0)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "listing sessions")
+	require.ErrorIs(t, err, errList)
 	assert.Nil(t, sessions)
 }
 
@@ -113,12 +125,14 @@ func TestRekeyChannelsListError(t *testing.T) {
 	setupStore(t)
 	prev := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "signal", ID: "phone"}}}}}
 	next := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "signal", ID: "+1555"}}}}}
-	blockSessionsDir(t, "bot")
+	own, err := EnsureChannel("bot", prev.Agents[0].Channels[0], nil)
+	require.NoError(t, err)
+	failListing(t)
 
-	err := RekeyChannels(prev, next)
+	err = RekeyChannels(prev, next)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "listing sessions")
+	require.ErrorIs(t, err, errList)
+	assert.NotEmpty(t, store.FindSessionPath("bot", own.ID), "nothing moved")
 }
 
 func TestRekeyChannelsMoveError(t *testing.T) {
