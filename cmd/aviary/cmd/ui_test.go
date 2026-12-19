@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 )
 
@@ -41,5 +42,34 @@ func TestUICommandOpensBoard(t *testing.T) {
 	}
 	if out.String() != want+"\n" {
 		t.Fatalf("printed %q, want %q", out.String(), want+"\n")
+	}
+}
+
+func TestUICommandReportsBrowserError(t *testing.T) {
+	browserErr := errors.New("no browser available")
+	var opened string
+	prevOpen, prevServer := openURL, serverURL
+	openURL = func(u string) error { opened = u; return browserErr }
+	serverURL = "https://localhost:16677/"
+	var out bytes.Buffer
+	uiCmd.SetOut(&out)
+	t.Cleanup(func() {
+		openURL, serverURL = prevOpen, prevServer
+		uiCmd.SetOut(nil)
+	})
+
+	err := uiCmd.RunE(uiCmd, nil)
+	if !errors.Is(err, browserErr) {
+		t.Fatalf("ui command error = %v, want wrapped %v", err, browserErr)
+	}
+	if want := "opening browser: no browser available"; err.Error() != want {
+		t.Fatalf("ui command error = %q, want %q", err.Error(), want)
+	}
+	want := "https://localhost:16677/projects"
+	if opened != want {
+		t.Fatalf("opened %q, want %q", opened, want)
+	}
+	if out.String() != want+"\n" {
+		t.Fatalf("printed %q, want %q (URL must still be printed when the browser fails)", out.String(), want+"\n")
 	}
 }
