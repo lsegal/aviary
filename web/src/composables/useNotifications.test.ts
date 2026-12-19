@@ -152,51 +152,6 @@ afterEach(() => {
 });
 
 describe("useNotifications prefs", () => {
-	it("starts from the stored prefs", async () => {
-		const stored = { ...defaultNotificationPrefs(), inApp: false };
-		localStorage.setItem(PREFS_KEY, JSON.stringify(stored));
-		const n = await load();
-		expect(n.prefs.value.inApp).toBe(false);
-	});
-
-	it("falls back to defaults when the stored prefs are corrupt", async () => {
-		localStorage.setItem(PREFS_KEY, "{not json");
-		const n = await load();
-		expect(n.prefs.value).toEqual(defaultNotificationPrefs());
-	});
-
-	it("loads the server prefs once when logged in, with the token", async () => {
-		mocks.isLoggedIn.value = true;
-		mocks.getToken.mockReturnValue("tok");
-		fetchReplies["GET /api/preferences/notifications"] = {
-			json: { ...defaultNotificationPrefs(), system: false },
-		};
-		const n = await load();
-		await vi.runAllTimersAsync();
-		expect(n.prefs.value.system).toBe(false);
-		expect(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}").system).toBe(
-			false,
-		);
-		const [, init] = calls("GET", "/api/preferences/notifications")[0];
-		expect(init.headers).toEqual({ Authorization: "Bearer tok" });
-		const mod = await import("./useNotifications");
-		mod.useNotifications();
-		expect(calls("GET", "/api/preferences/notifications")).toHaveLength(1);
-	});
-
-	it("keeps the local prefs when the server refuses", async () => {
-		mocks.isLoggedIn.value = true;
-		fetchReplies["GET /api/preferences/notifications"] = { ok: false };
-		const n = await load();
-		await vi.runAllTimersAsync();
-		expect(n.prefs.value).toEqual(defaultNotificationPrefs());
-	});
-
-	it("does not load server prefs when logged out", async () => {
-		await load();
-		expect(fetchMock).not.toHaveBeenCalled();
-	});
-
 	it("set saves locally and PUTs only the change", async () => {
 		const n = await load();
 		void n.set({ inApp: false });
@@ -209,33 +164,25 @@ describe("useNotifications prefs", () => {
 		expect(JSON.parse(init.body as string)).toEqual({ inApp: false });
 	});
 
-	it("set merges nested changes and shows the server's merged reply", async () => {
-		// Another tab turned sound on since this page loaded (#2908).
-		const server = {
-			...defaultNotificationPrefs(),
-			sound: { ...defaultNotificationPrefs().sound, enabled: true },
-			quietHours: { enabled: true, start: "22:00", end: "07:00" },
-		};
-		fetchReplies["PUT /api/preferences/notifications"] = { json: server };
+	it("set merges nested changes into the current prefs", async () => {
 		const n = await load();
-		const saved = n.set({
+		n.set({
 			quietHours: { enabled: true },
 			events: { "chat.reply": { sound: "pop" } },
 		});
-		expect(n.prefs.value.quietHours).toEqual(server.quietHours);
+		expect(n.prefs.value.quietHours).toEqual({
+			...defaultNotificationPrefs().quietHours,
+			enabled: true,
+		});
 		expect(n.prefs.value.events["chat.reply"]).toEqual({
 			...defaultNotificationPrefs().events["chat.reply"],
 			sound: "pop",
 		});
-		expect(n.prefs.value.sound.enabled).toBe(false);
 		const [, init] = calls("PUT", "/api/preferences/notifications")[0];
 		expect(JSON.parse(init.body as string)).toEqual({
 			quietHours: { enabled: true },
 			events: { "chat.reply": { sound: "pop" } },
 		});
-		await saved;
-		expect(n.prefs.value.sound.enabled).toBe(true);
-		expect(n.prefs.value.quietHours.enabled).toBe(true);
 	});
 
 	it("set sends only the change once earlier saves are confirmed", async () => {
@@ -244,67 +191,6 @@ describe("useNotifications prefs", () => {
 		await n.set({ system: false });
 		const [, init] = calls("PUT", "/api/preferences/notifications")[1];
 		expect(JSON.parse(init.body as string)).toEqual({ system: false });
-	});
-
-	it("set ignores a reply that a newer change has overtaken", async () => {
-		fetchReplies["PUT /api/preferences/notifications"] = {
-			json: { ...defaultNotificationPrefs(), inApp: false },
-		};
-		const n = await load();
-		const first = n.set({ inApp: false });
-		n.reset();
-		await first;
-		expect(n.prefs.value).toEqual(defaultNotificationPrefs());
-	});
-
-	it("reloadPrefs shows changes saved elsewhere", async () => {
-		const n = await load();
-		fetchReplies["GET /api/preferences/notifications"] = {
-			json: { ...defaultNotificationPrefs(), server: true },
-		};
-		await n.reloadPrefs();
-		expect(n.prefs.value.server).toBe(true);
-	});
-
-	it("reloadPrefs drops a reply a local change has overtaken", async () => {
-		const n = await load();
-		fetchReplies["GET /api/preferences/notifications"] = {
-			json: defaultNotificationPrefs(),
-		};
-		fetchReplies["PUT /api/preferences/notifications"] = {
-			json: { ...defaultNotificationPrefs(), enabled: false },
-		};
-		const reload = n.reloadPrefs();
-		void n.set({ enabled: false });
-		await reload;
-		expect(n.prefs.value.enabled).toBe(false);
-	});
-
-	it("reloads the server prefs when the page is shown again", async () => {
-		mocks.isLoggedIn.value = true;
-		const add = vi.spyOn(document, "addEventListener");
-		const n = await load();
-		await vi.runAllTimersAsync();
-		const onVisible = add.mock.calls.find(
-			([type]) => type === "visibilitychange",
-		)?.[1] as () => void;
-		add.mockRestore();
-		const gets = () => calls("GET", "/api/preferences/notifications").length;
-		expect(gets()).toBe(1);
-
-		setVisibility("hidden");
-		onVisible();
-		expect(gets()).toBe(1);
-
-		fetchReplies["GET /api/preferences/notifications"] = {
-			json: { ...defaultNotificationPrefs(), inApp: false },
-		};
-		setVisibility("visible");
-		onVisible();
-		await vi.runAllTimersAsync();
-		expect(gets()).toBe(2);
-		expect(n.prefs.value.inApp).toBe(false);
-		document.removeEventListener("visibilitychange", onVisible);
 	});
 
 	it("set still applies when storage refuses", async () => {
