@@ -1,13 +1,17 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { type AviaryServer, test } from "./helpers/aviaryServer";
+import {
+	type AviaryServer,
+	readAviaryYaml,
+	test,
+} from "./helpers/aviaryServer";
 import { MCPClient } from "./helpers/mcpClient";
 
 // The Channels page against a real server (#3055): adding channels whose
 // derived IDs differ from another's only in case (#3053), channel changes
-// made at the same time (#3054), quick Enable toggles on the overview, and
-// names with URL characters. The page has mocked tests in
+// made at the same time (#3054), quick Enable toggles on the overview,
+// names with URL characters, and overlong names (#3060). The page has mocked tests in
 // scenarios/channels*.component.test.ts, and internal/mcp/channel_tools_test.go
 // covers the tools, on case-insensitive filesystems too.
 
@@ -260,4 +264,20 @@ test("a channel named with URL characters opens from the sidebar, chat and setti
 	await expectChannelChat(page, chatURL, name);
 	await page.goto(`${chatURL}/settings`);
 	await expectChannelSettings(page, chatURL);
+});
+
+test("an overlong channel name still creates a channel whose chat opens (#3060)", async ({
+	page,
+	aviary,
+}) => {
+	// The session file name is derived from the channel ID; a 300-character
+	// name used to exceed the file name limit and leave a broken channel.
+	const name = "L".repeat(300);
+	await addChannel(page, aviary, name);
+
+	// The channel's chat lists its own session.
+	const sessions = await channelSessions(aviary, name);
+	expect(sessions.some((s) => s.own)).toBe(true);
+	// The ID it was saved with is capped well below the file name limit.
+	expect(await readAviaryYaml(aviary)).toContain(`id: ${"l".repeat(64)}\n`);
 });
