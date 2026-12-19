@@ -200,7 +200,7 @@ func (p *GeminiCodeAssistProvider) resolveProject(ctx context.Context) (string, 
 // Code Assist free tier.
 func (p *GeminiCodeAssistProvider) doStreamRequest(ctx context.Context, url string, body []byte) (*http.Response, error) {
 	const maxAttempts = 2
-	for attempt := range maxAttempts {
+	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 		if err != nil {
 			return nil, fmt.Errorf("code assist: creating request: %w", err)
@@ -234,7 +234,6 @@ func (p *GeminiCodeAssistProvider) doStreamRequest(ctx context.Context, url stri
 
 		return nil, fmt.Errorf("code assist stream: %s %s", resp.Status, errText)
 	}
-	return nil, fmt.Errorf("code assist stream: all attempts failed")
 }
 
 // Stream calls the Code Assist streaming endpoint using native Gemini format.
@@ -322,10 +321,8 @@ func (p *GeminiCodeAssistProvider) Stream(ctx context.Context, req Request) (<-c
 		"request": inner,
 	}
 
-	body, err := json.Marshal(envelope)
-	if err != nil {
-		return nil, fmt.Errorf("code assist: marshaling request: %w", err)
-	}
+	// The envelope holds only strings, ints and slices of them, which always marshal.
+	body, _ := json.Marshal(envelope)
 	slog.Debug("code assist: stream request", "body", string(body))
 
 	streamURL := codeAssistBaseURL + ":streamGenerateContent?alt=sse"
