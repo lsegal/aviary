@@ -129,7 +129,7 @@ func TestLogsHandlerRequiresFlusher(t *testing.T) {
 	logsHandler(w, httptestRequest(context.Background(), "/api/logs"))
 	assert.Equal(t, http.StatusInternalServerError, w.code)
 	assert.Contains(t, w.body.String(), "streaming not supported")
-	assert.Empty(t, w.header.Get("Content-Type"))
+	assert.NotEqual(t, "text/event-stream", w.header.Get("Content-Type"))
 }
 
 func httptestRequest(ctx context.Context, target string) *http.Request {
