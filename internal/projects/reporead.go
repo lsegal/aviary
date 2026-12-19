@@ -322,10 +322,8 @@ func (m *Manager) SiteFetch(ctx context.Context, link string) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
+	// hosts always holds each watched owner's github.io host.
 	if !siteHostAllowed(hosts, u.Hostname()) {
-		if len(hosts) == 0 {
-			return nil, fmt.Errorf("%s is not a watched project's site: no watched repository has a homepage or Pages site", u.Hostname())
-		}
 		return nil, fmt.Errorf("%s is not a watched project's site; only %s can be fetched", u.Hostname(), strings.Join(hosts, ", "))
 	}
 	client := m.siteClient

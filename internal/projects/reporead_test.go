@@ -221,6 +221,12 @@ func TestGitHubURLPath(t *testing.T) {
 		"https://github.com/o/r/actions/workflows/pages.yml":           "actions/workflows/pages.yml/runs",
 		"https://github.com/o/r/releases/tag/v1.2":                     "releases/tags/v1.2",
 		"https://github.com/o/r/releases/latest":                       "releases/latest",
+		"https://github.com/o/r/releases":                              "releases",
+		"https://github.com/o/r/commits":                               "commits",
+		"https://github.com/o/r/pull":                                  "pulls",
+		"https://github.com/o/r/pulls":                                 "pulls",
+		"https://github.com/o/r/issues":                                "issues",
+		"https://github.com/o/r/actions":                               "actions/runs",
 		"https://api.github.com/repos/o/r/actions/runs?branch=main":    "actions/runs?branch=main",
 	} {
 		repository, path, err := githubURLPath(link)
@@ -314,4 +320,141 @@ func TestGitHubReadResolvesTheRepositoryToRead(t *testing.T) {
 	m.snapshot.Store(&core.Snapshot{})
 	_, err = m.GitHubRead(ctx, "", "commits/abc", "", "")
 	assert.ErrorContains(t, err, "no repositories are watched")
+}
+
+func TestGitHubReadReportsAFailedRead(t *testing.T) {
+	fake := &fakeGH{}
+	m := readTestManager(t, fake)
+
+	_, err := m.GitHubRead(context.Background(), "o/r", "pulls/404", "", "")
+	assert.ErrorContains(t, err, "read repos/o/r/pulls/404: exit status 1")
+}
+
+func TestLimitBody(t *testing.T) {
+	short := "short body"
+	body, truncated := limitBody(short, false)
+	assert.Equal(t, short, body)
+	assert.False(t, truncated)
+
+	long := "head" + strings.Repeat("x", readBodyLimit) + "tail"
+	body, truncated = limitBody(long, false)
+	assert.True(t, truncated)
+	assert.True(t, strings.HasPrefix(body, "head"))
+	assert.True(t, strings.HasSuffix(body, "\n…"))
+	assert.Len(t, body, readBodyLimit+len("\n…"))
+
+	body, truncated = limitBody(long, true)
+	assert.True(t, truncated)
+	assert.True(t, strings.HasPrefix(body, "…\n"))
+	assert.True(t, strings.HasSuffix(body, "tail"))
+	assert.Len(t, body, readBodyLimit+len("…\n"))
+}
+
+// roundTripFunc is an http.RoundTripper made from a function.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// failingBody is a response body whose read fails.
+type failingBody struct{}
+
+func (failingBody) Read([]byte) (int, error) { return 0, errors.New("connection reset") }
+func (failingBody) Close() error             { return nil }
+
+// siteTestManager watches only o/r, whose homepage is homepage.
+func siteTestManager(t *testing.T, homepage string) (*Manager, *fakeGH) {
+	t.Helper()
+	fake := &fakeGH{responses: map[string]string{
+		"api repos/o/r --jq .homepage // \"\"": homepage + "\n",
+	}}
+	m := readTestManager(t, fake)
+	m.snapshot.Store(&core.Snapshot{Targets: []string{"o/r"}})
+	return m, fake
+}
+
+func TestSiteFetchFollowsRedirectsOnProjectSites(t *testing.T) {
+	var site *httptest.Server
+	site = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/old":
+			http.Redirect(w, r, site.URL+"/new", http.StatusMovedPermanently)
+		case "/loop":
+			http.Redirect(w, r, site.URL+"/loop", http.StatusFound)
+		default:
+			assert.Equal(t, "no-cache", r.Header.Get("Cache-Control"))
+			w.Header().Set("ETag", `"v2"`)
+			_, _ = w.Write([]byte("moved here"))
+		}
+	}))
+	t.Cleanup(site.Close)
+	m, _ := siteTestManager(t, site.URL)
+	m.siteClient = site.Client()
+	ctx := context.Background()
+
+	result, err := m.SiteFetch(ctx, site.URL+"/old")
+	require.NoError(t, err)
+	assert.Equal(t, site.URL+"/new", result["url"])
+	assert.Equal(t, "moved here", result["body"])
+	assert.Equal(t, `"v2"`, result["etag"])
+	assert.Equal(t, false, result["truncated"])
+
+	_, err = m.SiteFetch(ctx, site.URL+"/loop")
+	assert.ErrorContains(t, err, "too many redirects")
+}
+
+func TestSiteFetchUsesTheDefaultClient(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("y", readBodyLimit+10)))
+	}))
+	t.Cleanup(site.Close)
+	m, _ := siteTestManager(t, site.URL)
+	m.siteClient = nil
+
+	result, err := m.SiteFetch(context.Background(), site.URL+"/big")
+	require.NoError(t, err)
+	assert.Equal(t, true, result["truncated"])
+	assert.Len(t, result["body"], readBodyLimit+len("\n…"))
+}
+
+func TestSiteFetchReportsTransportAndBodyFailures(t *testing.T) {
+	m, _ := siteTestManager(t, "https://aviary.example")
+	ctx := context.Background()
+
+	m.siteClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("dial refused")
+	})}
+	_, err := m.SiteFetch(ctx, "https://aviary.example/")
+	assert.ErrorContains(t, err, "fetch https://aviary.example/")
+	assert.ErrorContains(t, err, "dial refused")
+
+	m.siteClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: failingBody{}, Request: req}, nil
+	})}
+	_, err = m.SiteFetch(ctx, "https://aviary.example/")
+	assert.ErrorContains(t, err, "read https://aviary.example/: connection reset")
+}
+
+func TestSiteFetchNeedsAWatchedRepository(t *testing.T) {
+	fake := &fakeGH{}
+	m := readTestManager(t, fake)
+	m.list = nil
+	m.snapshot.Store(&core.Snapshot{})
+
+	_, err := m.SiteFetch(context.Background(), "https://o.github.io/")
+	assert.ErrorContains(t, err, "no repositories are watched")
+	assert.Empty(t, fake.calls)
+}
+
+func TestSiteHostsLogsAFailedHomepageRead(t *testing.T) {
+	fake := &fakeGH{}
+	m := readTestManager(t, fake)
+	m.snapshot.Store(&core.Snapshot{Targets: []string{"o/r"}})
+
+	hosts, err := m.siteHosts(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"o.github.io"}, hosts)
+	assert.Contains(t, logLines(m), "Code Loop agent site hosts: read o/r homepage: exit status 1: gh: Not Found (HTTP 404)")
+
+	_, err = m.SiteFetch(context.Background(), "https://aviary.example/")
+	assert.ErrorContains(t, err, "aviary.example is not a watched project's site; only o.github.io can be fetched")
 }
