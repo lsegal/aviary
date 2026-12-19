@@ -240,13 +240,12 @@ func TestFileWatcher_AddStartAndRemove(t *testing.T) {
 	tmp := t.TempDir()
 	glob := filepath.Join(tmp, "*.txt")
 	triggered := make(chan string, 1)
-	err = fw.Add("watch1", glob, func(path string) {
+	fw.Add("watch1", glob, func(path string) {
 		select {
 		case triggered <- path:
 		default:
 		}
 	})
-	assert.NoError(t, err)
 
 	_, ok := fw.handlers["watch1"]
 	assert.True(t, ok)

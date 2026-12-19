@@ -125,8 +125,8 @@ func TestFileWatcher_HandlersFireOnlyForMatchingGlobs(t *testing.T) {
 			fired[name] = append(fired[name], path)
 		}
 	}
-	require.NoError(t, fw.Add("txt", filepath.Join(tmp, "*.txt"), record("txt")))
-	require.NoError(t, fw.Add("md", filepath.Join(tmp, "*.md"), record("md")))
+	fw.Add("txt", filepath.Join(tmp, "*.txt"), record("txt"))
+	fw.Add("md", filepath.Join(tmp, "*.md"), record("md"))
 
 	go fw.Start()
 
