@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,4 +97,51 @@ func TestChannelToolsLifecycle(t *testing.T) {
 func callText(t *testing.T, d *Dispatcher, tool string, args map[string]any) string {
 	t.Helper()
 	return toolText(context.Background(), t, d, tool, args)
+}
+
+// Overlapping channel tool calls each load, edit and save the whole config,
+// so none of them may drop another's change (#3054).
+func TestChannelToolsConcurrentChangesAreKept(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	ctx := context.Background()
+
+	const n = 8
+	errs := make(chan error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := d.CallTool(ctx, "channel_create", map[string]any{"agent": "bot", "name": fmt.Sprintf("par%d", i+1), "type": "discord"})
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	require.Len(t, cfg.Agents[0].Channels, n, "every created channel is saved")
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, err := d.CallTool(ctx, "channel_update", map[string]any{"agent": "bot", "channel": "par1", "enabled": true})
+		assert.NoError(t, err)
+	}()
+	go func() {
+		defer wg.Done()
+		_, err := d.CallTool(ctx, "channel_rename", map[string]any{"agent": "bot", "channel": "par2", "new_name": "par2b"})
+		assert.NoError(t, err)
+	}()
+	wg.Wait()
+	cfg, err = config.Load("")
+	require.NoError(t, err)
+	a := cfg.Agents[0]
+	require.GreaterOrEqual(t, a.ChannelByName("par1"), 0)
+	assert.True(t, config.BoolOr(a.Channels[a.ChannelByName("par1")].Enabled, false), "par1 is enabled")
+	assert.Equal(t, -1, a.ChannelByName("par2"))
+	assert.GreaterOrEqual(t, a.ChannelByName("par2b"), 0, "par2 is renamed")
 }
