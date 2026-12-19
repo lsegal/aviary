@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/store"
 )
 
 func callList(t *testing.T, d *Dispatcher, tool string, args map[string]any) []map[string]any {
@@ -90,6 +92,46 @@ func TestChannelToolsLifecycle(t *testing.T) {
 		titles = append(titles, title)
 	}
 	assert.Contains(t, titles, "Ops (archived)")
+}
+
+// A channel added with a name whose derived ID differs from an existing
+// channel's ID only in case gets its own session, and the existing channel
+// keeps its own (#3053). On case-insensitive filesystems, the macOS and
+// Windows defaults, IDs that differ only in case map to the same session
+// files, so this runs in the Go matrix on those platforms too.
+func TestChannelCreateCaseOnlyIDKeepsOriginalSession(t *testing.T) {
+	off := false
+	cfg := botConfig()
+	cfg.Agents[0].Channels = []config.ChannelConfig{{Type: "slack", ID: "Alerts", Enabled: &off}}
+	setupSchedulerDeps(t, cfg)
+	d := NewDispatcher("https://localhost:16677", "")
+
+	original := callList(t, d, "channel_sessions", map[string]any{"agent": "bot", "channel": "Alerts"})
+	require.Len(t, original, 1)
+	originalID, _ := original[0]["id"].(string)
+
+	created := callJSON(t, d, "channel_create", map[string]any{"agent": "bot", "name": "alerts!", "type": "slack"})
+	ch, _ := created["channel"].(map[string]any)
+	id, _ := ch["id"].(string)
+	require.NotEmpty(t, id)
+	assert.False(t, strings.EqualFold(id, "Alerts"), "derived ID %q collides with Alerts ignoring case", id)
+	createdID, _ := created["session_id"].(string)
+	assert.NotEqual(t, originalID, createdID, "the new channel gets its own session")
+
+	added := callList(t, d, "channel_sessions", map[string]any{"agent": "bot", "channel": "alerts!"})
+	require.Len(t, added, 1)
+	assert.Equal(t, createdID, added[0]["id"])
+	assert.Equal(t, true, added[0]["own"])
+	kept := callList(t, d, "channel_sessions", map[string]any{"agent": "bot", "channel": "Alerts"})
+	require.Len(t, kept, 1)
+	assert.Equal(t, originalID, kept[0]["id"])
+	assert.Equal(t, true, kept[0]["own"])
+
+	// The original session still delivers through the original channel.
+	target, err := store.ReadSessionChannels("bot", originalID)
+	require.NoError(t, err)
+	require.NotEmpty(t, target.Channels)
+	assert.Equal(t, "Alerts", target.Channels[0].ConfiguredID)
 }
 
 func TestChannelCreateAvoidsCaseOnlyIDCollision(t *testing.T) {
