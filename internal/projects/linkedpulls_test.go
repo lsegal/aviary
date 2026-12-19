@@ -134,3 +134,61 @@ func TestLoginMentionOnLinkedPullRequestRechecksItsIssue(t *testing.T) {
 		t.Fatalf("direct mentions = %v, want %v", directMentions, want)
 	}
 }
+
+func TestNilLinkedPullRequestsIgnoresRecordsAndReportsNothing(t *testing.T) {
+	var linked *linkedPullRequests
+	linked.record("o/r", 7, OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Repository: "me/r", Number: 3, State: "open"}}})
+	if got := linked.issues("me/r", 3); got != nil {
+		t.Errorf("nil issues = %q, want nil", got)
+	}
+	if got := linked.repos(); got != nil {
+		t.Errorf("nil repos = %q, want nil", got)
+	}
+	if got := recordLinkedPullRequests(nil, newLinkedPullRequests()); got != nil {
+		t.Errorf("recordLinkedPullRequests(nil) = %v, want nil", got)
+	}
+}
+
+func TestLinkedPullRequestsRecordIgnoresInvalidIssues(t *testing.T) {
+	open := OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Repository: "me/r", Number: 3, State: "open"}}}
+	for _, issue := range []struct {
+		name   string
+		repo   string
+		number int
+	}{
+		{"empty repository", "", 7},
+		{"zero number", "o/r", 0},
+		{"negative number", "o/r", -1},
+	} {
+		t.Run(issue.name, func(t *testing.T) {
+			linked := newLinkedPullRequests()
+			linked.record(issue.repo, issue.number, open)
+			if len(linked.byIssue) != 0 {
+				t.Errorf("recorded %v for %q#%d, want nothing", linked.byIssue, issue.repo, issue.number)
+			}
+			if got := linked.repos(); got != nil {
+				t.Errorf("repos = %q, want none", got)
+			}
+		})
+	}
+}
+
+func TestLinkedPullRequestsReposFoldsCaseAndClosedIssuesDrop(t *testing.T) {
+	linked := newLinkedPullRequests()
+	linked.record("o/r", 7, OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Repository: "me/r", Number: 3, State: "OPEN"}}})
+	linked.record("o/r", 8, OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{
+		{Repository: "ME/R", Number: 4, State: "open"},
+		{Repository: "you/r", Number: 1, State: "open"},
+	}})
+	if got := linked.repos(); len(got) != 2 || got[1] != "you/r" || (got[0] != "me/r" && got[0] != "ME/R") {
+		t.Errorf("repos = %q, want one me/r entry and you/r", got)
+	}
+	if got := linked.issues("Me/R", 4); !reflect.DeepEqual(got, []string{"o/r#8"}) {
+		t.Errorf("issues linked to Me/R#4 = %q, want o/r#8", got)
+	}
+
+	linked.record("o/r", 8, OriginatingWorkState{IssueState: "CLOSED", PullRequests: []PullRequestWorkState{{Repository: "you/r", Number: 1, State: "open"}}})
+	if got := linked.repos(); !reflect.DeepEqual(got, []string{"me/r"}) {
+		t.Errorf("repos after o/r#8 closed = %q, want me/r", got)
+	}
+}
