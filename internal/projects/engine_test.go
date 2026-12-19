@@ -2822,7 +2822,10 @@ func TestEngineRequeuesStaleRepositoryWorkState(t *testing.T) {
 			if err := saveWorkState(statePath, map[int]workState{7: {Status: status, SessionID: "old"}}); err != nil {
 				t.Fatal(err)
 			}
-			r := &fakeRunner{release: make(chan struct{})}
+			// dispatched reports the dispatch as it happens, so the test waits
+			// on the dispatch itself rather than polling r.got against a short
+			// wall-clock deadline that full-suite load can exceed.
+			r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 1)}
 			logs := &syncBuffer{}
 			w := &Engine{
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -2830,26 +2833,31 @@ func TestEngineRequeuesStaleRepositoryWorkState(t *testing.T) {
 			}
 			stop := startEngine(t, w)
 
-			deadline := time.Now().Add(time.Second)
-			for time.Now().Before(deadline) {
-				r.mu.Lock()
-				dispatched := append([]int(nil), r.got...)
-				r.mu.Unlock()
-				if reflect.DeepEqual(dispatched, []int{7}) {
+			select {
+			case got := <-r.dispatched:
+				if got != 7 {
 					close(r.release)
-					if err := stop(); err != nil {
-						t.Fatal(err)
-					}
-					if want := "reset stale local " + status + " state"; !strings.Contains(logs.String(), want) {
-						t.Fatalf("logs did not report %s reset:\n%s", status, logs.String())
-					}
-					return
+					_ = stop()
+					t.Fatalf("dispatched issue #%d, want #7", got)
 				}
-				time.Sleep(time.Millisecond)
+			case <-time.After(10 * time.Second):
+				close(r.release)
+				_ = stop()
+				t.Fatalf("open repository issue with %s local state was not requeued", status)
 			}
-			_ = stop()
 			close(r.release)
-			t.Fatalf("open repository issue with %s local state was not requeued", status)
+			if err := stop(); err != nil {
+				t.Fatal(err)
+			}
+			r.mu.Lock()
+			dispatched := append([]int(nil), r.got...)
+			r.mu.Unlock()
+			if !reflect.DeepEqual(dispatched, []int{7}) {
+				t.Fatalf("dispatched = %v, want [7]", dispatched)
+			}
+			if want := "reset stale local " + status + " state"; !strings.Contains(logs.String(), want) {
+				t.Fatalf("logs did not report %s reset:\n%s", status, logs.String())
+			}
 		})
 	}
 }
