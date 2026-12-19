@@ -173,12 +173,18 @@ var openSignInSession = func(ctx context.Context, config browser.Config) (*signI
 	if err != nil {
 		return nil, err
 	}
-	page, err := driver.Tab("signin")
+	return newSignInSession(driver.Tab, driver.Close)
+}
+
+// newSignInSession opens the sign-in tab on a started browser, closing the
+// browser again when the tab cannot be opened.
+func newSignInSession[P browser.Page](tab func(name string) (P, error), closeBrowser func() error) (*signInSession, error) {
+	page, err := tab("signin")
 	if err != nil {
-		_ = driver.Close()
+		_ = closeBrowser()
 		return nil, err
 	}
-	return &signInSession{page: page, close: func() { _ = driver.Close() }}, nil
+	return &signInSession{page: page, close: func() { _ = closeBrowser() }}, nil
 }
 
 // readGitHubLogin reports the login the current page is rendered for, or an

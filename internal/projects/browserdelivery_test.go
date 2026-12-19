@@ -485,3 +485,49 @@ func TestApplyBrowserSourcesWithVision(t *testing.T) {
 		t.Fatal("a nil browser was wired")
 	}
 }
+
+func TestOpenSignInSessionReportsAFailedStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	session, err := openSignInSession(ctx, browser.Config{Profile: t.TempDir(), Headed: true})
+	if !errors.Is(err, context.Canceled) || session != nil {
+		t.Fatalf("openSignInSession = %v, %v; want no session and the start error", session, err)
+	}
+}
+
+func TestNewSignInSessionOpensTheSignInTab(t *testing.T) {
+	page := &loginPage{login: "octocat"}
+	var tabs []string
+	closes := 0
+	session, err := newSignInSession(func(name string) (*loginPage, error) {
+		tabs = append(tabs, name)
+		return page, nil
+	}, func() error { closes++; return nil })
+	if err != nil || session == nil || session.page != page {
+		t.Fatalf("newSignInSession = %+v, %v; want a session on the tab", session, err)
+	}
+	if len(tabs) != 1 || tabs[0] != "signin" {
+		t.Fatalf("opened tabs %v, want [signin]", tabs)
+	}
+	if closes != 0 {
+		t.Fatalf("browser closed %d times before the session was closed", closes)
+	}
+	session.close()
+	if closes != 1 {
+		t.Fatalf("closing the session closed the browser %d times, want 1", closes)
+	}
+}
+
+func TestNewSignInSessionClosesTheBrowserWhenTheTabFails(t *testing.T) {
+	tabErr := errors.New("no tab")
+	closes := 0
+	session, err := newSignInSession(func(string) (*loginPage, error) {
+		return nil, tabErr
+	}, func() error { closes++; return errors.New("already gone") })
+	if !errors.Is(err, tabErr) || session != nil {
+		t.Fatalf("newSignInSession = %+v, %v; want the tab error", session, err)
+	}
+	if closes != 1 {
+		t.Fatalf("browser closed %d times after the tab failed, want 1", closes)
+	}
+}
