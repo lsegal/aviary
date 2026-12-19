@@ -192,8 +192,9 @@ func rekeyChannel(sm *agent.SessionManager, pa, na *config.AgentConfig, pc, nc c
 	if !idChanged {
 		return nil
 	}
-	// Another channel still uses the old ID.
-	if na.ChannelByKey(pc.Type, pc.ID) >= 0 {
+	// Another channel still uses the old ID. IDs match case-insensitively, so
+	// a case-only change finds the renamed channel itself.
+	if idx := na.ChannelByKey(pc.Type, pc.ID); idx >= 0 && strings.TrimSpace(na.Channels[idx].ID) != newID {
 		return nil
 	}
 	owned, err := ChannelSessions(*pa, pa.ChannelByKey(pc.Type, pc.ID))

@@ -93,10 +93,11 @@ func TestChannelToolsLifecycle(t *testing.T) {
 }
 
 // A channel added with a name whose derived ID differs from an existing
-// channel's ID only in case gets its own ID and session (#3053). On
-// case-insensitive filesystems, the macOS and Windows defaults, IDs that
-// differ only in case map to the same session files.
-func TestChannelCreateCaseOnlyIDCollision(t *testing.T) {
+// channel's ID only in case gets its own session, and the existing channel
+// keeps its own (#3053). On case-insensitive filesystems, the macOS and
+// Windows defaults, IDs that differ only in case map to the same session
+// files, so this runs in the Go matrix on those platforms too.
+func TestChannelCreateCaseOnlyIDKeepsOriginalSession(t *testing.T) {
 	off := false
 	cfg := botConfig()
 	cfg.Agents[0].Channels = []config.ChannelConfig{{Type: "slack", ID: "Alerts", Enabled: &off}}
@@ -129,6 +130,25 @@ func TestChannelCreateCaseOnlyIDCollision(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, target.Channels)
 	assert.Equal(t, "Alerts", target.Channels[0].ConfiguredID)
+}
+
+func TestChannelCreateAvoidsCaseOnlyIDCollision(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	disabled := false
+	cfg.Agents[0].Channels = []config.ChannelConfig{{Type: "slack", ID: "Alerts", Enabled: &disabled}}
+	require.NoError(t, config.Save("", cfg))
+
+	created := callJSON(t, d, "channel_create", map[string]any{"agent": "bot", "name": "alerts!", "type": "slack"})
+	assert.Equal(t, "channel:slack:alerts-2", created["session_id"], "a case-only ID match is a collision")
+	cfg, err = config.Load("")
+	require.NoError(t, err)
+	require.Len(t, cfg.Agents[0].Channels, 2)
+	assert.Equal(t, "alerts-2", cfg.Agents[0].Channels[1].ID)
+	own := callList(t, d, "channel_sessions", map[string]any{"agent": "bot", "channel": "alerts!"})
+	require.Len(t, own, 1)
+	assert.Equal(t, created["session_id"], own[0]["id"])
 }
 
 // callText returns a tool's text, including the message of a result the

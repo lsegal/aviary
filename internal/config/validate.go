@@ -240,7 +240,9 @@ func (v *validator) checkAgents(agents []AgentConfig, models ModelsConfig) {
 			if id == "" || strings.TrimSpace(ch.Type) == "" {
 				continue
 			}
-			key := ch.Type + ":" + id
+			// IDs differing only in case name the same session files on a
+			// case-insensitive filesystem, so they collide too.
+			key := strings.ToLower(ch.Type + ":" + id)
 			if prev, seen := channelKeys[key]; seen {
 				v.errorf(fmt.Sprintf("%s.channels[%d].id", f, j), "duplicate channel id %q for type %q within agent %q (also at channels[%d])", id, ch.Type, a.Name, prev)
 			} else {
