@@ -283,6 +283,33 @@ func TestGeminiErrorsAndUnfinishedMessages(t *testing.T) {
 	}
 }
 
+func TestGeminiEdgeCases(t *testing.T) {
+	mapper := NewMapper(FormatGeminiJSON)
+	if got := mapper.Map([]byte(`not json`)); got != nil {
+		t.Fatalf("unparseable line = %+v", got)
+	}
+	// A message that is not a delta ends the streamed message, including
+	// fragments that arrived before it.
+	if got := mapper.Map([]byte(`{"type":"message","role":"assistant","content":"Hello, ","delta":true}`)); got != nil {
+		t.Fatalf("delta message = %+v", got)
+	}
+	whole := mapper.Map([]byte(`{"type":"message","role":"assistant","content":"world."}`))
+	if kinds(whole) != "message" || whole[0].Text != "Hello, world." {
+		t.Fatalf("final message = %+v", whole)
+	}
+	// A failed tool result without output reports the error's message.
+	mapper.Map([]byte(`{"type":"tool_use","tool_name":"read_file","tool_id":"t1","parameters":{"file_path":"/x"}}`))
+	failed := mapper.Map([]byte(`{"type":"tool_result","tool_id":"t1","status":"error","output":"","error":{"message":"file not found"}}`))
+	if kinds(failed) != "tool_result" || !failed[0].IsError || failed[0].Output != "file not found" || failed[0].CallID != "t1" {
+		t.Fatalf("failed tool result = %+v", failed)
+	}
+	// Without an input count, input is total input less cached tokens.
+	usage := mapper.Map([]byte(`{"type":"result","status":"success","stats":{"input_tokens":100,"output_tokens":7,"cached":40}}`))
+	if kinds(usage) != "usage" || *usage[0].Usage != (Usage{InputTokens: 60, OutputTokens: 7, CacheReadTokens: 40}) {
+		t.Fatalf("usage = %+v", usage)
+	}
+}
+
 // The fixture is a real stream from muse 1.4.24 running a plan, two shell
 // commands (the second failing), a file creation, an edit and a read, with a
 // reply streamed as deltas before and after. Muse has no sign-in on the
