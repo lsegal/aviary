@@ -341,3 +341,59 @@ func TestCatalogPricesAreSetTogether(t *testing.T) {
 	assert.Equal(t, 4.0, opus.InputCostPerMTok)
 	assert.Equal(t, 20.0, opus.OutputCostPerMTok)
 }
+
+func TestMustParseCatalog(t *testing.T) {
+	assert.Equal(t, []Entry{{ID: "acme/rocket-1", InputTokens: 1000, OutputTokens: 100}}, mustParseCatalog([]byte(testCatalog)))
+	assert.PanicsWithError(t, "loading model catalog: model catalog is empty", func() { mustParseCatalog([]byte(`[]`)) })
+}
+
+func TestProviderOf(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"openai/gpt-5.5", "openai"},
+		{"  anthropic/claude  ", "anthropic"},
+		{"", ""},
+		{"   ", ""},
+		{"no-slash", ""},
+		{"/leading-slash", ""},
+	} {
+		assert.Equal(t, tc.want, ProviderOf(tc.in), "ProviderOf(%q)", tc.in)
+	}
+}
+
+func TestHasProvider(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want bool
+	}{
+		{"openai", true},
+		{"  anthropic\t", true},
+		{"does-not-exist", false},
+		{"", false},
+		{"   ", false},
+	} {
+		assert.Equal(t, tc.want, HasProvider(tc.in), "HasProvider(%q)", tc.in)
+	}
+}
+
+func TestProviderFiltersTreatBlankAsAll(t *testing.T) {
+	for _, blank := range []string{"", "  \t"} {
+		assert.Equal(t, List(), FilterByProvider(blank))
+		assert.Equal(t, Entries(), EntriesByProvider(blank))
+	}
+	assert.Equal(t, FilterByProvider("openai"), FilterByProvider("  openai  "))
+}
+
+func TestEntriesByProvider(t *testing.T) {
+	useEmbeddedAfter(t)
+	UseCatalog([]Entry{{ID: "acme/a"}, {ID: "other/b"}, {ID: "acme/c"}})
+	assert.Equal(t, []Entry{{ID: "acme/a"}, {ID: "acme/c"}}, EntriesByProvider(" acme "))
+	assert.Empty(t, EntriesByProvider("does-not-exist"))
+}
+
+func TestProvidersSkipsEntriesWithoutProvider(t *testing.T) {
+	useEmbeddedAfter(t)
+	// UseCatalog does not validate, so IDs without a provider prefix can be served.
+	UseCatalog([]Entry{{ID: "bare-model"}, {ID: "acme/a"}, {ID: "/no-provider"}, {ID: "acme/b"}, {ID: "other/c"}})
+	assert.Equal(t, []string{"acme", "other"}, Providers())
+	assert.False(t, HasProvider(""))
+}
