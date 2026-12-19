@@ -42,6 +42,28 @@ func TestChannelForSession(t *testing.T) {
 	assert.Equal(t, 0, a.ChannelByName("team"))
 }
 
+func TestChannelByKeyIgnoresIDCase(t *testing.T) {
+	a := AgentConfig{Channels: []ChannelConfig{{Type: "slack", ID: "Alerts"}, {Type: "discord", ID: "alerts"}}}
+	assert.Equal(t, 0, a.ChannelByKey("Slack", " alerts "))
+	assert.Equal(t, 1, a.ChannelByKey("discord", "ALERTS"))
+	assert.Equal(t, -1, a.ChannelByKey("signal", "alerts"))
+}
+
+func TestValidateRejectsCaseOnlyChannelIDs(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:  "bot",
+		Model: Models("anthropic/claude-sonnet-4-5"),
+		Channels: []ChannelConfig{
+			{Type: "slack", ID: "Alerts", Name: "One"},
+			{Type: "slack", ID: "alerts", Name: "Two"},
+			{Type: "discord", ID: "ALERTS", Name: "Three"},
+		},
+	}}}
+	issues := Validate(cfg, nil)
+	assert.True(t, hasIssue(issues, `duplicate channel id "alerts" for type "slack"`))
+	assert.False(t, hasIssue(issues, `for type "discord"`), "other types may reuse the ID")
+}
+
 func TestValidateChannelNamesAndTargets(t *testing.T) {
 	cfg := &Config{Agents: []AgentConfig{{
 		Name:  "bot",

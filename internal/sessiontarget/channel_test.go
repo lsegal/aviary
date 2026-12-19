@@ -131,6 +131,19 @@ func TestReleaseChannelDelete(t *testing.T) {
 	assert.Empty(t, store.FindSessionPath("bot", conv.ID))
 }
 
+func TestRekeyChannelsFollowsCaseOnlyIDChange(t *testing.T) {
+	setupStore(t)
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "slack", ID: "Alerts"}}}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "slack", ID: "alerts"}}}}}
+	conv := conversation(t, "bot", "slack:C9", store.SessionChannel{Type: "slack", ConfiguredID: "Alerts", ID: "C9"})
+
+	require.NoError(t, RekeyChannels(prev, next))
+
+	sidecar, err := store.ReadSessionChannels("bot", conv.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "alerts", sidecar.Channels[0].ConfiguredID)
+}
+
 func TestRekeyChannelsFollowsIDChange(t *testing.T) {
 	setupStore(t)
 	prev := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "signal", ID: "phone", Name: "Phone"}}}}}
