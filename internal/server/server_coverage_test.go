@@ -131,7 +131,7 @@ func TestShutdownHTTP_ClosesRequestsPastTheWait(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	defer close(release)
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		close(entered)
 		<-release
 	})}
