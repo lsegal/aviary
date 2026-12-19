@@ -12,13 +12,17 @@ import (
 	"github.com/mattn/go-isatty"
 )
 
+// isTerminal reports whether fd is a terminal; tests replace it to cover the
+// terminal-stdin case without a pty.
+var isTerminal = isatty.IsTerminal
+
 // isolateProcessTree puts the child in its own process group so aviary can
 // signal the child and everything it spawns as one unit. A child that inherits
 // aviary's terminal keeps sharing aviary's group: a background group reading the
 // terminal is stopped with SIGTTIN, and such a child already receives the
 // terminal's own interrupt and hangup signals.
 func isolateProcessTree(cmd *exec.Cmd) {
-	if file, ok := cmd.Stdin.(*os.File); ok && file != nil && isatty.IsTerminal(file.Fd()) {
+	if file, ok := cmd.Stdin.(*os.File); ok && file != nil && isTerminal(file.Fd()) {
 		return
 	}
 	if cmd.SysProcAttr == nil {
