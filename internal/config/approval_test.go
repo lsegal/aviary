@@ -17,6 +17,7 @@ import (
 func TestApprovalModeResolution(t *testing.T) {
 	var none *Config
 	assert.Equal(t, clidefs.ApprovalAuto, none.ChatApprovalMode())
+	assert.Equal(t, clidefs.DefaultApprovalMode, none.ProjectsApprovalMode(), "a nil config falls back to the default")
 	assert.Equal(t, clidefs.ApprovalAuto, (&Config{}).ProjectsApprovalMode(), "nothing set means auto")
 
 	general := &Config{Approval: ApprovalConfig{Mode: clidefs.ApprovalReadOnly}}
