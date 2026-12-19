@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -299,14 +300,14 @@ func TestSectionFormEnterOnLastTextFieldSaves(t *testing.T) {
 	assert.Nil(t, cmd, "enter saves only on the last field")
 	m = moveFormCursor(t, m, formFieldIndex(t, m, "models.defaults.fallbacks"))
 	require.Equal(t, len(m.fields)-1, m.cursor)
-	m, _ = sendForm(t, m, formKey("claude-sonnet-5-5, gpt-5"))
+	m, _ = sendForm(t, m, formKey("anthropic/claude-sonnet-5-5, openai/gpt-5"))
 	_, cmd = sendForm(t, m, formKey("enter"))
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
 
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"claude-sonnet-5-5", "gpt-5"}, loaded.Models.Defaults.Fallbacks)
+	assert.Equal(t, []string{"anthropic/claude-sonnet-5-5", "openai/gpt-5"}, loaded.Models.Defaults.Fallbacks)
 }
 
 func TestSectionFormSaveInvalidFieldReportsError(t *testing.T) {
@@ -507,4 +508,117 @@ func TestSectionFormKeepsUnofferedChoice(t *testing.T) {
 	mode := m.fields[formFieldIndex(t, m, "approval.mode")]
 	require.Len(t, mode.choices, 5)
 	assert.Equal(t, config.Choice{Value: "custom", Label: "custom"}, mode.choices[mode.choice])
+}
+
+// setFormField types value into the form's text field at path.
+func setFormField(t *testing.T, m sectionFormModel, path, value string) sectionFormModel {
+	t.Helper()
+	m = moveFormCursor(t, m, formFieldIndex(t, m, path))
+	m, _ = sendForm(t, m, formKey("ctrl+u"))
+	if value != "" {
+		m, _ = sendForm(t, m, formKey(value))
+	}
+	return m
+}
+
+func TestSectionFormRejectsValuesConfigValidationRejects(t *testing.T) {
+	cases := []struct {
+		section, path, value, want string
+	}{
+		{"chat", "chat.ack_emoji", "hello", `chat.ack_emoji: ack_emoji "hello" must be a single emoji, such as "👍"`},
+		{"server", "server.port", "70000", "server.port: port 70000 is out of range; must be 1–65535"},
+		{"browser", "browser.cdp_port", "99999", "browser.cdp_port: CDP port 99999 is out of range; must be 1–65535"},
+		{"scheduler", "scheduler.concurrency", "abc", `invalid string value "abc"; must be "auto" or a positive integer`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			cfgPath := filepath.Join(t.TempDir(), "aviary.yaml")
+			cfg := config.Default()
+			cfg.Server.TLS = &config.TLSConfig{Cert: "cert.pem", Key: "key.pem"}
+			require.NoError(t, config.Save(cfgPath, &cfg))
+			before, err := os.ReadFile(cfgPath)
+			require.NoError(t, err)
+			want := cfg
+
+			m := newSectionFormModel("Settings", tc.section, &cfg, cfgPath)
+			if tc.section == "server" {
+				// A field below a pointer must not leak into cfg either.
+				m = setFormField(t, m, "server.tls.cert", "other.pem")
+			}
+			m = setFormField(t, m, tc.path, tc.value)
+			m, cmd := sendForm(t, m, formKey("ctrl+s"))
+			require.NotNil(t, cmd)
+			msg := cmd()
+			errText, ok := msg.(errMsg)
+			require.True(t, ok, "got %T", msg)
+			assert.Contains(t, string(errText), tc.want)
+
+			m, _ = sendForm(t, m, msg)
+			assert.False(t, m.saved)
+			assert.Contains(t, m.View(), tc.want)
+			assert.Equal(t, tc.value, m.fields[formFieldIndex(t, m, tc.path)].input.Value(), "typed value is kept")
+
+			assert.Equal(t, want, cfg, "in-memory config is unchanged")
+			assert.Equal(t, "cert.pem", cfg.Server.TLS.Cert)
+			after, err := os.ReadFile(cfgPath)
+			require.NoError(t, err)
+			assert.Equal(t, string(before), string(after), "aviary.yaml is unchanged")
+		})
+	}
+}
+
+func TestSectionFormPreexistingErrorDoesNotBlockSave(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := config.Default()
+	cfg.Browser.CDPPort = 99999
+	m := newSectionFormModel("Chat Settings", "chat", &cfg, cfgPath)
+	m = setFormField(t, m, "chat.ack_emoji", "🎉")
+	_, cmd := sendForm(t, m, formKey("ctrl+s"))
+	require.NotNil(t, cmd)
+	assert.Equal(t, savedMsg{}, cmd())
+	assert.Equal(t, "🎉", cfg.Chat.AckEmoji)
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, "🎉", loaded.Chat.AckEmoji)
+}
+
+func TestSectionFormSavedClearsEarlierError(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := config.Default()
+	m := newSectionFormModel("Server Settings", "server", &cfg, cfgPath)
+	m = setFormField(t, m, "server.port", "70000")
+	m, cmd := sendForm(t, m, formKey("ctrl+s"))
+	m, _ = sendForm(t, m, cmd())
+	require.NotEmpty(t, m.err)
+
+	m = setFormField(t, m, "server.port", "17000")
+	m, cmd = sendForm(t, m, formKey("ctrl+s"))
+	msg := cmd()
+	require.Equal(t, savedMsg{}, msg)
+	m, _ = sendForm(t, m, msg)
+	assert.Empty(t, m.err)
+	assert.True(t, m.saved)
+	assert.Equal(t, 17000, cfg.Server.Port)
+}
+
+func TestDetachConfigPath(t *testing.T) {
+	orig := config.Default()
+	orig.Server.TLS = &config.TLSConfig{Cert: "a"}
+
+	next := orig
+	detachConfigPath(reflect.ValueOf(&next).Elem(), []string{"server", "tls"})
+	require.NotSame(t, orig.Server.TLS, next.Server.TLS)
+	next.Server.TLS.Cert = "b"
+	assert.Equal(t, "a", orig.Server.TLS.Cert)
+
+	// Nil pointers, unknown names, and non-struct values stop the walk.
+	next = orig
+	next.Server.TLS = nil
+	detachConfigPath(reflect.ValueOf(&next).Elem(), []string{"server", "tls", "cert"})
+	assert.Nil(t, next.Server.TLS)
+	next = orig
+	detachConfigPath(reflect.ValueOf(&next).Elem(), []string{"server", "missing"})
+	detachConfigPath(reflect.ValueOf(&next).Elem(), []string{"server", "port", "x"})
+	assert.Same(t, orig.Server.TLS, next.Server.TLS)
 }

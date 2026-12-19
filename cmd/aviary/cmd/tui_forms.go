@@ -292,30 +292,30 @@ func newConfigError(before, after []config.Issue) string {
 // below it on a shallow config copy does not write through to the original.
 func detachConfigPath(v reflect.Value, parts []string) {
 	for _, part := range parts {
-		if v.Kind() == reflect.Pointer {
-			if v.IsNil() {
-				return
-			}
-			p := reflect.New(v.Type().Elem())
-			p.Elem().Set(v.Elem())
-			v.Set(p)
-			v = v.Elem()
-		}
 		if v.Kind() != reflect.Struct {
 			return
 		}
 		t := v.Type()
-		found := false
+		next := reflect.Value{}
 		for i := range t.NumField() {
 			if strings.Split(t.Field(i).Tag.Get("yaml"), ",")[0] == part {
-				v = v.Field(i)
-				found = true
+				next = v.Field(i)
 				break
 			}
 		}
-		if !found {
+		if !next.IsValid() {
 			return
 		}
+		if next.Kind() == reflect.Pointer {
+			if next.IsNil() {
+				return
+			}
+			p := reflect.New(next.Type().Elem())
+			p.Elem().Set(next.Elem())
+			next.Set(p)
+			next = next.Elem()
+		}
+		v = next
 	}
 }
 
