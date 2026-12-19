@@ -44,13 +44,10 @@ func NewInProcessClient(ctx context.Context, srv *sdkmcp.Server) (*InProcessClie
 
 	connCtx, cancel := context.WithCancel(ctx)
 
-	// Start the server side of the in-memory connection.
-	go func() {
-		if _, err := srv.Connect(connCtx, serverTransport, nil); err != nil {
-			// Connection closed; normal on shutdown.
-			_ = err
-		}
-	}()
+	// Start the server side of the in-memory connection. Its error is
+	// ignored: the connection closing is normal on shutdown, and a failed
+	// server connect surfaces as the client connect error below.
+	go func() { _, _ = srv.Connect(connCtx, serverTransport, nil) }()
 
 	// Connect the client side.
 	c := sdkmcp.NewClient(&sdkmcp.Implementation{
@@ -93,11 +90,9 @@ func (c *InProcessClient) ListTools(ctx context.Context) ([]ToolInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The SDK's ClientSession.ListTools already drops nil and invalid tools.
 	out := make([]ToolInfo, 0, len(res.Tools))
 	for _, t := range res.Tools {
-		if t == nil {
-			continue
-		}
 		out = append(out, ToolInfo{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
 	}
 	return out, nil
