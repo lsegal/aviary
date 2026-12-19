@@ -235,3 +235,96 @@ func TestIssueFilingsSessionWindow(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, started)
 }
+
+// oneShotRunner prefers the test override, falls back to the configured
+// CommandRunner, and refuses an engine with no coding agent.
+func TestOneShotRunner(t *testing.T) {
+	called := false
+	override := &Engine{Runner: &fakeRunner{}, oneShotRun: func(context.Context, agentSpec, string) (string, error) {
+		called = true
+		return "out", nil
+	}}
+	run, err := override.oneShotRunner()
+	require.NoError(t, err)
+	out, err := run(context.Background(), agentSpec{}, "p")
+	require.NoError(t, err)
+	assert.Equal(t, "out", out)
+	assert.True(t, called)
+
+	run, err = (&Engine{Runner: CommandRunner{Agent: "claude/opus"}}).oneShotRunner()
+	require.NoError(t, err)
+	assert.NotNil(t, run)
+
+	run, err = (&Engine{Runner: &fakeRunner{}}).oneShotRunner()
+	require.EqualError(t, err, "no coding agent is configured")
+	assert.Nil(t, run)
+}
+
+// CreateIssue refuses to file when it has no coding agent to run gh-create, or
+// when the requested model cannot run on it, without starting a filing.
+func TestCreateIssueReportsWhenTheCodingAgentCannotRun(t *testing.T) {
+	request := core.IssueCreate{Repository: "o/r", Text: "Fix the thing", Session: "s"}
+
+	none := &Engine{Registry: clidefs.MustBuiltin(), Runner: &fakeRunner{}, Out: &syncBuffer{}}
+	_, err := none.CreateIssue(context.Background(), request)
+	require.EqualError(t, err, "the coding agent cannot run: no coding agent is configured")
+
+	registry := acmeRegistry(t)
+	refused := &Engine{Registry: registry, Runner: CommandRunner{Agent: "acme", Definitions: registry}, Out: &syncBuffer{}}
+	refused.oneShotRun = func(context.Context, agentSpec, string) (string, error) {
+		t.Fatal("gh-create ran for a model the coding agent refuses")
+		return "", nil
+	}
+	request.Model = "acme-2"
+	_, err = refused.CreateIssue(context.Background(), request)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the coding agent cannot run:")
+	assert.Contains(t, err.Error(), "acme-1")
+
+	for _, w := range []*Engine{none, refused} {
+		assert.Empty(t, w.filings.filings)
+		assert.Empty(t, w.filings.bySession)
+	}
+}
+
+// A session's earlier filing that failed, or finished longer than
+// sessionFilingMemory ago, refuses nothing.
+func TestIssueFilingsSessionDuplicateIgnoresStaleFilings(t *testing.T) {
+	now := time.Now()
+	key := sessionFilingKey{session: "s", repository: "o/r"}
+	for name, old := range map[string]*issueFiling{
+		"failed":  {text: "one", started: now, finished: now, err: errors.New("gh is signed out")},
+		"expired": {text: "one", started: now, finished: now.Add(-sessionFilingMemory - time.Second), result: core.IssueCreateResult{URL: "https://github.com/o/r/issues/1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := issueFilings{bySession: map[sessionFilingKey]*issueFiling{key: old}}
+			assert.NoError(t, f.sessionDuplicate(key, now))
+		})
+	}
+	var empty issueFilings
+	assert.NoError(t, empty.sessionDuplicate(key, now))
+}
+
+// An identical request answers with the filed issue for filedIssueMemory,
+// after which it is forgotten and asking again files a new issue.
+func TestIssueFilingsForgetFiledIssuesAfterTheirMemory(t *testing.T) {
+	var f issueFilings
+	now := time.Now()
+	key := issueFilingKey{repository: "o/r", text: "one"}
+	asker := issueAsker{text: "one"}
+	filing, started, err := f.start(key, asker, now)
+	require.NoError(t, err)
+	require.True(t, started)
+	f.finish(key, filing, core.IssueCreateResult{URL: "https://github.com/o/r/issues/1"}, nil, now)
+
+	again, started, err := f.start(key, asker, now.Add(filedIssueMemory))
+	require.NoError(t, err)
+	assert.False(t, started)
+	assert.Same(t, filing, again)
+
+	fresh, started, err := f.start(key, asker, now.Add(filedIssueMemory+time.Second))
+	require.NoError(t, err)
+	assert.True(t, started)
+	assert.NotSame(t, filing, fresh)
+	assert.Same(t, fresh, f.filings[key])
+}
