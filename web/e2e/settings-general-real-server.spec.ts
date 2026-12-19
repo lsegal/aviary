@@ -1,20 +1,14 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { type AviaryServer, test } from "./helpers/aviaryServer";
+import {
+	type AviaryServer,
+	readAviaryYaml,
+	test,
+} from "./helpers/aviaryServer";
 
 // Settings → General's numeric fields against a real server (#2918): the
 // value typed goes through the page's JSON, config_save's Go decode and
 // validation, and back out to aviary.yaml, which a mocked config_save cannot
 // show (#2913, #2915).
-
-function yamlPath(aviary: AviaryServer) {
-	return path.join(aviary.dataDir, "aviary.yaml");
-}
-
-function readYaml(aviary: AviaryServer) {
-	return readFile(yamlPath(aviary), "utf8");
-}
 
 /** The lines of a top-level YAML block such as `scheduler:`, or "" if absent. */
 function block(yaml: string, name: string): string {
@@ -76,7 +70,7 @@ test.describe("scheduler concurrency", () => {
 		await headless(page).check();
 		await saveSucceeds(page);
 
-		const yaml = await readYaml(aviary);
+		const yaml = await readAviaryYaml(aviary);
 		expect(value(yaml, "scheduler", "concurrency")).toBe("3");
 		expect(value(yaml, "browser", "headless")).toBe("true");
 
@@ -93,7 +87,9 @@ test.describe("scheduler concurrency", () => {
 		await concurrency(page).fill("4");
 		await saveSucceeds(page);
 
-		expect(value(await readYaml(aviary), "scheduler", "concurrency")).toBe("4");
+		expect(
+			value(await readAviaryYaml(aviary), "scheduler", "concurrency"),
+		).toBe("4");
 		await expect(concurrency(page)).toHaveValue("4");
 		await page.reload();
 		await expect(concurrency(page)).toHaveValue("4");
@@ -109,7 +105,7 @@ test.describe("scheduler concurrency", () => {
 			await saveSucceeds(page);
 
 			expect(
-				value(await readYaml(aviary), "scheduler", "concurrency"),
+				value(await readAviaryYaml(aviary), "scheduler", "concurrency"),
 			).toBeUndefined();
 			await page.reload();
 			await expect(concurrency(page)).toHaveValue(/^(auto)?$/);
@@ -122,12 +118,12 @@ test.describe("scheduler concurrency", () => {
 			aviary,
 		}) => {
 			await openGeneral(page, aviary);
-			const before = await readYaml(aviary);
+			const before = await readAviaryYaml(aviary);
 			await concurrency(page).fill(typed);
 			await save(page);
 
 			await expectFieldError(page, concurrency(page), "concurrency-error");
-			expect(await readYaml(aviary)).toBe(before);
+			expect(await readAviaryYaml(aviary)).toBe(before);
 		});
 	}
 });
@@ -145,7 +141,9 @@ test.describe("browser CDP port", () => {
 		await save(page);
 
 		await expectFieldError(page, cdpPort(page), "cdp-port-error");
-		expect(value(await readYaml(aviary), "browser", "cdp_port")).toBe("9333");
+		expect(value(await readAviaryYaml(aviary), "browser", "cdp_port")).toBe(
+			"9333",
+		);
 	});
 
 	test("a valid port saves and reloads", async ({ page, aviary }) => {
@@ -153,7 +151,9 @@ test.describe("browser CDP port", () => {
 		await cdpPort(page).fill("9444");
 		await saveSucceeds(page);
 
-		expect(value(await readYaml(aviary), "browser", "cdp_port")).toBe("9444");
+		expect(value(await readAviaryYaml(aviary), "browser", "cdp_port")).toBe(
+			"9444",
+		);
 		await page.reload();
 		await expect(cdpPort(page)).toHaveValue("9444");
 	});
@@ -186,12 +186,12 @@ test("an out-of-range server port shows an error and does not drop the port", as
 
 	await openGeneral(page, aviary);
 	await expect(serverPort(page)).toHaveValue(port);
-	const before = await readYaml(aviary);
+	const before = await readAviaryYaml(aviary);
 	await serverPort(page).fill("99999");
 	await save(page);
 
 	await expectFieldError(page, serverPort(page), "server-port-error");
 	expect(dropped).toEqual([]);
-	expect(await readYaml(aviary)).toBe(before);
+	expect(await readAviaryYaml(aviary)).toBe(before);
 	expect(value(before, "server", "port")).toBe(port);
 });

@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { type AviaryServer, test } from "./helpers/aviaryServer";
+import { type AviaryServer, api, apiJSON, test } from "./helpers/aviaryServer";
 import { chooseValue, expectValue } from "./helpers/select";
 
 // Settings → Notifications against a real server (#2912): what the page
@@ -28,33 +28,13 @@ interface Prefs {
 	>;
 }
 
-/** Calls the server's API with its token. */
-async function api(
-	aviary: AviaryServer,
-	method: string,
-	pathname: string,
-	body?: string,
-): Promise<{ status: number; text: string }> {
-	const res = await fetch(`${aviary.url}${pathname}`, {
-		method,
-		headers: {
-			Authorization: `Bearer ${aviary.token}`,
-			"Content-Type": "application/json",
-		},
-		body,
-	});
-	return { status: res.status, text: await res.text() };
-}
-
 /** The notification settings the server holds. */
 async function serverPrefs(aviary: AviaryServer): Promise<Prefs> {
-	const res = await api(aviary, "GET", PREFS);
-	expect(res.status).toBe(200);
-	return JSON.parse(res.text) as Prefs;
+	return apiJSON<Prefs>(aviary, "GET", PREFS);
 }
 
 async function putPrefs(aviary: AviaryServer, change: unknown) {
-	const res = await api(aviary, "PUT", PREFS, JSON.stringify(change));
+	const res = await api(aviary, "PUT", PREFS, change);
 	expect(res.status, res.text).toBe(200);
 }
 
@@ -276,12 +256,10 @@ test("during quiet hours a notification reaches only the bell; the test notifica
 	await page.goto(`${aviary.url}/system/settings`);
 	await expect(bell(page)).toBeVisible();
 
-	const res = await api(
-		aviary,
-		"POST",
-		"/api/notifications",
-		JSON.stringify({ title: "Quiet e2e", body: "held back" }),
-	);
+	const res = await api(aviary, "POST", "/api/notifications", {
+		title: "Quiet e2e",
+		body: "held back",
+	});
 	expect(res.status).toBe(200);
 	expect(JSON.parse(res.text).notification).toMatchObject({
 		title: "Quiet e2e",
@@ -318,13 +296,13 @@ test("PUT rejects a non-object body and merges a partial one (#2910)", async ({
 }) => {
 	const before = await serverPrefs(aviary);
 
-	for (const body of ["null", "[1]", '"on"']) {
+	for (const body of [null, [1], "on"]) {
 		const res = await api(aviary, "PUT", PREFS, body);
-		expect(res.status, body).toBe(400);
+		expect(res.status, JSON.stringify(body)).toBe(400);
 	}
 	expect(await serverPrefs(aviary)).toEqual(before);
 
-	const empty = await api(aviary, "PUT", PREFS, "{}");
+	const empty = await api(aviary, "PUT", PREFS, {});
 	expect(empty.status).toBe(200);
 	expect(JSON.parse(empty.text)).toEqual(before);
 	expect(await serverPrefs(aviary)).toEqual(before);
