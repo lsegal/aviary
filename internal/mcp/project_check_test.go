@@ -354,8 +354,13 @@ func TestProjectCheckSkillsInstalledForSomeUsedCLIs(t *testing.T) {
 	home := stubProjectCheck(t, []string{"gh", "agy", "claude", "codex"}, map[string]string{"auth status": ""})
 	installSkill(t, home, ".claude/skills", "1.6.0")
 	installSkill(t, home, ".agents/skills", "1.6.0")
-	installSkill(t, home, ".gemini/antigravity/skills", "1.6.0")
-	installSkill(t, home, ".gemini/skills", "1.6.0")
+	for _, def := range codingskills.Default().CLIs() {
+		if def.ID == "agy" {
+			dir, err := filepath.Rel(home, codingskills.Env{Home: home}.SkillsDirs(def.Target)[0])
+			require.NoError(t, err)
+			installSkill(t, home, dir, "1.6.0")
+		}
+	}
 
 	res, err := runProjectCheck(context.Background(), projectCheckArgs{Target: "users/lsegal/projects/4"})
 	require.NoError(t, err)
@@ -364,6 +369,8 @@ func TestProjectCheckSkillsInstalledForSomeUsedCLIs(t *testing.T) {
 	assert.Equal(t, "Found agy, claude and codex", checks["clis"].Message)
 	assert.Equal(t, projectCheckOK, checks["skills"].Status)
 	assert.Equal(t, "gh-fix 1.6.0 installed for claude and codex", checks["skills"].Message)
+	_, hasUnused := checks["skills_unused"]
+	assert.False(t, hasUnused, "agy has gh-fix too")
 }
 
 func TestFindInstalledSkillWithoutFrontmatterVersion(t *testing.T) {
