@@ -7,7 +7,6 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lsegal/aviary/internal/agent"
-	"github.com/lsegal/aviary/internal/buildinfo"
 	"github.com/lsegal/aviary/internal/projects"
 )
 
@@ -95,7 +94,7 @@ var serveScopedMCP = agent.ServeScopedMCP
 // project_github_read for diffs and logs, on a token scoped to it. Releasing
 // it revokes the token and logs what the job read.
 func ServeJobTools(scope projects.JobScope) (projects.JobMCP, error) {
-	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "aviary", Version: buildinfo.Version}, nil)
+	server := newToolServer()
 	registerProjectThreadTools(server, scope.Repository, scope.Stats)
 	addTool(server, &sdkmcp.Tool{
 		Name:        "project_github_read",

@@ -5,11 +5,13 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lsegal/aviary/internal/buildinfo"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/saferestart"
 	"github.com/lsegal/aviary/internal/startup"
@@ -132,14 +134,38 @@ var toolTypeSchemas = map[reflect.Type]*jsonschema.Schema{
 	},
 }
 
+// toolSchemaCache holds the resolved input schemas of Aviary's tools for
+// every server that registers them. A server is built per in-process call,
+// and without it each build reflected and resolved every tool's schema again:
+// a quarter second per call under -race (#3019). It caches provided schemas
+// by pointer, so inferredInputSchema hands out one schema per type.
+var toolSchemaCache = sdkmcp.NewSchemaCache()
+
+// inferredSchemas maps an argument type to its inferred input schema. The
+// schemas are shared by every server and must not be changed once stored.
+var inferredSchemas sync.Map // reflect.Type -> *jsonschema.Schema
+
+// newToolServer returns an MCP server that registers tools through
+// toolSchemaCache.
+func newToolServer() *sdkmcp.Server {
+	return sdkmcp.NewServer(&sdkmcp.Implementation{
+		Name:    "aviary",
+		Version: buildinfo.Version,
+	}, &sdkmcp.ServerOptions{SchemaCache: toolSchemaCache})
+}
+
 func inferredInputSchema[T any]() any {
 	t := reflect.TypeFor[T]()
+	if s, ok := inferredSchemas.Load(t); ok {
+		return s
+	}
 	s, err := jsonschema.ForType(t, &jsonschema.ForOptions{TypeSchemas: toolTypeSchemas})
 	if err != nil {
 		return nil
 	}
 	applySchemaTags(derefType(t), s)
-	return s
+	stored, _ := inferredSchemas.LoadOrStore(t, s)
+	return stored
 }
 
 func applySchemaTags(t reflect.Type, root *jsonschema.Schema) {
