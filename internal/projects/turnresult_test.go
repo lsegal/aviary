@@ -184,3 +184,37 @@ func TestCommandRunnerScheduledRunSucceedsWhenJobOutputStallsAsAgentExits(t *tes
 		t.Fatalf("job output = %q, want the agent's message", jobOutput.String())
 	}
 }
+
+func TestTurnResultDetectorNilReportsNoSuccess(t *testing.T) {
+	var detector *turnResultDetector
+	if detector.succeeded() {
+		t.Fatal("nil detector succeeded() = true, want false")
+	}
+}
+
+func TestTurnResultDetectorTracksLastFinalResult(t *testing.T) {
+	detector := newTurnResultDetector(builtinDefinition(t, "claude").Output)
+	if detector.succeeded() {
+		t.Fatal("succeeded() = true before any result, want false")
+	}
+	// The final result arrives without a trailing newline, so only the flush in
+	// succeeded() hands it to the scanner.
+	if _, err := detector.Write([]byte(`{"type":"result","subtype":"success","is_error":false,"result":"done"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !detector.succeeded() {
+		t.Fatal("succeeded() = false after a successful result, want true")
+	}
+	if _, err := detector.Write([]byte("\n" + `{"type":"assistant","message":{"content":[{"type":"text","text":"more"}]}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !detector.succeeded() {
+		t.Fatal("succeeded() = false after a non-result line, want the earlier success kept")
+	}
+	if _, err := detector.Write([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"failed"}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if detector.succeeded() {
+		t.Fatal("succeeded() = true after a failed result, want false")
+	}
+}
