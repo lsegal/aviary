@@ -37,12 +37,18 @@ var embeddedModels []Entry
 var current atomic.Pointer[[]Entry]
 
 func init() {
-	entries, err := ParseCatalog(catalogJSON)
+	embeddedModels = mustParseCatalog(catalogJSON)
+	current.Store(&embeddedModels)
+}
+
+// mustParseCatalog parses the embedded catalog, panicking when it is invalid
+// so a broken build fails at startup instead of serving no models.
+func mustParseCatalog(data []byte) []Entry {
+	entries, err := ParseCatalog(data)
 	if err != nil {
 		panic(fmt.Errorf("loading model catalog: %w", err))
 	}
-	embeddedModels = entries
-	current.Store(&embeddedModels)
+	return entries
 }
 
 // catalog returns the catalog being served. Callers must not modify it.
