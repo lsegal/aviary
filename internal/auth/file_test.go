@@ -199,3 +199,79 @@ func TestFileStore_SaveFailsWhenRenameFails(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, info.IsDir(), "store path must be left as it was")
 }
+
+// failingTemp is a real temporary file whose Chmod, Write or Close can be
+// made to fail.
+type failingTemp struct {
+	*os.File
+	chmodErr, writeErr, closeErr error
+	closed                       bool
+}
+
+func (f *failingTemp) Chmod(mode os.FileMode) error {
+	if f.chmodErr != nil {
+		return f.chmodErr
+	}
+	return f.File.Chmod(mode)
+}
+
+func (f *failingTemp) Write(p []byte) (int, error) {
+	if f.writeErr != nil {
+		return 0, f.writeErr
+	}
+	return f.File.Write(p)
+}
+
+func (f *failingTemp) Close() error {
+	f.closed = true
+	err := f.File.Close()
+	if f.closeErr != nil {
+		return f.closeErr
+	}
+	return err
+}
+
+// save returns a failing Chmod, Write or Close of its temporary file, closes
+// and removes that file, and leaves the existing store untouched.
+func TestFileStore_SaveFailsWhenTempFileWriteFails(t *testing.T) {
+	boom := errors.New("boom")
+	cases := map[string]func(*failingTemp){
+		"chmod": func(f *failingTemp) { f.chmodErr = boom },
+		"write": func(f *failingTemp) { f.writeErr = boom },
+		"close": func(f *failingTemp) { f.closeErr = boom },
+	}
+	for name, inject := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "credentials.json")
+			st, err := NewFileStore(path)
+			require.NoError(t, err)
+			require.NoError(t, st.Set("a", "1"))
+
+			var tmp *failingTemp
+			orig := createTemp
+			createTemp = func(d, pattern string) (tempFile, error) {
+				f, err := os.CreateTemp(d, pattern)
+				if err != nil {
+					return nil, err
+				}
+				tmp = &failingTemp{File: f}
+				inject(tmp)
+				return tmp, nil
+			}
+			t.Cleanup(func() { createTemp = orig })
+
+			err = st.Set("b", "2")
+			assert.ErrorIs(t, err, boom)
+			require.NotNil(t, tmp)
+			assert.True(t, tmp.closed, "temporary file must be closed")
+			_, statErr := os.Stat(tmp.Name())
+			assert.True(t, os.IsNotExist(statErr), "temporary file must be removed")
+
+			createTemp = orig
+			keys, err := st.List()
+			require.NoError(t, err)
+			assert.Equal(t, []string{"a"}, keys, "store must keep its old contents")
+		})
+	}
+}

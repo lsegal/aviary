@@ -36,6 +36,21 @@ type fileLock interface {
 // lock that cannot be taken.
 var newFileLock = func(path string) fileLock { return flock.New(path) }
 
+// tempFile is the temporary file save writes before renaming it over the
+// store.
+type tempFile interface {
+	Name() string
+	Chmod(mode os.FileMode) error
+	Write(p []byte) (int, error)
+	Close() error
+}
+
+// createTemp creates save's temporary file. Tests replace it to simulate
+// write failures a real filesystem cannot produce on demand.
+var createTemp = func(dir, pattern string) (tempFile, error) {
+	return os.CreateTemp(dir, pattern)
+}
+
 // NewFileStore creates a FileStore backed by path.
 // The file is created on the first write if it does not exist.
 func NewFileStore(path string) (*FileStore, error) {
@@ -99,11 +114,9 @@ func (s *FileStore) update(change func(map[string]string) error) error {
 // concurrent reader sees either the old or the new contents, never a partial
 // file.
 func (s *FileStore) save() error {
-	data, err := json.MarshalIndent(s.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), filepath.Base(s.path)+".*.tmp")
+	// Marshalling a map[string]string cannot fail.
+	data, _ := json.MarshalIndent(s.data, "", "  ")
+	tmp, err := createTemp(filepath.Dir(s.path), filepath.Base(s.path)+".*.tmp")
 	if err != nil {
 		return err
 	}
