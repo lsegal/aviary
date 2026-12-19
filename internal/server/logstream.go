@@ -310,20 +310,17 @@ func logsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
 	var seq int64
-	sendEntry := func(e logEntry) bool {
+	sendEntry := func(e logEntry) {
 		if e.Seq == 0 {
 			seq++
 			e.Seq = seq
 		} else if e.Seq > seq {
 			seq = e.Seq
 		}
-		data, err := json.Marshal(e)
-		if err != nil {
-			return true
-		}
+		// A logEntry holds only strings and numbers, so it always marshals.
+		data, _ := json.Marshal(e)
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
 		flusher.Flush()
-		return true
 	}
 
 	tail := 200
@@ -348,8 +345,8 @@ func logsHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Stream live log appends so logs from other processes also appear.
 	ctx := r.Context()
-	_, offset, _ := readLogAppends(-1)
-	var remainder string
+	var follower logFollower
+	_, follower.offset, _ = readLogAppends(-1)
 	ticker := time.NewTicker(400 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -358,34 +355,49 @@ func logsHandler(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			chunk, next, reset := readLogAppends(offset)
-			if reset {
-				remainder = ""
-			}
-			offset = next
-			if len(chunk) == 0 {
-				continue
-			}
-
-			// The chunk ends at next, and the held partial line sits just
-			// before it.
-			pos := next - int64(len(chunk)) - int64(len(remainder))
-			text := remainder + string(chunk)
-			parts := strings.Split(text, "\n")
-			remainder = parts[len(parts)-1]
-			for _, part := range parts[:len(parts)-1] {
-				start := pos
-				pos += int64(len(part)) + 1
-				line := strings.TrimSpace(part)
-				if line == "" {
-					continue
-				}
-				entry := parseLogLine(line)
-				entry.Offset = &start
+			for _, entry := range follower.poll() {
 				sendEntry(entry)
 			}
 		}
 	}
+}
+
+// logFollower tracks how far the live stream has read the log, and the
+// partial last line held until the rest of it is written.
+type logFollower struct {
+	offset    int64
+	remainder string
+}
+
+// poll returns the entries for the whole lines the log gained since the last
+// poll, each carrying the offset it starts at.
+func (f *logFollower) poll() []logEntry {
+	chunk, next, reset := readLogAppends(f.offset)
+	if reset {
+		f.remainder = ""
+	}
+	f.offset = next
+	if len(chunk) == 0 {
+		return nil
+	}
+
+	// The chunk ends at next, and the held partial line sits just before it.
+	pos := next - int64(len(chunk)) - int64(len(f.remainder))
+	parts := strings.Split(f.remainder+string(chunk), "\n")
+	f.remainder = parts[len(parts)-1]
+	var entries []logEntry
+	for _, part := range parts[:len(parts)-1] {
+		start := pos
+		pos += int64(len(part)) + 1
+		line := strings.TrimSpace(part)
+		if line == "" {
+			continue
+		}
+		entry := parseLogLine(line)
+		entry.Offset = &start
+		entries = append(entries, entry)
+	}
+	return entries
 }
 
 // readLogAppends returns what the log gained past offset, the offset to read
@@ -410,6 +422,18 @@ func readLogAppends(offset int64) (chunk []byte, next int64, reset bool) {
 		return nil, max(offset, 0), false
 	}
 	defer f.Close() //nolint:errcheck
+	return readFileAppends(f, offset)
+}
+
+// logFile is the part of an open log file the readers use.
+type logFile interface {
+	io.ReadSeeker
+	io.ReaderAt
+	Stat() (os.FileInfo, error)
+}
+
+// readFileAppends is readLogAppends for an open log file.
+func readFileAppends(f logFile, offset int64) (chunk []byte, next int64, reset bool) {
 	st, err := f.Stat()
 	if err != nil {
 		return nil, max(offset, 0), false
@@ -484,7 +508,11 @@ func readLogLinesBefore(path string, before int64, limit int) ([]logLine, bool, 
 		return nil, false, err
 	}
 	defer f.Close() //nolint:errcheck
+	return readFileLinesBefore(f, before, limit)
+}
 
+// readFileLinesBefore is readLogLinesBefore for an open log file.
+func readFileLinesBefore(f logFile, before int64, limit int) ([]logLine, bool, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return nil, false, err
