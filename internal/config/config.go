@@ -1029,6 +1029,10 @@ func normalize(cfg *Config) {
 // customDefaultPath overrides DefaultPath; see SetDefaultPath.
 var customDefaultPath atomic.Pointer[string]
 
+// goTestConfigHome is the per-process config home DefaultPath uses under
+// `go test`; tests replace it to reach the home-directory fallback.
+var goTestConfigHome = testenv.GoTestConfigHome
+
 // SetDefaultPath makes DefaultPath return path, so every load and save that
 // names no file uses it. `aviary watch` points it at its temporary config.
 // An empty path restores the automatic resolution.
@@ -1042,7 +1046,7 @@ func DefaultPath() string {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, "aviary", "aviary.yaml")
 	}
-	if testHome := testenv.GoTestConfigHome(); testHome != "" {
+	if testHome := goTestConfigHome(); testHome != "" {
 		return filepath.Join(testHome, "aviary", "aviary.yaml")
 	}
 	home, _ := os.UserHomeDir()
@@ -1205,9 +1209,7 @@ func RestoreLatestBackup(path string) error {
 		}
 		return fmt.Errorf("reading latest config backup: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return fmt.Errorf("creating config dir: %w", err)
-	}
+	// The backup was read from beneath path's directory, so it exists.
 	if err := os.WriteFile(path, data, 0o640); err != nil {
 		return fmt.Errorf("restoring config from backup: %w", err)
 	}
