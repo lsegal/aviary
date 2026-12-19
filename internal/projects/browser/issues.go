@@ -113,6 +113,7 @@ type hydratedIssue struct {
 	CreatedAt    time.Time
 	DependsOn    []core.IssueDependency
 	HasSubIssues bool
+	SubIssues    []core.IssueDependency
 	// Fetched is when the hydration was read, so a blocked issue knows when
 	// its dependency state is due to be read again.
 	Fetched time.Time
@@ -365,6 +366,7 @@ func (s *Hydration) hydrateIssues(ctx context.Context, target string, issues []c
 			CreatedAt:    issue.CreatedAt,
 			DependsOn:    issue.DependsOn,
 			HasSubIssues: issue.HasSubIssues,
+			SubIssues:    issue.SubIssues,
 			Fetched:      s.clock(),
 		})
 		return nil
@@ -437,6 +439,7 @@ func applyHydration(issue *core.Issue, hydrated hydratedIssue) {
 	issue.CreatedAt = hydrated.CreatedAt
 	issue.DependsOn = hydrated.DependsOn
 	issue.HasSubIssues = hydrated.HasSubIssues
+	issue.SubIssues = hydrated.SubIssues
 	if hydrated.Title != "" {
 		issue.Title = hydrated.Title
 	}
