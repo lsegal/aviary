@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { type AviaryServer, test } from "./helpers/aviaryServer";
+import { type AviaryServer, authHeaders, test } from "./helpers/aviaryServer";
 
 // System → Daemons against a real server running real channel processes: a
 // fake signal-cli (fixtures/signal-cli) on PATH. DaemonsView.test.ts and
@@ -61,7 +61,7 @@ const fakeDir = (aviary: AviaryServer) =>
 
 async function daemons(page: Page, aviary: AviaryServer): Promise<Daemon[]> {
 	const res = await page.request.get(`${aviary.url}/api/daemons`, {
-		headers: { Authorization: `Bearer ${aviary.token}` },
+		headers: authHeaders(aviary),
 	});
 	expect(res.ok()).toBe(true);
 	return res.json();
@@ -271,7 +271,7 @@ test("restarting one agent's shared channel relaunches signal-cli for both agent
 	await expectReceives(aviary, shown, pid);
 
 	const res = await page.request.post(`${aviary.url}/api/daemons/restart`, {
-		headers: { Authorization: `Bearer ${aviary.token}` },
+		headers: authHeaders(aviary),
 		data: { key: `${other}/signal/${SHARED}` },
 	});
 	expect(res.status()).toBe(202);
@@ -313,7 +313,7 @@ test("the daemon APIs reject unknown and external keys", async ({
 	aviary,
 }) => {
 	await runningPID(page, aviary);
-	const headers = { Authorization: `Bearer ${aviary.token}` };
+	const headers = authHeaders(aviary);
 
 	const logs = await page.request.get(
 		`${aviary.url}/api/daemons/logs?key=${encodeURIComponent("bot/signal/+15559999999")}`,

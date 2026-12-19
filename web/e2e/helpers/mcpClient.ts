@@ -1,4 +1,4 @@
-import type { AviaryServer } from "./aviaryServer";
+import { type AviaryServer, authHeaders } from "./aviaryServer";
 
 // A minimal MCP client for specs that check what a real server's tools
 // return, outside the page.
@@ -41,7 +41,7 @@ export class MCPClient {
 		const res = await fetch(`${this.aviary.url}/mcp`, {
 			method: "POST",
 			headers: {
-				Authorization: `Bearer ${this.aviary.token}`,
+				...authHeaders(this.aviary),
 				Accept: "application/json, text/event-stream",
 				"Content-Type": "application/json",
 				...(this.session ? { "Mcp-Session-Id": this.session } : {}),

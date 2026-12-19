@@ -1,7 +1,11 @@
-import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { type AviaryServer, test } from "./helpers/aviaryServer";
+import {
+	type AviaryServer,
+	readAviaryYaml,
+	test,
+} from "./helpers/aviaryServer";
 import { MCPClient } from "./helpers/mcpClient";
 
 // Skill discovery against a real server: the watcher, the registry, the MCP
@@ -187,8 +191,7 @@ test("enabling a disk skill on the page saves it to aviary.yaml", async ({
 		"notes",
 		skillMd("notes", "Personal notes"),
 	);
-	const configPath = path.join(aviary.dataDir, "aviary.yaml");
-	const before = await readFile(configPath, "utf8");
+	const before = await readAviaryYaml(aviary);
 	expect(before).not.toMatch(/^\s+notes:/m);
 
 	await openSkills(page, aviary);
@@ -203,7 +206,7 @@ test("enabling a disk skill on the page saves it to aviary.yaml", async ({
 	await expect
 		.poll(async () => (await skillsList(mcp)).find((s) => s.name === "notes"))
 		.toMatchObject({ enabled: true });
-	const after = await readFile(configPath, "utf8");
+	const after = await readAviaryYaml(aviary);
 	expect(after).toMatch(/^\s+notes:\n\s+enabled: true$/m);
 	// The rest of the config is still there.
 	expect(after).toMatch(/^\s+himalaya:\n\s+enabled: true$/m);

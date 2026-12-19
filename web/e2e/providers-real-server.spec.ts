@@ -1,7 +1,9 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { type AviaryServer, test } from "./helpers/aviaryServer";
+import {
+	type AviaryServer,
+	readAviaryYaml,
+	test,
+} from "./helpers/aviaryServer";
 import { MCPClient } from "./helpers/mcpClient";
 
 // Settings → Providers & Authentication against a real server: what the page
@@ -33,9 +35,6 @@ async function providers(
 async function credentials(mcp: MCPClient): Promise<string[]> {
 	return (JSON.parse(await mcp.callTool("auth_list")) as string[] | null) ?? [];
 }
-
-const aviaryYaml = (aviary: AviaryServer) =>
-	readFile(path.join(aviary.dataDir, "aviary.yaml"), "utf8");
 
 async function openProviders(page: Page, aviary: AviaryServer) {
 	await page.goto(`${aviary.url}/system/providers`);
@@ -118,14 +117,14 @@ test("an Ollama endpoint with a bearer token is stored and fully removed", async
 		auth: "auth:ollama:default",
 		base_uri: BASE_URI,
 	});
-	expect(await aviaryYaml(aviary)).toContain("auth: auth:ollama:default");
+	expect(await readAviaryYaml(aviary)).toContain("auth: auth:ollama:default");
 	expect(await credentials(mcp)).toContain("ollama:default");
 
 	await row.getByTitle("Remove ollama:endpoint").click();
 	await expect(okMessage(page)).toHaveText("Provider connection removed.");
 	await expect(row).toHaveCount(0);
 	expect((await providers(mcp)).ollama).toBeUndefined();
-	expect(await aviaryYaml(aviary)).not.toContain("ollama");
+	expect(await readAviaryYaml(aviary)).not.toContain("ollama");
 	expect(await credentials(mcp)).not.toContain("ollama:default");
 });
 
@@ -255,11 +254,11 @@ test("saving the General tab keeps the configured providers", async ({
 	await page.getByPlaceholder("9222").fill("9333");
 	await page.getByRole("button", { name: "Save Changes" }).click();
 	await expect
-		.poll(async () => /cdp_port: 9333/.test(await aviaryYaml(aviary)))
+		.poll(async () => /cdp_port: 9333/.test(await readAviaryYaml(aviary)))
 		.toBe(true);
 
 	expect(await providers(mcp)).toEqual(before);
-	expect(await aviaryYaml(aviary)).toContain("auth: auth:ollama:default");
+	expect(await readAviaryYaml(aviary)).toContain("auth: auth:ollama:default");
 	expect(await credentials(mcp)).toEqual(
 		expect.arrayContaining(["ollama:default", "brave_api_key"]),
 	);
@@ -288,7 +287,7 @@ test("removing a token-only Ollama endpoint clears its config (#2779)", async ({
 	await expect(row).toHaveCount(0);
 
 	expect((await providers(mcp)).ollama).toBeUndefined();
-	expect(await aviaryYaml(aviary)).not.toContain("auth:ollama:default");
+	expect(await readAviaryYaml(aviary)).not.toContain("auth:ollama:default");
 	expect(await credentials(mcp)).not.toContain("ollama:default");
 	// A dangling auth: reference is an ERROR that stops aviary serve starting.
 	expect(await providerErrors(mcp)).toEqual([]);
@@ -304,14 +303,14 @@ test("saving an endpoint leaves unsaved General edits unsaved (#2778)", async ({
 	// In-app navigation, so the General edit stays pending in the draft.
 	await page.getByTestId("settings-tab-providers").click();
 	await expect(page.getByTestId("provider-add-row")).toBeVisible();
-	const before = await aviaryYaml(aviary);
+	const before = await readAviaryYaml(aviary);
 
 	await addOllama(page);
 	expect((await providers(mcp)).ollama).toEqual({
 		auth: "auth:ollama:default",
 		base_uri: BASE_URI,
 	});
-	const after = await aviaryYaml(aviary);
+	const after = await readAviaryYaml(aviary);
 	expect(after).not.toContain("9333");
 	// Only models.providers was added.
 	expect(after.replace(/\nmodels:\n(?: {2,}.*\n)*/, "\n")).toBe(

@@ -1,7 +1,10 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { type AviaryServer, test } from "./helpers/aviaryServer";
+import {
+	type AviaryServer,
+	apiJSON,
+	readAviaryYaml,
+	test,
+} from "./helpers/aviaryServer";
 
 // Settings → Display against a real server (#2978): what the tab saves at
 // /api/preferences/display and /api/preferences/navigation, what Reset to
@@ -12,24 +15,12 @@ import { type AviaryServer, test } from "./helpers/aviaryServer";
 test.use({ viewport: { width: 1280, height: 900 } });
 
 /** Calls the server's API with its token, returning the parsed JSON. */
-async function api(
+const api = (
 	aviary: AviaryServer,
 	method: string,
 	pathname: string,
 	body?: unknown,
-): Promise<unknown> {
-	const res = await fetch(`${aviary.url}${pathname}`, {
-		method,
-		headers: {
-			Authorization: `Bearer ${aviary.token}`,
-			"Content-Type": "application/json",
-		},
-		body: body === undefined ? undefined : JSON.stringify(body),
-	});
-	const text = await res.text();
-	expect(res.status, text).toBe(200);
-	return JSON.parse(text);
-}
+) => apiJSON(aviary, method, pathname, body);
 
 const serverDisplay = (aviary: AviaryServer) =>
 	api(aviary, "GET", "/api/preferences/display");
@@ -47,9 +38,6 @@ async function serverNavLists(aviary: AviaryServer): Promise<string[]> {
 		.filter(([, keys]) => keys.length > 0)
 		.map(([list]) => list);
 }
-
-const aviaryYaml = (aviary: AviaryServer) =>
-	readFile(path.join(aviary.dataDir, "aviary.yaml"), "utf8");
 
 async function openDisplay(page: Page, aviary: AviaryServer) {
 	await page.goto(`${aviary.url}/system/display`);
@@ -100,7 +88,7 @@ test.describe("Reset to defaults", () => {
 			.poll(() => serverDisplay(aviary))
 			.toMatchObject({ theme: "dark", textSize: "large" });
 		await expect.poll(() => serverNavLists(aviary)).not.toEqual([]);
-		const yamlBefore = await aviaryYaml(aviary);
+		const yamlBefore = await readAviaryYaml(aviary);
 
 		await expect(reset).toBeEnabled();
 		await reset.click();
@@ -109,7 +97,7 @@ test.describe("Reset to defaults", () => {
 		await expect.poll(() => serverNavLists(aviary)).toEqual([]);
 		await expect(reset).toBeDisabled();
 		await expect(html(page)).toHaveAttribute("data-text-size", "default");
-		expect(await aviaryYaml(aviary)).toBe(yamlBefore);
+		expect(await readAviaryYaml(aviary)).toBe(yamlBefore);
 		expect(await api(aviary, "GET", "/api/preferences/sidebar-order")).toEqual({
 			"chats:bot": ["b", "a"],
 		});
@@ -140,15 +128,15 @@ test("a Chat toggle and a concurrent aviary config change both persist", async (
 	// Another client changes aviary.yaml while the page holds its copy.
 	await aviary.cli("config", "chat.show_reply_quotes", "false");
 	await expect
-		.poll(() => aviaryYaml(aviary))
+		.poll(() => readAviaryYaml(aviary))
 		.toMatch(/show_reply_quotes: false/);
 
 	await reactions.click();
 	await expect(reactions).toHaveAttribute("aria-checked", String(!before));
 	await expect
-		.poll(() => aviaryYaml(aviary))
+		.poll(() => readAviaryYaml(aviary))
 		.toMatch(new RegExp(`show_reactions: ${!before}`));
-	expect(await aviaryYaml(aviary)).toMatch(/show_reply_quotes: false/);
+	expect(await readAviaryYaml(aviary)).toMatch(/show_reply_quotes: false/);
 });
 
 test("the System theme follows the device's color scheme without a reload", async ({

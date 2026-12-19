@@ -8,6 +8,10 @@ import { test as base } from "@playwright/test";
 
 // A real `aviary serve` with its own config home, for specs that check what
 // the app does to files on disk. Everything else mocks the server (mockMCP).
+//
+// Specs talk to the server through the helpers here rather than their own
+// copies: api and apiJSON for REST calls, authHeaders for page.request,
+// readAviaryYaml for the config on disk, and helpers/mcpClient.ts for MCP.
 
 /** The binary CI builds before the specs, with the web UI embedded. */
 const BINARY = path.resolve("aviary");
@@ -26,6 +30,53 @@ export interface AviaryServer {
 	output: () => string;
 	/** Runs an aviary CLI command against this server's config; resolves with its output. */
 	cli: (...args: string[]) => Promise<string>;
+}
+
+/** The headers that authenticate a request to the server, for page.request. */
+export function authHeaders(aviary: AviaryServer): Record<string, string> {
+	return { Authorization: `Bearer ${aviary.token}` };
+}
+
+/** A REST response's status and raw body. */
+export interface APIResponse {
+	status: number;
+	text: string;
+}
+
+/**
+ * Calls the server's REST API with its token. A body other than undefined is
+ * sent as JSON.
+ */
+export async function api(
+	aviary: AviaryServer,
+	method: string,
+	pathname: string,
+	body?: unknown,
+): Promise<APIResponse> {
+	const res = await fetch(`${aviary.url}${pathname}`, {
+		method,
+		headers: { ...authHeaders(aviary), "Content-Type": "application/json" },
+		body: body === undefined ? undefined : JSON.stringify(body),
+	});
+	return { status: res.status, text: await res.text() };
+}
+
+/** Calls the server's REST API like api, expecting a 2xx; returns the parsed JSON. */
+export async function apiJSON<T = unknown>(
+	aviary: AviaryServer,
+	method: string,
+	pathname: string,
+	body?: unknown,
+): Promise<T> {
+	const res = await api(aviary, method, pathname, body);
+	if (res.status < 200 || res.status >= 300)
+		throw new Error(`${method} ${pathname}: ${res.status} ${res.text}`);
+	return JSON.parse(res.text) as T;
+}
+
+/** The server's aviary.yaml as it is on disk. */
+export function readAviaryYaml(aviary: AviaryServer): Promise<string> {
+	return readFile(path.join(aviary.dataDir, "aviary.yaml"), "utf8");
 }
 
 /** Options a spec sets with test.use. */
