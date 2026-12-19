@@ -3825,7 +3825,12 @@ func (w *Engine) Run(ctx context.Context) error {
 					}
 					if w.Comments != nil {
 						target := ownershipTargetFor(runCtx, closureChecker, i)
-						watchers.Go(func() { w.watchForCompetingClaim(runCtx, target, i.Number, time.Now(), cancelRun) })
+						// Take the cutoff before the watcher goroutine starts: read
+						// inside it, a busy scheduler could start the agent first and
+						// leave a claim posted meanwhile looking older than the cutoff,
+						// so it would never be seen (issue #3011).
+						claimsSince := time.Now()
+						watchers.Go(func() { w.watchForCompetingClaim(runCtx, target, i.Number, claimsSince, cancelRun) })
 					}
 					waitInterrupted := false
 					if pending := wait; pending != nil && runCtx.Err() == nil {
