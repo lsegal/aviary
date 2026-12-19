@@ -160,23 +160,15 @@ func New(cfg *config.Config, token string) *Server {
 		manager.SetMentionRouter(s.promptProjectsAgent)
 		manager.SetAviaryAgentRunner(s.runProjectsJobTurn)
 		manager.SetJobToolServer(mcp.ServeJobTools)
-		manager.SetProjectObserver(func(ev projects.ProjectEvent) {
-			wsBroadcast(wsEvent{Type: ev.Type, Target: ev.Target, AgentID: ev.Agent})
-		})
-		manager.SetUsageRecorder(func(rec domain.UsageRecord) {
-			if err := store.AppendJSONL(store.UsagePath(), rec); err != nil {
-				slog.Warn("server: failed to record projects usage", "err", err)
-			}
-		})
+		manager.SetProjectObserver(broadcastProjectEvent)
+		manager.SetUsageRecorder(recordProjectsUsage)
 	} else {
 		slog.Warn("server: projects initialization failed; projects disabled", "err", err)
 	}
 	if s.sched != nil && s.projects != nil {
 		s.sched.SetProjectRunner(s.projects.RunProjectTask)
 		s.projects.SetScheduleSource(s.sched.ListTasks)
-		s.sched.SetTaskCompiler(func(ctx context.Context, agentName, taskName string) (string, error) {
-			return mcp.EnsureTaskCompiled(ctx, agentName, taskName, "run")
-		})
+		s.sched.SetTaskCompiler(compileTaskForRun)
 		s.sched.SetTaskScriptReporter(s.recordTaskScriptResult)
 	}
 
@@ -209,9 +201,7 @@ func New(cfg *config.Config, token string) *Server {
 		wsBroadcast(wsEvent{Type: "session_processing", AgentID: agentID, SessionID: sessionID, IsProcessing: &v})
 		replies.turnState(agentID, sessionID, processing)
 	})
-	agent.SetSessionRemovedObserver(func(agentID, sessionID string) {
-		wsBroadcast(wsEvent{Type: "session_removed", AgentID: agentID, SessionID: sessionID})
-	})
+	agent.SetSessionRemovedObserver(broadcastSessionRemoved)
 	agent.SetActiveTurnObserver(func(turn agent.ActiveTurn) {
 		wsBroadcast(sessionTurnEvent(turn))
 	})
@@ -228,16 +218,40 @@ func New(cfg *config.Config, token string) *Server {
 
 	// Set up config watcher.
 	s.watcher = config.NewWatcher("")
-	s.watcher.OnChange(func(newCfg *config.Config) {
-		s.applyConfigReload(newCfg)
-	})
+	s.watcher.OnChange(s.applyConfigReload)
 	s.skillsWatcher = skills.NewWatcher()
-	s.skillsWatcher.OnChange(func() {
-		mcp.SyncLiveServer(s.cfg)
-	})
+	s.skillsWatcher.OnChange(s.syncLiveSkills)
 
 	s.registerRoutes()
 	return s
+}
+
+// broadcastProjectEvent tells every dashboard about a Code Loop project change.
+func broadcastProjectEvent(ev projects.ProjectEvent) {
+	wsBroadcast(wsEvent{Type: ev.Type, Target: ev.Target, AgentID: ev.Agent})
+}
+
+// recordProjectsUsage appends a Code Loop job's usage to the usage log.
+func recordProjectsUsage(rec domain.UsageRecord) {
+	if err := store.AppendJSONL(store.UsagePath(), rec); err != nil {
+		slog.Warn("server: failed to record projects usage", "err", err)
+	}
+}
+
+// compileTaskForRun compiles a project task's script before it runs.
+func compileTaskForRun(ctx context.Context, agentName, taskName string) (string, error) {
+	return mcp.EnsureTaskCompiled(ctx, agentName, taskName, "run")
+}
+
+// broadcastSessionRemoved tells every dashboard a session was removed.
+func broadcastSessionRemoved(agentID, sessionID string) {
+	wsBroadcast(wsEvent{Type: "session_removed", AgentID: agentID, SessionID: sessionID})
+}
+
+// syncLiveSkills brings the live MCP server's skill tools in line with the
+// skills on disk.
+func (s *Server) syncLiveSkills() {
+	mcp.SyncLiveServer(s.cfg)
 }
 
 // configureCLIProviders installs the models: section's CLI providers in
@@ -474,33 +488,12 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	}
 
 	// Start process sampler — periodically collects CPU/RSS for all daemon PIDs.
-	go func() {
-		ticker := time.NewTicker(3 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				pids := []int{os.Getpid()}
-				for _, cs := range s.channels.List() {
-					if cs.Daemon != nil && cs.Daemon.PID > 0 {
-						pids = append(pids, cs.Daemon.PID)
-					}
-				}
-				s.sampler.Sample(pids)
-			}
-		}
-	}()
+	go s.sampleProcesses(ctx, procSampleInterval)
 
 	// Route channel messages to agents.
-	s.msgFn = func(agentName, channelType, configuredID string, ch channels.Channel, msg channels.IncomingMessage) {
-		s.handleIncomingChannelMessage(ctx, agentName, channelType, configuredID, ch, msg)
-	}
+	s.msgFn = s.channelMessageRouter(ctx)
 	if s.channels != nil {
-		s.channels.SetReactionHandler(func(agentName, channelType, configuredID string, _ channels.Channel, r channels.IncomingReaction) {
-			s.handleIncomingReaction(ctx, agentName, channelType, configuredID, r)
-		})
+		s.channels.SetReactionHandler(s.channelReactionRouter(ctx))
 	}
 
 	// Everything slow starts once /mcp is serving; until then its subsystems
@@ -529,7 +522,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 		errCh := make(chan error, 1)
 		go func(httpSrv *http.Server, ln net.Listener) {
-			errCh <- httpSrv.Serve(ln)
+			errCh <- serveHTTP(httpSrv, ln)
 		}(s.httpSrv, ln)
 		if !booted {
 			booted = true
@@ -619,6 +612,50 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 			return ErrRestartRequired
 		}
 		return nil
+	}
+}
+
+// procSampleInterval is how often the process sampler collects CPU and RSS.
+var procSampleInterval = 3 * time.Second
+
+// serveHTTP serves srv on ln until it stops. Tests replace it to make Serve
+// end on its own.
+var serveHTTP = func(srv *http.Server, ln net.Listener) error {
+	return srv.Serve(ln)
+}
+
+// sampleProcesses collects CPU and RSS for this process and every channel
+// daemon each interval until ctx ends.
+func (s *Server) sampleProcesses(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pids := []int{os.Getpid()}
+			for _, cs := range s.channels.List() {
+				if cs.Daemon != nil && cs.Daemon.PID > 0 {
+					pids = append(pids, cs.Daemon.PID)
+				}
+			}
+			s.sampler.Sample(pids)
+		}
+	}
+}
+
+// channelMessageRouter routes channel messages to agents until ctx ends.
+func (s *Server) channelMessageRouter(ctx context.Context) func(agentName, channelType, configuredID string, ch channels.Channel, msg channels.IncomingMessage) {
+	return func(agentName, channelType, configuredID string, ch channels.Channel, msg channels.IncomingMessage) {
+		s.handleIncomingChannelMessage(ctx, agentName, channelType, configuredID, ch, msg)
+	}
+}
+
+// channelReactionRouter routes channel reactions to agents until ctx ends.
+func (s *Server) channelReactionRouter(ctx context.Context) func(agentName, channelType, configuredID string, ch channels.Channel, r channels.IncomingReaction) {
+	return func(agentName, channelType, configuredID string, _ channels.Channel, r channels.IncomingReaction) {
+		s.handleIncomingReaction(ctx, agentName, channelType, configuredID, r)
 	}
 }
 
@@ -1042,9 +1079,6 @@ func (s *slackThreadStreamer) FlushTools() {
 		return
 	}
 	blocks := s.toolBlocks()
-	if len(blocks) == 0 {
-		return
-	}
 	fallback := "Tool calls"
 	if s.toolMsgID == "" {
 		var (
