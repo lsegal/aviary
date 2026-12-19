@@ -64,8 +64,16 @@ func (s *watchSession) setEnv(key, value string) error {
 			s.env[key] = nil
 		}
 	}
-	return os.Setenv(key, value)
+	return setWatchEnv(key, value)
 }
+
+// Seams over the session setup's environment, directory and config writes,
+// which tests replace to exercise their failures.
+var (
+	setWatchEnv     = os.Setenv
+	ensureWatchDirs = store.EnsureDirs
+	saveWatchConfig = config.Save
+)
 
 // globalWatchSources are the user's own locations a watch session reads
 // from, resolved before the session points Aviary at its temporary
@@ -318,11 +326,11 @@ func startWatchSession(parent string, p watchSessionParams) (*watchSession, erro
 	if err := s.setEnv("AVIARY_PID_FILE", filepath.Join(dir, "aviary.pid")); err != nil {
 		return s, fmt.Errorf("setting the PID file: %w", err)
 	}
-	if err := store.EnsureDirs(); err != nil {
+	if err := ensureWatchDirs(); err != nil {
 		return s, fmt.Errorf("initializing the watch session directory: %w", err)
 	}
 	cfg := watchSessionConfig(p, agent, port)
-	if err := config.Save(s.ConfigPath, cfg); err != nil {
+	if err := saveWatchConfig(s.ConfigPath, cfg); err != nil {
 		return s, fmt.Errorf("writing the watch session config: %w", err)
 	}
 	return s, nil
