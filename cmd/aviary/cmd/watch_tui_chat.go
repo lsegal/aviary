@@ -754,11 +754,9 @@ func (m *watchModel) selectChatMessage(step int) {
 		i = max(0, min(len(msgs)-1, i+step))
 	}
 	m.chat.selID = msgs[i].id
+	// Every message chatMessages returns has a line in the transcript.
 	view := m.chatLines(m.width)
-	line, ok := view.messages[m.chat.selID]
-	if !ok {
-		return
-	}
+	line := view.messages[m.chat.selID]
 	h := m.chatTranscriptHeight()
 	top := m.chat.top
 	if m.chat.follow {
@@ -904,13 +902,10 @@ func (m *watchModel) selectChatRef(step int) {
 		return
 	}
 	m.chat.errText = ""
-	switch {
-	case m.chat.ref < 0 && step > 0:
-		// From nothing, n starts at the newest reference in view.
+	if m.chat.ref < 0 {
+		// From nothing, n and N start at the newest reference.
 		m.chat.ref = len(view.refs) - 1
-	case m.chat.ref < 0:
-		m.chat.ref = len(view.refs) - 1
-	default:
+	} else {
 		m.chat.ref = (m.chat.ref + step + len(view.refs)) % len(view.refs)
 	}
 	line := view.refs[m.chat.ref].line
