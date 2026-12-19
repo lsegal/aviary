@@ -272,7 +272,7 @@ func TestWorkerPool_RunCompiledPrompt_ReportAndPersistFailures(t *testing.T) {
 	p, _ := newAlphaPool(t, config.TaskConfig{Name: "digest", Every: "1h", Prompt: "Post the digest", Precompile: &precompile})
 	p.taskCompiler = func(context.Context, string, string) (string, error) { return `print("digest ready")`, nil }
 	var reported []string
-	p.scriptReporter = func(agentName, taskName string, err error) error {
+	p.scriptReporter = func(agentName, taskName string, _ error) error {
 		reported = append(reported, agentName+"/"+taskName)
 		return errors.New("stats store down")
 	}
