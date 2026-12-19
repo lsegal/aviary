@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"strings"
@@ -9,19 +8,12 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
-func captureLogs(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	return &buf
-}
-
 func TestTimedToolWarnsOnSlowCall(t *testing.T) {
-	buf := captureLogs(t)
+	buf := testenv.CaptureLogs(t, slog.LevelDebug)
 	prev := slowToolThreshold
 	slowToolThreshold = 20 * time.Millisecond
 	t.Cleanup(func() { slowToolThreshold = prev })
@@ -44,7 +36,7 @@ func TestTimedToolWarnsOnSlowCall(t *testing.T) {
 }
 
 func TestTimedToolLogsFastCallAtDebug(t *testing.T) {
-	buf := captureLogs(t)
+	buf := testenv.CaptureLogs(t, slog.LevelDebug)
 	handler := timedTool("fast_tool", func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, struct{}, error) {
 		return text("ok")
 	})

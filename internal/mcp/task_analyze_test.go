@@ -1,11 +1,9 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -17,6 +15,7 @@ import (
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/llm"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // stubTaskAnalyzer replaces the analyzer with one that answers each prompt
@@ -460,10 +459,7 @@ func TestCompileTaskProviderRunsCLIModelsThroughTheirCLI(t *testing.T) {
 func TestTaskAnalyzeLogsFailures(t *testing.T) {
 	stubTaskAnalyzer(t, sampleTaskAnalyses)
 	useNoServer(t)
-	var buf bytes.Buffer
-	prevLog := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prevLog) })
+	buf := testenv.CaptureLogs(t, nil)
 
 	taskAnalyzerFunc = func(context.Context, string, string, string) (*taskAnalyzerResult, error) {
 		return nil, errors.New("provider unavailable")

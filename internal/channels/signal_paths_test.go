@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // ── link previews ────────────────────────────────────────────────────────────
@@ -292,7 +293,7 @@ func TestDispatch_LogsGroupMessagesBeforeAllowFrom(t *testing.T) {
 }
 
 func TestDispatch_ReadReceiptFailureIsLoggedAfterHandOff(t *testing.T) {
-	logs := captureSlog(t)
+	logs := testenv.CaptureLogs(t, nil)
 	ch := NewSignalChannel("", "", []config.AllowFromEntry{{From: "*"}}, false, false, false, true, "m", nil)
 	var got []IncomingMessage
 	ch.OnMessage(func(m IncomingMessage) { got = append(got, m) })

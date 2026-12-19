@@ -1,9 +1,7 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -15,35 +13,9 @@ import (
 
 	"github.com/lsegal/aviary/internal/mcp"
 	"github.com/lsegal/aviary/internal/saferestart"
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/lsegal/aviary/internal/update"
 )
-
-// syncBuffer is a log destination safe for concurrent writers.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func captureLogs(t *testing.T) *syncBuffer {
-	t.Helper()
-	buf := &syncBuffer{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	return buf
-}
 
 // slowToolClient connects to an MCP server whose "slow" tool runs until
 // release is closed, appending "slow call done" to log as it returns.
@@ -66,7 +38,7 @@ func slowToolClient(t *testing.T, log *[]string, logMu *sync.Mutex, release <-ch
 func TestSelfUpdater_AutoUpdateWaitsForSlowMCPCall(t *testing.T) {
 	check := update.CheckResult{CurrentVersion: "1.2.3", LatestVersion: "v1.3.0", UpgradeAvailable: true, UpgradeSupported: true}
 	srv, _, log := setupSafeRestart(t, "1.2.3", check)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	var logMu sync.Mutex
 	installRelease = func(_ context.Context, opts update.InstallOptions) (update.InstallResult, error) {
 		logMu.Lock()

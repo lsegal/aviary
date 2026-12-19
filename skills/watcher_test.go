@@ -13,6 +13,8 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestWatcherTriggersOnSkillFileChanges(t *testing.T) {
@@ -185,12 +187,7 @@ func TestAddWatchTreeReportsStatErrors(t *testing.T) {
 }
 
 func TestAddWatchTreeSkipsUnreadableSubtree(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("directory permissions do not block access on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
+	testenv.SkipUnlessPermissionsEnforced(t)
 	fw := newTestFSWatcher(t)
 	watched := map[string]struct{}{}
 	root := t.TempDir()

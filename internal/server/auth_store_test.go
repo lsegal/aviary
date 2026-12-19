@@ -14,6 +14,7 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/mcp"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func writeCredentialsFile(t *testing.T, content string) string {
@@ -58,7 +59,7 @@ func TestAuthSetWithNullCredentialsFileKeepsServerRunning(t *testing.T) {
 func TestNewLogsCorruptCredentialsFile(t *testing.T) {
 	stubBootSideEffects(t, skipShippedSkills)
 	path := writeCredentialsFile(t, "{not json")
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	New(&config.Config{Server: config.ServerConfig{Port: freeTCPPort(t), NoTLS: true}}, "tok")
 

@@ -14,17 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/testenv"
 )
-
-// captureSlog captures slog output at every level, DEBUG included.
-func captureSlog(t *testing.T) *syncBuffer {
-	t.Helper()
-	buf := &syncBuffer{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	return buf
-}
 
 func TestLogServerErrorLevels(t *testing.T) {
 	tests := []struct {
@@ -38,7 +29,7 @@ func TestLogServerErrorLevels(t *testing.T) {
 		{"http: superfluous response.WriteHeader call", "WARN", "superfluous"},
 	}
 	for _, tt := range tests {
-		buf := captureSlog(t)
+		buf := testenv.CaptureLogs(t, slog.LevelDebug)
 		logServerError(tt.msg)
 		out := buf.String()
 		assert.Contains(t, out, "level="+tt.level, tt.msg)
@@ -60,7 +51,7 @@ func TestServerErrorLogOnTLSListener(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close() })
 	addr := ln.Addr().String()
 
-	buf := captureSlog(t)
+	buf := testenv.CaptureLogs(t, slog.LevelDebug)
 	conn, err := net.Dial("tcp", addr)
 	require.NoError(t, err)
 	_ = conn.Close()

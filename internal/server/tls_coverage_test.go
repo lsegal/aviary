@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/store"
 	"github.com/lsegal/aviary/internal/testcert"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // testCert builds an in-memory cert valid until notAfter for dnsNames and ips.
@@ -188,7 +190,7 @@ func TestServerListen_WarnsExpiredCustomCert(t *testing.T) {
 	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0o600))
 	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
 
-	logs := captureSlog(t)
+	logs := testenv.CaptureLogs(t, slog.LevelDebug)
 	srv := &Server{cfg: &config.Config{Server: config.ServerConfig{Port: freeTCPPort(t), TLS: &config.TLSConfig{Cert: certFile, Key: keyFile}}}}
 	ln, err := srv.listen()
 	require.NoError(t, err)

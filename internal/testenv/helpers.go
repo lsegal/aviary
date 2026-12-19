@@ -48,6 +48,13 @@ func (b *LogBuffer) Len() int {
 	return b.buf.Len()
 }
 
+// Reset discards everything logged so far.
+func (b *LogBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
+}
+
 // CaptureLogs routes the default slog logger to a text handler at level for
 // the rest of the test and returns the buffer it writes to. A nil level logs
 // at INFO and above.

@@ -1,10 +1,10 @@
 package mcp
 
 import (
-	"bytes"
-	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestRedactedJSONRedactsAuthSetValue(t *testing.T) {
@@ -27,10 +27,7 @@ func TestRedactedJSONRedactsOAuthCode(t *testing.T) {
 }
 
 func TestLogToolCallSkipsProjectsTools(t *testing.T) {
-	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
+	buf := testenv.CaptureLogs(t, nil)
 
 	logToolCall("inprocess", "project_check", map[string]any{"target": "lsegal/aviary"})
 	logToolCall("http", "project_status", nil)

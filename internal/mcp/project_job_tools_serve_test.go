@@ -1,14 +1,11 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"slices"
-	"sync"
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,35 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/projects"
+	"github.com/lsegal/aviary/internal/testenv"
 )
-
-// lockedBuffer is a log sink safe to write from the MCP endpoint's handler
-// goroutines while the test reads it.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func captureSlog(t *testing.T) *lockedBuffer {
-	t.Helper()
-	logs := &lockedBuffer{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	return logs
-}
 
 // connectJobMCP connects an MCP client to a job's endpoint with its token.
 func connectJobMCP(jm projects.JobMCP) (*sdkmcp.ClientSession, error) {
@@ -65,7 +35,7 @@ func TestServeJobToolsServesAScopedEndpoint(t *testing.T) {
 		"pulls/7/files": `[{"filename":"internal/mcp/project_job_tools.go"}]`,
 		"pulls/7":       `{"number":7,"title":"Fix it"}`,
 	})
-	logs := captureSlog(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	scope := projects.JobScope{Repository: "o/r", Number: 7, Stats: &projects.JobToolStats{}}
 	jm, err := ServeJobTools(scope)
@@ -136,7 +106,7 @@ func TestServeJobToolsServesAScopedEndpoint(t *testing.T) {
 // A job without stats still gets working tools, and releasing it logs nothing.
 func TestServeJobToolsWithoutStats(t *testing.T) {
 	setupJobToolProjects(t, "browser", map[string]string{"pulls/7": `{"number":7}`})
-	logs := captureSlog(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	jm, err := ServeJobTools(projects.JobScope{Repository: "o/r", Number: 7})
 	require.NoError(t, err)

@@ -1,11 +1,9 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/lsegal/aviary/skills"
 )
 
@@ -375,10 +374,7 @@ func TestSyncSkillToolsKeepsToolsBesideMalformedManifest(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("body"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "aviary-skill.json"), []byte(`{"settings": `), 0o600))
 
-	var logs bytes.Buffer
-	orig := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(orig) })
+	logs := testenv.CaptureLogs(t, nil)
 
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test"}, nil)
 	syncSkillTools(srv, enabledSkillsConfig())

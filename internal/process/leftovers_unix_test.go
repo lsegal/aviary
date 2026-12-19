@@ -4,7 +4,6 @@ package process
 
 import (
 	"bytes"
-	"log/slog"
 	"os"
 	"os/exec"
 	"slices"
@@ -13,16 +12,15 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // A child that exits while a background process it started still holds its
 // output has that process killed once WaitDelay expires, and the reaped PID
 // logged (#1122).
 func TestWaitReapsLeftoversHoldingOutput(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	logs := testenv.CaptureLogs(t, nil)
 
 	var output bytes.Buffer
 	cmd := exec.Command("sh", "-c", "sleep 30 & echo $!")

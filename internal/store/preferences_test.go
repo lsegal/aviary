@@ -3,11 +3,12 @@ package store
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestPreferences_RoundTrip(t *testing.T) {
@@ -137,12 +138,7 @@ func TestUpdatePreferences_CreatesDataDirAndPersists(t *testing.T) {
 }
 
 func TestUpdatePreferences_WriteFailure(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("directory permissions do not block file creation on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
+	testenv.SkipUnlessPermissionsEnforced(t)
 	dir := t.TempDir()
 	require.NoError(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })

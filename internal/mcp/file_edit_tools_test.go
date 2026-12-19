@@ -13,19 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/agent"
+	"github.com/lsegal/aviary/internal/testenv"
 )
-
-// skipUnlessPermissionsEnforced skips tests that rely on POSIX permission bits
-// denying access, which Windows ignores and root bypasses.
-func skipUnlessPermissionsEnforced(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX permission bits are not enforced on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root bypasses permission bits")
-	}
-}
 
 func TestApplyFileEdits_RefusesMissingPathAndDirectory(t *testing.T) {
 	_, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./sandbox/**"})
@@ -44,7 +33,7 @@ func TestApplyFileEdits_RefusesMissingPathAndDirectory(t *testing.T) {
 }
 
 func TestApplyFileEdits_ReportsUnreadableFile(t *testing.T) {
-	skipUnlessPermissionsEnforced(t)
+	testenv.SkipUnlessPermissionsEnforced(t)
 	_, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./sandbox/**"})
 	path := filepath.Join(workspace, "sandbox", "secret.txt")
 	writeTestFile(t, path, "a\n")
@@ -58,7 +47,7 @@ func TestApplyFileEdits_ReportsUnreadableFile(t *testing.T) {
 }
 
 func TestApplyFileEdits_WriteFailureLeavesFileUnchanged(t *testing.T) {
-	skipUnlessPermissionsEnforced(t)
+	testenv.SkipUnlessPermissionsEnforced(t)
 	_, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./sandbox/**"})
 	dir := filepath.Join(workspace, "sandbox", "ro")
 	path := filepath.Join(dir, "file.txt")

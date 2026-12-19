@@ -24,11 +24,12 @@ import (
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/projects"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestConfigureCLIProviders_NilAndInvalid(t *testing.T) {
 	t.Cleanup(func() { configureCLIProviders(&config.Config{}) })
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	configureCLIProviders(nil)
 	assert.Empty(t, logs.String(), "a nil config is ignored")
@@ -53,7 +54,7 @@ func TestNew_ProjectsInitFailureDisablesProjects(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	require.NoError(t, os.MkdirAll(filepath.Dir(store.StatePath()), 0o700))
 	require.NoError(t, os.WriteFile(store.StatePath(), []byte("{not json"), 0o600))
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	srv := New(&config.Config{}, "tok")
 	assert.Nil(t, srv.Projects(), "projects stay off when their state cannot open")
@@ -66,7 +67,7 @@ func TestNew_PrecompileMigrationErrorIsLogged(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	require.NoError(t, os.MkdirAll(filepath.Dir(config.DefaultPath()), 0o700))
 	require.NoError(t, os.WriteFile(config.DefaultPath(), []byte("agents: [\n  - name: bot\n    tasks: {"), 0o600))
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	srv := New(&config.Config{}, "tok")
 	require.NotNil(t, srv)
@@ -107,7 +108,7 @@ func TestRecordProjectsUsage(t *testing.T) {
 	// A directory where the log should be makes the append fail.
 	require.NoError(t, os.Remove(store.UsagePath()))
 	require.NoError(t, os.MkdirAll(store.UsagePath(), 0o700))
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	recordProjectsUsage(domain.UsageRecord{Model: "test/x"})
 	assert.Contains(t, logs.String(), "failed to record projects usage")
 }
@@ -128,7 +129,7 @@ func TestUpdateCodingSkills_NonReleaseVersion(t *testing.T) {
 }
 
 func TestShutdownHTTP_ClosesRequestsPastTheWait(t *testing.T) {
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	defer close(release)
@@ -160,7 +161,7 @@ func TestShutdownHTTP_ClosesRequestsPastTheWait(t *testing.T) {
 }
 
 func TestWaitBackground_GivesUpAfterLimit(t *testing.T) {
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	var boot sync.WaitGroup
 	boot.Add(1)
 	defer boot.Done()
@@ -176,7 +177,7 @@ func TestListenSpecAndPrepareListener_TLSLoadFailure(t *testing.T) {
 		Port: 1,
 		TLS:  &config.TLSConfig{Cert: filepath.Join(dir, "missing.crt"), Key: filepath.Join(dir, "missing.key")},
 	}}}
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	_, _, err := srv.listenSpec()
 	assert.ErrorContains(t, err, "loading TLS")
@@ -227,7 +228,7 @@ func TestLoadSessionDeliveries_ReadError(t *testing.T) {
 	agentsDir := filepath.Join(store.DataDir(), store.DirAgents)
 	require.NoError(t, os.RemoveAll(agentsDir))
 	require.NoError(t, os.WriteFile(agentsDir, []byte("not a dir"), 0o600))
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	srv := &Server{channels: channels.NewManager()}
 	srv.loadSessionDeliveries()
@@ -288,7 +289,7 @@ func TestHandleIncomingChannelMessage_LogsStoreAndStatusFailures(t *testing.T) {
 			runner.Wait()
 		}
 	})
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 
 	msg := channels.IncomingMessage{Type: "slack", Channel: "D123", ThreadTS: "1710000000.123456", From: "U123", Text: "hello"}
 	// A corrupt channels file for the session makes recording the target fail.

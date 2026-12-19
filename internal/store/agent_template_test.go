@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func setupAgentTemplateDataDir(t *testing.T) {
@@ -114,12 +115,7 @@ func TestIsTemplateOnlyDir(t *testing.T) {
 	})
 
 	t.Run("unreadable_scaffold_dir_errors", func(t *testing.T) {
-		if runtime.GOOS == "windows" {
-			t.Skip("directory permissions are not enforced on Windows")
-		}
-		if os.Geteuid() == 0 {
-			t.Skip("root ignores directory permissions")
-		}
+		testenv.SkipUnlessPermissionsEnforced(t)
 		dir := t.TempDir()
 		sub := filepath.Join(dir, "sessions")
 		require.NoError(t, os.MkdirAll(sub, 0o700))
@@ -312,12 +308,7 @@ func TestRenameMatchingAgentDirs_StatOldDirError(t *testing.T) {
 }
 
 func TestRenameMatchingAgentDirs_UnreadableTargetErrors(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("directory permissions are not enforced on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
+	testenv.SkipUnlessPermissionsEnforced(t)
 	setupAgentTemplateDataDir(t)
 	require.NoError(t, os.MkdirAll(AgentDir("old"), 0o700))
 	newDir := AgentDir("new")
@@ -480,12 +471,7 @@ func TestRenameMatchingAgentDirs_TargetStatErrorIsReturned(t *testing.T) {
 // be neither removed nor renamed.
 func readOnlyAgentsDir(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("directory permissions are not enforced on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
+	testenv.SkipUnlessPermissionsEnforced(t)
 	agentsDir := filepath.Join(DataDir(), DirAgents)
 	require.NoError(t, os.Chmod(agentsDir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(agentsDir, 0o700) })

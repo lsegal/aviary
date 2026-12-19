@@ -30,6 +30,8 @@ func TestCaptureLogsFiltersByLevelAndRestores(t *testing.T) {
 		assert.Zero(t, buf.Len())
 		slog.Warn("loud", "k", "v")
 		assert.Contains(t, buf.String(), `level=WARN msg=loud k=v`)
+		buf.Reset()
+		assert.Empty(t, buf.String())
 	})
 	assert.Same(t, prev, slog.Default(), "the previous default logger is restored")
 }
