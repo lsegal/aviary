@@ -236,12 +236,16 @@ func downloadTempImage(ctx context.Context, imageURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close() //nolint:errcheck
 
 	// Ensure the file is readable by the signal-cli subprocess.
 	_ = os.Chmod(f.Name(), 0644)
 
-	if _, err := io.Copy(f, io.LimitReader(resp.Body, 4*1024*1024)); err != nil {
+	_, err = io.Copy(f, io.LimitReader(resp.Body, 4*1024*1024))
+	// Close before any removal: Windows cannot delete an open file.
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		os.Remove(f.Name()) //nolint:errcheck
 		return "", err
 	}
@@ -537,44 +541,15 @@ func (c *SignalChannel) sendMessage(channel, text string, quote *signalQuote) (i
 	} else {
 		params.GroupID = channel
 	}
-	req := jsonrpcRequest[sendParams]{
-		JSONRPC: "2.0",
-		Method:  "send",
-		Params:  params,
-		ID:      c.idSeq.Add(1),
-	}
-
-	body, err := json.Marshal(req)
+	result, err := callRPC(context.Background(), c, addr, "send", params)
 	if err != nil {
-		return 0, fmt.Errorf("signal: marshal request: %w", err)
+		return 0, err
 	}
-	slog.Debug("signal: send request", "body", string(body))
-	body = append(body, '\n')
-
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
-	if err != nil {
-		return 0, fmt.Errorf("signal: dial: %w", err)
-	}
-	defer conn.Close() //nolint:errcheck
-
-	if _, err := conn.Write(body); err != nil {
-		return 0, fmt.Errorf("signal: write: %w", err)
-	}
-
-	// Read response line.
-	var resp jsonrpcResponse
-	if err := readRPCResponse(conn, req.ID, &resp); err != nil {
-		return 0, fmt.Errorf("signal: read response: %w", err)
-	}
-	slog.Debug("signal: send response", "result", string(resp.Result))
-	if resp.Error != nil {
-		return 0, fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
-	}
-	var result struct {
+	var sent struct {
 		Timestamp int64 `json:"timestamp"`
 	}
-	_ = json.Unmarshal(resp.Result, &result)
-	return result.Timestamp, nil
+	_ = json.Unmarshal(result, &sent)
+	return sent.Timestamp, nil
 }
 
 // SendTyping sends a typing indicator to a recipient phone number or Signal group.
@@ -584,11 +559,6 @@ func (c *SignalChannel) sendMessage(channel, text string, quote *signalQuote) (i
 func (c *SignalChannel) SendTyping(channel string, stop bool) error {
 	c.outMu.Lock()
 	defer c.outMu.Unlock()
-	addr := c.getAddr()
-	if addr == "" {
-		return fmt.Errorf("signal: daemon not ready")
-	}
-
 	type typingParams struct {
 		Recipient []string `json:"recipient,omitempty"`
 		GroupID   string   `json:"groupId,omitempty"`
@@ -601,47 +571,13 @@ func (c *SignalChannel) SendTyping(channel string, stop bool) error {
 		params.GroupID = channel
 	}
 
-	req := jsonrpcRequest[typingParams]{
-		JSONRPC: "2.0",
-		Method:  "sendTyping",
-		Params:  params,
-		ID:      c.idSeq.Add(1),
-	}
-
-	body, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("signal: marshal request: %w", err)
-	}
-	body = append(body, '\n')
-
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
-	if err != nil {
-		return fmt.Errorf("signal: dial: %w", err)
-	}
-	defer conn.Close() //nolint:errcheck
-
-	if _, err := conn.Write(body); err != nil {
-		return fmt.Errorf("signal: write: %w", err)
-	}
-
-	var resp jsonrpcResponse
-	if err := readRPCResponse(conn, req.ID, &resp); err != nil {
-		return fmt.Errorf("signal: read response: %w", err)
-	}
-	if resp.Error != nil {
-		return fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
-	}
-	return nil
+	_, err := callRPC(context.Background(), c, c.getAddr(), "sendTyping", params)
+	return err
 }
 
 // sendReaction sends a sendReaction JSON-RPC request to signal-cli.
 // channel is a phone number (E.164) for 1-to-1 chats or a base64 group ID.
 func (c *SignalChannel) sendReaction(channel, emoji, targetAuthor string, targetSentTimestamp int64, remove bool) error {
-	addr := c.getAddr()
-	if addr == "" {
-		return fmt.Errorf("signal: daemon not ready")
-	}
-
 	type reactionParams struct {
 		Recipient           []string `json:"recipient,omitempty"`
 		GroupID             string   `json:"groupId,omitempty"`
@@ -662,37 +598,8 @@ func (c *SignalChannel) sendReaction(channel, emoji, targetAuthor string, target
 		params.GroupID = channel
 	}
 
-	req := jsonrpcRequest[reactionParams]{
-		JSONRPC: "2.0",
-		Method:  "sendReaction",
-		Params:  params,
-		ID:      c.idSeq.Add(1),
-	}
-
-	body, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("signal: marshal request: %w", err)
-	}
-	body = append(body, '\n')
-
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
-	if err != nil {
-		return fmt.Errorf("signal: dial: %w", err)
-	}
-	defer conn.Close() //nolint:errcheck
-
-	if _, err := conn.Write(body); err != nil {
-		return fmt.Errorf("signal: write: %w", err)
-	}
-
-	var resp jsonrpcResponse
-	if err := readRPCResponse(conn, req.ID, &resp); err != nil {
-		return fmt.Errorf("signal: read response: %w", err)
-	}
-	if resp.Error != nil {
-		return fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
-	}
-	return nil
+	_, err := callRPC(context.Background(), c, c.getAddr(), "sendReaction", params)
+	return err
 }
 
 // SendReaction adds or removes the agent's reaction on a Signal message.
@@ -718,11 +625,6 @@ func (c *SignalChannel) OnReaction(fn func(IncomingReaction)) {
 func (c *SignalChannel) SendMedia(channel, caption, filePath string) error {
 	c.outMu.Lock()
 	defer c.outMu.Unlock()
-	addr := c.getAddr()
-	if addr == "" {
-		return fmt.Errorf("signal: daemon not ready")
-	}
-
 	type sendParams struct {
 		Recipient   []string `json:"recipient,omitempty"`
 		GroupID     string   `json:"groupId,omitempty"`
@@ -742,45 +644,13 @@ func (c *SignalChannel) SendMedia(channel, caption, filePath string) error {
 		params.GroupID = channel
 	}
 
-	req := jsonrpcRequest[sendParams]{
-		JSONRPC: "2.0",
-		Method:  "send",
-		Params:  params,
-		ID:      c.idSeq.Add(1),
-	}
-	body, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("signal: marshal request: %w", err)
-	}
-	body = append(body, '\n')
-
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
-	if err != nil {
-		return fmt.Errorf("signal: dial: %w", err)
-	}
-	defer conn.Close() //nolint:errcheck
-
-	if _, err := conn.Write(body); err != nil {
-		return fmt.Errorf("signal: write: %w", err)
-	}
-	var resp jsonrpcResponse
-	if err := readRPCResponse(conn, req.ID, &resp); err != nil {
-		return fmt.Errorf("signal: read response: %w", err)
-	}
-	if resp.Error != nil {
-		return fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
-	}
-	return nil
+	_, err := callRPC(context.Background(), c, c.getAddr(), "send", params)
+	return err
 }
 
 // sendReadReceipt sends a read receipt for msgTimestamp to recipient via signal-cli.
 // recipient must be a phone number in E.164 format.
 func (c *SignalChannel) sendReadReceipt(recipient string, msgTimestamp int64) error {
-	addr := c.getAddr()
-	if addr == "" {
-		return fmt.Errorf("signal: daemon not ready")
-	}
-
 	type receiptParams struct {
 		Recipient        string  `json:"recipient"`
 		TargetTimestamps []int64 `json:"targetTimestamps"`
@@ -792,51 +662,34 @@ func (c *SignalChannel) sendReadReceipt(recipient string, msgTimestamp int64) er
 		Type:             "read",
 	}
 
-	req := jsonrpcRequest[receiptParams]{
+	_, err := callRPC(context.Background(), c, c.getAddr(), "sendReceipt", params)
+	return err
+}
+
+// callRPC sends method with params to the signal-cli daemon at addr on a new
+// connection and returns the result of the response that answers it. ctx
+// bounds the dial and, when it has a deadline, the whole exchange.
+func callRPC[T any](ctx context.Context, c *SignalChannel, addr, method string, params T) (json.RawMessage, error) {
+	if addr == "" {
+		return nil, fmt.Errorf("signal: daemon not ready")
+	}
+	req := jsonrpcRequest[T]{
 		JSONRPC: "2.0",
-		Method:  "sendReceipt",
+		Method:  method,
 		Params:  params,
 		ID:      c.idSeq.Add(1),
 	}
-
 	body, err := json.Marshal(req)
 	if err != nil {
-		return fmt.Errorf("signal: marshal request: %w", err)
+		return nil, fmt.Errorf("signal: marshal %s request: %w", method, err)
 	}
+	slog.Debug("signal: rpc request", "method", method, "body", string(body))
 	body = append(body, '\n')
 
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
-	if err != nil {
-		return fmt.Errorf("signal: dial: %w", err)
-	}
-	defer conn.Close() //nolint:errcheck
-
-	if _, err := conn.Write(body); err != nil {
-		return fmt.Errorf("signal: write: %w", err)
-	}
-
-	var resp jsonrpcResponse
-	if err := readRPCResponse(conn, req.ID, &resp); err != nil {
-		return fmt.Errorf("signal: read response: %w", err)
-	}
-	if resp.Error != nil {
-		return fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
-	}
-	return nil
-}
-
-func (c *SignalChannel) rpcCallContext(ctx context.Context, id int64, body []byte, resp *jsonrpcResponse) error {
-	addr := c.getAddr()
-	if addr == "" {
-		return fmt.Errorf("signal: daemon not ready")
-	}
-
-	body = append(body, '\n')
-
-	var d net.Dialer
+	d := net.Dialer{Timeout: 5 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return fmt.Errorf("signal: dial: %w", err)
+		return nil, fmt.Errorf("signal: dial: %w", err)
 	}
 	defer conn.Close() //nolint:errcheck
 
@@ -844,12 +697,17 @@ func (c *SignalChannel) rpcCallContext(ctx context.Context, id int64, body []byt
 		_ = conn.SetDeadline(deadline)
 	}
 	if _, err := conn.Write(body); err != nil {
-		return fmt.Errorf("signal: write: %w", err)
+		return nil, fmt.Errorf("signal: write: %w", err)
 	}
-	if err := readRPCResponse(conn, id, resp); err != nil {
-		return fmt.Errorf("signal: read response: %w", err)
+	var resp jsonrpcResponse
+	if err := readRPCResponse(conn, req.ID, &resp); err != nil {
+		return nil, fmt.Errorf("signal: read response: %w", err)
 	}
-	return nil
+	slog.Debug("signal: rpc response", "method", method, "result", string(resp.Result))
+	if resp.Error != nil {
+		return nil, fmt.Errorf("signal: rpc error: %d %s", resp.Error.Code, resp.Error.Message)
+	}
+	return resp.Result, nil
 }
 
 // readRPCResponse reads JSON-RPC messages from r until the response to
@@ -1181,17 +1039,8 @@ func (c *SignalChannel) isOwnAuthor(author string) bool {
 // the UUID for this account. This is needed to detect @mentions in groups
 // because newer Signal clients send mentions with UUID only (not phone number).
 func (c *SignalChannel) fetchUUID(ctx context.Context) {
-	req := jsonrpcRequest[struct{}]{
-		JSONRPC: "2.0",
-		Method:  "listAccounts",
-		ID:      c.idSeq.Add(1),
-	}
-	body, err := json.Marshal(req)
+	result, err := callRPC(ctx, c, c.getAddr(), "listAccounts", struct{}{})
 	if err != nil {
-		return
-	}
-	var resp jsonrpcResponse
-	if err := c.rpcCallContext(ctx, req.ID, body, &resp); err != nil {
 		slog.Debug("signal: listAccounts failed", "err", err)
 		return
 	}
@@ -1199,11 +1048,11 @@ func (c *SignalChannel) fetchUUID(ctx context.Context) {
 		Number string `json:"number"`
 		UUID   string `json:"uuid"`
 	}
-	if len(resp.Result) == 0 || string(resp.Result) == "null" {
+	if string(result) == "null" {
 		slog.Debug("signal: listAccounts returned no accounts", "phone", c.phone)
 		return
 	}
-	if err := json.Unmarshal(resp.Result, &accounts); err != nil {
+	if err := json.Unmarshal(result, &accounts); err != nil {
 		slog.Debug("signal: listAccounts parse failed", "err", err)
 		return
 	}
