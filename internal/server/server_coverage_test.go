@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -217,6 +218,11 @@ func TestDeliverToChannel_SessionError(t *testing.T) {
 }
 
 func TestLoadSessionDeliveries_ReadError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Windows reports reading a file as a directory as not found, which
+		// the loader treats as no configs; nothing inside agents/ fails it.
+		t.Skip("no portable way to make reading agents/ fail on Windows")
+	}
 	setupServerDataDir(t)
 	agentsDir := filepath.Join(store.DataDir(), store.DirAgents)
 	require.NoError(t, os.RemoveAll(agentsDir))
