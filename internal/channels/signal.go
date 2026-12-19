@@ -236,12 +236,16 @@ func downloadTempImage(ctx context.Context, imageURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close() //nolint:errcheck
 
 	// Ensure the file is readable by the signal-cli subprocess.
 	_ = os.Chmod(f.Name(), 0644)
 
-	if _, err := io.Copy(f, io.LimitReader(resp.Body, 4*1024*1024)); err != nil {
+	_, err = io.Copy(f, io.LimitReader(resp.Body, 4*1024*1024))
+	// Close before any removal: Windows cannot delete an open file.
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		os.Remove(f.Name()) //nolint:errcheck
 		return "", err
 	}
