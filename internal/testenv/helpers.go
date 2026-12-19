@@ -9,14 +9,21 @@ import (
 	"testing"
 )
 
+// goos and geteuid are seams so tests can take the Windows and root branches
+// of SkipUnlessPermissionsEnforced on any platform.
+var (
+	goos    = runtime.GOOS
+	geteuid = os.Geteuid
+)
+
 // SkipUnlessPermissionsEnforced skips tests that rely on POSIX permission
 // bits denying access, which Windows ignores and root bypasses.
 func SkipUnlessPermissionsEnforced(t testing.TB) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
+	if goos == "windows" {
 		t.Skip("POSIX permission bits are not enforced on Windows")
 	}
-	if os.Geteuid() == 0 {
+	if geteuid() == 0 {
 		t.Skip("root bypasses permission bits")
 	}
 }
