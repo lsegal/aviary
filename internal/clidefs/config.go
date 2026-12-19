@@ -3,6 +3,7 @@ package clidefs
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"sort"
 	"strings"
 )
@@ -13,7 +14,13 @@ import (
 // with a definition is fatal and named: a definition silently dropped for
 // being malformed is indistinguishable, at dispatch, from a typo.
 func Load(definitions map[string]any) (*Registry, error) {
-	registry, err := Builtin()
+	return loadFrom(builtinFS, definitions)
+}
+
+// loadFrom is Load over the built-in documents in fsys, so a test can hand it
+// a built-in set that fails to load.
+func loadFrom(fsys fs.FS, definitions map[string]any) (*Registry, error) {
+	registry, err := loadBuiltin(fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -68,10 +75,8 @@ func parseAgents(raw json.RawMessage) ([]override, error) {
 		if declared, err := documentName(fields); err == nil && declared != name {
 			return nil, fmt.Errorf("cli_definitions: agent %q declares the name %q; the key and the name have to agree", name, declared)
 		}
-		encoded, err := json.Marshal(name)
-		if err != nil {
-			return nil, err
-		}
+		// Marshalling a string cannot fail.
+		encoded, _ := json.Marshal(name)
 		fields["name"] = encoded
 		overrides = append(overrides, override{name: name, fields: fields})
 	}
@@ -101,13 +106,11 @@ func documentName(fields rawDefinition) (string, error) {
 func merge(registry *Registry, o override) (Definition, error) {
 	base := rawDefinition{}
 	if existing, ok := registry.Lookup(o.name); ok {
-		encoded, err := json.Marshal(existing)
-		if err != nil {
-			return Definition{}, err
-		}
-		if err := json.Unmarshal(encoded, &base); err != nil {
-			return Definition{}, err
-		}
+		// A Definition holds only strings, booleans, numbers, and
+		// containers of them, so it always marshals, and its own JSON object
+		// always decodes back into raw fields.
+		encoded, _ := json.Marshal(existing)
+		_ = json.Unmarshal(encoded, &base)
 	}
 	for field, value := range o.fields {
 		if isJSONNull(value) {

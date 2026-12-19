@@ -209,7 +209,5 @@ func (d Definition) MissingSessionPatterns() []string {
 	if len(d.MissingSession) == 0 {
 		return DefaultMissingSessionPatterns
 	}
-	patterns := make([]string, 0, len(DefaultMissingSessionPatterns)+len(d.MissingSession))
-	patterns = append(patterns, DefaultMissingSessionPatterns...)
-	return append(patterns, d.MissingSession...)
+	return slices.Concat(DefaultMissingSessionPatterns, d.MissingSession)
 }

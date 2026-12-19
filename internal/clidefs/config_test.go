@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // definitions decodes a cli_definitions section written as JSON, the shape
@@ -304,5 +305,50 @@ func TestDocumentName(t *testing.T) {
 				t.Fatalf("documentName() = %q, %v, want %q", got, err, test.want)
 			}
 		})
+	}
+}
+
+// TestLoadReportsBuiltinsThatFailToLoad checks Load names a built-in set it
+// cannot read instead of running with no agents at all.
+func TestLoadReportsBuiltinsThatFailToLoad(t *testing.T) {
+	registry, err := loadFrom(fstest.MapFS{}, definitions(t, `{"claude":{"binary":"/opt/claude"}}`))
+	if err == nil {
+		t.Fatalf("loadFrom() = %v, want an error", registry)
+	}
+	if registry != nil {
+		t.Fatalf("loadFrom() registry = %v, want nil on error", registry)
+	}
+	if !strings.Contains(err.Error(), "read built-in agent definitions") {
+		t.Fatalf("loadFrom() error = %v, want it to name the built-in definitions", err)
+	}
+}
+
+// TestLoadRejectsDefinitionsThatAreNotObjects checks a definition written as
+// something other than a mapping is refused with the shape the section needs.
+func TestLoadRejectsDefinitionsThatAreNotObjects(t *testing.T) {
+	_, err := Load(definitions(t, `{"claude":["binary","/opt/claude"]}`))
+	if err == nil {
+		t.Fatal("Load() error = nil, want the malformed definition refused")
+	}
+	if !strings.Contains(err.Error(), "cli_definitions must map agent names to definitions") {
+		t.Fatalf("Load() error = %v, want the expected shape named", err)
+	}
+}
+
+// TestMergeRejectsOverrideFieldsThatAreNotJSON checks merge reports an
+// override field that is not valid JSON rather than registering a definition
+// built from it.
+func TestMergeRejectsOverrideFieldsThatAreNotJSON(t *testing.T) {
+	registry, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = merge(registry, override{name: "claude", fields: rawDefinition{"binary": json.RawMessage(`{not json`)}})
+	if err == nil {
+		t.Fatal("merge() error = nil, want the invalid field refused")
+	}
+	claude, ok := registry.Lookup("claude")
+	if !ok || claude.Binary == "{not json" {
+		t.Fatalf("registry claude = %+v, want the built-in untouched", claude)
 	}
 }
