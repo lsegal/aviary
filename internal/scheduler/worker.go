@@ -63,6 +63,12 @@ type WorkerPool struct {
 	// workflowAfter returns the messages that followed a workflow's
 	// triggering message, recorded with the run when it ends.
 	workflowAfter func(agentName string, tc domain.TriggerContext) []domain.TriggerMessage
+	// claim takes the next ready job off the queue; the queue's Claim, which
+	// tests replace to fail.
+	claim func() (*domain.Job, error)
+	// runPrompt runs a prompt task's model turn under the idle watchdog;
+	// runPromptWatched, which tests replace to script the agent's stream.
+	runPrompt func(ctx context.Context, idle time.Duration, prompt func(context.Context, agent.StreamConsumer), handle agent.StreamConsumer) error
 }
 
 // ProjectRun is one fire of a "project" task: its prompt, run as a job on the
@@ -149,6 +155,9 @@ func NewWorkerPool(q *JobQueue, agents *agent.Manager, n int) *WorkerPool {
 		shrunk: make(chan struct{}),
 		stop:   make(chan struct{}),
 		active: make(map[string]activeJob),
+
+		claim:     q.Claim,
+		runPrompt: runPromptWatched,
 	}
 }
 
@@ -261,28 +270,18 @@ func (p *WorkerPool) run(ctx context.Context) {
 		}
 
 		if p.held.Load() {
-			select {
-			case <-time.After(pollInterval):
-			case <-shrunk:
-			case <-p.stop:
-				return
-			case <-ctx.Done():
+			if !p.pollWait(ctx, shrunk) {
 				return
 			}
 			continue
 		}
 
-		job, err := p.queue.Claim()
+		job, err := p.claim()
 		if err != nil {
 			slog.Warn("worker: claim error", "err", err)
 		}
 		if job == nil {
-			select {
-			case <-time.After(pollInterval):
-			case <-shrunk:
-			case <-p.stop:
-				return
-			case <-ctx.Done():
+			if !p.pollWait(ctx, shrunk) {
 				return
 			}
 			continue
@@ -290,6 +289,20 @@ func (p *WorkerPool) run(ctx context.Context) {
 
 		p.processJob(ctx, job)
 	}
+}
+
+// pollWait waits one poll interval before a worker looks for work again, or
+// less when shrunk closes. It reports false when the worker should exit.
+func (p *WorkerPool) pollWait(ctx context.Context, shrunk <-chan struct{}) bool {
+	select {
+	case <-time.After(pollInterval):
+	case <-shrunk:
+	case <-p.stop:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+	return true
 }
 
 // ExecuteNow runs a job immediately in its own goroutine, bypassing queue
@@ -320,7 +333,7 @@ func (p *WorkerPool) processJob(ctx context.Context, job *domain.Job) {
 
 	stopHeartbeat := make(chan struct{})
 	defer close(stopHeartbeat)
-	go p.heartbeatJob(jobCtx, job.ID, stopHeartbeat)
+	go p.heartbeatJob(jobCtx, job.ID, lockHeartbeat, stopHeartbeat)
 
 	slog.Info("executing job", "id", job.ID, "task", job.TaskID, "agent", job.AgentID)
 	started := time.Now()
@@ -388,8 +401,10 @@ func (p *WorkerPool) attemptDone(jobID string, started time.Time) {
 	p.onAttemptDone(job, time.Since(started))
 }
 
-func (p *WorkerPool) heartbeatJob(ctx context.Context, jobID string, stop <-chan struct{}) {
-	ticker := time.NewTicker(lockHeartbeat)
+// heartbeatJob renews jobID's lease every interval until stop closes or ctx
+// ends.
+func (p *WorkerPool) heartbeatJob(ctx context.Context, jobID string, every time.Duration, stop <-chan struct{}) {
+	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 
 	for {
@@ -494,7 +509,7 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *domain.Job) error {
 	startedAt := time.Now().UTC()
 	idle := taskIdleTimeout(job, runner.Config())
 	overrides := workflowOverrides(job, runner.Config(), runner.Fallbacks())
-	runErr := runPromptWatched(ctx, idle, func(ctx context.Context, consume agent.StreamConsumer) {
+	runErr := p.runPrompt(ctx, idle, func(ctx context.Context, consume agent.StreamConsumer) {
 		runner.PromptWithOverrides(ctx, prompt, overrides, consume)
 	}, func(e agent.StreamEvent) {
 		switch e.Type {
