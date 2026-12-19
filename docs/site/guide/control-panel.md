@@ -19,7 +19,7 @@ On narrow screens the sidebar becomes a row of buttons along the top: one per ag
 
 ### Edit sidebar
 
-**Edit sidebar** opens [Settings → Display](#settings-display) at its **Sidebar** section, which has two lists: **Agent pages** (**Pages** when there is only one agent) and **System pages**. Drag an item by its handle (on touch screens, long-press the row) and the other items slide aside to make room, or move it one place with its up and down buttons or the arrow keys on its handle. Each item's eye button hides or shows it. Changes save as you go and are stored on the server per user, so they follow you to other devices; another open tab or device shows them right away.
+**Edit sidebar** opens [Settings → Display](#settings-display) at its **Sidebar** section, which has two lists: **Agent pages** (**Pages** when there is only one agent) and **System pages**. Drag an item by its handle (on touch screens, long-press the row) and the other items slide aside to make room, or move it one place with its up and down buttons or the arrow keys on its handle. Each item's eye button hides or shows it. Changes save as you go and are stored on the server per user, so they follow you to other devices; another open tab or device shows them right away. If a save fails, because the server refuses it or it never reaches the server, the change is undone in the list and in the browser's copy, and an error toast says "Couldn't save sidebar settings; the change was undone." A failed **Reset sidebar** is reported the same way.
 
 The **Pages** order is shared: every agent's pages in the sidebar, the collapsed rail and the top row on narrow screens all follow it. When pages are hidden, the sidebar offers **Show N hidden pages** to list them for the current visit. **Reset sidebar** restores the built-in order and shows every page again.
 
@@ -143,7 +143,7 @@ The home screen. It shows:
 
 ### Settings (`/system/settings`)
 
-Opened from the sidebar's gear menu, with four tabs: **General**, **Providers & Authentication**, **Display** and **Notifications**. **General** covers the `server`, `models`, `browser`, `scheduler`, and `search` config sections. Port and TLS changes require a server restart to take effect.
+Opened from the sidebar's gear menu, with four tabs: **General**, **Providers & Authentication**, **Display** and **Notifications**. **General** covers the `server`, `models`, `browser`, `scheduler`, and `search` config sections. Port and TLS changes require a server restart to take effect. The numeric fields are checked as you type: **Concurrency** must be empty, `auto`, or a whole number of at least 1, and **CDP port** and the server's **Port** must be empty or a number from 1 to 65535. An empty field means the default. An invalid value shows an error under its field, and **Save Changes** and the save shortcut refuse to save while any field is invalid, with a message such as "Settings not saved. Concurrency must be …". After a save, **Concurrency** shows the value that was saved.
 
 ### Settings → Providers & Authentication (`/system/providers`)
 
@@ -190,7 +190,7 @@ The Aviary token authenticates the web UI and API. The card shows the command th
 
 ### Settings → Display (`/system/display`) {#settings-display}
 
-Your own display preferences. Every change applies at once, with no Save button, and is stored on the server per user, so it follows you to other devices; the browser keeps a copy so pages open in your theme and size without a flash. Another open tab or device shows a change right away, and saves only what you change there, so a page left open never undoes a change made elsewhere. The cards appear in this order:
+Your own display preferences. Every change applies at once, with no Save button, and is stored on the server per user, so it follows you to other devices; the browser keeps a copy so pages open in your theme and size without a flash. Another open tab or device shows a change right away, and saves only what you change there, so a page left open never undoes a change made elsewhere. If a save fails, because the server refuses it or it never reaches the server, the change is undone on the page and in the browser's copy, and an error toast says "Couldn't save display settings; the change was undone." A failed **Reset to defaults** is reported the same way. The cards appear in this order:
 
 - **Text size** — Small, Default, Large or Extra large; scales the whole control panel.
 - **Theme** — Light, Dark or System. System follows your device's light or dark setting and switches with it.
