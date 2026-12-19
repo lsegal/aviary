@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,4 +272,123 @@ func TestProjectCheckToolOverMCP(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, out.IsError)
+}
+
+func TestProjectCheckDefaultSeams(t *testing.T) {
+	// The defaults run the real gh and load the real configuration file, so
+	// point both at empty temp directories.
+	t.Setenv("PATH", t.TempDir())
+	cfgHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+
+	_, err := projectGH(context.Background(), "auth", "status")
+	assert.Error(t, err, "gh is not on PATH")
+
+	cfg, err := projectConfig()
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.Empty(t, cfg.Agents)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(cfgHome, "aviary"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(cfgHome, "aviary", "aviary.yaml"), []byte("agents: [\n"), 0o644))
+	_, err = projectConfig()
+	assert.Error(t, err, "a malformed configuration is reported")
+}
+
+func TestParseProjectTargetRepoProjectsURL(t *testing.T) {
+	target, kind, repo, err := parseProjectTarget("https://github.com/lsegal/aviary/projects/3")
+	require.NoError(t, err)
+	assert.Equal(t, "lsegal/aviary/projects/3", target)
+	assert.Equal(t, "board", kind)
+	assert.Equal(t, "lsegal/aviary", repo)
+}
+
+func TestProjectCheckRepoAccessInvalidJSON(t *testing.T) {
+	stubProjectCheck(t, []string{"gh"}, map[string]string{
+		"auth status":             "",
+		"api repos/lsegal/aviary": "<html>not json</html>",
+	})
+	res, err := runProjectCheck(context.Background(), projectCheckArgs{Target: "lsegal/aviary"})
+	require.NoError(t, err)
+	assert.False(t, res.OK)
+	github := checkByName(res)["github"]
+	assert.Equal(t, projectCheckFail, github.Status)
+	assert.Contains(t, github.Message, "unexpected response reading lsegal/aviary")
+	assert.False(t, res.Fork)
+}
+
+func TestProjectUsedProvidersWithoutConfig(t *testing.T) {
+	stubProjectCheck(t, nil, nil)
+	args := projectCheckArgs{Models: []string{"codex/gpt-5.6-terra"}}
+
+	projectConfig = func() (*config.Config, error) { return nil, errors.New("unreadable") }
+	assert.Equal(t, []string{"codex"}, projectUsedProviders("lsegal/aviary", args), "a failed load still checks the form's models")
+
+	projectConfig = func() (*config.Config, error) { return nil, nil }
+	assert.Equal(t, []string{"codex"}, projectUsedProviders("lsegal/aviary", args), "a nil configuration still checks the form's models")
+}
+
+func TestCheckCLIProvidersNoneUsed(t *testing.T) {
+	home := stubProjectCheck(t, []string{"claude"}, nil)
+	installSkill(t, home, ".claude/skills", "1.6.0")
+
+	var res ProjectCheckResult
+	var checks []ProjectCheck
+	add := func(name, status, format string, a ...any) {
+		checks = append(checks, ProjectCheck{Name: name, Status: status, Message: fmt.Sprintf(format, a...)})
+	}
+	checkCLIProviders(&res, nil, add)
+	require.Len(t, checks, 2)
+	assert.Equal(t, ProjectCheck{Name: "clis", Status: projectCheckOK, Message: "Found claude"}, checks[0])
+	assert.Equal(t, ProjectCheck{
+		Name: "skills", Status: projectCheckOK,
+		Message: "No installed CLI provider runs this project's jobs, so none needs gh-fix",
+	}, checks[1])
+	require.Len(t, res.CLIs, 1)
+	assert.False(t, res.CLIs[0].Used)
+}
+
+func TestProjectCheckSkillsInstalledForSomeUsedCLIs(t *testing.T) {
+	// The default stub configuration runs on claude, codex and opencode; agy is
+	// installed with gh-fix but unused.
+	home := stubProjectCheck(t, []string{"gh", "agy", "claude", "codex"}, map[string]string{"auth status": ""})
+	installSkill(t, home, ".claude/skills", "1.6.0")
+	installSkill(t, home, ".agents/skills", "1.6.0")
+	installSkill(t, home, ".gemini/antigravity/skills", "1.6.0")
+	installSkill(t, home, ".gemini/skills", "1.6.0")
+
+	res, err := runProjectCheck(context.Background(), projectCheckArgs{Target: "users/lsegal/projects/4"})
+	require.NoError(t, err)
+	assert.True(t, res.OK)
+	checks := checkByName(res)
+	assert.Equal(t, "Found agy, claude and codex", checks["clis"].Message)
+	assert.Equal(t, projectCheckOK, checks["skills"].Status)
+	assert.Equal(t, "gh-fix 1.6.0 installed for claude and codex", checks["skills"].Message)
+}
+
+func TestFindInstalledSkillWithoutFrontmatterVersion(t *testing.T) {
+	cases := map[string]string{
+		"no front matter":        "# gh-fix\nversion: 9.9.9\n",
+		"unterminated":           "---\nname: gh-fix\n",
+		"closed without version": "---\nname: gh-fix\n---\nversion: 9.9.9\n",
+		"empty file":             "",
+	}
+	for name, body := range cases {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "gh-fix", "SKILL.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o644))
+		version, ok := findInstalledSkill([]string{filepath.Join(dir, "missing"), dir}, "gh-fix")
+		assert.True(t, ok, name)
+		assert.Empty(t, version, name)
+	}
+	_, ok := findInstalledSkill([]string{t.TempDir()}, "gh-fix")
+	assert.False(t, ok)
+}
+
+func TestJoinList(t *testing.T) {
+	assert.Empty(t, joinList(nil, "or"))
+	assert.Equal(t, "a", joinList([]string{"a"}, "or"))
+	assert.Equal(t, "a or b", joinList([]string{"a", "b"}, "or"))
+	assert.Equal(t, "a, b and c", joinAnd([]string{"a", "b", "c"}))
 }
