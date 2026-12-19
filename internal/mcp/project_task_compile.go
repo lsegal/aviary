@@ -146,7 +146,9 @@ func EffectiveTaskPrecompile(task config.TaskConfig) bool {
 
 // taskSaveMu serializes background saves of a task with each other and with
 // the tools that rename or delete tasks, so a save never brings back a task
-// deleted meanwhile or undoes a rename of its channel.
+// deleted meanwhile or undoes a rename of its channel. The channel tools hold
+// it across their whole load, edit and save of aviary.yaml, so overlapping
+// channel changes never overwrite each other.
 var taskSaveMu sync.Mutex
 
 // backgroundCompiles tracks compiles started by compileTaskInBackground,

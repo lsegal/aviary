@@ -112,6 +112,10 @@ func registerChannelTools(s *sdkmcp.Server) {
 		if channelType != "slack" && channelType != "discord" && channelType != "signal" {
 			return nil, struct{}{}, fmt.Errorf("type must be slack, discord or signal")
 		}
+		// The session is created under the lock too, so a remove that runs
+		// right after the save cannot leave it orphaned.
+		taskSaveMu.Lock()
+		defer taskSaveMu.Unlock()
 		cfg, ai, err := loadAgentConfig(args.Agent)
 		if err != nil {
 			return nil, struct{}{}, err
@@ -179,6 +183,8 @@ func registerChannelTools(s *sdkmcp.Server) {
 		Description: "Enable or disable a channel. Disabled channels are not started and do not receive or send messages until re-enabled.",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args channelUpdateArgs) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "channels", "tool", "channel_update", "agent", args.Agent, "channel", args.Channel, "enabled", args.Enabled)
+		taskSaveMu.Lock()
+		defer taskSaveMu.Unlock()
 		cfg, a, idx, err := loadChannel(args.Agent, args.Channel)
 		if err != nil {
 			return nil, struct{}{}, err
