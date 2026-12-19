@@ -363,3 +363,23 @@ func TestStopJobs_StopsRunningJobByFullTaskKey(t *testing.T) {
 	assert.Eventually(t, func() bool { return readJob(t, job.ID).Status == domain.JobStatusCanceled }, 5*time.Second, 10*time.Millisecond)
 	assert.Equal(t, domain.JobStatusInProgress, readJob(t, other.ID).Status)
 }
+
+func TestReconcile_WatchHandlerQueuesRun(t *testing.T) {
+	s, _ := newBranchScheduler(t)
+	s.Reconcile(&config.Config{Agents: []config.AgentConfig{{
+		Name:  "alpha",
+		Tasks: []config.TaskConfig{{Name: "onchange", Prompt: "p", Watch: "*.txt"}},
+	}}})
+	s.watch.mu.Lock()
+	entry, ok := s.watch.handlers["alpha/onchange"]
+	s.watch.mu.Unlock()
+	require.True(t, ok)
+
+	entry.fn("notes.txt")
+
+	jobs, err := s.queue.List("alpha/onchange")
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	assert.Equal(t, "watch", jobs[0].Trigger)
+	assert.Equal(t, domain.TaskRunQueued, lastRun(t, s, "alpha/onchange").Status)
+}
