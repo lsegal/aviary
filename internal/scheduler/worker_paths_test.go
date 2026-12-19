@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -81,14 +80,13 @@ func TestWorkerPool_RunHeldClaimsNothingUntilHalted(t *testing.T) {
 func TestWorkerPool_RunLogsClaimErrorsAndKeepsPolling(t *testing.T) {
 	setupSchedulerDataDir(t)
 	logs := captureLogs(t)
-	// A jobs "directory" that is a file cannot be listed, so every claim fails.
-	agentDir := filepath.Join(store.DataDir(), store.DirAgents, "broken")
-	require.NoError(t, os.MkdirAll(agentDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(agentDir, "jobs"), []byte("x"), 0o600))
 	p, _ := newAlphaPool(t)
+	p.claim = func() (*domain.Job, error) { return nil, errors.New("listing jobs: disk gone") }
 
 	p.Start(context.Background())
-	assert.Eventually(t, func() bool { return strings.Contains(logs(), "worker: claim error") }, 10*time.Second, 10*time.Millisecond)
+	assert.Eventually(t, func() bool {
+		return strings.Contains(logs(), "worker: claim error") && strings.Contains(logs(), "disk gone")
+	}, 10*time.Second, 10*time.Millisecond)
 	done := make(chan struct{})
 	go func() {
 		p.Stop()

@@ -63,6 +63,9 @@ type WorkerPool struct {
 	// workflowAfter returns the messages that followed a workflow's
 	// triggering message, recorded with the run when it ends.
 	workflowAfter func(agentName string, tc domain.TriggerContext) []domain.TriggerMessage
+	// claim takes the next ready job off the queue; the queue's Claim, which
+	// tests replace to fail.
+	claim func() (*domain.Job, error)
 	// runPrompt runs a prompt task's model turn under the idle watchdog;
 	// runPromptWatched, which tests replace to script the agent's stream.
 	runPrompt func(ctx context.Context, idle time.Duration, prompt func(context.Context, agent.StreamConsumer), handle agent.StreamConsumer) error
@@ -153,6 +156,7 @@ func NewWorkerPool(q *JobQueue, agents *agent.Manager, n int) *WorkerPool {
 		stop:   make(chan struct{}),
 		active: make(map[string]activeJob),
 
+		claim:     q.Claim,
 		runPrompt: runPromptWatched,
 	}
 }
@@ -272,7 +276,7 @@ func (p *WorkerPool) run(ctx context.Context) {
 			continue
 		}
 
-		job, err := p.queue.Claim()
+		job, err := p.claim()
 		if err != nil {
 			slog.Warn("worker: claim error", "err", err)
 		}
