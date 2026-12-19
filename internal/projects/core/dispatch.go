@@ -33,6 +33,33 @@ func IssueBlocked(issue Issue) (bool, string) {
 	return true, strings.Join(blocked, ", ")
 }
 
+// OpenSubIssues returns the issue's sub-issues that are open, each with its
+// Repository resolved. Like HasSubIssues, only an "open" state counts.
+func OpenSubIssues(issue Issue) []IssueDependency {
+	repo := IssueRepository(issue.Target, issue)
+	var open []IssueDependency
+	for _, subIssue := range issue.SubIssues {
+		if strings.EqualFold(subIssue.State, "open") {
+			if subIssue.Repository == "" {
+				subIssue.Repository = repo
+			}
+			open = append(open, subIssue)
+		}
+	}
+	return open
+}
+
+// TrackingIssueCloseable reports whether an open issue is a tracking issue
+// whose sub-issues have all closed: it had at least one sub-issue and none is
+// still open. Such an issue needs no pull request of its own; a gh-fix run
+// confirms nothing else in it remains and closes it (issue #3083).
+func TrackingIssueCloseable(issue Issue) bool {
+	if strings.EqualFold(issue.State, "closed") || issue.HasSubIssues || len(issue.SubIssues) == 0 {
+		return false
+	}
+	return len(OpenSubIssues(issue)) == 0
+}
+
 // StackableDependency returns the one open dependency an issue could be
 // stacked on instead of waiting for it to close: with GitHub
 // stacked pull requests, the dependent issue's pull request is built on the

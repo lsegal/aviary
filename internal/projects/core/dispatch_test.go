@@ -224,3 +224,59 @@ func TestProjectReadyState(t *testing.T) {
 		}
 	}
 }
+
+func TestTrackingIssueCloseable(t *testing.T) {
+	closed := func(numbers ...int) []IssueDependency {
+		var subIssues []IssueDependency
+		for _, number := range numbers {
+			subIssues = append(subIssues, IssueDependency{Number: number, State: "closed"})
+		}
+		return subIssues
+	}
+	tests := []struct {
+		name  string
+		issue Issue
+		want  bool
+	}{
+		{name: "no sub-issues", issue: Issue{Number: 1, Repository: "o/r", State: "open"}},
+		{name: "all sub-issues closed", issue: Issue{Number: 1, Repository: "o/r", State: "open", SubIssues: closed(2, 3)}, want: true},
+		{
+			name:  "one sub-issue open",
+			issue: Issue{Number: 1, Repository: "o/r", State: "open", HasSubIssues: true, SubIssues: append(closed(2), IssueDependency{Number: 3, State: "open"})},
+		},
+		{
+			// Scope the issue records as optional and deliberately not filed
+			// has no sub-issue, so it never holds the issue open.
+			name:  "optional unfiled scope",
+			issue: Issue{Number: 1, Repository: "o/r", State: "open", Body: "Optional, intentionally not filed: High 4:4:4 Predictive.", SubIssues: closed(2, 3)},
+			want:  true,
+		},
+		{name: "parent already closed", issue: Issue{Number: 1, Repository: "o/r", State: "closed", SubIssues: closed(2)}},
+		{
+			name:  "sub-issue reopened",
+			issue: Issue{Number: 1, Repository: "o/r", State: "open", HasSubIssues: true, SubIssues: append(closed(2), IssueDependency{Number: 3, State: "OPEN"})},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := TrackingIssueCloseable(tt.issue); got != tt.want {
+				t.Fatalf("TrackingIssueCloseable() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOpenSubIssuesResolvesRepository(t *testing.T) {
+	issue := Issue{Number: 1, Repository: "o/r", SubIssues: []IssueDependency{
+		{Number: 2, State: "closed"},
+		{Number: 3, State: "open"},
+		{Number: 4, State: "open", Repository: "x/y"},
+	}}
+	got := OpenSubIssues(issue)
+	if len(got) != 2 || got[0] != (IssueDependency{Number: 3, State: "open", Repository: "o/r"}) || got[1].Repository != "x/y" {
+		t.Fatalf("OpenSubIssues() = %#v", got)
+	}
+	if refs := DependencyReferences("o/r", got); len(refs) != 2 || refs[0] != "#3" || refs[1] != "x/y#4" {
+		t.Fatalf("references = %v", refs)
+	}
+}

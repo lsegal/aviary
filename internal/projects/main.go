@@ -1137,17 +1137,27 @@ func (g GHCLI) loadDependencies(ctx context.Context, repo string, issue *Issue) 
 			return fmt.Errorf("list sub-issues for issue #%d: %w: %s", issue.Number, err, strings.TrimSpace(string(subIssues)))
 		}
 		var relatedSubIssues []struct {
-			State string `json:"state"`
+			Number        int    `json:"number"`
+			State         string `json:"state"`
+			RepositoryURL string `json:"repository_url"`
 		}
 		if err := json.Unmarshal(subIssues, &relatedSubIssues); err != nil {
 			return fmt.Errorf("decode sub-issues for issue #%d: %w", issue.Number, err)
 		}
 		issue.HasSubIssues = false
+		issue.SubIssues = issue.SubIssues[:0]
 		for _, subIssue := range relatedSubIssues {
 			if strings.EqualFold(subIssue.State, "open") {
 				issue.HasSubIssues = true
-				break
 			}
+			subRepo := repositoryFromAPIURL(subIssue.RepositoryURL)
+			if subRepo == "" {
+				subRepo = repo
+			}
+			issue.SubIssues = append(issue.SubIssues, IssueDependency{Number: subIssue.Number, State: subIssue.State, Repository: subRepo})
+		}
+		if len(issue.SubIssues) == 0 {
+			issue.SubIssues = nil
 		}
 	}
 	issue.DependsOn = issue.DependsOn[:0]

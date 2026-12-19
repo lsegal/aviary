@@ -16,15 +16,21 @@ import (
 
 // Issue is a GitHub issue as aviary reads it, whichever source it came from.
 type Issue struct {
-	Number        int               `json:"number"`
-	Repository    string            `json:"repository,omitempty"`
-	Title         string            `json:"title,omitempty"`
-	Body          string            `json:"body,omitempty"`
-	State         string            `json:"state,omitempty"`
-	CreatedAt     time.Time         `json:"createdAt,omitempty"`
-	Labels        []IssueLabel      `json:"labels,omitempty"`
-	DependsOn     []IssueDependency `json:"dependsOn,omitempty"`
-	HasSubIssues  bool              `json:"hasSubIssues,omitempty"`
+	Number     int               `json:"number"`
+	Repository string            `json:"repository,omitempty"`
+	Title      string            `json:"title,omitempty"`
+	Body       string            `json:"body,omitempty"`
+	State      string            `json:"state,omitempty"`
+	CreatedAt  time.Time         `json:"createdAt,omitempty"`
+	Labels     []IssueLabel      `json:"labels,omitempty"`
+	DependsOn  []IssueDependency `json:"dependsOn,omitempty"`
+	// HasSubIssues reports whether any of the issue's sub-issues is still
+	// open, which makes it a tracking issue that is not work yet.
+	HasSubIssues bool `json:"hasSubIssues,omitempty"`
+	// SubIssues lists every sub-issue, open or closed, so a tracking issue
+	// whose sub-issues have all closed can be told apart from an issue that
+	// never had any (issue #3083).
+	SubIssues     []IssueDependency `json:"subIssues,omitempty"`
 	ProjectStatus string            `json:"projectStatus,omitempty"`
 	ProjectItemID string            `json:"-"`
 	Target        string            `json:"-"`

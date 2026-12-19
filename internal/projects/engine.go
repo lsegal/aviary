@@ -1872,6 +1872,41 @@ func pausedWorkPrompt(issue Issue) string {
 	return fmt.Sprintf("Your pull request for issue #%d was paused, stacked on its blocker's branch and waiting for that blocker to merge. The blocker is no longer open.\n\nPick the work back up: rebase or retarget the pull request onto the default branch as the gh-fix stacking steps describe (or unstack it if the blocker's pull request closed without merging), drive CI to green on the new head, and merge it so issue #%d closes.", issue.Number, issue.Number)
 }
 
+// blockedPausedWork is the paused record of an issue that waits on its open
+// blockers and, for a tracking issue, its open sub-issues.
+func blockedPausedWork(issue Issue) *core.PausedWork {
+	repo := issueRepository(issue.Target, issue)
+	waiting := core.DependencyReferences(repo, core.OpenDependencies(issue))
+	waiting = append(waiting, core.DependencyReferences(repo, core.OpenSubIssues(issue))...)
+	return &core.PausedWork{Kind: core.PausedBlocked, WaitingOn: waiting}
+}
+
+// blockedPauseReason names the open sub-issues a tracking issue waits on in
+// place of IssueBlocked's bare "has sub-issues".
+func blockedPauseReason(issue Issue, reason string) string {
+	open := core.OpenSubIssues(issue)
+	if len(open) == 0 {
+		return reason
+	}
+	waits := "waits on sub-issues " + strings.Join(core.DependencyReferences(issueRepository(issue.Target, issue), open), ", ")
+	if reason == "" || reason == "has sub-issues" {
+		return waits
+	}
+	return strings.Replace(reason, "has sub-issues", waits, 1)
+}
+
+// subIssueList names every sub-issue of issue.
+func subIssueList(issue Issue) string {
+	return strings.Join(core.DependencyReferences(issueRepository(issue.Target, issue), issue.SubIssues), ", ")
+}
+
+// trackingIssuePrompt is the update a tracking issue's session is resumed
+// with once its last sub-issue closes, so the agent closes the parent rather
+// than starting a fix of its own.
+func trackingIssuePrompt(issue Issue) string {
+	return fmt.Sprintf("Every sub-issue of tracking issue #%d is now closed (%s).\n\nFollow the gh-fix steps for an issue that already has sub-issues: confirm nothing in #%d's own body remains unimplemented beyond scope it records as optional or intentionally not filed, then close #%d with one comment that mentions its author and lists the completed sub-issues. If work the sub-issues did not cover remains, implement it as a normal fix instead.", issue.Number, subIssueList(issue), issue.Number, issue.Number)
+}
+
 // pausedRecord returns what paused work waits on. A record saved before paused
 // work had kinds is a stacked pull request waiting on its blocker.
 func pausedRecord(state workState) core.PausedWork {
@@ -1958,6 +1993,9 @@ func pausedJobReason(paused core.PausedWork) string {
 	}
 	if paused.Kind == core.PausedStacked {
 		return "its stacked pull request waits on its blocker to merge"
+	}
+	if paused.Kind == core.PausedBlocked && len(paused.WaitingOn) > 0 {
+		return "waits on " + strings.Join(paused.WaitingOn, ", ")
 	}
 	return "its pull request waits to be merged or closed"
 }
@@ -2874,8 +2912,10 @@ func (w *Engine) Run(ctx context.Context) error {
 		// completed then, not when it paused; an issue that was only waiting
 		// on its blockers never ran, so its record is dropped.
 		finishPaused := func(issue Issue, key string, paused core.PausedWork, reason string) {
-			ran := paused.Kind != core.PausedBlocked
 			workMu.Lock()
+			// A tracking issue whose run paused it on its sub-issues did
+			// run, so its closing books it complete.
+			ran := paused.Kind != core.PausedBlocked || work[key].SessionID != ""
 			if ran {
 				state := work[key]
 				state.Status, state.Paused = "completed", nil
@@ -3004,6 +3044,20 @@ func (w *Engine) Run(ctx context.Context) error {
 				}
 				mentionKey := issue.Repository + "#" + strconv.Itoa(issue.Number)
 				mentioned := directMentions[mentionKey]
+				if wake == core.PausedStay && paused.Kind == core.PausedManual && paused.Reason == core.StalledPauseReason && issue.HasSubIssues {
+					// A tracking issue's run stalls waiting on its
+					// sub-issues, which only closing them can change, so it
+					// waits on them instead of on the owner (issue #3083).
+					reason := blockedPauseReason(issue, "")
+					workMu.Lock()
+					state := work[key]
+					state.Paused = blockedPausedWork(issue)
+					work[key] = state
+					workMu.Unlock()
+					w.logChanged("paused-"+key, reason, "issue #%d paused: %s", issue.Number, reason)
+					pauseJob(issue, key, reason, pausedOwn)
+					continue
+				}
 				switch {
 				case wake == core.PausedStay && mentioned && w.routeMention(ctx, mentions, issue, "paused", directMentions):
 					// The Code Loop agent decides whether the comment needs
@@ -3026,16 +3080,21 @@ func (w *Engine) Run(ctx context.Context) error {
 			} else if blocked, reason := issueBlocked(issue); blocked && !retriedPaused[key] {
 				if pullRequest, ok := w.stackableOnDependency(ctx, closureChecker, issue); ok {
 					w.logChanged("stack-"+key, strconv.Itoa(pullRequest), "issue #%d %s; stacking it on pull request #%d", issue.Number, reason, pullRequest)
-				} else if issue.HasSubIssues || running || pausedState.Status == "completed" {
+				} else if running || (pausedState.Status == "completed" && !issue.HasSubIssues) {
 					w.logf("issue #%d not picked up: %s", issue.Number, reason)
 					continue
 				} else {
 					// A dependency-blocked issue is paused until its blockers
-					// close, keeping any session it already has.
+					// close, keeping any session it already has. A tracking
+					// issue is paused on its open sub-issues the same way,
+					// even after the run that split it completed, so the
+					// last sub-issue closing wakes it to close the parent
+					// (issue #3083).
+					reason = blockedPauseReason(issue, reason)
 					workMu.Lock()
 					state := work[key]
 					state.Status = "paused"
-					state.Paused = &core.PausedWork{Kind: core.PausedBlocked, WaitingOn: core.DependencyReferences(issueRepository(issue.Target, issue), core.OpenDependencies(issue))}
+					state.Paused = blockedPausedWork(issue)
 					work[key] = state
 					workMu.Unlock()
 					w.logChanged("paused-"+key, reason, "issue #%d not picked up: %s; paused until it closes", issue.Number, reason)
@@ -3083,9 +3142,19 @@ func (w *Engine) Run(ctx context.Context) error {
 			// it does mid-run, so the completed record stops
 			// suppressing the issue and the work restarts.
 			rejected := 0
+			trackingWake := wake == core.PausedResume && core.TrackingIssueCloseable(issue)
 			if wake == core.PausedRestart {
 				rejected = wakeRejected
 				w.logf("issue #%d unpaused: %s while the issue is still open; starting a fresh attempt", issue.Number, wakeReason)
+			}
+			if wasCompleted && !isActive && core.TrackingIssueCloseable(issue) {
+				// A tracking issue booked complete while it still had open
+				// sub-issues stays open once they all close; nothing else
+				// would bring it back, so it is dispatched once more to be
+				// closed (issue #3083).
+				wasCompleted = false
+				trackingWake = true
+				w.logf("issue #%d restarting completed work: it is a tracking issue whose sub-issues %s are all closed", issue.Number, subIssueList(issue))
 			}
 			if wasCompleted && !isActive && closureChecker != nil {
 				if number, reason := w.completedWorkRejected(ctx, closureChecker, issue); reason != "" {
@@ -3110,7 +3179,7 @@ func (w *Engine) Run(ctx context.Context) error {
 			if directMention && wasCompleted && !isActive && w.routeMention(ctx, mentions, issue, "finished", directMentions) {
 				continue
 			}
-			localReason := wasFailed || rejected > 0 || wasPaused
+			localReason := wasFailed || rejected > 0 || wasPaused || trackingWake
 			restoredReady := staleRestoredState && remoteIssueAllowsDispatch(issue.Target, issue, w.ReadyState)
 			sweptReady := swept && !isActive && remoteIssueAllowsDispatch(issue.Target, issue, w.ReadyState)
 			mentionedIdle := directMention && !isActive
@@ -3140,7 +3209,7 @@ func (w *Engine) Run(ctx context.Context) error {
 				// sitting at "In Progress" that this instance has no record of
 				// is another instance's apparent work (typically stranded by
 				// one that died mid-run), so it must be negotiated too.
-				ownWork := wasFailed || wasActive || wasPaused || rejected != 0
+				ownWork := wasFailed || wasActive || wasPaused || rejected != 0 || trackingWake
 				reclaimed := hadLocalRecord && !ownWork
 				apparentlyForeign := !hadLocalRecord && (projectItemInProgress(issue.Target, issue) || swept)
 				contested := reclaimed || apparentlyForeign
@@ -3173,6 +3242,9 @@ func (w *Engine) Run(ctx context.Context) error {
 					if session.Resume {
 						session.Update = pausedWorkPrompt(issue)
 					}
+				}
+				if trackingWake && session.Resume {
+					session.Update = trackingIssuePrompt(issue)
 				}
 				if rejected > 0 {
 					// Like a rejection mid-run, a resumable session is told the
@@ -3979,6 +4051,18 @@ func (w *Engine) Run(ctx context.Context) error {
 							paused = held
 						}
 						break
+					}
+					// A run that split its issue into sub-issues leaves a
+					// tracking issue open on purpose. It waits on those
+					// sub-issues rather than being kept alive, and the last
+					// one closing wakes it to close the parent (issue #3083).
+					if issueHydrator != nil {
+						tracking := i
+						if err := issueHydrator.HydrateIssue(ctx, issueRepository(i.Target, i), &tracking); err == nil && tracking.HasSubIssues {
+							paused = blockedPausedWork(tracking)
+							w.logf("issue #%d run ended with the issue open as a tracking issue; it %s", i.Number, blockedPauseReason(tracking, ""))
+							break
+						}
 					}
 					// An agent that keeps ending its turn on a blocker it
 					// cannot get past (auth, permissions, a broken tool)
