@@ -48,11 +48,11 @@ func (w *Engine) CreateIssue(ctx context.Context, request core.IssueCreate) (cor
 	if model := strings.TrimSpace(request.Model); model != "" {
 		config.Model = model
 	}
-	spec, err := w.oneShotSpec(config)
+	run, err := w.oneShotRunner()
 	if err != nil {
 		return core.IssueCreateResult{}, fmt.Errorf("the coding agent cannot run: %w", err)
 	}
-	run, err := w.oneShotRunner()
+	spec, err := w.oneShotSpec(config)
 	if err != nil {
 		return core.IssueCreateResult{}, fmt.Errorf("the coding agent cannot run: %w", err)
 	}
