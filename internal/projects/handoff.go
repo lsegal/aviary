@@ -608,7 +608,13 @@ func (w *Engine) awaitOwnershipWindow(ctx context.Context) bool {
 	if w.ownershipWait != nil {
 		return w.ownershipWait(ctx)
 	}
-	timer := time.NewTimer(ownershipWaitDuration)
+	return waitOrCancel(ctx, ownershipWaitDuration)
+}
+
+// waitOrCancel blocks for d and reports true, or returns false as soon as ctx
+// is cancelled.
+func waitOrCancel(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-timer.C:
