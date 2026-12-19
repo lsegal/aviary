@@ -1,10 +1,8 @@
 package sessiontarget
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +15,7 @@ import (
 	"github.com/lsegal/aviary/internal/channels"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // fakeSender records which Manager route each delivery took.
@@ -53,16 +52,6 @@ func (f *fakeSender) SendMediaOnConfiguredChannel(agentName, channelType, config
 func (f *fakeSender) RouteMediaDelivery(channelType, channelID, caption, filePath string) error {
 	f.calls = append(f.calls, strings.Join([]string{"route-media", channelType, channelID, caption, filePath}, "|"))
 	return f.err
-}
-
-// captureLogs sends slog output to a buffer for the rest of the test.
-func captureLogs(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	return &buf
 }
 
 // newSession creates a session for bot and drops its delivery on cleanup.
@@ -110,7 +99,7 @@ func TestRegisterTextDeliveryRoutes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setupStore(t)
-			logs := captureLogs(t)
+			logs := testenv.CaptureLogs(t, nil)
 			id := newSession(t)
 			fake := &fakeSender{}
 
@@ -150,7 +139,7 @@ func TestTextDeliveryNativeReplies(t *testing.T) {
 
 func TestRegisterTextDeliveryLogsFailure(t *testing.T) {
 	setupStore(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	id := newSession(t)
 	fake := &fakeSender{err: errors.New("send boom")}
 
@@ -174,7 +163,7 @@ func TestRegisterMediaDeliveryRoutes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name+" staged", func(t *testing.T) {
 			setupStore(t)
-			logs := captureLogs(t)
+			logs := testenv.CaptureLogs(t, nil)
 			id := newSession(t)
 			src := filepath.Join(t.TempDir(), "photo.png")
 			require.NoError(t, os.WriteFile(src, []byte("png"), 0o600))
@@ -195,7 +184,7 @@ func TestRegisterMediaDeliveryRoutes(t *testing.T) {
 		})
 		t.Run(tt.name+" unstaged", func(t *testing.T) {
 			setupStore(t)
-			logs := captureLogs(t)
+			logs := testenv.CaptureLogs(t, nil)
 			id := newSession(t)
 			missing := filepath.Join(t.TempDir(), "missing.png")
 			fake := &fakeSender{}
@@ -212,7 +201,7 @@ func TestRegisterMediaDeliveryRoutes(t *testing.T) {
 
 func TestRegisterMediaDeliveryLogsFailure(t *testing.T) {
 	setupStore(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	id := newSession(t)
 	fake := &fakeSender{err: errors.New("media boom")}
 
@@ -249,7 +238,7 @@ func TestRegisterGuard(t *testing.T) {
 
 func TestRegisterWithManagerReportsInactiveChannel(t *testing.T) {
 	setupStore(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	id := newSession(t)
 
 	Register("bot", "Bot", id, store.SessionChannel{Type: "signal", ID: "+5"}, channels.NewManager())

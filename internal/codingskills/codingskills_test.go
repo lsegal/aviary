@@ -1,7 +1,6 @@
 package codingskills
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 var testBundle = fstest.MapFS{
@@ -427,16 +427,6 @@ func TestCLIsFromRegistryUseSkillsTargets(t *testing.T) {
 	}
 }
 
-// captureWarnings routes slog to a buffer for the rest of the test.
-func captureWarnings(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var logs bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	return &logs
-}
-
 // TestSyncDetectsCopiesInstalledToTheUniversalDir shows a CLI whose skills.sh
 // target installs into ~/.agents/skills, such as gemini-cli or opencode, is
 // reported installed after one sync, and a second sync installs nothing
@@ -449,7 +439,7 @@ func TestSyncDetectsCopiesInstalledToTheUniversalDir(t *testing.T) {
 			{ID: "opencode", Name: "OpenCode", Target: "opencode", Binary: "opencode"},
 		}
 	}
-	logs := captureWarnings(t)
+	logs := testenv.CaptureLogs(t, slog.LevelWarn)
 
 	m.Sync(context.Background(), &config.Config{})
 	require.Len(t, npx.calls, 4, "one install per skill")
@@ -486,7 +476,7 @@ func TestSyncWarnsOnceAndStopsRetryingAnUndetectableInstall(t *testing.T) {
 	npx.onRun = func(args []string) {
 		writeSkill(t, filepath.Join(home, ".agents", "skills"), path.Base(args[3]), "x\n")
 	}
-	logs := captureWarnings(t)
+	logs := testenv.CaptureLogs(t, slog.LevelWarn)
 
 	result, err := m.Install(context.Background(), Request{Missing: true, Outdated: true, SkipUnverified: true})
 	require.NoError(t, err)

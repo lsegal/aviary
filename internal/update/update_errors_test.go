@@ -21,6 +21,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestBuildSetting(t *testing.T) {
@@ -278,7 +280,7 @@ func TestInstallBinaryCopyErrors(t *testing.T) {
 	})
 
 	t.Run("source cannot be opened", func(t *testing.T) {
-		skipWithoutPermissionChecks(t)
+		testenv.SkipUnlessPermissionsEnforced(t)
 		exdevOnce()
 		dir := t.TempDir()
 		src := filepath.Join(dir, "src")
@@ -290,7 +292,7 @@ func TestInstallBinaryCopyErrors(t *testing.T) {
 	})
 
 	t.Run("source cannot be removed", func(t *testing.T) {
-		skipWithoutPermissionChecks(t)
+		testenv.SkipUnlessPermissionsEnforced(t)
 		exdevOnce()
 		srcDir := t.TempDir()
 		src := filepath.Join(srcDir, "src")
@@ -305,16 +307,4 @@ func TestInstallBinaryCopyErrors(t *testing.T) {
 		require.NoError(t, readErr)
 		assert.Equal(t, "new binary", string(got), "the binary is installed before the source cleanup fails")
 	})
-}
-
-// skipWithoutPermissionChecks skips tests that rely on Unix file permissions,
-// which Windows and the root user do not enforce.
-func skipWithoutPermissionChecks(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows does not enforce Unix file permissions")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root bypasses file permissions")
-	}
 }

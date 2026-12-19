@@ -7,12 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // useSignalAttachmentRetry sets the by-id fetch budget, first backoff, and
@@ -43,33 +42,6 @@ func useSignalAttachmentFetcher(t *testing.T, fn func(attempt int) ([]byte, erro
 	}
 	t.Cleanup(func() { signalAttachmentFetcher = orig })
 	return &calls
-}
-
-// captureSlog routes the default logger into a buffer for the test.
-func captureSlog(t *testing.T) *syncBuffer {
-	t.Helper()
-	buf := &syncBuffer{}
-	orig := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(orig) })
-	return buf
-}
-
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
 
 // newScriptedSignalServer answers each request by writing the lines script
@@ -224,7 +196,7 @@ func TestFindSignalLocalAttachment_RejectsPathsOutsideStore(t *testing.T) {
 
 func TestDispatch_AttachmentFailureAsksSenderToResend(t *testing.T) {
 	useTempDataDir(t)
-	logs := captureSlog(t)
+	logs := testenv.CaptureLogs(t, nil)
 	useSignalAttachmentRetry(t, 200*time.Millisecond, 20*time.Millisecond, []string{t.TempDir()})
 	useSignalAttachmentFetcher(t, func(int) ([]byte, error) {
 		return nil, fmt.Errorf("signal: decode getAttachment result: empty result")

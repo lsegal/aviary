@@ -19,6 +19,7 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/saferestart"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/lsegal/aviary/internal/update"
 )
 
@@ -579,7 +580,7 @@ func setupHotReload(t *testing.T, log *[]string, reply map[string]string) {
 	}
 }
 
-func waitForLog(t *testing.T, logs *syncBuffer, line string) {
+func waitForLog(t *testing.T, logs *testenv.LogBuffer, line string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for !strings.Contains(logs.String(), line) {
@@ -594,7 +595,7 @@ func waitForLog(t *testing.T, logs *syncBuffer, line string) {
 // running, nothing is held or checkpointed, and the backend never re-execs.
 func TestSafeRestart_GitModeHotReloadDoesNotRestart(t *testing.T) {
 	srv, p, log := setupSafeRestart(t, "dev", update.CheckResult{})
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	job := saferestart.Job{Source: "projects", ID: "o/r#1"}
 	p.setJobs([]saferestart.Job{job})
 	setupHotReload(t, log, map[string]string{"link-4": "patch 1 2\n", "resp-4": "ok\n"})
@@ -669,7 +670,7 @@ func TestRefreshOnHotReloadRegistersToolsAfterEveryAppliedReload(t *testing.T) {
 // the existing safe restart runs and the log says why.
 func TestSafeRestart_GitModeRefusedHotReloadRestarts(t *testing.T) {
 	srv, p, log := setupSafeRestart(t, "dev", update.CheckResult{})
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	job := saferestart.Job{Source: "projects", ID: "o/r#1"}
 	p.setJobs([]saferestart.Job{job})
 	setupHotReload(t, log, map[string]string{"link-4": "refuse the type server.Server changed shape\n"})
@@ -692,7 +693,7 @@ func TestSafeRestart_GitModeRefusedHotReloadRestarts(t *testing.T) {
 // without waiting for forgo.
 func TestSafeRestart_GitModeGoModChangeRestarts(t *testing.T) {
 	srv, _, log := setupSafeRestart(t, "dev", update.CheckResult{})
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	setupHotReload(t, log, nil)
 	planDevReload = func(context.Context, string, string, string, bool) (update.DevReloadPlan, error) {
 		return update.DevReloadPlan{GoChanged: true, RestartReason: "go.mod changed"}, nil
@@ -862,7 +863,7 @@ func TestSafeRestart_PerformRestartFailures(t *testing.T) {
 
 	t.Run("skill update failure does not stop the upgrade", func(t *testing.T) {
 		srv, _, log := setupSafeRestart(t, "1.2.3", update.CheckResult{CurrentVersion: "1.2.3", LatestVersion: "v1.3.0", UpgradeAvailable: true})
-		logs := captureLogs(t)
+		logs := testenv.CaptureLogs(t, nil)
 		saferestart.RegisterSkillsUpdater("failing", func(context.Context, string) error { return errors.New("skills offline") })
 		t.Cleanup(func() { saferestart.UnregisterSkillsUpdater("failing") })
 

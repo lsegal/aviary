@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,19 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/lsegal/aviary/internal/llm"
+	"github.com/lsegal/aviary/internal/testenv"
 )
-
-// skipUnlessPermissionsEnforced skips tests that rely on a read-only
-// directory refusing writes, which Windows and root do not honor.
-func skipUnlessPermissionsEnforced(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("directory permissions are not enforced on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
-}
 
 // readOnlyDir makes dir read-only for the rest of the test.
 func readOnlyDir(t *testing.T, dir string) {
@@ -140,7 +128,7 @@ func TestSaveErrors(t *testing.T) {
 	})
 
 	t.Run("write fails", func(t *testing.T) {
-		skipUnlessPermissionsEnforced(t)
+		testenv.SkipUnlessPermissionsEnforced(t)
 		dir := t.TempDir()
 		readOnlyDir(t, dir)
 		err := Save(filepath.Join(dir, "aviary.yaml"), &Config{})
@@ -176,7 +164,7 @@ func TestBackupConfigFileErrors(t *testing.T) {
 	})
 
 	t.Run("rotation fails", func(t *testing.T) {
-		skipUnlessPermissionsEnforced(t)
+		testenv.SkipUnlessPermissionsEnforced(t)
 		path, backups := setup(t)
 		require.NoError(t, os.MkdirAll(backups, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(backups, "aviary.yml.bak.1"), []byte("old"), 0o600))
@@ -187,7 +175,7 @@ func TestBackupConfigFileErrors(t *testing.T) {
 	})
 
 	t.Run("backup write fails", func(t *testing.T) {
-		skipUnlessPermissionsEnforced(t)
+		testenv.SkipUnlessPermissionsEnforced(t)
 		path, backups := setup(t)
 		require.NoError(t, os.MkdirAll(backups, 0o750))
 		readOnlyDir(t, backups)

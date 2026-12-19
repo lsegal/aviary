@@ -12,19 +12,8 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
-
-// skipWithoutPermissions skips tests that rely on POSIX directory
-// permissions, which Windows and the root user do not enforce.
-func skipWithoutPermissions(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("directory permissions are not enforced on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
-}
 
 // makeReadOnly removes write permission from dir until the test ends.
 func makeReadOnly(t *testing.T, dir string) {
@@ -86,7 +75,7 @@ func TestLoadCloneRegistryDropsBlankAndOlderDuplicates(t *testing.T) {
 }
 
 func TestLoadCloneRegistryFailsWhenDeduplicatedListCannotBeSaved(t *testing.T) {
-	skipWithoutPermissions(t)
+	testenv.SkipUnlessPermissionsEnforced(t)
 	dir := resolvePath(t.TempDir())
 	path := filepath.Join(dir, "state.clones.json")
 	clone := filepath.Join(dir, "r-gh-fix-1")
@@ -211,7 +200,7 @@ func TestListClonesPullRequestsAndVanishedClones(t *testing.T) {
 
 // A clone that cannot be removed is kept and its error reported.
 func TestClearClonesReportsRemovalFailure(t *testing.T) {
-	skipWithoutPermissions(t)
+	testenv.SkipUnlessPermissionsEnforced(t)
 	root := t.TempDir()
 	dir := makeClone(t, root, "r-gh-fix-1", "o/r")
 	reg, err := loadCloneRegistry("")
@@ -246,7 +235,7 @@ func TestDirSizeOfMissingPathIsZero(t *testing.T) {
 // removeTree clears read-only directories, as git leaves them, when the
 // first removal fails.
 func TestRemoveTreeClearsReadOnlyDirectories(t *testing.T) {
-	skipWithoutPermissions(t)
+	testenv.SkipUnlessPermissionsEnforced(t)
 	dir := filepath.Join(t.TempDir(), "clone")
 	objects := filepath.Join(dir, ".git", "objects")
 	if err := os.MkdirAll(objects, 0o755); err != nil {

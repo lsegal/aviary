@@ -16,6 +16,7 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // addTeamChannel gives the test agent "bot" the Slack channel "Team".
@@ -249,9 +250,7 @@ func TestChannelRemoveReportsUndeletableWorkflow(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = f.Close() })
 	} else {
-		if os.Geteuid() == 0 {
-			t.Skip("root ignores directory permissions")
-		}
+		testenv.SkipUnlessPermissionsEnforced(t)
 		dir := filepath.Dir(path)
 		require.NoError(t, os.Chmod(dir, 0o500))
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })

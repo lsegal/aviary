@@ -3,7 +3,6 @@ package scheduler
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -16,22 +15,8 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
-
-// captureLogs routes the default logger to a buffer for the test and returns
-// a func reading everything logged so far.
-func captureLogs(t *testing.T) func() string {
-	t.Helper()
-	buf := &lockedBuffer{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	return func() string {
-		buf.mu.Lock()
-		defer buf.mu.Unlock()
-		return buf.buf.String()
-	}
-}
 
 // scriptedPrompt returns a runPrompt that plays events to the run's handler
 // in place of a model turn and then ends with err.
@@ -79,13 +64,13 @@ func TestWorkerPool_RunHeldClaimsNothingUntilHalted(t *testing.T) {
 
 func TestWorkerPool_RunLogsClaimErrorsAndKeepsPolling(t *testing.T) {
 	setupSchedulerDataDir(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	p, _ := newAlphaPool(t)
 	p.claim = func() (*domain.Job, error) { return nil, errors.New("listing jobs: disk gone") }
 
 	p.Start(context.Background())
 	assert.Eventually(t, func() bool {
-		return strings.Contains(logs(), "worker: claim error") && strings.Contains(logs(), "disk gone")
+		return strings.Contains(logs.String(), "worker: claim error") && strings.Contains(logs.String(), "disk gone")
 	}, 10*time.Second, 10*time.Millisecond)
 	done := make(chan struct{})
 	go func() {
@@ -101,7 +86,7 @@ func TestWorkerPool_RunLogsClaimErrorsAndKeepsPolling(t *testing.T) {
 
 func TestWorkerPool_HeartbeatJobRenewsLease(t *testing.T) {
 	setupSchedulerDataDir(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	p, q := newAlphaPool(t)
 	_, err := q.Enqueue("alpha/daily", "alpha", "hello", "", 1, "", "")
 	require.NoError(t, err)
@@ -121,7 +106,7 @@ func TestWorkerPool_HeartbeatJobRenewsLease(t *testing.T) {
 		<-done
 	}
 	beat(context.Background(), job.ID, func() bool { return readJob(t, job.ID).LockedAt.After(claimedAt) })
-	beat(context.Background(), "job_missing", func() bool { return strings.Contains(logs(), "job: heartbeat failed") })
+	beat(context.Background(), "job_missing", func() bool { return strings.Contains(logs.String(), "job: heartbeat failed") })
 
 	// A canceled job ends its heartbeat too.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -192,7 +177,7 @@ func TestWorkerPool_ExecuteJob_RunErrorEndsTheRun(t *testing.T) {
 
 func TestWorkerPool_ExecuteJob_UnreadableSessionAndFailedReply(t *testing.T) {
 	setupSchedulerDataDir(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	p, q := newAlphaPool(t)
 	sess, err := agent.EnsureTaskSession("alpha", "daily")
 	require.NoError(t, err)
@@ -210,12 +195,12 @@ func TestWorkerPool_ExecuteJob_UnreadableSessionAndFailedReply(t *testing.T) {
 	require.NoError(t, p.executeJob(context.Background(), job))
 	assert.Equal(t, sess.ID, job.SessionID)
 	assert.Contains(t, readJob(t, job.ID).Output, "error collecting tool logs")
-	assert.Contains(t, logs(), "job: failed to send reply to session")
+	assert.Contains(t, logs.String(), "job: failed to send reply to session")
 }
 
 func TestWorkerPool_ExecuteJob_UnsavedJobLogsPersistFailures(t *testing.T) {
 	setupSchedulerDataDir(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	p, _ := newAlphaPool(t)
 
 	// A script run's logs, and a prompt run's, cannot be saved for a job the
@@ -226,13 +211,13 @@ func TestWorkerPool_ExecuteJob_UnsavedJobLogsPersistFailures(t *testing.T) {
 
 	p.runPrompt = scriptedPrompt(nil, agent.StreamEvent{Type: agent.StreamEventStatus, Text: "working"})
 	require.NoError(t, p.executeJob(context.Background(), unsavedJob("alpha/daily")))
-	assert.Equal(t, 2, strings.Count(logs(), "job: failed to persist output"))
-	assert.Contains(t, logs(), "job: failed to persist session")
+	assert.Equal(t, 2, strings.Count(logs.String(), "job: failed to persist output"))
+	assert.Contains(t, logs.String(), "job: failed to persist session")
 }
 
 func TestWorkerPool_ExecuteProjectJob_UnsavedJobLogsPersistFailures(t *testing.T) {
 	setupSchedulerDataDir(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	p, _ := newAlphaPool(t, config.TaskConfig{Name: "triage", Type: "project", Project: "o/r", Prompt: "Triage", Target: "session:ops"})
 	var prompt string
 	p.projectRunner = func(_ context.Context, run ProjectRun) (string, error) {
@@ -259,13 +244,13 @@ func TestWorkerPool_ExecuteProjectJob_UnsavedJobLogsPersistFailures(t *testing.T
 		"job: failed to record output delivery",
 		"job: failed to deliver project task output",
 	} {
-		assert.Contains(t, logs(), msg)
+		assert.Contains(t, logs.String(), msg)
 	}
 }
 
 func TestWorkerPool_RunCompiledPrompt_ReportAndPersistFailures(t *testing.T) {
 	setupSchedulerDataDir(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	precompile := true
 	p, _ := newAlphaPool(t, config.TaskConfig{Name: "digest", Every: "1h", Prompt: "Post the digest", Precompile: &precompile})
 	p.taskCompiler = func(context.Context, string, string) (string, error) { return `print("digest ready")`, nil }
@@ -282,13 +267,13 @@ func TestWorkerPool_RunCompiledPrompt_ReportAndPersistFailures(t *testing.T) {
 	assert.True(t, handled)
 	assert.Contains(t, logsOut, "running the precompiled script")
 	assert.Equal(t, []string{"alpha/digest"}, reported)
-	assert.Contains(t, logs(), "job: failed to record precompiled script result")
-	assert.Contains(t, logs(), "job: failed to persist output")
+	assert.Contains(t, logs.String(), "job: failed to record precompiled script result")
+	assert.Contains(t, logs.String(), "job: failed to persist output")
 }
 
 func TestWorkerPool_SkipReplyForUnsavedJob(t *testing.T) {
 	setupSchedulerDataDir(t)
-	logs := captureLogs(t)
+	logs := testenv.CaptureLogs(t, nil)
 	p, _ := newAlphaPool(t)
 	job := unsavedJob("alpha/daily")
 	job.OutputChannel = "session:ops"
@@ -298,7 +283,7 @@ func TestWorkerPool_SkipReplyForUnsavedJob(t *testing.T) {
 	require.NotNil(t, job.Delivery)
 	assert.Equal(t, domain.DeliverySkipped, job.Delivery.Status)
 	assert.Equal(t, "nothing new", job.Delivery.Message)
-	assert.Contains(t, logs(), "job: failed to record skipped reply")
+	assert.Contains(t, logs.String(), "job: failed to record skipped reply")
 }
 
 func TestWorkflowOverridesBalancesModelLists(t *testing.T) {

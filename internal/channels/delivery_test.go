@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestStageOutgoingMedia_RequiresSourcePath(t *testing.T) {
@@ -86,12 +87,7 @@ func TestStageOutgoingMedia_StagingDirIsFile(t *testing.T) {
 }
 
 func TestStageOutgoingMedia_TargetNotWritable(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("directory permissions do not block file creation on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
+	testenv.SkipUnlessPermissionsEnforced(t)
 	useTempDataDir(t)
 	src := writeSource(t, "chart.png", pngBytes)
 

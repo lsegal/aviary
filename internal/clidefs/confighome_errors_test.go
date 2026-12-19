@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // withoutUserHome makes os.UserHomeDir fail for the rest of the test.
@@ -25,12 +27,7 @@ func withoutUserHome(t *testing.T) {
 // skips where permissions do not stop reading a directory.
 func unreadable(t *testing.T, dir string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no POSIX directory permissions")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root reads directories regardless of permissions")
-	}
+	testenv.SkipUnlessPermissionsEnforced(t)
 	require.NoError(t, os.Chmod(dir, 0o300))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 }

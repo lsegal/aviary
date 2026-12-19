@@ -1,7 +1,6 @@
 package update
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -11,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // resetGitCaches forgets the cached checkout and HEAD for one test.
@@ -108,10 +109,7 @@ func TestCurrentVersion_UpdateCheckRefreshesHEAD(t *testing.T) {
 
 func TestRunGit_LogsOnlyFailuresWithTheirCaller(t *testing.T) {
 	checkout, _ := setupCheckout(t)
-	var buf bytes.Buffer
-	orig := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(orig) })
+	buf := testenv.CaptureLogs(t, slog.LevelDebug)
 
 	ctx := WithCaller(context.Background(), "GET /api/health")
 	if _, err := runGit(ctx, checkout, "rev-parse", "HEAD"); err != nil {
