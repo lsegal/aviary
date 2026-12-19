@@ -154,6 +154,10 @@ type fakeServer struct {
 	onRestart func(*runningServer)
 	// restartErr makes server_restart fail with this error.
 	restartErr string
+	// versionReply, when set, replaces server_version_check's reply.
+	versionReply *sdkmcp.CallToolResult
+	// restartReply, when set, replaces server_restart's status reply.
+	restartReply string
 }
 
 func (f *fakeServer) tools() []string {
@@ -182,6 +186,10 @@ func startFakeServer(t *testing.T, state *runningServer) *fakeServer {
 		sdkmcp.AddTool(s, &sdkmcp.Tool{Name: "server_version_check"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, struct{}, error) {
 			record("server_version_check")
 			f.mu.Lock()
+			if f.versionReply != nil {
+				defer f.mu.Unlock()
+				return f.versionReply, struct{}{}, nil
+			}
 			out, err := json.Marshal(f.state)
 			f.mu.Unlock()
 			require.NoError(t, err)
@@ -200,6 +208,9 @@ func startFakeServer(t *testing.T, state *runningServer) *fakeServer {
 			}
 			if f.onRestart != nil {
 				f.onRestart(&f.state)
+			}
+			if f.restartReply != "" {
+				return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: f.restartReply}}}, struct{}{}, nil
 			}
 			return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: `{"phase":"waiting"}`}}}, struct{}{}, nil
 		})
