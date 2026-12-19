@@ -184,14 +184,15 @@ func (m *Manager) reconcileSharedSlackLocked(ctx context.Context, desiredSlack m
 			m.stopSharedSlackLocked(connKey)
 		}
 		if err := m.startSharedSlackLocked(ctx, connKey, specs, msgFn); err != nil {
-			slog.Warn("channel start failed", "key", connKey, "err", err)
+			slog.Warn("channel start failed", "key", slackLogKey(slackSpecKeys(specs)), "err", err)
 		}
 	}
 
-	for connKey := range m.slack {
+	for connKey, shared := range m.slack {
 		if _, ok := desiredSlack[connKey]; !ok {
+			logKey := slackLogKey(shared.keys)
 			m.stopSharedSlackLocked(connKey)
-			slog.Info("channel stopped", "key", connKey)
+			slog.Info("channel stopped", "key", logKey)
 		}
 	}
 }
@@ -430,9 +431,8 @@ func (m *Manager) startSharedSlackLocked(ctx context.Context, connKey string, sp
 		sink:    sink,
 		started: started,
 	}
-	for _, spec := range specs {
-		key := channelKey(spec.agentName, spec.channelConfig.Type, spec.channelConfig.ID)
-		shared.keys = append(shared.keys, key)
+	shared.keys = slackSpecKeys(specs)
+	for _, key := range shared.keys {
 		m.channels[key] = ch
 		m.sinks[key] = sink
 		m.startTimes[key] = started
@@ -466,7 +466,7 @@ func (m *Manager) runSharedSlack(ctx context.Context, c *sharedSlackChannel) {
 	if ctx.Err() != nil {
 		return
 	}
-	slog.Warn("channel error", "key", c.connKey, "err", err)
+	slog.Warn("channel error", "key", slackLogKey(c.keys), "err", err)
 	m.mu.Lock()
 	c.err = err.Error()
 	for _, key := range c.keys {
@@ -932,6 +932,25 @@ func channelKey(agentName, channelType, configuredID string) string {
 	return fmt.Sprintf("%s/%s/%s", agentName, channelType, strings.TrimSpace(configuredID))
 }
 
+// slackSpecKeys returns the channel keys of specs sharing one Slack
+// connection, in spec order.
+func slackSpecKeys(specs []channelSpec) []string {
+	keys := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		keys = append(keys, channelKey(spec.agentName, spec.channelConfig.Type, spec.channelConfig.ID))
+	}
+	return keys
+}
+
+// slackLogKey identifies a shared Slack connection in log lines by the
+// channel keys using it. The connection key itself embeds the app and bot
+// tokens, so it must never be logged.
+func slackLogKey(keys []string) string {
+	return strings.Join(keys, ",")
+}
+
+// slackConnectionKey identifies the Socket Mode connection channels share.
+// It contains the raw app and bot tokens: keep it internal and never log it.
 func slackConnectionKey(cc config.ChannelConfig) string {
 	return "slack/" + strings.TrimSpace(cc.URL) + "/" + strings.TrimSpace(cc.Token)
 }
