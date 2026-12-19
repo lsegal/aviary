@@ -154,3 +154,55 @@ func TestTranscribeAttachments_SkipsNonAudioAndUnsaved(t *testing.T) {
 	})
 	assert.Empty(t, engine.calls)
 }
+
+func TestTranscribeAttachments_PlainErrorIsTrimmed(t *testing.T) {
+	att := Attachment{Name: "voice.ogg", ContentType: "audio/ogg", Path: "/tmp/voice.ogg"}
+	// Command-line engines often report errors with surrounding whitespace.
+	raw := "  whisper exited with status 1\n"
+	engine := &fakeEngine{err: fmt.Errorf("%s", raw)}
+	atts := TranscribeAttachments(context.Background(), engine, transcribe.Options{}, []Attachment{att})
+	require.Len(t, atts, 1)
+	assert.Nil(t, atts[0].Transcript)
+	assert.Equal(t, "whisper exited with status 1", atts[0].TranscriptErr)
+	assert.Equal(t, "[voice message, not transcribed: whisper exited with status 1]", atts[0].VoiceLine())
+	// The input slice is not modified.
+	assert.Empty(t, att.TranscriptErr)
+}
+
+func TestVoiceLine(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		att  Attachment
+		want string
+	}{
+		{"not transcribed", Attachment{Name: "voice.ogg"}, ""},
+		{"empty transcript", Attachment{Transcript: &transcribe.Transcript{Text: "  \n", Duration: 12 * time.Second}}, "[voice message 0:12, transcribed: no speech detected]"},
+		{"empty transcript without duration", Attachment{Transcript: &transcribe.Transcript{}}, "[voice message, transcribed: no speech detected]"},
+		{"text is trimmed", Attachment{Transcript: &transcribe.Transcript{Text: " hi \n"}}, "[voice message, transcribed]: hi"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, tc.att.VoiceLine())
+		})
+	}
+}
+
+func TestLooksLikeAudioFile(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"/data/media/voice.ogg", true},
+		{"/data/media/VOICE.OPUS", true},
+		{"note.oga", true},
+		{"clip.flac", true},
+		{"memo.amr", true},
+		{"memo.caf", true},
+		{"/data/media/clip.m4a ", true},
+		{"/data/media/photo.png", false},
+		{"/data/media/movie.mp4", false},
+		{"/data/media/noext", false},
+		{"", false},
+	} {
+		assert.Equal(t, tc.want, LooksLikeAudioFile(tc.path), "%q", tc.path)
+	}
+}
