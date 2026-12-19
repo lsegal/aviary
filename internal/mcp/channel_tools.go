@@ -142,6 +142,13 @@ func registerChannelTools(s *sdkmcp.Server) {
 		}
 		sess, err := sessiontarget.EnsureChannel(a.Name, ch, channelManager())
 		if err != nil {
+			// Take the channel back out so a failed create leaves nothing
+			// configured whose chat cannot open.
+			saved := cloneChannels(cfg)
+			a.Channels = a.Channels[:len(a.Channels)-1]
+			if rerr := saveChannelConfig(saved, cfg); rerr != nil {
+				return nil, struct{}{}, fmt.Errorf("%w (removing the channel again also failed: %v)", err, rerr)
+			}
 			return nil, struct{}{}, err
 		}
 		return jsonResult(map[string]any{"channel": ch, "session_id": sess.ID})
@@ -282,8 +289,12 @@ func agentIndex(cfg *config.Config, name string) int {
 	return -1
 }
 
+// maxChannelIDLen caps a derived channel ID, which names the channel's session
+// file (channel_<type>_<id>.jsonl) and must stay within file name limits.
+const maxChannelIDLen = 64
+
 // uniqueChannelID derives a channel ID from its name, unique among the
-// agent's channels of that type.
+// agent's channels of that type and at most maxChannelIDLen characters.
 func uniqueChannelID(a config.AgentConfig, channelType, name string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(name) {
@@ -294,15 +305,25 @@ func uniqueChannelID(a config.AgentConfig, channelType, name string) string {
 			b.WriteRune('-')
 		}
 	}
-	base := strings.Trim(b.String(), "-")
+	base := truncateChannelID(strings.Trim(b.String(), "-"), maxChannelIDLen)
 	if base == "" {
 		base = channelType
 	}
 	id := base
 	for n := 2; a.ChannelByKey(channelType, id) >= 0; n++ {
-		id = base + "-" + strconv.Itoa(n)
+		suffix := "-" + strconv.Itoa(n)
+		id = truncateChannelID(base, maxChannelIDLen-len(suffix)) + suffix
 	}
 	return id
+}
+
+// truncateChannelID shortens an ASCII slug to at most n characters without
+// leaving a trailing hyphen.
+func truncateChannelID(id string, n int) string {
+	if len(id) > n {
+		id = id[:n]
+	}
+	return strings.TrimRight(id, "-")
 }
 
 // retargetChannel points delivery targets that pick agentName's channel
