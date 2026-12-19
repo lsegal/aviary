@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"reflect"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -162,9 +163,11 @@ func (m sectionFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case savedMsg:
 		m.saved = true
+		m.err = ""
 		return m, nil
 	case errMsg:
 		m.err = string(msg)
+		m.saved = false
 		return m, nil
 	case tea.KeyMsg:
 		return m.updateKey(msg)
@@ -248,15 +251,71 @@ func (m sectionFormModel) saveCmd() tea.Cmd {
 		vals[i] = kv{f.path, v}
 	}
 	return func() tea.Msg {
+		// Apply the fields to a copy so a rejected save leaves cfg as it was.
+		next := *cfg
 		for _, kv := range vals {
-			if err := config.SetField(cfg, kv.path, kv.value); err != nil {
+			parts := strings.Split(kv.path, ".")
+			detachConfigPath(reflect.ValueOf(&next).Elem(), parts[:len(parts)-1])
+			if err := config.SetField(&next, kv.path, kv.value); err != nil {
 				return errMsg(err.Error())
 			}
 		}
+		if msg := newConfigError(config.Validate(cfg, nil), config.Validate(&next, nil)); msg != "" {
+			return errMsg(msg)
+		}
+		*cfg = next
 		if err := config.Save(cfgPath, cfg); err != nil {
 			return errMsg(err.Error())
 		}
 		return savedMsg{}
+	}
+}
+
+// newConfigError returns the first ERROR finding in after that is not in
+// before, as "field: message", or "" when the edit introduced none. Errors
+// already present before the edit do not block saving, as in checkConfigSet.
+func newConfigError(before, after []config.Issue) string {
+	existing := make(map[config.Issue]bool, len(before))
+	for _, issue := range before {
+		existing[issue] = true
+	}
+	for _, issue := range after {
+		if issue.Level == config.LevelError && !existing[issue] {
+			return issue.Field + ": " + issue.Message
+		}
+	}
+	return ""
+}
+
+// detachConfigPath replaces each non-nil pointer along the struct path
+// (yaml field names) with a copy of what it points to, so setting a field
+// below it on a shallow config copy does not write through to the original.
+func detachConfigPath(v reflect.Value, parts []string) {
+	for _, part := range parts {
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return
+			}
+			p := reflect.New(v.Type().Elem())
+			p.Elem().Set(v.Elem())
+			v.Set(p)
+			v = v.Elem()
+		}
+		if v.Kind() != reflect.Struct {
+			return
+		}
+		t := v.Type()
+		found := false
+		for i := range t.NumField() {
+			if strings.Split(t.Field(i).Tag.Get("yaml"), ",")[0] == part {
+				v = v.Field(i)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return
+		}
 	}
 }
 
