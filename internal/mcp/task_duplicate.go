@@ -45,11 +45,8 @@ func nextTaskName(source string, taken []string) string {
 			}
 		}
 	}
-	next := highest + 1
-	for names[fmt.Sprintf("%s-%d", base, next)] {
-		next++
-	}
-	return fmt.Sprintf("%s-%d", base, next)
+	// highest is at least every index base has taken, so the next one is free.
+	return fmt.Sprintf("%s-%d", base, highest+1)
 }
 
 // repoPathToken matches a path-like token: absolute, home-relative or
