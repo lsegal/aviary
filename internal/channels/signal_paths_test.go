@@ -367,4 +367,3 @@ func TestDispatchReaction(t *testing.T) {
 		assert.False(t, got[0].Prompt)
 	})
 }
-
