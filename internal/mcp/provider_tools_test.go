@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -142,4 +145,65 @@ func TestProviderCLIListReturnsConfigLoadError(t *testing.T) {
 	assert.Empty(t, out)
 	assert.Empty(t, *caches, "the doctor does not run without a config")
 	assert.Zero(t, *invalidations, "a failed load leaves the model cache alone")
+}
+
+// fakeModelsCLI installs a fake CLI named fake on an isolated PATH whose
+// models probe lists the lines of the returned file, and defines it in the
+// config provider_cli_list loads.
+func fakeModelsCLI(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake CLI needs a POSIX shell")
+	}
+	dir := t.TempDir()
+	modelsFile := filepath.Join(dir, "models.txt")
+	require.NoError(t, os.WriteFile(modelsFile, []byte("alpha\n"), 0o644))
+	script := "#!/bin/sh\nif [ \"$1\" = models ]; then while read -r line; do echo \"$line\"; done < '" + modelsFile + "'; else echo 1.0.0; fi\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "aviary-test-fake-cli"), []byte(script), 0o755))
+	t.Setenv("PATH", dir)
+	require.NoError(t, config.Save("", &config.Config{Models: config.ModelsConfig{
+		CLIDefinitions: map[string]any{"fake": map[string]any{
+			"binary":  "aviary-test-fake-cli",
+			"session": map[string]any{"assign": "none"},
+			"output":  map[string]any{"format": "text"},
+			"args":    map[string]any{"run": []any{map[string]any{"args": []any{"{prompt}"}}}},
+			"doctor":  map[string]any{"models": []any{"{binary}", "models"}},
+		}},
+	}}))
+	return modelsFile
+}
+
+// fakeCLIModels returns the models provider_cli_list reported for fake.
+func fakeCLIModels(t *testing.T, d *Dispatcher, args map[string]any) []any {
+	t.Helper()
+	result := callJSON(t, d, "provider_cli_list", args)
+	clis, ok := result["clis"].([]any)
+	require.True(t, ok, result)
+	for _, raw := range clis {
+		cli := raw.(map[string]any)
+		if cli["name"] == "fake" {
+			assert.Equal(t, true, cli["installed"], cli)
+			models, _ := cli["models"].([]any)
+			return models
+		}
+	}
+	t.Fatalf("provider_cli_list has no fake entry: %v", result)
+	return nil
+}
+
+// TestProviderCLIListRefreshModelsDropsServerCache runs the real doctor and the
+// real default invalidateCLIModels: a cached model list is served until
+// refresh_models drops the server's cache, which makes the CLI be asked again.
+func TestProviderCLIListRefreshModelsDropsServerCache(t *testing.T) {
+	d, _ := setupProjects(t)
+	modelsFile := fakeModelsCLI(t)
+	origCache := cliModelCache
+	t.Cleanup(func() { cliModelCache = origCache })
+	cliModelCache = clidoctor.NewModelCache(time.Hour)
+
+	assert.Equal(t, []any{"fake/alpha"}, fakeCLIModels(t, d, map[string]any{}))
+	require.NoError(t, os.WriteFile(modelsFile, []byte("beta\n"), 0o644))
+	assert.Equal(t, []any{"fake/alpha"}, fakeCLIModels(t, d, map[string]any{}), "the cached list is served without refresh_models")
+	assert.Equal(t, []any{"fake/beta"}, fakeCLIModels(t, d, map[string]any{"refresh_models": true}), "refresh_models asks the CLI again")
+	assert.Equal(t, []any{"fake/beta"}, fakeCLIModels(t, d, map[string]any{}), "the refreshed list is cached")
 }
