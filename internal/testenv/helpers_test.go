@@ -22,6 +22,37 @@ func TestSkipUnlessPermissionsEnforced(t *testing.T) {
 	assert.Equal(t, wantRun, ran)
 }
 
+func TestSkipUnlessPermissionsEnforcedBranches(t *testing.T) {
+	tests := []struct {
+		name     string
+		goos     string
+		euid     int
+		wantSkip bool
+	}{
+		{name: "windows", goos: "windows", euid: 1000, wantSkip: true},
+		{name: "root", goos: "linux", euid: 0, wantSkip: true},
+		{name: "unprivileged", goos: "darwin", euid: 501, wantSkip: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			origGOOS, origGeteuid := goos, geteuid
+			t.Cleanup(func() { goos, geteuid = origGOOS, origGeteuid })
+			goos = tc.goos
+			geteuid = func() int { return tc.euid }
+
+			ran := false
+			skipped := false
+			t.Run("inner", func(t *testing.T) {
+				defer func() { skipped = t.Skipped() }()
+				SkipUnlessPermissionsEnforced(t)
+				ran = true
+			})
+			assert.Equal(t, tc.wantSkip, skipped)
+			assert.Equal(t, !tc.wantSkip, ran)
+		})
+	}
+}
+
 func TestCaptureLogsFiltersByLevelAndRestores(t *testing.T) {
 	prev := slog.Default()
 	t.Run("capture", func(t *testing.T) {
