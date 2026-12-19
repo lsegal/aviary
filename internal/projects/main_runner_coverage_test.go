@@ -223,7 +223,9 @@ func TestCheckoutCaptureScansMalformedJSONAsText(t *testing.T) {
 
 func TestSessionMetadataCaptureWriterReportsOutputFailure(t *testing.T) {
 	writeErr := errors.New("closed")
-	w := &sessionMetadataCaptureWriter{output: runnerCovFailingWriter{err: writeErr}, onUpdate: func(AgentSession) {}}
+	w := &sessionMetadataCaptureWriter{output: runnerCovFailingWriter{err: writeErr}, onUpdate: func(AgentSession) {
+		// The write fails before any line is parsed, so no update arrives.
+	}}
 	if n, err := w.Write([]byte("hello\n")); n != 0 || !errors.Is(err, writeErr) {
 		t.Fatalf("Write() = %d, %v; want 0 and the output's error", n, err)
 	}
@@ -251,8 +253,8 @@ func TestSessionMetadataCaptureWriterFlushesAPartialLine(t *testing.T) {
 }
 
 func TestClaudeToolUseSummaryWithoutName(t *testing.T) {
-	input, _ := json.Marshal(map[string]string{"pattern": "TODO"})
-	if got := claudeToolUseSummary("", input); got != "TODO" {
+	input, _ := json.Marshal(map[string]string{"pattern": "needle"})
+	if got := claudeToolUseSummary("", input); got != "needle" {
 		t.Fatalf("claudeToolUseSummary() = %q, want the detail alone", got)
 	}
 }

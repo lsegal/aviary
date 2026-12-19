@@ -293,7 +293,9 @@ func TestQueuedJobPauseReportsARunStillStopping(t *testing.T) {
 		workMu:        &sync.Mutex{},
 		cancellations: map[string]context.CancelCauseFunc{key: func(err error) { cause = err }},
 		runExits:      map[string]chan struct{}{key: make(chan struct{})},
-		publish:       func() {},
+		publish: func() {
+			// Pausing a job publishes state; this test only checks the cancellation.
+		},
 	}
 	done := make(chan error, 1)
 	l.action(jobActionRequest{action: core.JobAction{Action: "pause"}, done: done}, key, l.jobs[key])
