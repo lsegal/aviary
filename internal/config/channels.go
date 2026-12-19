@@ -63,11 +63,13 @@ func (a AgentConfig) ChannelByName(name string) int {
 }
 
 // ChannelByKey returns the index of the agent's channel with this type and
-// ID, or -1.
+// ID, or -1. IDs match case-insensitively: a channel's session files are named
+// after its ID, so IDs differing only in case would share one session on a
+// case-insensitive filesystem.
 func (a AgentConfig) ChannelByKey(channelType, id string) int {
 	channelType, id = strings.TrimSpace(channelType), strings.TrimSpace(id)
 	for i, ch := range a.Channels {
-		if strings.EqualFold(ch.Type, channelType) && strings.TrimSpace(ch.ID) == id {
+		if strings.EqualFold(ch.Type, channelType) && strings.EqualFold(strings.TrimSpace(ch.ID), id) {
 			return i
 		}
 	}

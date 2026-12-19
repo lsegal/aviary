@@ -90,6 +90,25 @@ func TestChannelToolsLifecycle(t *testing.T) {
 	assert.Contains(t, titles, "Ops (archived)")
 }
 
+func TestChannelCreateAvoidsCaseOnlyIDCollision(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	disabled := false
+	cfg.Agents[0].Channels = []config.ChannelConfig{{Type: "slack", ID: "Alerts", Enabled: &disabled}}
+	require.NoError(t, config.Save("", cfg))
+
+	created := callJSON(t, d, "channel_create", map[string]any{"agent": "bot", "name": "alerts!", "type": "slack"})
+	assert.Equal(t, "channel:slack:alerts-2", created["session_id"], "a case-only ID match is a collision")
+	cfg, err = config.Load("")
+	require.NoError(t, err)
+	require.Len(t, cfg.Agents[0].Channels, 2)
+	assert.Equal(t, "alerts-2", cfg.Agents[0].Channels[1].ID)
+	own := callList(t, d, "channel_sessions", map[string]any{"agent": "bot", "channel": "alerts!"})
+	require.Len(t, own, 1)
+	assert.Equal(t, created["session_id"], own[0]["id"])
+}
+
 // callText returns a tool's text, including the message of a result the
 // tool marked as an error.
 func callText(t *testing.T, d *Dispatcher, tool string, args map[string]any) string {
