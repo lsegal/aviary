@@ -283,3 +283,153 @@ func TestOriginatingWorkStateWaitsForTheResetWhenRESTIsExhausted(t *testing.T) {
 	}
 	assertOnlyREST(t, fake)
 }
+
+func TestReadWorkStateReusesAReadMadeWhileWaiting(t *testing.T) {
+	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
+	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: func(string, string) (int, map[string]string, string) {
+		return 500, nil, `{"message":"unexpected read"}`
+	}}
+	g := newRESTClient(fake, &now)
+	feed := g.rest.stateFeed("o/r")
+	// Another caller read the issue while this one waited for it.
+	issue := &feedState{state: OriginatingWorkState{IssueState: "open", IssueBody: "cached"}, read: now.Add(-time.Minute), checked: now.Add(-time.Minute)}
+	feed.issues[1] = issue
+
+	state, err := g.rest.readWorkState(context.Background(), g, stateRequest{repo: "o/r", number: 1, feed: feed}, issue)
+	require.NoError(t, err)
+	assert.Equal(t, "cached", state.IssueBody)
+	assert.Empty(t, fake.paths(), "a still-fresh issue is not read again")
+	assert.Equal(t, now.Add(-time.Minute), issue.read)
+}
+
+func TestReadWorkStateLeavesTheIssueStaleWhenTheReadIsNoAnswer(t *testing.T) {
+	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
+	previous := OriginatingWorkState{IssueState: "open", IssueBody: "before"}
+	t.Run("rate limited", func(t *testing.T) {
+		fake := &fakeGitHub{remaining: 0, reset: now.Add(12 * time.Minute), respond: func(string, string) (int, map[string]string, string) {
+			return 403, nil, `{"message":"API rate limit exceeded for user ID 1."}` + "\ngh: API rate limit exceeded for user ID 1. (HTTP 403)"
+		}}
+		g := newRESTClient(fake, &now)
+		feed := g.rest.stateFeed("o/r")
+		issue := &feedState{state: previous, stale: true}
+		feed.issues[1] = issue
+
+		_, err := g.rest.readWorkState(context.Background(), g, stateRequest{repo: "o/r", number: 1, feed: feed}, issue)
+		require.ErrorIs(t, err, errGitHubRateLimited)
+		assert.True(t, issue.stale, "the next caller reads the issue again")
+		assert.True(t, issue.read.IsZero())
+		assert.Equal(t, previous, issue.state, "a rate-limited read keeps the last answer")
+		assert.NoError(t, issue.err)
+	})
+	t.Run("canceled", func(t *testing.T) {
+		repo := &stateRepo{issues: map[int]*stateIssue{1: {state: "closed", body: "after", updated: now}}, pulls: map[int]*statePull{}}
+		fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: repo.respond}
+		g := newRESTClient(fake, &now)
+		feed := g.rest.stateFeed("o/r")
+		issue := &feedState{state: previous, read: now.Add(-stateFeedFullRefresh)}
+		feed.issues[1] = issue
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		_, _ = g.rest.readWorkState(ctx, g, stateRequest{repo: "o/r", number: 1, feed: feed}, issue)
+		assert.True(t, issue.stale, "a canceled read is not an answer about the issue")
+		assert.Equal(t, now.Add(-stateFeedFullRefresh), issue.read)
+		assert.Equal(t, previous, issue.state)
+		assert.NoError(t, issue.err)
+	})
+}
+
+func TestCheckWorkStateForgetsIdleIssues(t *testing.T) {
+	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
+	repo := &stateRepo{issues: map[int]*stateIssue{1: {state: "open", updated: now.Add(-time.Hour)}}, pulls: map[int]*statePull{}}
+	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: repo.respond}
+	g := newRESTClient(fake, &now)
+	feed := g.rest.stateFeed("o/r")
+	feed.issues[2] = &feedState{used: now.Add(-stateFeedIdle - time.Second)}
+	feed.issues[3] = &feedState{used: now.Add(-stateFeedIdle)}
+
+	issue, due, err := g.rest.checkWorkState(context.Background(), g, stateRequest{repo: "o/r", number: 1, feed: feed}, false)
+	require.NoError(t, err)
+	assert.True(t, due)
+	assert.Same(t, feed.issues[1], issue)
+	assert.NotContains(t, feed.issues, 2, "an issue no watch asked about for stateFeedIdle is forgotten")
+	assert.Contains(t, feed.issues, 3, "an issue asked about within stateFeedIdle is kept")
+}
+
+func TestCheckWorkStateReadsOnlyTheIssueWhenTheListingFails(t *testing.T) {
+	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
+	for name, respond := range map[string]func(string, string) (int, map[string]string, string){
+		"listing error": func(string, string) (int, map[string]string, string) {
+			return 500, nil, `{"message":"Server Error"}`
+		},
+		"malformed listing": func(string, string) (int, map[string]string, string) {
+			return 200, nil, `{"not":"a list"}`
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: respond}
+			g := newRESTClient(fake, &now)
+			feed := g.rest.stateFeed("o/r")
+			// Issue #2 was read recently; without a listing nothing confirms it.
+			other := &feedState{used: now, read: now.Add(-time.Minute), checked: now.Add(-time.Minute)}
+			feed.issues[2] = other
+
+			_, err := g.changedWorkStates(context.Background(), "o/r", feed)
+			require.Error(t, err)
+
+			issue, due, err := g.rest.checkWorkState(context.Background(), g, stateRequest{repo: "o/r", number: 1, feed: feed}, false)
+			require.NoError(t, err, "a listing failure falls back to reading the issue asked about")
+			assert.True(t, due)
+			assert.True(t, issue.stale)
+			assert.True(t, feed.listed.IsZero(), "a failed listing is not recorded as read")
+			assert.False(t, other.stale, "other issues are not marked changed")
+			assert.Equal(t, now.Add(-time.Minute), other.checked, "other issues are not confirmed current")
+		})
+	}
+}
+
+func TestChangedWorkStatesRejectsMalformedListings(t *testing.T) {
+	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
+	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: func(string, string) (int, map[string]string, string) {
+		return 200, nil, `[{"number":"one"}]`
+	}}
+	g := newRESTClient(fake, &now)
+	feed := g.rest.stateFeed("o/r")
+	feed.issues[1] = &feedState{}
+
+	changed, err := g.changedWorkStates(context.Background(), "o/r", feed)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "decode updated issues in o/r")
+	assert.Nil(t, changed)
+	assert.True(t, feed.since.IsZero(), "a malformed listing does not advance the feed")
+}
+
+func TestChangedWorkStatesMarksAnIssueWhosePullRequestWasUpdated(t *testing.T) {
+	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
+	since := now.Add(-time.Hour)
+	listing := fmt.Sprintf(`[{"number":40,"body":"no closing keyword","updated_at":%q,"pull_request":{}}]`, now.Format(time.RFC3339))
+	fake := &fakeGitHub{remaining: 4000, reset: now.Add(time.Hour), respond: func(string, string) (int, map[string]string, string) {
+		return 200, nil, listing
+	}}
+	g := newRESTClient(fake, &now)
+	feed := g.rest.stateFeed("o/r")
+	feed.since = since
+	// Issue #1 already counts O/R#40 as its work; issue #2 counts another
+	// repository's #40.
+	feed.issues[1] = &feedState{state: OriginatingWorkState{PullRequests: []PullRequestWorkState{{Repository: "O/R", Number: 40}}}}
+	feed.issues[2] = &feedState{state: OriginatingWorkState{PullRequests: []PullRequestWorkState{{Repository: "fork/r", Number: 40}}}}
+
+	changed, err := g.changedWorkStates(context.Background(), "o/r", feed)
+	require.NoError(t, err)
+	assert.Equal(t, map[int]bool{1: true}, changed)
+	assert.Equal(t, now, feed.since.UTC())
+}
+
+func TestWorkIncludes(t *testing.T) {
+	state := OriginatingWorkState{PullRequests: []PullRequestWorkState{{Repository: "o/r", Number: 10}, {Repository: "Fork/R", Number: 30}}}
+	assert.True(t, workIncludes(state, "o/r", 10))
+	assert.True(t, workIncludes(state, "fork/r", 30), "repositories match case-insensitively")
+	assert.False(t, workIncludes(state, "o/r", 30), "the number must match in the same repository")
+	assert.False(t, workIncludes(state, "o/r", 11))
+	assert.False(t, workIncludes(OriginatingWorkState{}, "o/r", 10))
+}
