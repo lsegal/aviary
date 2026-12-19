@@ -105,7 +105,7 @@ func (d Definition) Render(mode Mode, values Values) []string {
 	if len(fragments) == 0 {
 		return nil
 	}
-	args := make([]string, 0, len(fragments)+4)
+	args := make([]string, 0, len(fragments))
 	for _, fragment := range fragments {
 		if !fragmentApplies(fragment, values) {
 			continue
