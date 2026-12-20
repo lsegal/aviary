@@ -27,7 +27,10 @@ func unwritableInboxPath(t *testing.T) string {
 
 // useInbox makes inbox the engine's inbox.
 func useInbox(engine *Engine, inbox *jobInbox) {
-	engine.inboxOnce.Do(func() {})
+	engine.inboxOnce.Do(func() {
+		// Intentionally empty: running the no-op marks the lazy inbox
+		// initialization as done, so the injected test inbox is not replaced.
+	})
 	engine.inbox = inbox
 }
 

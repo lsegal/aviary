@@ -3209,7 +3209,8 @@ func (w *Engine) Run(ctx context.Context) error {
 				// sitting at "In Progress" that this instance has no record of
 				// is another instance's apparent work (typically stranded by
 				// one that died mid-run), so it must be negotiated too.
-				ownWork := wasFailed || wasActive || wasPaused || rejected != 0 || trackingWake
+				locallyHeld := wasFailed || wasPaused || rejected != 0
+				ownWork := locallyHeld || wasActive || trackingWake
 				reclaimed := hadLocalRecord && !ownWork
 				apparentlyForeign := !hadLocalRecord && (projectItemInProgress(issue.Target, issue) || swept)
 				contested := reclaimed || apparentlyForeign
