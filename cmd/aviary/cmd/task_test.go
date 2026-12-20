@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -133,6 +136,15 @@ func TestTaskCLI_AddListPreviewRunRemove(t *testing.T) {
 
 func TestTaskCLI_AddProjectTask(t *testing.T) {
 	s := setupTaskCLI(t)
+	// Validation refuses a cli/ model whose CLI is not on PATH.
+	bin := t.TempDir()
+	for _, name := range []string{"claude", "codex"} {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755))
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	_, err := runTaskCmd(t, taskAddCmd, "bot", "triage", "Triage new issues", "--project", "o/r", "--model", "cli/claude/opus", "--at", "02:00")
 	require.NoError(t, err)

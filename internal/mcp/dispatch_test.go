@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/agent"
+	"github.com/lsegal/aviary/internal/auth"
 	"github.com/lsegal/aviary/internal/config"
 )
 
@@ -99,6 +100,10 @@ func TestDispatcher_ResolveErrorPropagates(t *testing.T) {
 	require.ErrorContains(t, err, "no token configured")
 
 	text, err := d.CallTool(ctx, "agent_list", nil)
+	assert.Empty(t, text)
+	assert.ErrorContains(t, err, "loading token")
+
+	text, err = d.CallToolChecked(ctx, "agent_list", nil)
 	assert.Empty(t, text)
 	assert.ErrorContains(t, err, "loading token")
 
@@ -293,4 +298,52 @@ func TestBrowserOverridesApply(t *testing.T) {
 		config.BrowserConfig{Binary: "/config/chrome", CDPPort: 1, ProfileDir: "Default", Headless: true},
 		BrowserOverrides{CDPPort: 1}.apply(cfg),
 	)
+}
+
+// SetBrowserOverrides replaces the overrides an in-process server applies to
+// the config's browser settings.
+func TestSetBrowserOverrides(t *testing.T) {
+	prev := browserOverrides
+	t.Cleanup(func() { browserOverrides = prev })
+
+	SetBrowserOverrides(BrowserOverrides{Binary: "/cli/chrome", CDPPort: 9333})
+	assert.Equal(t, BrowserOverrides{Binary: "/cli/chrome", CDPPort: 9333}, browserOverrides)
+	assert.Equal(t,
+		config.BrowserConfig{Binary: "/cli/chrome", CDPPort: 9333, ProfileDir: "Default"},
+		browserOverrides.apply(config.BrowserConfig{Binary: "/config/chrome", CDPPort: 9222, ProfileDir: "Default"}),
+	)
+
+	SetBrowserOverrides(BrowserOverrides{})
+	assert.Equal(t, BrowserOverrides{}, browserOverrides)
+}
+
+// Without a credentials store every lookup fails, even a plain value.
+func TestFileAuthResolver_NilStore(t *testing.T) {
+	resolve := fileAuthResolver(nil)
+	for _, ref := range []string{"auth:anthropic:default", "sk-plain"} {
+		got, err := resolve(ref)
+		assert.Empty(t, got)
+		assert.EqualError(t, err, "auth store unavailable", ref)
+	}
+}
+
+// With a credentials store, auth references resolve to stored values and
+// other values pass through unchanged.
+func TestFileAuthResolver_FileStore(t *testing.T) {
+	s, err := auth.NewFileStore(filepath.Join(t.TempDir(), "credentials.json"))
+	require.NoError(t, err)
+	require.NoError(t, s.Set("anthropic:default", "sk-stored"))
+	resolve := fileAuthResolver(s)
+
+	got, err := resolve("auth:anthropic:default")
+	require.NoError(t, err)
+	assert.Equal(t, "sk-stored", got)
+
+	got, err = resolve("sk-plain")
+	require.NoError(t, err)
+	assert.Equal(t, "sk-plain", got)
+
+	got, err = resolve("auth:missing:key")
+	assert.Empty(t, got)
+	assert.ErrorContains(t, err, `resolving "auth:missing:key"`)
 }

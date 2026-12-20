@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"testing"
 
@@ -43,23 +42,38 @@ func TestPIDPath_TrimsEnvOverride(t *testing.T) {
 	assert.Equal(t, custom, PIDPath())
 }
 
-func TestPIDPath_FallbackWhenBaseDirEmpty(t *testing.T) {
-	t.Setenv("AVIARY_PID_FILE", "")
-	stubConfigBaseDir(t, "   ")
-	programData := t.TempDir()
-	t.Setenv("PROGRAMDATA", programData)
-
-	want := filepath.Join(os.TempDir(), "aviary", "aviary.pid")
-	if runtime.GOOS == "windows" {
-		want = filepath.Join(programData, "aviary", "aviary.pid")
-	}
-	assert.Equal(t, want, PIDPath())
+// stubPIDGOOS replaces the platform PIDPath resolves for during the test.
+func stubPIDGOOS(t *testing.T, goos string) {
+	t.Helper()
+	orig := pidGOOS
+	pidGOOS = goos
+	t.Cleanup(func() { pidGOOS = orig })
 }
 
-func TestPIDPath_FallbackToTempDirWithoutProgramData(t *testing.T) {
+func TestPIDPath_WindowsUsesProgramData(t *testing.T) {
+	t.Setenv("AVIARY_PID_FILE", "")
+	stubConfigBaseDir(t, "   ")
+	stubPIDGOOS(t, "windows")
+	programData := t.TempDir()
+	t.Setenv("PROGRAMDATA", " "+programData+" ")
+
+	assert.Equal(t, filepath.Join(programData, "aviary", "aviary.pid"), PIDPath())
+}
+
+func TestPIDPath_WindowsFallsBackToTempDirWithoutProgramData(t *testing.T) {
 	t.Setenv("AVIARY_PID_FILE", "")
 	stubConfigBaseDir(t, "")
+	stubPIDGOOS(t, "windows")
 	t.Setenv("PROGRAMDATA", " ")
+
+	assert.Equal(t, filepath.Join(os.TempDir(), "aviary", "aviary.pid"), PIDPath())
+}
+
+func TestPIDPath_NonWindowsIgnoresProgramData(t *testing.T) {
+	t.Setenv("AVIARY_PID_FILE", "")
+	stubConfigBaseDir(t, "")
+	stubPIDGOOS(t, "linux")
+	t.Setenv("PROGRAMDATA", t.TempDir())
 
 	assert.Equal(t, filepath.Join(os.TempDir(), "aviary", "aviary.pid"), PIDPath())
 }

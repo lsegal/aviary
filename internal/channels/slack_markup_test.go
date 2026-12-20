@@ -32,6 +32,10 @@ func TestSlackMrkdwn(t *testing.T) {
 		{"tilde fence untouched", "~~~\n**x**\n~~~", "~~~\n**x**\n~~~"},
 		{"mrkdwn idempotent", "*bold* _it_ ~st~ <https://x.io|link>\n• item\n    ◦ nested", "*bold* _it_ ~st~ <https://x.io|link>\n• item\n    ◦ nested"},
 		{"horizontal rule kept", "---", "---"},
+		{"empty heading dropped", "before\n# \nafter", "before\n\nafter"},
+		{"tab-indented bullet", "\t- deep\n \t- deeper", "        ▪ deep\n        ▪ deeper"},
+		{"unterminated code span converts rest", "a `b **c** [d](https://x.io)", "a `b *c* <https://x.io|d>"},
+		{"code span then unterminated span", "`x` **y** `z **w**", "`x` *y* `z *w*"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

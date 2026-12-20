@@ -456,6 +456,47 @@ func TestCreateWorkflowGeneratesNameAndSavesScript(t *testing.T) {
 	assert.True(t, task.IsWorkflow())
 }
 
+func TestTaskToolsRejectValuesConfigValidationRejects(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	ctx := context.Background()
+	workflow := func(extra map[string]any) map[string]any {
+		args := map[string]any{"agent": "bot", "name": "w", "content": "hi", "trigger": "message", "channel": "Team", "precompile": false}
+		for k, v := range extra {
+			args[k] = v
+		}
+		return args
+	}
+
+	assert.Contains(t, toolErrorText(d.CallTool(ctx, "task_schedule", workflow(map[string]any{"target": "channel:Nope"}))),
+		`target: agent "bot" has no channel named "Nope"`)
+	assert.Contains(t, toolErrorText(d.CallTool(ctx, "task_schedule", workflow(map[string]any{"model": "nonsense"}))),
+		`model: invalid model "nonsense"`)
+	assert.Contains(t, toolErrorText(d.CallTool(ctx, "task_schedule", workflow(map[string]any{"overlap": "bogus"}))),
+		`overlap: invalid overlap "bogus"`)
+	assert.Contains(t, toolErrorText(d.CallTool(ctx, "task_schedule", map[string]any{
+		"agent": "bot", "name": "s", "content": "hi", "schedule": "0 9 * * *", "target": "channel:Nope", "precompile": false,
+	})), `target: agent "bot" has no channel named "Nope"`)
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Agents[0].Tasks, "rejected tasks are not saved")
+
+	_, err = d.CallTool(ctx, "task_schedule", workflow(map[string]any{"target": "channel:Team", "overlap": "skip"}))
+	require.NoError(t, err)
+	assert.Contains(t, toolErrorText(d.CallTool(ctx, "task_update", map[string]any{"name": "bot/w", "target": "channel:Nope"})),
+		`has no channel named "Nope"`)
+	assert.Contains(t, toolErrorText(d.CallTool(ctx, "task_update", map[string]any{"name": "bot/w", "model": "nonsense"})),
+		`invalid model "nonsense"`)
+	cfg, err = config.Load("")
+	require.NoError(t, err)
+	require.Len(t, cfg.Agents[0].Tasks, 1)
+	assert.Equal(t, "channel:Team", cfg.Agents[0].Tasks[0].Target, "a rejected update leaves the task unchanged")
+	assert.Equal(t, "skip", cfg.Agents[0].Tasks[0].Overlap)
+	for _, issue := range config.Validate(cfg, nil) {
+		assert.NotContains(t, issue.Field, "tasks", "what the tools saved still validates")
+	}
+}
+
 func TestCreateWorkflowSavesModelBalance(t *testing.T) {
 	d, _ := setupDispatcherWithScheduler(t)
 	addTeamChannel(t)

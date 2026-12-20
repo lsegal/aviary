@@ -296,6 +296,11 @@ func (v *validator) checkAgents(agents []AgentConfig, models ModelsConfig) {
 				if t.Watch != "" || t.Schedule != "" || t.Every != "" || t.At != "" || t.Days != "" || t.StartAt != "" || t.RunOnce || t.Missed != "" {
 					v.errorf(tf, "workflows are triggered by messages and cannot also have a schedule or watch")
 				}
+				switch strings.ToLower(strings.TrimSpace(t.Overlap)) {
+				case "", schedule.OverlapQueue, schedule.OverlapSkip:
+				default:
+					v.errorf(tf+".overlap", "invalid overlap %q; must be %q or %q", t.Overlap, schedule.OverlapQueue, schedule.OverlapSkip)
+				}
 			} else if t.Channel != "" || t.Entry != "" || t.Match != "" {
 				v.errorf(tf, "channel, entry and match are only supported for workflows (trigger: message)")
 			}
