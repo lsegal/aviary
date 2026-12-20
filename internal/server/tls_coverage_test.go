@@ -200,3 +200,89 @@ func TestServerListen_WarnsExpiredCustomCert(t *testing.T) {
 	assert.Contains(t, out, "field=server.tls.cert")
 	assert.Contains(t, out, "expired on 2020-01-01 00:00:00 UTC")
 }
+
+func TestLanIPv4sFrom(t *testing.T) {
+	addrs := func(cidrs ...string) func() ([]net.Addr, error) {
+		return func() ([]net.Addr, error) {
+			var out []net.Addr
+			for _, c := range cidrs {
+				ip, ipnet, err := net.ParseCIDR(c)
+				require.NoError(t, err)
+				ipnet.IP = ip
+				out = append(out, ipnet)
+			}
+			return out, nil
+		}
+	}
+	unreadable := func() ([]net.Addr, error) {
+		t.Error("addresses of a down or loopback interface must not be read")
+		return nil, nil
+	}
+	ifaces := []hostInterface{
+		{flags: net.FlagUp, addrs: addrs("192.168.1.10/24", "fe80::1/64", "169.254.3.4/16", "2001:db8::5/64")},
+		{flags: 0, addrs: unreadable},
+		{flags: net.FlagUp | net.FlagLoopback, addrs: unreadable},
+		{flags: net.FlagUp, addrs: func() ([]net.Addr, error) { return nil, errors.New("addrs failed") }},
+		{flags: net.FlagUp, addrs: func() ([]net.Addr, error) {
+			return []net.Addr{&net.IPAddr{IP: net.ParseIP("10.0.0.9")}, &net.IPNet{IP: net.ParseIP("127.0.0.2"), Mask: net.CIDRMask(8, 32)}}, nil
+		}},
+		{flags: net.FlagUp | net.FlagBroadcast, addrs: addrs("10.1.2.3/8")},
+	}
+
+	assert.Equal(t, []string{"192.168.1.10", "10.1.2.3"}, lanIPv4sFrom(ifaces, nil))
+	assert.Nil(t, lanIPv4sFrom(ifaces, errors.New("interfaces failed")), "listing error yields no addresses")
+	assert.Nil(t, lanIPv4sFrom(nil, nil))
+}
+
+func TestSelfSignedSANs_Hostname(t *testing.T) {
+	orig := osHostname
+	t.Cleanup(func() { osHostname = orig })
+
+	osHostname = func() (string, error) { return "NAS", nil }
+	sans := SelfSignedSANs(config.TLSConfig{})
+	assert.Contains(t, sans, "nas")
+	assert.Contains(t, sans, "nas.local", "bare hostnames also get their mDNS name")
+
+	osHostname = func() (string, error) { return "Box.Example.Lan", nil }
+	sans = SelfSignedSANs(config.TLSConfig{})
+	assert.Contains(t, sans, "box.example.lan")
+	assert.NotContains(t, sans, "box.example.lan.local", "dotted hostnames get no .local alias")
+
+	osHostname = func() (string, error) { return "", errors.New("no hostname") }
+	sans = SelfSignedSANs(config.TLSConfig{})
+	assert.Equal(t, []string{"localhost", "127.0.0.1", "::1"}, sans[:3])
+	assert.NotContains(t, sans, ".local")
+}
+
+func TestGenerateSelfSigned_CryptoFailures(t *testing.T) {
+	cfg := config.TLSConfig{NoHostSANs: true}
+	origKey, origRand := generateTLSKey, serialRand
+	t.Cleanup(func() { generateTLSKey, serialRand = origKey, origRand })
+
+	cases := []struct {
+		name  string
+		setup func()
+		want  string
+	}{
+		{"key generation", func() {
+			generateTLSKey = func() (*ecdsa.PrivateKey, error) { return nil, errors.New("no key") }
+		}, "generating key"},
+		{"serial", func() { serialRand = failingReader{err: errors.New("entropy unavailable")} }, "generating serial"},
+		{"certificate", func() {
+			// A key on no named curve cannot be encoded into a certificate.
+			generateTLSKey = func() (*ecdsa.PrivateKey, error) { return &ecdsa.PrivateKey{}, nil }
+		}, "creating certificate"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			generateTLSKey, serialRand = origKey, origRand
+			tc.setup()
+			dir := t.TempDir()
+			certFile := filepath.Join(dir, "certs", "cert.pem")
+			_, err := generateSelfSigned(certFile, filepath.Join(dir, "certs", "key.pem"), cfg)
+			assert.ErrorContains(t, err, tc.want)
+			_, statErr := os.Stat(certFile)
+			assert.True(t, os.IsNotExist(statErr), "nothing is written on failure")
+		})
+	}
+}
