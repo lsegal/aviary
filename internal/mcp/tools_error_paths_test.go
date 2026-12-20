@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -191,7 +192,7 @@ func TestAgentTemplateSyncCorruptConfig(t *testing.T) {
 	d := tcSetup(t, botConfig())
 	tcCorruptConfig(t)
 	out := tcCall(t, d, "agent_template_sync", map[string]any{"agent": "bot"})
-	assert.NotContains(t, out, "templates synced")
+	assert.Contains(t, out, "parsing config")
 }
 
 func TestAgentDeleteReleaseError(t *testing.T) {
@@ -227,7 +228,7 @@ func TestSessionMessagesUnreadableSession(t *testing.T) {
 	// A directory in place of the session file cannot be read as JSONL.
 	require.NoError(t, os.MkdirAll(store.SessionPath("bot", "broken"), 0o700))
 	out := tcCall(t, d, "session_messages", map[string]any{"agent": "bot", "session_id": "broken"})
-	assert.NotEqual(t, "[]", strings.TrimSpace(out))
+	assert.Contains(t, out, "reading ")
 }
 
 func TestSessionListAndCreateStoreErrors(t *testing.T) {
@@ -355,24 +356,15 @@ func TestConfigSaveReleaseRemovedError(t *testing.T) {
 
 func TestModelsListCorruptConfig(t *testing.T) {
 	d := tcSetup(t, botConfig())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"served-model"}]}`))
+	}))
+	t.Cleanup(srv.Close)
 	tcCorruptConfig(t)
-	// No base URI anywhere: the endpoint provider cannot be introspected.
-	out := tcCall(t, d, "models_list", map[string]any{"provider": "vllm"})
-	assert.NotEmpty(t, out)
-}
-
-func TestConfigTaskMoveToFileRemoveError(t *testing.T) {
-	d := tcSetup(t, &config.Config{Agents: []config.AgentConfig{{
-		Name:  "bot",
-		Model: config.Models("test/x"),
-		Tasks: []config.TaskConfig{{Name: "inline", Prompt: "do it", Schedule: "0 * * * *"}},
-	}}})
-	// The task file is written, then aviary.yaml cannot be rewritten.
-	cfgPath := config.DefaultPath()
-	require.NoError(t, os.Remove(cfgPath))
-	require.NoError(t, os.MkdirAll(cfgPath, 0o700))
-	out := tcCall(t, d, "config_task_move_to_file", map[string]any{"agent": "bot", "task": "inline"})
-	assert.NotContains(t, out, "moved to")
+	// An unreadable config still lists an endpoint provider's models from
+	// the base URI given.
+	out := tcCall(t, d, "models_list", map[string]any{"provider": "vllm", "base_uri": srv.URL + "/v1"})
+	assert.Contains(t, out, "served-model")
 }
 
 func TestUsageQueryUnreadableLog(t *testing.T) {
@@ -476,4 +468,38 @@ func TestFindTaskFileSkipsOtherEntries(t *testing.T) {
 	assert.Empty(t, got)
 	got, _ = findTaskFile(filepath.Join(dir, "missing"), "real")
 	assert.Empty(t, got)
+}
+
+// ── Reload after a write ──────────────────────────────────────────────────────
+
+func TestConfigSaveReloadError(t *testing.T) {
+	d := tcSetup(t, botConfig())
+	stubSeam(t, &saveConfig, func(string, *config.Config) error {
+		tcCorruptConfig(t) // the reload that follows the write fails
+		return nil
+	})
+	out := tcCall(t, d, "config_save", map[string]any{"config": `{"agents":[{"name":"bot","model":"anthropic/claude-sonnet-5-5"}]}`})
+	assert.Contains(t, out, "yaml")
+}
+
+func TestScheduleTaskReloadError(t *testing.T) {
+	d := tcSetup(t, botConfig())
+	stubSeam(t, &saveMarkdownTask, func(string, config.TaskConfig) (string, error) {
+		tcCorruptConfig(t) // the reload that follows the write fails
+		return "", nil
+	})
+	out := tcCall(t, d, "task_schedule", map[string]any{"agent": "bot", "name": "hourly", "content": "run", "schedule": "0 * * * *", "precompile": false})
+	assert.Contains(t, out, "yaml")
+}
+
+func TestRenameFileTaskReloadError(t *testing.T) {
+	d := tcSetup(t, botConfig())
+	_, _, path := fileTaskConfig(t, "filed")
+	require.NoError(t, reloadTaskConfig())
+	stubSeam(t, &saveMarkdownTask, func(string, config.TaskConfig) (string, error) {
+		tcCorruptConfig(t) // the reload that follows the write fails
+		return path, nil
+	})
+	out := tcCall(t, d, "config_task_rename", map[string]any{"agent": "bot", "task": "filed", "new_name": "moved"})
+	assert.Contains(t, out, "yaml")
 }

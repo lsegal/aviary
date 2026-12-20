@@ -984,8 +984,9 @@ type sessionTurnArgs struct {
 
 func registerSessionTools(s *sdkmcp.Server) {
 	sessionHistoryHandler := func(_ context.Context, _ *sdkmcp.CallToolRequest, args sessionMessagesArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		if strings.TrimSpace(args.Agent) == "" {
-			return nil, struct{}{}, fmt.Errorf("agent is required")
+		agentID, _, err := resolveAgentIdentity(args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		if args.SessionID == "" {
 			return nil, struct{}{}, fmt.Errorf("session_id is required")
@@ -1004,10 +1005,6 @@ func registerSessionTools(s *sdkmcp.Server) {
 			return nil, struct{}{}, fmt.Errorf("order must be 'asc' or 'desc'")
 		}
 
-		agentID, _, err := resolveAgentIdentity(args.Agent)
-		if err != nil {
-			return nil, struct{}{}, err
-		}
 		path := store.FindSessionPath(agentID, args.SessionID)
 		if path == "" {
 			return jsonResult([]any{})
@@ -1107,24 +1104,13 @@ func registerSessionTools(s *sdkmcp.Server) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		if len(sessions) == 0 {
-			slog.Info("mcp: session_list found no sessions", "agent", agentID)
-		} else {
-			ids := make([]string, 0, len(sessions))
-			for _, ss := range sessions {
-				if ss == nil {
-					ids = append(ids, "<nil>")
-					continue
-				}
-				ids = append(ids, fmt.Sprintf("%s(%s)", ss.ID, ss.Name))
-			}
-			slog.Info("mcp: session_list found sessions", "agent", agentID, "sessions", strings.Join(ids, ", "))
+		ids := make([]string, 0, len(sessions))
+		for _, ss := range sessions {
+			ids = append(ids, fmt.Sprintf("%s(%s)", ss.ID, ss.Name))
 		}
+		slog.Info("mcp: session_list found sessions", "agent", agentID, "sessions", strings.Join(ids, ", "))
 		mainIndex := -1
 		for i, sess := range sessions {
-			if sess == nil {
-				continue
-			}
 			if sess.Name == "main" || strings.EqualFold(sess.ID, "main") {
 				mainIndex = i
 				break
@@ -1134,7 +1120,7 @@ func registerSessionTools(s *sdkmcp.Server) {
 			m := sessions[mainIndex]
 			sessions = append([]*domain.Session{m}, append(sessions[:mainIndex], sessions[mainIndex+1:]...)...)
 		}
-		if mainIndex >= 0 && sessions[0] != nil && sessions[0].Name == "" {
+		if mainIndex >= 0 && sessions[0].Name == "" {
 			sessions[0].Name = "main"
 		}
 		type sessionDTO struct {
@@ -1216,17 +1202,13 @@ func registerSessionTools(s *sdkmcp.Server) {
 		Name:        "session_turn",
 		Description: "Get what a session's running turn has streamed so far: whether it is processing, its tool calls with their status, and its partial text",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args sessionTurnArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		agentName := strings.TrimSpace(args.Agent)
-		sid := strings.TrimSpace(args.SessionID)
-		if agentName == "" {
-			return nil, struct{}{}, fmt.Errorf("agent is required")
-		}
-		if sid == "" {
-			return nil, struct{}{}, fmt.Errorf("session_id is required")
-		}
-		agentID, _, err := resolveAgentIdentity(agentName)
+		agentID, _, err := resolveAgentIdentity(args.Agent)
 		if err != nil {
 			return nil, struct{}{}, err
+		}
+		sid := strings.TrimSpace(args.SessionID)
+		if sid == "" {
+			return nil, struct{}{}, fmt.Errorf("session_id is required")
 		}
 		return jsonResult(agent.GetActiveTurn(agentID, sid))
 	})
@@ -1273,16 +1255,13 @@ func registerSessionTools(s *sdkmcp.Server) {
 		Name:        "session_remove",
 		Description: "Permanently delete a session and all its messages, stopping its in-progress work. Main Chat and other permanent sessions cannot be deleted; use session_clear for them",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args sessionStopArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		if strings.TrimSpace(args.Agent) == "" {
-			return nil, struct{}{}, fmt.Errorf("agent is required")
+		agentID, _, err := resolveAgentIdentity(args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		sid := strings.TrimSpace(args.SessionID)
 		if sid == "" {
 			return nil, struct{}{}, fmt.Errorf("session_id is required")
-		}
-		agentID, _, err := resolveAgentIdentity(args.Agent)
-		if err != nil {
-			return nil, struct{}{}, err
 		}
 		if err := agent.NewSessionManager().Delete(agentID, sid); err != nil {
 			return nil, struct{}{}, err
@@ -1294,16 +1273,13 @@ func registerSessionTools(s *sdkmcp.Server) {
 		Name:        "session_clear",
 		Description: "Remove all messages from a session, stopping its in-progress work; the session keeps its ID, name, title, and channel bindings",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args sessionStopArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		if strings.TrimSpace(args.Agent) == "" {
-			return nil, struct{}{}, fmt.Errorf("agent is required")
+		agentID, _, err := resolveAgentIdentity(args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		sid := strings.TrimSpace(args.SessionID)
 		if sid == "" {
 			return nil, struct{}{}, fmt.Errorf("session_id is required")
-		}
-		agentID, _, err := resolveAgentIdentity(args.Agent)
-		if err != nil {
-			return nil, struct{}{}, err
 		}
 		agent.StopSession(agentID, sid)
 		if err := agent.NewSessionManager().Clear(agentID, sid); err != nil {
@@ -1316,16 +1292,13 @@ func registerSessionTools(s *sdkmcp.Server) {
 		Name:        "session_rename",
 		Description: "Rename a session's display title; its name and ID do not change",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args sessionRenameArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		if strings.TrimSpace(args.Agent) == "" {
-			return nil, struct{}{}, fmt.Errorf("agent is required")
+		agentID, _, err := resolveAgentIdentity(args.Agent)
+		if err != nil {
+			return nil, struct{}{}, err
 		}
 		sid := strings.TrimSpace(args.SessionID)
 		if sid == "" {
 			return nil, struct{}{}, fmt.Errorf("session_id is required")
-		}
-		agentID, _, err := resolveAgentIdentity(args.Agent)
-		if err != nil {
-			return nil, struct{}{}, err
 		}
 		if err := agent.NewSessionManager().Rename(agentID, sid, args.Name); err != nil {
 			return nil, struct{}{}, err
