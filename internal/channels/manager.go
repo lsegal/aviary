@@ -535,6 +535,10 @@ func routeSharedSlackReaction(ch *SlackChannel, specs []channelSpec, r IncomingR
 	}
 }
 
+// appendGroupChatMessage stores a group chat message in an agent session.
+// Tests replace it to simulate storage failures.
+var appendGroupChatMessage = agent.AppendMessageToSessionWithSender
+
 // logGroupChatToSession appends msg as a user message to the agent's named
 // session, creating the session if needed.
 func logGroupChatToSession(agentName, sessionName string, msg IncomingMessage) {
@@ -544,7 +548,7 @@ func logGroupChatToSession(agentName, sessionName string, msg IncomingMessage) {
 		return
 	}
 	sender := domain.NewMessageSender(msg.From, msg.SenderName, false)
-	if err := agent.AppendMessageToSessionWithSender(agentName, sess.ID, domain.MessageRoleUser, strings.TrimSpace(msg.Text), sender); err != nil {
+	if err := appendGroupChatMessage(agentName, sess.ID, domain.MessageRoleUser, strings.TrimSpace(msg.Text), sender); err != nil {
 		slog.Warn("channel: failed to log group chat message", "err", err)
 	}
 }
@@ -879,7 +883,11 @@ func (m *Manager) List() []ChannelStatus {
 	return result
 }
 
-func newChannel(cc config.ChannelConfig, agentModel string, agentFallbacks []string) Channel {
+// newChannel creates the channel implementation for cc. Tests replace it to
+// run the Manager against fake channels.
+var newChannel = buildChannel
+
+func buildChannel(cc config.ChannelConfig, agentModel string, agentFallbacks []string) Channel {
 	model := cc.Model
 	if model == "" {
 		model = agentModel
