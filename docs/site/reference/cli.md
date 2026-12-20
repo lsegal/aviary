@@ -318,6 +318,8 @@ Configure shared runtime settings: server, browser, scheduler (concurrency and p
 aviary configure general
 ```
 
+The General, Server, Browser, Chat and Scheduler forms check their values before saving, the same way [`aviary config`](#aviary-config) and the web UI's **Settings** do. A value that adds a new validation error, such as `chat.ack_emoji: hello` or `server.port: 70000`, is refused: the form shows a `field: message` error line, stays open with the values you typed, and saves nothing, either to `aviary.yaml` or to the running config. An existing error on an unrelated field doesn't block saving the form's other fields.
+
 ### aviary configure agents
 
 Add, view, or remove agents interactively. The agent editor edits:
@@ -349,6 +351,8 @@ Configure server port and TLS options.
 aviary configure server
 ```
 
+Saving checks the values first, as [`aviary configure general`](#aviary-configure-general) describes.
+
 ### aviary configure browser
 
 Configure browser automation settings.
@@ -357,6 +361,8 @@ Configure browser automation settings.
 aviary configure browser
 ```
 
+Saving checks the values first, as [`aviary configure general`](#aviary-configure-general) describes.
+
 ### aviary configure scheduler
 
 Configure task concurrency and whether new recurring prompt tasks are precomputed.
@@ -364,6 +370,8 @@ Configure task concurrency and whether new recurring prompt tasks are precompute
 ```
 aviary configure scheduler
 ```
+
+Saving checks the values first, as [`aviary configure general`](#aviary-configure-general) describes.
 
 ### aviary configure projects
 
@@ -380,6 +388,8 @@ Configure replies and reactions (the top-level [`chat:`](./config#chat) section)
 ```
 aviary configure chat
 ```
+
+Saving checks the values first, as [`aviary configure general`](#aviary-configure-general) describes.
 
 ### aviary configure notifications
 

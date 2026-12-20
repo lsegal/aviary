@@ -128,8 +128,19 @@ The ⓘ **Board details** button in the board header opens what the board watche
 Each project can have its own issue filter in place of the shared one. On a project's board, click the pencil after the filter in the header, or double-click the filter, and edit it inline: Enter saves and Esc cancels. While you type, the filter is checked with a dry-run GitHub search that shows how many open issues it matches, and an invalid filter is shown inline and can't be saved. The syntax is the shared filter's: several terms, `label:`, `-label:`, `assignee:`, and so on. Saving writes the filter to that project's entry in `aviary.yaml` (`projects[].filter`), or to the runtime watch for an `aviary watch` session, and checks the project for work right away. A project with its own filter shows a **custom** badge, and **Reset to default** in the editor removes it. The [`project_update`](/reference/mcp/projects#project-update) tool and `aviary project update <target> --filter "..."` do the same. On a project board, the item's status must be the ready state, which is `Todo` or `Ready` unless you set one. Board items move to `In Progress` when work starts and `Done` when it finishes.
 
 - Issues labeled `critical`, then `high`, run before everything else, across all projects.
-- An issue with open sub-issues is a tracking issue and is skipped.
+- An issue with open sub-issues is a tracking issue. It is paused as blocked, waiting on those sub-issues, and the board says which ones, such as "waits on #20, #21". When the last sub-issue closes, the tracking issue is dispatched again so its `gh-fix` run can close it; see [Tracking issues](#tracking-issues).
 - An issue blocked by open dependencies waits. If it is blocked by exactly one issue that already has an open pull request, and the repository allows stacked pull requests, it runs stacked on that pull request.
+
+### Tracking issues
+
+An issue with sub-issues is a tracking issue: its work is done in the sub-issues, and the issue itself only needs closing once they are.
+
+- While any sub-issue is open, the tracking issue is paused as blocked, waiting on its open sub-issues, and the board shows them, such as "waits on #20, #21". [`project_job_explain`](/reference/mcp/projects#project-job-explain) names them too.
+- When the last sub-issue closes, the tracking issue is dispatched again. Its `gh-fix` run closes it with one comment that mentions the issue's author and lists the completed sub-issues. Scope the issue records as optional or not filed doesn't keep it open. Acceptance criteria that no sub-issue covered are implemented as a normal fix instead of closing the issue.
+- A run that splits its issue into sub-issues pauses on the new sub-issues instead of staying alive.
+- A tracking job that was paused for the owner (stalled) moves to waiting on its open sub-issues, so closing them wakes it.
+- On the next poll, a completed record of a tracking issue that is still open while all its sub-issues are closed is dispatched again, so a tracking issue left open by an earlier run is closed without anyone stepping in.
+- Reopening a sub-issue makes its parent wait again. A run on a sub-issue whose parent is closed reopens the parent with a comment, so a closed tracking issue never sits over open work.
 
 ### Manual mode
 

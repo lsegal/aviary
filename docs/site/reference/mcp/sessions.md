@@ -294,7 +294,7 @@ List a channel's sessions: its own session first (where messages delivered to th
 
 ### channel_create
 
-Add a channel to an agent and create its session. The channel starts disabled until its connection settings are filled in; its ID is derived from its name.
+Add a channel to an agent and create its session. The channel starts disabled until its connection settings are filled in; its ID is derived from its name. A derived ID is lowercased and at most 64 characters long, since it names the channel's session file. It is unique among the agent's channels of that type, compared without regard to letter case: when it is taken, it gets a `-2`, `-3`… suffix, shortening the ID so the suffix stays within the 64 characters. If creating the session fails, the channel is removed from the config again, so a failed call leaves no channel behind.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
