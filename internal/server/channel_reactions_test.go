@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -405,14 +404,17 @@ func TestIncomingReactionTargetSkipsUnreadableSessions(t *testing.T) {
 func TestIncomingReactionTargetWithUnlistableSessions(t *testing.T) {
 	_ = newWorkflowServer(t)
 	on := true
-	// The agent's sessions directory is a file, so its sessions cannot be listed.
-	require.NoError(t, os.MkdirAll(store.AgentDir("ghost"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(store.AgentDir("ghost"), "sessions"), []byte("x"), 0o600))
-	_, err := agent.NewSessionManager().List("ghost")
-	require.Error(t, err)
+	prev := listSessions
+	t.Cleanup(func() { listSessions = prev })
+	var listed []string
+	listSessions = func(_ *agent.SessionManager, agentID string) ([]*domain.Session, error) {
+		listed = append(listed, agentID)
+		return nil, errors.New("sessions unreadable")
+	}
 
-	_, _, ok := incomingReactionTarget("ghost", config.ChannelConfig{SeparateTopLevelSessions: &on}, channels.IncomingReaction{Type: "slack", Channel: "C1", TargetMessageID: "ts-1"})
+	_, _, ok := incomingReactionTarget("bot", config.ChannelConfig{SeparateTopLevelSessions: &on}, channels.IncomingReaction{Type: "slack", Channel: "C1", TargetMessageID: "ts-1"})
 	assert.False(t, ok)
+	assert.Equal(t, []string{"bot"}, listed, "thread sessions are searched only after the named sessions miss")
 }
 
 func TestIncomingReactionThatCannotBeStoredRunsNoTurn(t *testing.T) {

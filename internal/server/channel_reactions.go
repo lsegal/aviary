@@ -39,6 +39,9 @@ var runReactionEvent = func(runner *agent.AgentRunner, ctx context.Context, prom
 // setMessageChannelID records a message's channel ID. Replaced in tests.
 var setMessageChannelID = agent.SetMessageChannelID
 
+// listSessions lists an agent's sessions. Replaced in tests.
+var listSessions = (*agent.SessionManager).List
+
 // incomingReactions holds the reactions being stored because a channel
 // reported them, so the reaction observer does not send them back to the
 // channel they came from.
@@ -106,7 +109,7 @@ func incomingReactionTarget(agentID string, cc config.ChannelConfig, r channels.
 	if !threaded {
 		return "", domain.Message{}, false
 	}
-	sessions, err := sm.List(agentID)
+	sessions, err := listSessions(sm, agentID)
 	if err != nil {
 		return "", domain.Message{}, false
 	}
