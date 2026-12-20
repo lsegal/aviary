@@ -26,7 +26,9 @@ type channelArgs struct {
 type channelCreateArgs struct {
 	Agent string `json:"agent"`
 	Name  string `json:"name"`
-	Type  string `json:"type" schema:"enum=slack|discord|signal"`
+	// Type is checked against the enum when the call's arguments are
+	// validated, before the handler runs.
+	Type string `json:"type" schema:"enum=slack|discord|signal"`
 }
 
 type channelRenameArgs struct {
@@ -61,6 +63,17 @@ type channelSessionDTO struct {
 	Own bool `json:"own"`
 }
 
+// The channel tools reach these through variables that tests replace to
+// exercise failures.
+var (
+	channelSessions       = sessiontarget.ChannelSessions
+	releaseChannel        = sessiontarget.ReleaseChannel
+	saveTaskFile          = config.SaveMarkdownTask
+	removeTaskFile        = os.Remove
+	saveConfig            = config.Save
+	updateChannelMetadata = store.UpdateChannelMetadataState
+)
+
 func registerChannelTools(s *sdkmcp.Server) {
 	addTool(s, &sdkmcp.Tool{
 		Name:        "channel_sessions",
@@ -74,7 +87,7 @@ func registerChannelTools(s *sdkmcp.Server) {
 			return nil, struct{}{}, err
 		}
 		done := toolStep(ctx, "list")
-		sessions, err := sessiontarget.ChannelSessions(a, idx)
+		sessions, err := channelSessions(a, idx)
 		done()
 		if err != nil {
 			return nil, struct{}{}, err
@@ -108,9 +121,6 @@ func registerChannelTools(s *sdkmcp.Server) {
 		channelType := strings.ToLower(strings.TrimSpace(args.Type))
 		if name == "" {
 			return nil, struct{}{}, fmt.Errorf("name is required")
-		}
-		if channelType != "slack" && channelType != "discord" && channelType != "signal" {
-			return nil, struct{}{}, fmt.Errorf("type must be slack, discord or signal")
 		}
 		// The session is created under the lock too, so a remove that runs
 		// right after the save cannot leave it orphaned.
@@ -221,7 +231,7 @@ func registerChannelTools(s *sdkmcp.Server) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		if err := sessiontarget.ReleaseChannel(a, idx, args.DeleteData); err != nil {
+		if err := releaseChannel(a, idx, args.DeleteData); err != nil {
 			return nil, struct{}{}, err
 		}
 		prev := cloneChannels(cfg)
@@ -443,22 +453,22 @@ func saveChannelConfig(prev, cfg *config.Config) error {
 			if err != nil || (onDisk.Target == t.Target && onDisk.Channel == t.Channel) {
 				continue
 			}
-			written, err := config.SaveMarkdownTask(dir, t)
+			written, err := saveTaskFile(dir, t)
 			if err != nil {
 				return fmt.Errorf("writing task file: %w", err)
 			}
 			if written != path {
-				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				if err := removeTaskFile(path); err != nil && !os.IsNotExist(err) {
 					return err
 				}
 			}
 		}
 		a.Tasks = inline
 	}
-	if err := config.Save("", cfg); err != nil {
+	if err := saveConfig("", cfg); err != nil {
 		return err
 	}
-	if err := store.UpdateChannelMetadataState(prev, cfg, time.Now().UTC()); err != nil {
+	if err := updateChannelMetadata(prev, cfg, time.Now().UTC()); err != nil {
 		return err
 	}
 	return reloadTaskConfig()
