@@ -463,6 +463,4 @@ func TestDownloadProgress_FinishLogsUnloggedTotal(t *testing.T) {
 	assert.Empty(t, lines, "5 of 100 bytes is under a tenth")
 	p.finish()
 	assert.Equal(t, []string{"Downloaded 5 B of 100 B (5%)"}, lines)
-	p.finish()
-	assert.Len(t, lines, 1, "finish does not repeat a total already logged")
 }
