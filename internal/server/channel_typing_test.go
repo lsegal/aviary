@@ -21,6 +21,9 @@ type typingRecorder struct {
 	events []string
 	// block, when set, holds every typing start until it is closed.
 	block chan struct{}
+	// blocked, when set, receives a signal each time a typing start begins
+	// waiting on block.
+	blocked chan struct{}
 	// failStops makes this many stops fail before one succeeds.
 	failStops int
 }
@@ -29,9 +32,15 @@ func (c *typingRecorder) ShowTyping() bool { return true }
 
 func (c *typingRecorder) SendTyping(_ string, stop bool) error {
 	c.mu.Lock()
-	block := c.block
+	block, blocked := c.block, c.blocked
 	c.mu.Unlock()
 	if !stop && block != nil {
+		if blocked != nil {
+			select {
+			case blocked <- struct{}{}:
+			default:
+			}
+		}
 		<-block
 	}
 	c.mu.Lock()
@@ -97,8 +106,13 @@ func TestChannelTyping_StopFollowsInFlightRefresh(t *testing.T) {
 	// Hold the next keepalive refresh in flight, then end the turn.
 	ch.mu.Lock()
 	ch.block = make(chan struct{})
+	ch.blocked = make(chan struct{}, 1)
 	ch.mu.Unlock()
-	time.Sleep(4 * channelTypingInterval)
+	select {
+	case <-ch.blocked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no keepalive refresh started")
+	}
 	typing.Stop()
 	time.Sleep(4 * channelTypingInterval)
 	assert.NotContains(t, ch.snapshot(), "stop", "the stop waits for the refresh in flight")
