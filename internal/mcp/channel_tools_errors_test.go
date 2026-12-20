@@ -198,10 +198,12 @@ func TestSaveChannelConfigOldTaskFileRemoval(t *testing.T) {
 
 	t.Run("already gone", func(t *testing.T) {
 		cfg, path := weeklyFileTaskConfig(t)
+		// Something else deletes the old file just before the save does.
 		removed := ""
 		stubVar(t, &removeTaskFile, func(p string) error {
 			removed = p
-			return &os.PathError{Op: "remove", Path: p, Err: os.ErrNotExist}
+			require.NoError(t, os.Remove(p))
+			return os.Remove(p)
 		})
 
 		require.NoError(t, saveChannelConfig(cloneChannels(cfg), cfg))
