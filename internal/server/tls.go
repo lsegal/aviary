@@ -128,13 +128,21 @@ func lockCerts(dir string) (func(), error) {
 	}
 }
 
+// Test seams for host and crypto calls whose failures cannot be provoked
+// from a test otherwise.
+var (
+	osHostname     = os.Hostname
+	serialRand     = rand.Reader
+	generateTLSKey = func() (*ecdsa.PrivateKey, error) { return ecdsa.GenerateKey(elliptic.P256(), rand.Reader) }
+)
+
 // SelfSignedSANs returns the names a generated cert must cover: localhost,
 // the loopback addresses, the hostname and the host's current non-loopback
 // IPv4 addresses unless t.NoHostSANs is set, and t.SANs.
 func SelfSignedSANs(t config.TLSConfig) []string {
 	sans := []string{"localhost", "127.0.0.1", "::1"}
 	if !t.NoHostSANs {
-		if host, err := os.Hostname(); err == nil && host != "" {
+		if host, err := osHostname(); err == nil && host != "" {
 			host = strings.ToLower(host)
 			sans = append(sans, host)
 			// Bare hostnames are usually reachable over mDNS as host.local.
@@ -158,18 +166,35 @@ func SelfSignedSANs(t config.TLSConfig) []string {
 	return out
 }
 
+// hostInterface is the part of a net.Interface that lanIPv4sFrom reads.
+type hostInterface struct {
+	flags net.Flags
+	addrs func() ([]net.Addr, error)
+}
+
 // lanIPv4s returns the IPv4 addresses of the host's up, non-loopback interfaces.
 func lanIPv4s() []string {
 	ifaces, err := net.Interfaces()
-	if err != nil {
+	hosts := make([]hostInterface, len(ifaces))
+	for i := range ifaces {
+		hosts[i] = hostInterface{flags: ifaces[i].Flags, addrs: ifaces[i].Addrs}
+	}
+	return lanIPv4sFrom(hosts, err)
+}
+
+// lanIPv4sFrom returns the non-loopback, non-link-local IPv4 addresses of the
+// up, non-loopback interfaces in ifaces. A listing error yields no addresses,
+// and an interface whose addresses cannot be read is skipped.
+func lanIPv4sFrom(ifaces []hostInterface, listErr error) []string {
+	if listErr != nil {
 		return nil
 	}
 	var ips []string
 	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+		if iface.flags&net.FlagUp == 0 || iface.flags&net.FlagLoopback != 0 {
 			continue
 		}
-		addrs, err := iface.Addrs()
+		addrs, err := iface.addrs()
 		if err != nil {
 			continue
 		}
@@ -208,12 +233,12 @@ func certCovers(cert tls.Certificate, sans []string) bool {
 }
 
 func generateSelfSigned(certFile, keyFile string, t config.TLSConfig) (tls.Certificate, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := generateTLSKey()
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("generating key: %w", err)
 	}
 
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	serial, err := rand.Int(serialRand, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("generating serial: %w", err)
 	}
