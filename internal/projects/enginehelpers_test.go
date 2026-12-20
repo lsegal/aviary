@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -115,4 +116,20 @@ func withManual(w *Engine) {
 // runDBalancedRunner.
 func withBalancedRunner(w *Engine) {
 	w.Runner = runDBalancedRunner{w.Runner.(*finishingSessionRunner)}
+}
+
+// assertPausedNoSlot waits for issue to be paused on its blocker waitingOn,
+// then fails with took if a session starts within 50ms, since paused work
+// must not take a slot.
+func assertPausedNoSlot(t *testing.T, sessions <-chan AgentSession, statePath string, issue int, waitingOn, took string) {
+	t.Helper()
+	paused := waitForPaused(t, statePath, issue, core.PausedBlocked)
+	if !slices.Equal(paused.WaitingOn, []string{waitingOn}) {
+		t.Fatalf("paused record = %+v, want it waiting on %s", paused, waitingOn)
+	}
+	select {
+	case extra := <-sessions:
+		t.Fatalf("%s: %+v", took, extra)
+	case <-time.After(50 * time.Millisecond):
+	}
 }

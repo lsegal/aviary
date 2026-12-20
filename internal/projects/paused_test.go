@@ -21,15 +21,7 @@ func TestEnginePausesADependencyBlockedIssueUntilItsBlockerCloses(t *testing.T) 
 	src.states[12] = OriginatingWorkState{IssueState: "open"}
 	runner, logs := runFinishingEngine(t, src, statePath)
 
-	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)
-	if !slices.Equal(paused.WaitingOn, []string{"#12"}) {
-		t.Fatalf("paused record = %+v, want it waiting on #12", paused)
-	}
-	select {
-	case extra := <-runner.sessions:
-		t.Fatalf("a paused blocked issue took a slot while its blocker is open: %+v", extra)
-	case <-time.After(50 * time.Millisecond):
-	}
+	assertPausedNoSlot(t, runner.sessions, statePath, 7, "#12", "a paused blocked issue took a slot while its blocker is open")
 	if count := strings.Count(logs.String(), "issue #7 not picked up: depends on #12 (open)"); count != 1 {
 		t.Fatalf("pausing was logged %d time(s), want once:\n%s", count, logs)
 	}
