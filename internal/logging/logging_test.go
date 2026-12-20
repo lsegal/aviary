@@ -12,9 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/store"
-
 	"github.com/stretchr/testify/assert"
+	"gopkg.in/natefinch/lumberjack.v2"
+
+	"github.com/lsegal/aviary/internal/store"
 )
 
 func setTestDataDir(t *testing.T) {
@@ -230,4 +231,123 @@ func TestMemoryLog_KeepsTheLatestWholeLines(t *testing.T) {
 	data, end := m.snapshot()
 	assert.Equal(t, "bbbb\ncccc\n", string(data))
 	assert.Equal(t, int64(15), end)
+}
+
+func TestInit_ReportsLogDirError(t *testing.T) {
+	// A data dir that is a regular file makes creating logs/ under it fail.
+	dataFile := filepath.Join(t.TempDir(), "data")
+	assert.NoError(t, os.WriteFile(dataFile, nil, 0o600))
+	store.SetDataDir(dataFile)
+	t.Cleanup(func() { store.SetDataDir("") })
+	Shutdown()
+	t.Cleanup(Shutdown)
+
+	err := Init()
+	assert.Error(t, err)
+	// The error sticks, and nothing was set up.
+	assert.Equal(t, err, Init())
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Nil(t, rotLogger)
+	assert.Nil(t, stopRotate)
+}
+
+func TestInit_ReportsLogFileError(t *testing.T) {
+	setTestDataDir(t)
+	// A directory where the log file belongs cannot be opened for writing.
+	assert.NoError(t, os.MkdirAll(LogFilePath(), 0o700))
+	Shutdown()
+	t.Cleanup(Shutdown)
+
+	err := Init()
+	assert.Error(t, err)
+	assert.Equal(t, err, Init())
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Nil(t, rotLogger)
+	assert.Nil(t, stopRotate)
+}
+
+func TestEnableConsole_WithoutInitLeavesLoggingAlone(t *testing.T) {
+	Shutdown()
+	t.Cleanup(Shutdown)
+	before := slog.Default()
+
+	out := captureStderr(t, func() {
+		EnableConsole()
+		FlushConsole(time.Minute)
+	})
+	assert.Empty(t, out)
+	assert.Same(t, before, slog.Default())
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Nil(t, console)
+}
+
+func TestUntilMidnight(t *testing.T) {
+	d := untilMidnight()
+	assert.Greater(t, d, time.Duration(0))
+	// A day can run 25 hours across a daylight saving change.
+	assert.LessOrEqual(t, d, 25*time.Hour)
+	next := time.Now().Add(d).Round(time.Second)
+	assert.Equal(t, 0, next.Hour()*3600+next.Minute()*60+next.Second())
+}
+
+func TestDailyRotate_RotatesWhenTheWaitPasses(t *testing.T) {
+	dir := t.TempDir()
+	l := &lumberjack.Logger{Filename: filepath.Join(dir, "aviary.log")}
+	t.Cleanup(func() { _ = l.Close() })
+	_, err := l.Write([]byte("before midnight\n"))
+	assert.NoError(t, err)
+
+	// The first wait ends at once; the second call reports that rotation ran
+	// and then waits until stop.
+	// wait runs only on dailyRotate's goroutine.
+	waits := make(chan struct{}, 2)
+	calls := 0
+	wait := func() time.Duration {
+		calls++
+		waits <- struct{}{}
+		if calls == 1 {
+			return 0
+		}
+		return time.Hour
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		dailyRotate(l, stop, wait)
+		close(done)
+	}()
+
+	for range 2 {
+		select {
+		case <-waits:
+		case <-time.After(10 * time.Second):
+			t.Fatal("dailyRotate did not rotate")
+		}
+	}
+	close(stop)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("dailyRotate did not stop")
+	}
+
+	entries, err := os.ReadDir(dir)
+	assert.NoError(t, err)
+	var backups []string
+	for _, e := range entries {
+		if e.Name() != "aviary.log" {
+			backups = append(backups, e.Name())
+		}
+	}
+	if assert.Len(t, backups, 1) {
+		data, err := os.ReadFile(filepath.Join(dir, backups[0]))
+		assert.NoError(t, err)
+		assert.Equal(t, "before midnight\n", string(data))
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "aviary.log"))
+	assert.NoError(t, err)
+	assert.Empty(t, data)
 }
