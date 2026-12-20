@@ -45,7 +45,7 @@ func TestEngineForgetsAPausedBlockedIssueThatClosed(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := pausingSource(blockedOn12("open"))
 	src.states[12] = OriginatingWorkState{IssueState: "open"}
-	runner, _ := runFinishingEngine(t, src, statePath)
+	runFinishingEngine(t, src, statePath)
 
 	waitForPaused(t, statePath, 7, core.PausedBlocked)
 	// The issue was closed: it drops out of the open issues the poll lists,
