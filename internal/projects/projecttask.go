@@ -203,6 +203,10 @@ var cloneProjectRepository = func(ctx context.Context, repository, dir string) e
 	return nil
 }
 
+// removeProjectCheckout deletes a precompiled run's clone once it ends; tests
+// replace it to make the removal fail.
+var removeProjectCheckout = os.RemoveAll
+
 // compiledProjectRun is the scheduled run runCompiledProjectTask runs.
 type compiledProjectRun struct {
 	// key is the job's key.
@@ -227,7 +231,7 @@ func (w *Engine) runCompiledProjectTask(ctx context.Context, task compiledProjec
 	var checkout string
 	defer func() {
 		if checkout != "" {
-			if err := os.RemoveAll(checkout); err != nil {
+			if err := removeProjectCheckout(checkout); err != nil {
 				w.logf("scheduled run %s: removing its clone %s: %v", key, checkout, err)
 			}
 		}
