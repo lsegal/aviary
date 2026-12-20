@@ -180,7 +180,10 @@ test.describe("task_schedule refuses a workflow the config would reject (#3135)"
 		["a target on a missing channel", { target: "channel:Missing" }],
 		["an invalid model", { model: "nonsense" }],
 		["an unknown overlap", { overlap: "bogus" }],
-		["an unknown model_balance", { model: "vllm/a,vllm/b", model_balance: "zigzag" }],
+		[
+			"an unknown model_balance",
+			{ model: "vllm/a,vllm/b", model_balance: "zigzag" },
+		],
 	] as const) {
 		test(`with ${what}`, async ({ aviary }) => {
 			await expect(
@@ -220,7 +223,10 @@ test("model_balance survives creating and updating a workflow (#3136)", async ({
 		model_balance: "random",
 	});
 
-	await call(aviary, "task_update", { name: "bot/balanced", match: "*deploy*" });
+	await call(aviary, "task_update", {
+		name: "bot/balanced",
+		match: "*deploy*",
+	});
 	expect(await task(aviary, "balanced")).toMatchObject({
 		model: ["vllm/a", "vllm/b"],
 		model_balance: "random",
