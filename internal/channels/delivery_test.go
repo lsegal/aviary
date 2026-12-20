@@ -93,8 +93,7 @@ func TestStageOutgoingMedia_TargetNotWritable(t *testing.T) {
 
 	dir := store.OutgoingMediaDir("slack")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
-	require.NoError(t, os.Chmod(dir, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	testenv.Chmod(t, 0o500, dir)
 
 	target, err := StageOutgoingMedia("slack", src)
 	require.Error(t, err)

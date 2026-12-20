@@ -15,15 +15,6 @@ import (
 	"github.com/lsegal/aviary/internal/testenv"
 )
 
-// makeReadOnly removes write permission from dir until the test ends.
-func makeReadOnly(t *testing.T, dir string) {
-	t.Helper()
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-}
-
 func TestPickCloneRootSkipsRootWhoseFreeSpaceIsUnknown(t *testing.T) {
 	broken, good := t.TempDir(), t.TempDir()
 	previous := diskFree
@@ -82,7 +73,7 @@ func TestLoadCloneRegistryFailsWhenDeduplicatedListCannotBeSaved(t *testing.T) {
 	if err := store.WriteJSON(path, []cloneRecord{{Path: clone}, {Path: clone}}); err != nil {
 		t.Fatal(err)
 	}
-	makeReadOnly(t, dir)
+	testenv.Chmod(t, 0o500, dir)
 	if reg, err := loadCloneRegistry(path); err == nil {
 		t.Fatalf("load = %+v, want the save error", reg.list())
 	}
@@ -210,7 +201,7 @@ func TestClearClonesReportsRemovalFailure(t *testing.T) {
 	if err := reg.record(cloneRecord{Path: dir, Job: "o/r#1", Issue: 1}); err != nil {
 		t.Fatal(err)
 	}
-	makeReadOnly(t, root)
+	testenv.Chmod(t, 0o500, root)
 	result, err := clearClones(reg, func() cloneUsage {
 		return cloneUsage{roots: []string{root}, work: map[string]workState{"o/r#1": {Status: "completed"}}}
 	})
@@ -244,7 +235,7 @@ func TestRemoveTreeClearsReadOnlyDirectories(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(objects, "pack"), []byte("x"), 0o400); err != nil {
 		t.Fatal(err)
 	}
-	makeReadOnly(t, objects)
+	testenv.Chmod(t, 0o500, objects)
 	if err := os.RemoveAll(dir); err == nil {
 		t.Fatal("plain removal of a read-only tree succeeded; the test needs it to fail")
 	}

@@ -14,13 +14,6 @@ import (
 	"github.com/lsegal/aviary/internal/testenv"
 )
 
-// readOnlyDir makes dir read-only for the rest of the test.
-func readOnlyDir(t *testing.T, dir string) {
-	t.Helper()
-	require.NoError(t, os.Chmod(dir, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
-}
-
 // failingYAMLMarshaler cannot be encoded as YAML.
 type failingYAMLMarshaler struct{}
 
@@ -130,7 +123,7 @@ func TestSaveErrors(t *testing.T) {
 	t.Run("write fails", func(t *testing.T) {
 		testenv.SkipUnlessPermissionsEnforced(t)
 		dir := t.TempDir()
-		readOnlyDir(t, dir)
+		testenv.Chmod(t, 0o500, dir)
 		err := Save(filepath.Join(dir, "aviary.yaml"), &Config{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "writing config")
@@ -168,7 +161,7 @@ func TestBackupConfigFileErrors(t *testing.T) {
 		path, backups := setup(t)
 		require.NoError(t, os.MkdirAll(backups, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(backups, "aviary.yml.bak.1"), []byte("old"), 0o600))
-		readOnlyDir(t, backups)
+		testenv.Chmod(t, 0o500, backups)
 		err := backupConfigFile(path)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "rotating backup 1")
@@ -178,7 +171,7 @@ func TestBackupConfigFileErrors(t *testing.T) {
 		testenv.SkipUnlessPermissionsEnforced(t)
 		path, backups := setup(t)
 		require.NoError(t, os.MkdirAll(backups, 0o750))
-		readOnlyDir(t, backups)
+		testenv.Chmod(t, 0o500, backups)
 		err := backupConfigFile(path)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "writing config backup")

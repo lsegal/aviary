@@ -297,8 +297,7 @@ func TestInstallBinaryCopyErrors(t *testing.T) {
 		srcDir := t.TempDir()
 		src := filepath.Join(srcDir, "src")
 		require.NoError(t, os.WriteFile(src, []byte("new binary"), 0o755))
-		require.NoError(t, os.Chmod(srcDir, 0o555))
-		t.Cleanup(func() { _ = os.Chmod(srcDir, 0o755) })
+		testenv.Chmod(t, 0o555, srcDir)
 		target := filepath.Join(t.TempDir(), "aviary")
 
 		err := installBinary(src, target)

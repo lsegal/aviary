@@ -28,6 +28,46 @@ func SkipUnlessPermissionsEnforced(t testing.TB) {
 	}
 }
 
+// Chmod sets mode on each path until the test ends, then restores the mode
+// the path had before. It skips the test where permission bits are not
+// enforced, as SkipUnlessPermissionsEnforced does.
+func Chmod(t testing.TB, mode os.FileMode, paths ...string) {
+	t.Helper()
+	SkipUnlessPermissionsEnforced(t)
+	chmod(t, mode, paths)
+}
+
+// ChmodUnlessRoot is Chmod for tests that still run on Windows, where a
+// read-only mode on a file sets its read-only attribute. It skips only when
+// running as root on other platforms.
+func ChmodUnlessRoot(t testing.TB, mode os.FileMode, paths ...string) {
+	t.Helper()
+	if goos != "windows" && geteuid() == 0 {
+		t.Skip("root bypasses permission bits")
+	}
+	chmod(t, mode, paths)
+}
+
+func chmod(t testing.TB, mode os.FileMode, paths []string) {
+	t.Helper()
+	for _, p := range paths {
+		orig, err := swapMode(p, mode)
+		if err != nil {
+			t.Fatalf("chmod %s: %v", p, err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(p, orig) })
+	}
+}
+
+// swapMode sets mode on path and returns the permission bits it had before.
+func swapMode(path string, mode os.FileMode) (os.FileMode, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	return info.Mode().Perm(), os.Chmod(path, mode)
+}
+
 // LogBuffer collects log output and is safe for concurrent writers.
 type LogBuffer struct {
 	mu  sync.Mutex

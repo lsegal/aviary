@@ -11,6 +11,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // blockWithDir puts a non-empty directory at path, so reading, replacing, or
@@ -27,22 +28,6 @@ func blockWithFile(t *testing.T, path string) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
-}
-
-// makeReadOnly removes write permission from paths until the test ends.
-// Permissions do not stop root or Windows writes, so the test is skipped there.
-func makeReadOnly(t *testing.T, paths ...string) {
-	t.Helper()
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("write permissions are not enforced here")
-	}
-	for _, p := range paths {
-		info, err := os.Stat(p)
-		require.NoError(t, err)
-		mode := info.Mode().Perm()
-		require.NoError(t, os.Chmod(p, mode&^0o222))
-		t.Cleanup(func() { _ = os.Chmod(p, mode) })
-	}
 }
 
 // skipListErrorOnWindows skips tests that need List to fail: Windows reports
@@ -76,7 +61,8 @@ func TestLoad_ReportsFailedHeaderRepair(t *testing.T) {
 	setTestDataDir(t)
 	p := store.SessionPath("bot", "notes")
 	require.NoError(t, store.AppendJSONL(p, domain.Message{ID: "msg_1", Role: domain.MessageRoleUser, Content: "hi"}))
-	makeReadOnly(t, p, filepath.Dir(p))
+	testenv.Chmod(t, 0o400, p)
+	testenv.Chmod(t, 0o500, filepath.Dir(p))
 
 	sess, err := NewSessionManager().Load("bot", "notes")
 	assert.Nil(t, sess)
@@ -139,7 +125,7 @@ func TestDelete_FailsWhenSessionFileCannotBeRemoved(t *testing.T) {
 	sm := NewSessionManager()
 	_, err := sm.GetOrCreateNamed("bot", "notes")
 	require.NoError(t, err)
-	makeReadOnly(t, sessionsDir("bot"))
+	testenv.Chmod(t, 0o500, sessionsDir("bot"))
 
 	assert.ErrorContains(t, sm.Delete("bot", "notes"), `deleting session "notes"`)
 	assert.FileExists(t, store.SessionPath("bot", "notes"))
@@ -159,7 +145,8 @@ func TestClear_FailsWhenSessionFileCannotBeRewritten(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, AppendMessageToSession("bot", "notes", domain.MessageRoleUser, "hi"))
 	p := store.SessionPath("bot", "notes")
-	makeReadOnly(t, p, filepath.Dir(p))
+	testenv.Chmod(t, 0o400, p)
+	testenv.Chmod(t, 0o500, filepath.Dir(p))
 
 	assert.ErrorContains(t, sm.Clear("bot", "notes"), `clearing session "notes"`)
 	lines, err := store.ReadJSONL[map[string]any](p)
@@ -273,7 +260,7 @@ func TestAppendReply_FailsForDeletedSession(t *testing.T) {
 func TestAppendMessage_FailsWhenHeaderCannotBeWritten(t *testing.T) {
 	setTestDataDir(t)
 	require.NoError(t, os.MkdirAll(sessionsDir("bot"), 0o700))
-	makeReadOnly(t, sessionsDir("bot"))
+	testenv.Chmod(t, 0o500, sessionsDir("bot"))
 
 	assert.Error(t, AppendMessageToSession("bot", "notes", domain.MessageRoleUser, "hi"))
 	assert.NoFileExists(t, store.SessionPath("bot", "notes"))

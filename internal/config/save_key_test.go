@@ -3,9 +3,9 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -228,16 +228,12 @@ func TestSaveKeyReportsBackupFailure(t *testing.T) {
 }
 
 func TestSaveKeyReportsWriteFailure(t *testing.T) {
-	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
-		t.Skip("root ignores file permissions")
-	}
 	const contents = "server:\n  port: 16999\n"
 	path := writeSaveKeyFile(t, contents)
 	cfg, err := Load(path)
 	require.NoError(t, err)
 	cfg.Server.Port = 9008
-	require.NoError(t, os.Chmod(path, 0o400))
-	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+	testenv.ChmodUnlessRoot(t, 0o400, path)
 
 	err = SaveKey(path, cfg, []string{"server", "port"})
 
@@ -450,13 +446,9 @@ func TestSetTaskSummaryReportsBackupFailure(t *testing.T) {
 }
 
 func TestSetTaskSummaryReportsWriteFailure(t *testing.T) {
-	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
-		t.Skip("root ignores file permissions")
-	}
 	const contents = "agents:\n  - name: bot\n    tasks:\n      - name: t\n"
 	path := writeSaveKeyFile(t, contents)
-	require.NoError(t, os.Chmod(path, 0o400))
-	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+	testenv.ChmodUnlessRoot(t, 0o400, path)
 
 	err := SetTaskSummary(path, "bot", "t", "Says hi", "key1")
 
