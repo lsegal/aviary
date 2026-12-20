@@ -63,7 +63,7 @@ func Init() error {
 
 		stop := make(chan struct{})
 		stopRotate = stop
-		go dailyRotate(rotLogger, stop)
+		go dailyRotate(rotLogger, stop, untilMidnight)
 
 		configureLocked(false)
 	})
@@ -138,12 +138,19 @@ func (m *memoryLog) snapshot() ([]byte, int64) {
 	return bytes.Clone(m.buf), m.total
 }
 
-// dailyRotate forces a log rotation at midnight each day.
-func dailyRotate(l *lumberjack.Logger, stop <-chan struct{}) {
+// untilMidnight returns how long it is from now until the next local
+// midnight.
+func untilMidnight() time.Duration {
+	now := time.Now()
+	next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+	return time.Until(next)
+}
+
+// dailyRotate rotates l each time wait's duration passes, which is midnight
+// each day with untilMidnight, until stop is closed.
+func dailyRotate(l *lumberjack.Logger, stop <-chan struct{}, wait func() time.Duration) {
 	for {
-		now := time.Now()
-		next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
-		timer := time.NewTimer(time.Until(next))
+		timer := time.NewTimer(wait())
 		select {
 		case <-stop:
 			timer.Stop()
