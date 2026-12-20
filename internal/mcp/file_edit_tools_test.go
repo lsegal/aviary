@@ -37,8 +37,7 @@ func TestApplyFileEdits_ReportsUnreadableFile(t *testing.T) {
 	_, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./sandbox/**"})
 	path := filepath.Join(workspace, "sandbox", "secret.txt")
 	writeTestFile(t, path, "a\n")
-	require.NoError(t, os.Chmod(path, 0o000))
-	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	testenv.Chmod(t, 0o000, path)
 
 	_, _, err := applyFileEdits(ctx, "./sandbox/secret.txt", []fileEditOp{{OldString: "a", NewString: "b"}})
 	require.Error(t, err)
@@ -52,8 +51,7 @@ func TestApplyFileEdits_WriteFailureLeavesFileUnchanged(t *testing.T) {
 	dir := filepath.Join(workspace, "sandbox", "ro")
 	path := filepath.Join(dir, "file.txt")
 	writeTestFile(t, path, "alpha\n")
-	require.NoError(t, os.Chmod(dir, 0o555))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	testenv.Chmod(t, 0o555, dir)
 
 	_, _, err := applyFileEdits(ctx, "./sandbox/ro/file.txt", []fileEditOp{{OldString: "alpha", NewString: "beta"}})
 	require.Error(t, err)

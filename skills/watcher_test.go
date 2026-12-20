@@ -195,8 +195,7 @@ func TestAddWatchTreeSkipsUnreadableSubtree(t *testing.T) {
 	locked := filepath.Join(root, "locked")
 	require.NoError(t, os.MkdirAll(readable, 0o700))
 	require.NoError(t, os.MkdirAll(filepath.Join(locked, "hidden"), 0o700))
-	require.NoError(t, os.Chmod(locked, 0o000))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	testenv.Chmod(t, 0o000, locked)
 
 	require.NoError(t, addWatchTree(fw, watched, root))
 

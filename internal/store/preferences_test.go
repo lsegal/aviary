@@ -140,8 +140,7 @@ func TestUpdatePreferences_CreatesDataDirAndPersists(t *testing.T) {
 func TestUpdatePreferences_WriteFailure(t *testing.T) {
 	testenv.SkipUnlessPermissionsEnforced(t)
 	dir := t.TempDir()
-	require.NoError(t, os.Chmod(dir, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	testenv.Chmod(t, 0o500, dir)
 	usePreferencesDataDir(t, dir)
 
 	prefs, err := UpdatePreferences(func(p *Preferences) { p.Display.Theme = "dark" })

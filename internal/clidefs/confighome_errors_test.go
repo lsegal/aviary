@@ -23,15 +23,6 @@ func withoutUserHome(t *testing.T) {
 	}
 }
 
-// unreadable removes read permission from dir for the rest of the test, and
-// skips where permissions do not stop reading a directory.
-func unreadable(t *testing.T, dir string) {
-	t.Helper()
-	testenv.SkipUnlessPermissionsEnforced(t)
-	require.NoError(t, os.Chmod(dir, 0o300))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-}
-
 // TestOverlayReportsAnUnknownUserHome shows a Default or Outside path under ~/
 // is reported, not guessed at, when the user's home directory is unknown.
 func TestOverlayReportsAnUnknownUserHome(t *testing.T) {
@@ -63,7 +54,7 @@ func TestOverlayReportsAnUnreadableOverlay(t *testing.T) {
 	dir, err := configHome.Overlay(base)
 	require.NoError(t, err)
 
-	unreadable(t, dir)
+	testenv.Chmod(t, 0o300, dir)
 	_, err = configHome.Overlay(base)
 	require.ErrorIs(t, err, os.ErrPermission)
 }
@@ -73,7 +64,7 @@ func TestOverlayReportsAnUnreadableOverlay(t *testing.T) {
 func TestOverlayReportsAnUnreadableUserDirectory(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("X_HOME", home)
-	unreadable(t, home)
+	testenv.Chmod(t, 0o300, home)
 
 	_, err := ConfigHome{Env: "X_HOME", Default: "~/.x", Private: []string{"s.json"}}.Overlay(t.TempDir())
 	require.ErrorIs(t, err, os.ErrPermission)

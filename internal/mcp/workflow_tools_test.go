@@ -250,10 +250,7 @@ func TestChannelRemoveReportsUndeletableWorkflow(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = f.Close() })
 	} else {
-		testenv.SkipUnlessPermissionsEnforced(t)
-		dir := filepath.Dir(path)
-		require.NoError(t, os.Chmod(dir, 0o500))
-		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		testenv.Chmod(t, 0o500, filepath.Dir(path))
 	}
 
 	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "channel_remove", map[string]any{

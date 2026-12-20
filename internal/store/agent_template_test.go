@@ -119,8 +119,7 @@ func TestIsTemplateOnlyDir(t *testing.T) {
 		dir := t.TempDir()
 		sub := filepath.Join(dir, "sessions")
 		require.NoError(t, os.MkdirAll(sub, 0o700))
-		require.NoError(t, os.Chmod(sub, 0o000))
-		t.Cleanup(func() { _ = os.Chmod(sub, 0o700) })
+		testenv.Chmod(t, 0o000, sub)
 
 		got, err := isTemplateOnlyDir(dir)
 		assert.Error(t, err)
@@ -313,8 +312,7 @@ func TestRenameMatchingAgentDirs_UnreadableTargetErrors(t *testing.T) {
 	require.NoError(t, os.MkdirAll(AgentDir("old"), 0o700))
 	newDir := AgentDir("new")
 	require.NoError(t, os.MkdirAll(newDir, 0o700))
-	require.NoError(t, os.Chmod(newDir, 0o000))
-	t.Cleanup(func() { _ = os.Chmod(newDir, 0o700) })
+	testenv.Chmod(t, 0o000, newDir)
 
 	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
 	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
@@ -467,23 +465,14 @@ func TestRenameMatchingAgentDirs_TargetStatErrorIsReturned(t *testing.T) {
 	assert.DirExists(t, AgentDir("old"))
 }
 
-// readOnlyAgentsDir makes the agents directory unwritable so entries in it can
-// be neither removed nor renamed.
-func readOnlyAgentsDir(t *testing.T) {
-	t.Helper()
-	testenv.SkipUnlessPermissionsEnforced(t)
-	agentsDir := filepath.Join(DataDir(), DirAgents)
-	require.NoError(t, os.Chmod(agentsDir, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(agentsDir, 0o700) })
-}
-
 func TestRenameMatchingAgentDirs_RemoveTemplateTargetErrorIsReturned(t *testing.T) {
 	setupAgentTemplateDataDir(t)
 	writeTestFile(t, filepath.Join(AgentDir("old"), "sessions", "s.jsonl"), "{}")
 	require.NoError(t, SyncAgentTemplate("new"))
 	// RemoveAll empties the scaffold's subdirectories but cannot unlink the
 	// new agent directory itself from a read-only parent.
-	readOnlyAgentsDir(t)
+	// An unwritable agents directory blocks removing or renaming entries.
+	testenv.Chmod(t, 0o500, filepath.Join(DataDir(), DirAgents))
 
 	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
 	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}
@@ -496,7 +485,8 @@ func TestRenameMatchingAgentDirs_RemoveTemplateTargetErrorIsReturned(t *testing.
 func TestRenameMatchingAgentDirs_RenameErrorIsReturned(t *testing.T) {
 	setupAgentTemplateDataDir(t)
 	writeTestFile(t, filepath.Join(AgentDir("old"), "sessions", "s.jsonl"), "{}")
-	readOnlyAgentsDir(t)
+	// An unwritable agents directory blocks removing or renaming entries.
+	testenv.Chmod(t, 0o500, filepath.Join(DataDir(), DirAgents))
 
 	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m")}}}
 	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m")}}}

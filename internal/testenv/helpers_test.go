@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSkipUnlessPermissionsEnforced(t *testing.T) {
@@ -88,4 +90,116 @@ func TestCaptureLogsConcurrentWriters(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, 20, strings.Count(buf.String(), "msg=line-"))
+}
+
+func TestChmodAppliesModeAndRestoresOriginal(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "f")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o640))
+	require.NoError(t, os.Chmod(file, 0o640))
+	t.Run("inner", func(t *testing.T) {
+		Chmod(t, 0o500, dir)
+		Chmod(t, 0o400, file)
+		assertPerm(t, 0o500, dir)
+		assertPerm(t, 0o400, file)
+	})
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		assertPerm(t, 0o640, file)
+		info, err := os.Stat(dir)
+		require.NoError(t, err)
+		assert.NotZero(t, info.Mode().Perm()&0o200, "the directory is writable again")
+	}
+}
+
+func TestChmodSkipsWherePermissionsAreNotEnforced(t *testing.T) {
+	origGOOS, origGeteuid := goos, geteuid
+	t.Cleanup(func() { goos, geteuid = origGOOS, origGeteuid })
+	goos = "windows"
+	file := filepath.Join(t.TempDir(), "f")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	before, err := os.Stat(file)
+	require.NoError(t, err)
+
+	skipped := false
+	t.Run("inner", func(t *testing.T) {
+		defer func() { skipped = t.Skipped() }()
+		Chmod(t, 0o400, file)
+	})
+	assert.True(t, skipped)
+	after, err := os.Stat(file)
+	require.NoError(t, err)
+	assert.Equal(t, before.Mode(), after.Mode(), "a skipped test leaves the mode alone")
+}
+
+func TestChmodUnlessRootBranches(t *testing.T) {
+	tests := []struct {
+		name     string
+		goos     string
+		euid     int
+		wantSkip bool
+	}{
+		{name: "windows runs", goos: "windows", euid: 0, wantSkip: false},
+		{name: "root skips", goos: "linux", euid: 0, wantSkip: true},
+		{name: "unprivileged runs", goos: "darwin", euid: 501, wantSkip: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			origGOOS, origGeteuid := goos, geteuid
+			t.Cleanup(func() { goos, geteuid = origGOOS, origGeteuid })
+			goos = tc.goos
+			geteuid = func() int { return tc.euid }
+			file := filepath.Join(t.TempDir(), "f")
+			require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+
+			skipped := false
+			t.Run("inner", func(t *testing.T) {
+				defer func() { skipped = t.Skipped() }()
+				ChmodUnlessRoot(t, 0o400, file)
+				info, err := os.Stat(file)
+				require.NoError(t, err)
+				assert.Zero(t, info.Mode().Perm()&0o200, "the file is read-only")
+			})
+			assert.Equal(t, tc.wantSkip, skipped)
+			info, err := os.Stat(file)
+			require.NoError(t, err)
+			assert.NotZero(t, info.Mode().Perm()&0o200, "the file is writable again")
+		})
+	}
+}
+
+// fatalTB records Fatalf and stops the helper the way testing.T would.
+type fatalTB struct {
+	testing.TB
+	msg string
+}
+
+type fatalStop struct{}
+
+func (f *fatalTB) Helper() {}
+
+func (f *fatalTB) Fatalf(format string, args ...any) {
+	f.msg = fmt.Sprintf(format, args...)
+	panic(fatalStop{})
+}
+
+func TestChmodFailsForMissingPath(t *testing.T) {
+	tb := &fatalTB{TB: t}
+	missing := filepath.Join(t.TempDir(), "missing")
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				_, ok := r.(fatalStop)
+				require.True(t, ok, "unexpected panic: %v", r)
+			}
+		}()
+		chmod(tb, 0o400, []string{missing})
+	}()
+	assert.Contains(t, tb.msg, "chmod "+missing)
+}
+
+func assertPerm(t *testing.T, want os.FileMode, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, want, info.Mode().Perm())
 }
