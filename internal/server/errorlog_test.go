@@ -37,6 +37,28 @@ func TestLogServerErrorLevels(t *testing.T) {
 	}
 }
 
+func TestIsLoopbackAddr(t *testing.T) {
+	tests := []struct {
+		addr string
+		want bool
+	}{
+		{"127.0.0.1:64825", true},
+		{"[::1]:443", true},
+		{"192.168.1.20:5000", false},
+		// Addresses without a port are parsed as a bare host.
+		{"127.0.0.1", true},
+		{"127.5.6.7", true},
+		{"::1", true},
+		{"10.0.0.1", false},
+		{"example.com", false},
+		{"localhost:80", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, isLoopbackAddr(tt.addr), tt.addr)
+	}
+}
+
 // TestServerErrorLogOnTLSListener drives a real TLS listener the way local
 // probes do: a bare TCP connect-and-close stays at DEBUG, and a plain HTTP
 // request names the client at WARN.
