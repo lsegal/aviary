@@ -242,10 +242,11 @@ func TestAgentProjectsListKeys(t *testing.T) {
 }
 
 func TestAgentProjectFieldValuesReportsAllEvents(t *testing.T) {
-	m := agentMgrModel{project: config.ProjectConfig{
+	m := newAgentMgrModel(&config.Config{}, filepath.Join(t.TempDir(), "aviary.yaml"))
+	m.project = config.ProjectConfig{
 		Target:  "o/r",
 		Reports: &config.ProjectReportsConfig{Agent: "bot", Targets: []string{"session:main"}},
-	}}
+	}
 	assert.Equal(t, "all", m.projectFieldValues()[projFieldIdxReportsEvents], "enabled reports with no event list report every event")
 
 	m.project.Reports = &config.ProjectReportsConfig{Agent: "bot"}
