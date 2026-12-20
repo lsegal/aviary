@@ -36,6 +36,9 @@ var runReactionEvent = func(runner *agent.AgentRunner, ctx context.Context, prom
 	go runner.PromptWithOverrides(ctx, prompt, agent.RunOverrides{})
 }
 
+// setMessageChannelID records a message's channel ID. Replaced in tests.
+var setMessageChannelID = agent.SetMessageChannelID
+
 // incomingReactions holds the reactions being stored because a channel
 // reported them, so the reaction observer does not send them back to the
 // channel they came from.
@@ -59,7 +62,7 @@ func recordReplyChannelID(agentID, sessionID, channelMessageID string, started t
 	if !ok || msg.ChannelMessageID != "" || msg.Timestamp.Before(started) {
 		return
 	}
-	if err := agent.SetMessageChannelID(agentID, sessionID, msg.ID, channelMessageID); err != nil {
+	if err := setMessageChannelID(agentID, sessionID, msg.ID, channelMessageID); err != nil {
 		slog.Debug("server: failed to record reply channel id", "session", sessionID, "err", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -354,4 +355,79 @@ func TestMirrorReactionSendErrorIsLoggedAndCarriesAuthor(t *testing.T) {
 	require.Equal(t, []string{"bot/slack/team/C1/ts-user/👀/add"}, fake.sent())
 	assert.Equal(t, "U1", fake.targets[0].Author)
 	assert.False(t, fake.targets[0].FromAgent)
+}
+
+func TestRunReactionEventRunsTheTurnInTheBackground(t *testing.T) {
+	srv, _, sessionID := reactionServer(t, config.ChannelConfig{})
+	runner, ok := srv.agents.Get("bot")
+	require.True(t, ok)
+	before := latestAssistant(t, sessionID).ID
+
+	runReactionEvent(runner, agent.WithSessionID(context.Background(), sessionID), "[Reaction] Alice reacted 👍")
+
+	// The turn answers in the session; the test agent has no provider, so the
+	// answer is the no-provider notice.
+	require.Eventually(t, func() bool {
+		msg, ok := agent.LatestSessionMessage("bot", sessionID, domain.MessageRoleAssistant)
+		return ok && msg.ID != before
+	}, 10*time.Second, 10*time.Millisecond)
+	runner.Wait()
+	assert.Contains(t, latestAssistant(t, sessionID).Content, "no LLM provider")
+}
+
+func TestRecordReplyChannelIDLogsAFailedWrite(t *testing.T) {
+	_ = newWorkflowServer(t)
+	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "slack:C8")
+	require.NoError(t, err)
+	require.NoError(t, agent.AppendMessageToSession("bot", sess.ID, domain.MessageRoleAssistant, "reply"))
+	prev := setMessageChannelID
+	t.Cleanup(func() { setMessageChannelID = prev })
+	var calls []string
+	setMessageChannelID = func(agentID, sessionID, messageID, channelMessageID string) error {
+		calls = append(calls, agentID+"/"+sessionID+"/"+channelMessageID)
+		return errors.New("disk full")
+	}
+
+	assert.NotPanics(t, func() { recordReplyChannelID("bot", sess.ID, "ts-1", time.Time{}) })
+	assert.Equal(t, []string{"bot/" + sess.ID + "/ts-1"}, calls)
+	assert.Empty(t, latestAssistant(t, sess.ID).ChannelMessageID)
+}
+
+func TestIncomingReactionTargetSkipsUnreadableSessions(t *testing.T) {
+	_ = newWorkflowServer(t)
+	// A directory where the session file should be exists but cannot be read.
+	require.NoError(t, os.MkdirAll(store.SessionPath("bot", "slack:C7"), 0o700))
+
+	_, _, ok := incomingReactionTarget("bot", config.ChannelConfig{}, channels.IncomingReaction{Type: "slack", Channel: "C7", TargetMessageID: "ts-1"})
+	assert.False(t, ok)
+}
+
+func TestIncomingReactionTargetWithUnlistableSessions(t *testing.T) {
+	_ = newWorkflowServer(t)
+	on := true
+	// The agent's sessions directory is a file, so its sessions cannot be listed.
+	require.NoError(t, os.MkdirAll(store.AgentDir("ghost"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(store.AgentDir("ghost"), "sessions"), []byte("x"), 0o600))
+	_, err := agent.NewSessionManager().List("ghost")
+	require.Error(t, err)
+
+	_, _, ok := incomingReactionTarget("ghost", config.ChannelConfig{SeparateTopLevelSessions: &on}, channels.IncomingReaction{Type: "slack", Channel: "C1", TargetMessageID: "ts-1"})
+	assert.False(t, ok)
+}
+
+func TestIncomingReactionThatCannotBeStoredRunsNoTurn(t *testing.T) {
+	srv, fake, sessionID := reactionServer(t, config.ChannelConfig{})
+	events := captureReactionEvents(t)
+
+	// A reaction with no emoji is rejected by the store.
+	srv.handleIncomingReaction(context.Background(), "bot", "slack", "team", channels.IncomingReaction{
+		Type: "slack", From: "U1", SenderName: "Alice", Channel: "C1", TargetMessageID: "ts-reply", Emoji: " ", Prompt: true,
+	})
+	assert.Empty(t, latestAssistant(t, sessionID).Reactions)
+	assert.Empty(t, *events)
+	assert.Empty(t, fake.sent())
+	_, incoming := incomingReactions.Load(reactionKey("bot", sessionID, latestAssistant(t, sessionID).ID, domain.ReactionChange{
+		MessageReaction: domain.MessageReaction{Emoji: " ", By: domain.ReactorUser, Name: "Alice"},
+	}))
+	assert.False(t, incoming, "the pending incoming marker is cleared on failure")
 }
