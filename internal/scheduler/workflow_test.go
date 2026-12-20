@@ -34,6 +34,16 @@ func TestWildcardMatch(t *testing.T) {
 		{"*error*", "line one\nan error here\nline three", true},
 		{"a*b*c", "a-x-b-y-c", true},
 		{"a*b*c", "a-x-c-y-b", false},
+		// Literal '*' and '?' in the text, e.g. Slack/Discord markdown bold.
+		{"*crash*", "**crash** in prod", true},
+		{"*crash*", "*crash*", true},
+		{"*crash*", "**all good**", false},
+		{"deploy *", "deploy *staging*", true},
+		{"a*b", "a*xb", true},
+		{"*?", "*", true},
+		{"*?", "?", true},
+		{"why*", "why??", true},
+		{"*", "***", true},
 	} {
 		assert.Equal(t, tc.want, WildcardMatch(tc.pattern, tc.text), "%q vs %q", tc.pattern, tc.text)
 	}
