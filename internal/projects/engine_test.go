@@ -4124,13 +4124,7 @@ func TestEngineContinuesAnAgentThatFinishedWithTheIssueStillOpen(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}}
 	src.state = OriginatingWorkState{IssueState: "OPEN", IssueBody: "original"}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	out := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: out, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, out := runFinishingEngine(t, src, statePath, withInterval(time.Hour))
 
 	first := waitForSession(t, runner.sessions)
 	if first.Resume {
@@ -4158,12 +4152,7 @@ func TestEngineCompletesWhenTheIssueIsActuallyClosed(t *testing.T) {
 	// Closed behind a merged pull request, which is what a finished run looks
 	// like; the merge keeps the watcher from reading the closure as an abort.
 	src.state = OriginatingWorkState{IssueState: "closed", PullRequests: []PullRequestWorkState{{Number: 8, State: "merged", Merged: true}}}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, _ := runFinishingEngine(t, src, statePath, withInterval(time.Hour))
 
 	waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "completed")
@@ -4181,12 +4170,7 @@ func TestEnginePausesAPullRequestHeldReadyForReview(t *testing.T) {
 	// human -- but its pull request is open, unmerged, and past draft, which
 	// is what a deliberately withheld merge leaves behind.
 	src.state = OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Number: 8, State: "open"}}}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, _ := runFinishingEngine(t, src, statePath, withInterval(time.Hour))
 
 	waitForSession(t, runner.sessions)
 	// The run is done, but the work is paused on its pull request rather than
@@ -4225,7 +4209,7 @@ func TestEngineRestartsCompletedWorkWhenItsPullRequestIsClosedWithoutMerging(t *
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}}
 	src.state = OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Number: 8, State: "open"}}}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
+	runner := newFinishingRunner()
 	first := runHeldPullRequestToCompletion(t, src, runner, statePath)
 
 	src.mu.Lock()
@@ -4254,7 +4238,7 @@ func TestEngineNeverRestartsCompletedWorkWhosePullRequestMerged(t *testing.T) {
 			statePath := filepath.Join(t.TempDir(), "state.json")
 			src := &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}}
 			src.state = OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Number: 8, State: "open"}}}
-			runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
+			runner := newFinishingRunner()
 			runHeldPullRequestToCompletion(t, src, runner, statePath)
 
 			src.mu.Lock()
@@ -4300,12 +4284,7 @@ func TestEngineKeepsAnAgentAliveWhileItsDraftPullRequestIsStillInProgress(t *tes
 	// A draft pull request is work still in flight, not a hold, so it must
 	// not be mistaken for a finished, deliberately withheld merge.
 	src.state = OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Number: 8, State: "open", IsDraft: true}}}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, _ := runFinishingEngine(t, src, statePath, withInterval(time.Hour))
 
 	first := waitForSession(t, runner.sessions)
 	if first.Resume {

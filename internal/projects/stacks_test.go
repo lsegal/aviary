@@ -241,13 +241,7 @@ func blockedOn12(state string) []Issue {
 func TestEnginePausesAStackedPullRequestWaitingOnItsBlocker(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := pausingSource(blockedOn12("open"))
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "paused")
@@ -268,12 +262,7 @@ func TestEnginePausesAHeldPullRequestThatIsNotStackedOnItsPullRequest(t *testing
 	// Merge withheld on a pull request that already targets the default
 	// branch: a donotmerge hold, not a paused stack.
 	src.states[7] = OriginatingWorkState{IssueState: "open", PullRequests: []PullRequestWorkState{{Number: 15, State: "open"}}}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, _ := runFinishingEngine(t, src, statePath, withInterval(time.Hour))
 
 	waitForSession(t, runner.sessions)
 	waitForPaused(t, statePath, 7, core.PausedPullRequest)
@@ -282,13 +271,7 @@ func TestEnginePausesAHeldPullRequestThatIsNotStackedOnItsPullRequest(t *testing
 func TestEngineRedispatchesAPausedIssueOnceItsBlockerMerges(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := pausingSource(blockedOn12("open"))
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	first := waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "paused")

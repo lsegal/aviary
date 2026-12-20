@@ -489,13 +489,7 @@ func TestRunBRestartsCompletedWorkWhosePullRequestWasRejected(t *testing.T) {
 	// Closed behind a merged pull request, as a finished run leaves it; the
 	// listing still returns the issue, as GitHub's index lags.
 	src.state = OriginatingWorkState{IssueState: "closed", PullRequests: []PullRequestWorkState{{Number: 8, State: "closed", Merged: true}}}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "completed")

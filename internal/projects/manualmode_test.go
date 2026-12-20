@@ -103,11 +103,7 @@ func TestManualProjectRunsRequestedFixToCompletion(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := newManualSource()
 	src.fakeClosureSource.state = OriginatingWorkState{IssueState: "closed", PullRequests: []PullRequestWorkState{{Number: 8, State: "merged", Merged: true}}}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	w := &Engine{
-		Repo: "o/r", Manual: core.NewManualTargets([]string{"o/r"}), Interval: time.Millisecond, Concurrency: 1,
-		StatePath: statePath, Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
-	}
+	w, runner, _ := newFinishingEngine(src, statePath, withInterval(time.Millisecond), withManual)
 	runEngine(t, w)
 	if err := w.RequestFix("o/r", "", 7); err != nil {
 		t.Fatal(err)

@@ -51,23 +51,9 @@ func newTrackingSource(issues []Issue) *trackingSource {
 func TestEnginePausesATrackingIssueUntilItsSubIssuesCloseThenWakesIt(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := newTrackingSource(trackingIssue("open", "closed"))
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
-	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)
-	if !slices.Equal(paused.WaitingOn, []string{"#20"}) {
-		t.Fatalf("paused record = %+v, want it waiting on #20", paused)
-	}
-	select {
-	case extra := <-runner.sessions:
-		t.Fatalf("a tracking issue with an open sub-issue took a slot: %+v", extra)
-	case <-time.After(50 * time.Millisecond):
-	}
+	assertPausedNoSlot(t, runner.sessions, statePath, 7, "#20", "a tracking issue with an open sub-issue took a slot")
 	waitForLog(t, logs, "issue #7 not picked up: waits on sub-issues #20; paused until it closes")
 
 	src.setBatch(trackingIssue("closed", "closed"))
@@ -81,13 +67,7 @@ func TestEngineRestartsACompletedTrackingIssueWhoseSubIssuesAllClosed(t *testing
 	// The completion check cannot be read, so the run is booked complete
 	// with its issue still open, as a split run once was.
 	src.errs = map[int]bool{7: true}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	first := waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "completed")
@@ -126,15 +106,7 @@ func TestEnginePausesACompletedTrackingIssueWithAReopenedSubIssue(t *testing.T) 
 	}
 	runEngine(t, w)
 
-	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)
-	if !slices.Equal(paused.WaitingOn, []string{"#21"}) {
-		t.Fatalf("paused record = %+v, want it waiting on #21", paused)
-	}
-	select {
-	case extra := <-runner.sessions:
-		t.Fatalf("a tracking issue with a reopened sub-issue was dispatched: %+v", extra)
-	case <-time.After(50 * time.Millisecond):
-	}
+	assertPausedNoSlot(t, runner.sessions, statePath, 7, "#21", "a tracking issue with a reopened sub-issue was dispatched")
 }
 
 // A run that splits its issue into sub-issues ends with the issue open; it
@@ -146,13 +118,7 @@ func TestEngineRunThatSplitsItsIssuePausesItOnTheSubIssues(t *testing.T) {
 		split := trackingIssue("open", "open")[0]
 		issue.HasSubIssues, issue.SubIssues = split.HasSubIssues, split.SubIssues
 	}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	waitForSession(t, runner.sessions)
 	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)
