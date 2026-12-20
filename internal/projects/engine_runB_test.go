@@ -17,6 +17,7 @@ import (
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/scheduler"
+	"github.com/lsegal/aviary/internal/store"
 )
 
 // runBStatuser records every status it is asked to set and fails each one
@@ -530,7 +531,7 @@ func TestRunBReadBacksSkipInvalidKeysAndUnreadableWork(t *testing.T) {
 	if reads := src.reads(0); reads != 0 {
 		t.Fatalf("a key naming no issue was read back %d times", reads)
 	}
-	raw, err := os.ReadFile(statePath)
+	raw, err := store.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}

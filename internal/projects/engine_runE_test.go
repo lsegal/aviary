@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/scheduler"
+	"github.com/lsegal/aviary/internal/store"
 	"github.com/lsegal/aviary/internal/transcript"
 )
 
@@ -381,7 +382,7 @@ func TestRunEStateReloadFailuresAreReported(t *testing.T) {
 	// while the engine holds the file open, so a failed write is retried.
 	waitForLog(t, logs, "state reloaded; scheduling resync")
 	if !eventually(func() bool {
-		if raw, err := os.ReadFile(statePath); err != nil || string(raw) != "not json" {
+		if raw, err := store.ReadFile(statePath); err != nil || string(raw) != "not json" {
 			_ = os.WriteFile(statePath, []byte("not json"), 0o600)
 		}
 		return strings.Contains(logs.String(), "state reload failed: ")

@@ -115,16 +115,18 @@ func TestEngineRunThatSplitsItsIssuePausesItOnTheSubIssues(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := newTrackingSource([]Issue{{Number: 7, Repository: "o/r", State: "open"}})
 	src.hydrated = func(issue *Issue) {
-		split := trackingIssue("open", "open")[0]
-		issue.HasSubIssues, issue.SubIssues = split.HasSubIssues, split.SubIssues
+		split := trackingIssue("open", "open")
+		issue.HasSubIssues, issue.SubIssues = split[0].HasSubIssues, split[0].SubIssues
+		// The split is on GitHub from now on, so later polls list the issue
+		// with its sub-issues too. A poll still listing it without them
+		// would unpause it and resume its session before the test reads
+		// the paused record.
+		src.setBatch(split)
 	}
 	runner, logs := runFinishingEngine(t, src, statePath)
 
 	waitForSession(t, runner.sessions)
-	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)
-	if !slices.Equal(paused.WaitingOn, []string{"#20", "#21"}) {
-		t.Fatalf("paused record = %+v, want it waiting on #20 and #21", paused)
-	}
+	paused := assertPausedOn(t, runner.sessions, statePath, 7, []string{"#20", "#21"}, "a split tracking issue with open sub-issues was dispatched again")
 	waitForLog(t, logs, "issue #7 run ended with the issue open as a tracking issue; it waits on sub-issues #20, #21")
 	if got := pausedJobReason(paused); got != "waits on #20, #21" {
 		t.Fatalf("paused job reason = %q", got)

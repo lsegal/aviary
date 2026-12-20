@@ -3,11 +3,12 @@ package projects
 import (
 	"context"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/store"
 )
 
 // heldRunner runs each issue until its test finishes it, so a test controls
@@ -94,7 +95,7 @@ func TestEngineLeavesNewIssuesUnclaimedWhileSlotsAreFull(t *testing.T) {
 	if set != 1 {
 		t.Fatalf("project status set %d time(s), want only #7's", set)
 	}
-	saved, err := os.ReadFile(statePath)
+	saved, err := store.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
