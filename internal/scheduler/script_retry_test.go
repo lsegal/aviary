@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -27,6 +28,15 @@ func TestIsTransientScriptError(t *testing.T) {
 	}
 	assert.False(t, IsTransientScriptError(nil))
 	assert.False(t, IsTransientScriptError(context.Canceled))
+}
+
+func TestIsTransientScriptErrorWrappedNetError(t *testing.T) {
+	// A net.Error is transient by type even when its message names none of
+	// the patterns.
+	dnsErr := &net.DNSError{Err: "server misbehaving", Name: "api.github.com", IsTimeout: true}
+	err := fmt.Errorf("<string>:7: fetch failed: %w", dnsErr)
+	assert.False(t, transientScriptErrorPattern.MatchString(err.Error()), err.Error())
+	assert.True(t, IsTransientScriptError(err))
 }
 
 func shortRetryDelays(t *testing.T) {
