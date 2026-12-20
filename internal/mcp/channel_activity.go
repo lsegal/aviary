@@ -13,7 +13,6 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/scheduler"
-	"github.com/lsegal/aviary/internal/sessiontarget"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -126,7 +125,7 @@ func registerChannelActivityTool(s *sdkmcp.Server) {
 // their profile name arrived, still shows the member's name.
 func readChannelHistory(a config.AgentConfig, idx int, entry string) (channelHistory, error) {
 	var h channelHistory
-	sessions, err := sessiontarget.ChannelSessions(a, idx)
+	sessions, err := channelSessions(a, idx)
 	if err != nil {
 		return h, err
 	}
