@@ -395,12 +395,16 @@ func (l *Log) compact(name string) {
 		_ = os.Remove(tmp)
 		return
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := renameFile(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return
 	}
 	l.sizes[name] = int64(len(tail))
 }
+
+// renameFile replaces a stored file with its compacted copy. It is a variable
+// so tests can make the replacement fail.
+var renameFile = os.Rename
 
 // Recorder is an io.Writer over a run's raw output stream.
 type Recorder struct {
