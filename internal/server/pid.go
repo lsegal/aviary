@@ -15,6 +15,10 @@ import (
 // tests can exercise the fallback paths used when no base directory resolves.
 var configBaseDir = config.BaseDir
 
+// pidGOOS is the platform PIDPath resolves for. It is a variable so tests can
+// cover the Windows PROGRAMDATA fallback on every platform.
+var pidGOOS = runtime.GOOS
+
 // PIDPath returns the path to the PID file.
 func PIDPath() string {
 	if p := strings.TrimSpace(os.Getenv("AVIARY_PID_FILE")); p != "" {
@@ -29,7 +33,7 @@ func PIDPath() string {
 		return filepath.Join(base, "aviary.pid")
 	}
 
-	if runtime.GOOS == "windows" {
+	if pidGOOS == "windows" {
 		if programData := strings.TrimSpace(os.Getenv("PROGRAMDATA")); programData != "" {
 			return filepath.Join(programData, "aviary", "aviary.pid")
 		}
