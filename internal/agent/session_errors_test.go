@@ -45,6 +45,15 @@ func makeReadOnly(t *testing.T, paths ...string) {
 	}
 }
 
+// skipListErrorOnWindows skips tests that need List to fail: Windows reports
+// reading a file as a directory as not found, which List treats as empty.
+func skipListErrorOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a file read as a directory as not found")
+	}
+}
+
 func sessionsDir(agentID string) string {
 	return filepath.Join(store.AgentDir(agentID), "sessions")
 }
@@ -78,6 +87,7 @@ func TestLoad_ReportsFailedHeaderRepair(t *testing.T) {
 }
 
 func TestList_FailsWhenSessionsDirIsAFile(t *testing.T) {
+	skipListErrorOnWindows(t)
 	setTestDataDir(t)
 	blockWithFile(t, sessionsDir("bot"))
 
@@ -229,6 +239,7 @@ func TestFind_ReportsListErrorsAndMissingSessions(t *testing.T) {
 	assert.Nil(t, sess)
 	assert.ErrorContains(t, err, `moved session "gone" not found`)
 
+	skipListErrorOnWindows(t)
 	blockWithFile(t, sessionsDir("other"))
 	sess, err = sm.find("other", "notes")
 	assert.Nil(t, sess)
