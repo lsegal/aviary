@@ -41,6 +41,19 @@ import (
 	"github.com/lsegal/aviary/skills"
 )
 
+// Seams for the config and store writes the tool handlers make, so tests can
+// fail them.
+var (
+	saveConfig                 = config.Save
+	syncAgentTemplate          = store.SyncAgentTemplate
+	renameMatchingAgentDirs    = store.RenameMatchingAgentDirs
+	ensureNewAgentTemplates    = store.EnsureNewAgentTemplates
+	updateChannelMetadataState = store.UpdateChannelMetadataState
+	rekeyChannelSessions       = sessiontarget.RekeyChannels
+	renameTaskSession          = agent.RenameTaskSession
+	saveMarkdownTask           = config.SaveMarkdownTask
+)
+
 // ── Provider connectivity ping cache ─────────────────────────────────────────
 
 // providerPingTTL is how long a cached ping result is considered fresh.
@@ -295,11 +308,7 @@ func resolveAgentRunWorkdir(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("workdir %q: %w", dir, err)
 	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return "", fmt.Errorf("workdir %q: %w", dir, err)
-	}
-	if !info.IsDir() {
+	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("workdir %q is not a directory", dir)
 	}
 	return resolved, nil
@@ -675,10 +684,10 @@ func registerAgentTools(s *sdkmcp.Server) {
 			ModelBalance: strings.TrimSpace(args.ModelBalance),
 			Fallbacks:    args.Fallbacks,
 		})
-		if err := config.Save("", cfg); err != nil {
+		if err := saveConfig("", cfg); err != nil {
 			return nil, struct{}{}, err
 		}
-		if err := store.SyncAgentTemplate(args.Name); err != nil {
+		if err := syncAgentTemplate(args.Name); err != nil {
 			return nil, struct{}{}, err
 		}
 		if d.Agents != nil {
@@ -701,7 +710,7 @@ func registerAgentTools(s *sdkmcp.Server) {
 		if !slices.ContainsFunc(config.EffectiveAgents(cfg), func(a config.AgentConfig) bool { return a.Name == args.Agent }) {
 			return nil, struct{}{}, fmt.Errorf("agent %q not found", args.Agent)
 		}
-		if err := store.SyncAgentTemplate(args.Agent); err != nil {
+		if err := syncAgentTemplate(args.Agent); err != nil {
 			return nil, struct{}{}, err
 		}
 		return text(fmt.Sprintf("templates synced for agent %q", args.Agent))
@@ -745,7 +754,7 @@ func registerAgentTools(s *sdkmcp.Server) {
 		if !found {
 			return nil, struct{}{}, fmt.Errorf("agent %q not found", args.Name)
 		}
-		if err := config.Save("", cfg); err != nil {
+		if err := saveConfig("", cfg); err != nil {
 			return nil, struct{}{}, err
 		}
 		if d.Agents != nil {
@@ -776,7 +785,7 @@ func registerAgentTools(s *sdkmcp.Server) {
 			return nil, struct{}{}, fmt.Errorf("agent %q not found", args.Name)
 		}
 		cfg.Agents = newAgents
-		if err := config.Save("", cfg); err != nil {
+		if err := saveConfig("", cfg); err != nil {
 			return nil, struct{}{}, err
 		}
 		if d.Agents != nil {
@@ -2078,10 +2087,7 @@ func registerBrowserTools(s *sdkmcp.Server) {
 		if args.TabID == "" {
 			return nil, struct{}{}, fmt.Errorf("tab_id is required")
 		}
-		selectorJSON, err := json.Marshal(args.Selector)
-		if err != nil {
-			return nil, struct{}{}, fmt.Errorf("encoding selector: %w", err)
-		}
+		selectorJSON, _ := json.Marshal(args.Selector)
 		maxLength := args.MaxLength
 		if maxLength <= 0 {
 			maxLength = 4000
@@ -2135,10 +2141,7 @@ func registerBrowserTools(s *sdkmcp.Server) {
 		if args.Selector == "" {
 			return nil, struct{}{}, fmt.Errorf("selector is required")
 		}
-		selectorJSON, err := json.Marshal(args.Selector)
-		if err != nil {
-			return nil, struct{}{}, fmt.Errorf("encoding selector: %w", err)
-		}
+		selectorJSON, _ := json.Marshal(args.Selector)
 		count := args.Count
 		if count <= 0 {
 			count = 20
@@ -2726,19 +2729,13 @@ func registerServerTools(s *sdkmcp.Server) {
 		if err := syncFileBackedTasks(prevCfg, &cfg); err != nil {
 			return nil, struct{}{}, err
 		}
-		if err := config.Save("", &cfg); err != nil {
+		if err := saveConfig("", &cfg); err != nil {
 			return nil, struct{}{}, err
 		}
-		if err := store.RenameMatchingAgentDirs(prevCfg, &cfg); err != nil {
+		if err := applySavedAgentChanges(prevCfg, &cfg); err != nil {
 			return nil, struct{}{}, err
 		}
-		if err := store.EnsureNewAgentTemplates(prevCfg, &cfg); err != nil {
-			return nil, struct{}{}, err
-		}
-		if err := store.UpdateChannelMetadataState(prevCfg, &cfg, time.Now().UTC()); err != nil {
-			return nil, struct{}{}, err
-		}
-		if err := sessiontarget.RekeyChannels(prevCfg, &cfg); err != nil {
+		if err := rekeyChannelSessions(prevCfg, &cfg); err != nil {
 			return nil, struct{}{}, fmt.Errorf("moving channel sessions: %w", err)
 		}
 		// Apply saved tasks now rather than on the config watcher's debounced
@@ -3219,7 +3216,7 @@ func scheduleTask(ctx context.Context, _ *sdkmcp.CallToolRequest, args taskSched
 		// Write the task definition to the agent's tasks/ directory as a
 		// markdown file.  This keeps task definitions out of aviary.yaml.
 		tasksDir := config.AgentTasksDir(loadedCfg.Agents[agentIdx])
-		if _, saveErr := config.SaveMarkdownTask(tasksDir, nextTask); saveErr != nil {
+		if _, saveErr := saveMarkdownTask(tasksDir, nextTask); saveErr != nil {
 			return nil, struct{}{}, saveErr
 		}
 		// Reload config (including newly written task file) then reconcile.
@@ -3330,67 +3327,25 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 			break
 		}
 	}
-	if taskIdx < 0 {
-		// As a fallback, try to locate a file in the tasks dir that parses
-		// to the requested task name (covers edge cases where FromFile
-		// tracking may be inconsistent).
+	// A task missing from the config may still have a file in the tasks dir
+	// that parses to it (covers edge cases where FromFile tracking may be
+	// inconsistent); rename it as a file-backed task.
+	if taskIdx < 0 || cfg.Agents[agentIdx].Tasks[taskIdx].FromFile {
 		tasksDir := config.AgentTasksDir(cfg.Agents[agentIdx])
-		pattern := filepath.Join(tasksDir, "*.md")
-		files, gerr := filepath.Glob(pattern)
-		if gerr != nil {
-			return nil, struct{}{}, fmt.Errorf("globbing task files: %w", gerr)
-		}
-		found := false
-		for _, f := range files {
-			tc, terr := config.LoadMarkdownTask(f)
-			if terr != nil {
-				continue
-			}
-			if tc.Name == args.Task {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, struct{}{}, fmt.Errorf("task %q not found in agent %q", args.Task, args.Agent)
-		}
-		// If found via file scan, proceed by treating it as a file-backed task
-		// below by forcing taskIdx to -2 sentinel.
-		taskIdx = -2
-	}
-
-	// If task is file-backed
-	if taskIdx >= 0 && cfg.Agents[agentIdx].Tasks[taskIdx].FromFile || taskIdx == -2 {
-		// Locate the markdown file that defines the task
-		tasksDir := config.AgentTasksDir(cfg.Agents[agentIdx])
-		pattern := filepath.Join(tasksDir, "*.md")
-		files, gerr := filepath.Glob(pattern)
-		if gerr != nil {
-			return nil, struct{}{}, fmt.Errorf("globbing task files: %w", gerr)
-		}
-		oldPath := ""
-		var taskCfg config.TaskConfig
-		for _, f := range files {
-			tc, terr := config.LoadMarkdownTask(f)
-			if terr != nil {
-				continue
-			}
-			if tc.Name == args.Task {
-				oldPath = f
-				taskCfg = tc
-				break
-			}
-		}
+		oldPath, taskCfg := findTaskFile(tasksDir, args.Task)
 		if oldPath == "" {
+			if taskIdx < 0 {
+				return nil, struct{}{}, fmt.Errorf("task %q not found in agent %q", args.Task, args.Agent)
+			}
 			return nil, struct{}{}, fmt.Errorf("task file for %q not found", args.Task)
 		}
 		// Update task name and write a new file using SaveMarkdownTask (which
 		// derives a safe filename). Then remove the old file.
 		taskCfg.Name = args.NewName
-		if err := agent.RenameTaskSession(args.Agent, args.Task, args.NewName); err != nil {
+		if err := renameTaskSession(args.Agent, args.Task, args.NewName); err != nil {
 			return nil, struct{}{}, fmt.Errorf("moving task session: %w", err)
 		}
-		newPath, serr := config.SaveMarkdownTask(tasksDir, taskCfg)
+		newPath, serr := saveMarkdownTask(tasksDir, taskCfg)
 		if serr != nil {
 			return nil, struct{}{}, fmt.Errorf("writing renamed task file: %w", serr)
 		}
@@ -3417,28 +3372,46 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 	}
 
 	// Inline task in aviary.yaml: just rename and save config
-	if taskIdx >= 0 {
-		if err := agent.RenameTaskSession(args.Agent, args.Task, args.NewName); err != nil {
-			return nil, struct{}{}, fmt.Errorf("moving task session: %w", err)
-		}
-		cfg.Agents[agentIdx].Tasks[taskIdx].Name = args.NewName
-		// Save config and run the same follow-up actions as config_save
-		if err := config.Save("", cfg); err != nil {
-			return nil, struct{}{}, err
-		}
-		if err := store.RenameMatchingAgentDirs(&prevCfg, cfg); err != nil {
-			return nil, struct{}{}, err
-		}
-		if err := store.EnsureNewAgentTemplates(&prevCfg, cfg); err != nil {
-			return nil, struct{}{}, err
-		}
-		if err := store.UpdateChannelMetadataState(&prevCfg, cfg, time.Now().UTC()); err != nil {
-			return nil, struct{}{}, err
-		}
-		return text(fmt.Sprintf("task %q renamed to %q", args.Task, args.NewName))
+	if err := renameTaskSession(args.Agent, args.Task, args.NewName); err != nil {
+		return nil, struct{}{}, fmt.Errorf("moving task session: %w", err)
 	}
+	cfg.Agents[agentIdx].Tasks[taskIdx].Name = args.NewName
+	// Save config and run the same follow-up actions as config_save
+	if err := saveConfig("", cfg); err != nil {
+		return nil, struct{}{}, err
+	}
+	if err := applySavedAgentChanges(&prevCfg, cfg); err != nil {
+		return nil, struct{}{}, err
+	}
+	return text(fmt.Sprintf("task %q renamed to %q", args.Task, args.NewName))
+}
 
-	return nil, struct{}{}, fmt.Errorf("unexpected error locating task %q", args.Task)
+// findTaskFile returns the markdown file in tasksDir that defines the task
+// named name, with its parsed config, or "" when no file does.
+func findTaskFile(tasksDir, name string) (string, config.TaskConfig) {
+	entries, _ := os.ReadDir(tasksDir)
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		path := filepath.Join(tasksDir, entry.Name())
+		if tc, err := config.LoadMarkdownTask(path); err == nil && tc.Name == name {
+			return path, tc
+		}
+	}
+	return "", config.TaskConfig{}
+}
+
+// applySavedAgentChanges brings agent directories, templates and channel
+// metadata in line with a config saved over prev, as config_save does.
+func applySavedAgentChanges(prev, cfg *config.Config) error {
+	if err := renameMatchingAgentDirs(prev, cfg); err != nil {
+		return err
+	}
+	if err := ensureNewAgentTemplates(prev, cfg); err != nil {
+		return err
+	}
+	return updateChannelMetadataState(prev, cfg, time.Now().UTC())
 }
 
 // agentRunStoppedResult is agent_run's result for a run that was stopped
