@@ -383,7 +383,7 @@ func TestRecordReplyChannelIDLogsAFailedWrite(t *testing.T) {
 	prev := setMessageChannelID
 	t.Cleanup(func() { setMessageChannelID = prev })
 	var calls []string
-	setMessageChannelID = func(agentID, sessionID, messageID, channelMessageID string) error {
+	setMessageChannelID = func(agentID, sessionID, _, channelMessageID string) error {
 		calls = append(calls, agentID+"/"+sessionID+"/"+channelMessageID)
 		return errors.New("disk full")
 	}
