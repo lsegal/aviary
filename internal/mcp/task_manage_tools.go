@@ -118,7 +118,7 @@ func registerTaskManageTools(s *sdkmcp.Server) {
 		Name:        "task_session",
 		Description: "Get a scheduled task's chat session, which every run of the task shares, creating it when the task has not run yet. name may be <agent>/<task> or a task name (add agent to disambiguate). The session is titled with the task's name.",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args taskSessionArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-		_, agentCfg, task, err := findConfiguredTask(args.Agent, args.Name)
+		cfg, agentCfg, task, err := findConfiguredTask(args.Agent, args.Name)
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -388,6 +388,9 @@ func updateTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskUpdateArg
 		}
 	case task.Watch == "":
 		return nil, struct{}{}, fmt.Errorf("task needs a schedule trigger or watch")
+	}
+	if err := config.ValidateTask(cfg, agentCfg.Name, task); err != nil {
+		return nil, struct{}{}, err
 	}
 	tasksDir := config.AgentTasksDir(agentCfg)
 	oldPath := ""
