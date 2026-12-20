@@ -791,7 +791,7 @@ func registerAgentTools(s *sdkmcp.Server) {
 		if d.Agents != nil {
 			d.Agents.Reconcile(cfg)
 		}
-		if err := sessiontarget.ReleaseAgent(*removed, args.DeleteData); err != nil {
+		if err := releaseAgent(*removed, args.DeleteData); err != nil {
 			return nil, struct{}{}, fmt.Errorf("agent %q deregistered, but its data was not deleted: %w", args.Name, err)
 		}
 		if args.DeleteData {
@@ -1256,12 +1256,8 @@ func registerSessionTools(s *sdkmcp.Server) {
 				return nil, struct{}{}, err
 			}
 		}
-		if agentName == "" {
-			return nil, struct{}{}, fmt.Errorf("agent is required")
-		}
-		if sid == "" {
-			return nil, struct{}{}, fmt.Errorf("session_id is required")
-		}
+		// A named agent always resolves a session ID above, so only a
+		// missing agent is left to report.
 		agentID, _, err := resolveAgentIdentity(agentName)
 		if err != nil {
 			return nil, struct{}{}, err
