@@ -15,6 +15,8 @@ func TestTurnResult(t *testing.T) {
 		{FormatCodexJSON, `{"type":"turn.failed","error":{"message":"x"}}`, TurnFailed},
 		{FormatGeminiJSON, `{"type":"result","status":"success"}`, TurnSucceeded},
 		{FormatGeminiJSON, `{"type":"result","status":"error"}`, TurnFailed},
+		{FormatGeminiJSON, `{"type":"message","role":"assistant","content":"hi"}`, TurnUnfinished},
+		{FormatGeminiJSON, `{"type":"tool_result","status":"error"}`, TurnUnfinished},
 		{FormatOpencodeJSON, `{"type":"result"}`, TurnUnfinished},
 		{FormatClaudeStreamJSON, `not json`, TurnUnfinished},
 	}
