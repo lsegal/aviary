@@ -255,7 +255,7 @@ func (r *AgentRunner) appendSessionMessageWithSender(sessionID string, m session
 		return ""
 	}
 	msg := domain.Message{
-		ID:               fmt.Sprintf("msg_%d", time.Now().UnixNano()),
+		ID:               newID("msg"),
 		Role:             m.role,
 		Sender:           m.sender,
 		Content:          m.content,
