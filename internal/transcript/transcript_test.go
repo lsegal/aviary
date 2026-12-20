@@ -372,6 +372,54 @@ func TestMuseFailedRunsAndUnfinishedMessages(t *testing.T) {
 	}
 }
 
+// Lines muse writes outside its JSON stream map to nothing, a terminal record
+// without a reason names the terminal state, and a bash result whose text is
+// not the JSON command document keeps that text as the command's output.
+func TestMuseMalformedLinesAndUnreasonedTerminals(t *testing.T) {
+	cases := []struct {
+		name  string
+		line  string
+		check func(t *testing.T, got []Event)
+	}{
+		{
+			name: "non-JSON line",
+			line: `muse: warning: config not found`,
+			check: func(t *testing.T, got []Event) {
+				if len(got) != 0 {
+					t.Fatalf("events = %+v", got)
+				}
+			},
+		},
+		{
+			name: "cancelled without reason",
+			line: `{"payload_type":"run.terminal.cancelled","payload":{"kind":"run_terminal","terminal":"cancelled","reason":""}}`,
+			check: func(t *testing.T, got []Event) {
+				if kinds(got) != "system" || !got[0].IsError || got[0].Text != "muse run cancelled" {
+					t.Fatalf("events = %+v", got)
+				}
+			},
+		},
+		{
+			name: "bash result with plain text",
+			line: `{"payload_type":"tool.result","payload":{"call_id":"c1","text":"bash: permission denied","correlation_facts":{"tool_name":"bash","outcome":"failure"}}}`,
+			check: func(t *testing.T, got []Event) {
+				if len(got) != 2 || got[0].Kind != KindCommand || got[0].Status != "running" || got[0].CallID != "c1" {
+					t.Fatalf("events = %+v", got)
+				}
+				done := got[1]
+				if done.Kind != KindCommand || done.Status != "done" || done.Output != "bash: permission denied" || done.Command != "" || done.ExitCode != nil || !done.IsError {
+					t.Fatalf("done = %+v", done)
+				}
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.check(t, NewMapper(FormatMuseJSON).Map([]byte(tc.line)))
+		})
+	}
+}
+
 func TestLogPersistsAcrossOpen(t *testing.T) {
 	dir := t.TempDir()
 	log, err := Open(dir)
