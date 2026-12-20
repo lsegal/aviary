@@ -50,9 +50,10 @@ func registerWorkflowTools(s *sdkmcp.Server) {
 			return nil, struct{}{}, err
 		}
 		limit := args.Limit
-		if limit <= 0 || limit > 100 {
+		if limit <= 0 {
 			limit = 20
 		}
+		limit = min(limit, 100)
 		msgs, err := recentChannelMessages(a, idx, strings.TrimSpace(args.Entry), limit)
 		if err != nil {
 			return nil, struct{}{}, err
@@ -151,6 +152,9 @@ func createWorkflow(args taskScheduleArgs) (*sdkmcp.CallToolResult, struct{}, er
 			return nil, struct{}{}, fmt.Errorf("script tasks require valid Aviary Lua source: %w", err)
 		}
 	}
+	if _, err := config.NormalizeModelBalance(args.ModelBalance); err != nil {
+		return nil, struct{}{}, err
+	}
 	cfg, a, idx, err := loadChannel(args.Agent, args.Channel)
 	if err != nil {
 		return nil, struct{}{}, err
@@ -183,6 +187,8 @@ func createWorkflow(args taskScheduleArgs) (*sdkmcp.CallToolResult, struct{}, er
 		Target:  target,
 		Overlap: strings.ToLower(strings.TrimSpace(args.Overlap)),
 		Model:   modelArg(args.Model),
+		// ModelBalance is kept as given, as task_update saves it.
+		ModelBalance: strings.TrimSpace(args.ModelBalance),
 	}
 	if task.PrecompilesBesidePrompt() {
 		// A prompt workflow keeps its prompt and, when precompiled, runs a

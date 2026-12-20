@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -372,6 +373,7 @@ func TestCreateWorkflowRejections(t *testing.T) {
 		{"invalid Lua", func(a *taskScheduleArgs) { a.Type = "script"; a.Content = "this is not ( lua" }, "valid Aviary Lua"},
 		{"unknown agent", func(a *taskScheduleArgs) { a.Agent = "ghost" }, "ghost"},
 		{"bad target", func(a *taskScheduleArgs) { a.Target = "bogus" }, `invalid target "bogus"`},
+		{"bad model_balance", func(a *taskScheduleArgs) { a.ModelBalance = "zigzag" }, `model_balance "zigzag"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -452,4 +454,46 @@ func TestCreateWorkflowGeneratesNameAndSavesScript(t *testing.T) {
 	assert.NotEmpty(t, task.Name, "a name is generated from the content")
 	assert.Equal(t, "script", task.Type)
 	assert.True(t, task.IsWorkflow())
+}
+
+func TestCreateWorkflowSavesModelBalance(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	_, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
+		"agent": "bot", "name": "w-bal", "content": "Triage it.", "trigger": "message", "channel": "Team",
+		"model": "ollama/llama3,ollama/qwen3", "model_balance": "random", "precompile": false,
+	})
+	require.NoError(t, err)
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	require.Len(t, cfg.Agents[0].Tasks, 1)
+	assert.Len(t, cfg.Agents[0].Tasks[0].Model, 2)
+	assert.Equal(t, config.ModelBalanceRandom, cfg.Agents[0].Tasks[0].ModelBalance)
+}
+
+func TestWorkflowPreviewAndActivityClampLimit(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	ctx := context.Background()
+
+	sess, err := agent.NewSessionManager().GetOrCreateNamed("bot", "slack:C1")
+	require.NoError(t, err)
+	for i := range 120 {
+		require.NoError(t, agent.AppendMessageToSessionWithSender("bot", sess.ID, domain.MessageRoleUser, fmt.Sprintf("message %d", i), domain.NewMessageSender("U1", "Alice", true)))
+	}
+
+	raw, err := d.CallTool(ctx, "workflow_preview", map[string]any{"agent": "bot", "channel": "Team", "limit": 150})
+	require.NoError(t, err)
+	var msgs []workflowPreviewMessage
+	require.NoError(t, json.Unmarshal([]byte(raw), &msgs))
+	require.Len(t, msgs, 100, "a limit above 100 is clamped, not reset to the default")
+	assert.Equal(t, "message 20", msgs[0].Text)
+	assert.Equal(t, "message 119", msgs[99].Text)
+
+	raw, err = d.CallTool(ctx, "channel_activity", map[string]any{"agent": "bot", "channel": "Team", "limit": 150})
+	require.NoError(t, err)
+	var activity channelActivity
+	require.NoError(t, json.Unmarshal([]byte(raw), &activity))
+	assert.Len(t, activity.Messages, 100)
 }
