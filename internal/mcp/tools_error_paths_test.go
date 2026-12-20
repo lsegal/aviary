@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -262,6 +263,11 @@ func TestSessionListPutsMainFirst(t *testing.T) {
 // ── Job tools ─────────────────────────────────────────────────────────────────
 
 func TestJobToolsUnreadableJobsDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Windows reports reading a file as a directory as not existing,
+		// which the job store treats as an empty directory.
+		t.Skip("a file in place of the jobs directory reads as missing on Windows")
+	}
 	d := tcSetup(t, botConfig())
 	blockDir(t, filepath.Join(store.AgentDir("bot"), "jobs"))
 	for tool, args := range map[string]map[string]any{
