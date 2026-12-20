@@ -317,3 +317,152 @@ func TestFormatBytes(t *testing.T) {
 		assert.Equal(t, want, formatBytes(n), "formatBytes(%d)", n)
 	}
 }
+
+func TestDetect_EmptyModelFileIsAProblem(t *testing.T) {
+	useTempDataDir(t)
+	stubPath(t, "whisper-cli", "ffmpeg")
+	path := filepath.Join(t.TempDir(), "empty.bin")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	st := Detect(path)
+	assert.False(t, st.Model.Downloaded)
+	assert.Equal(t, "is empty", st.Model.Problem)
+	assert.Equal(t, []string{"whisper model " + path}, st.Missing())
+}
+
+func TestFindBinary_WindowsUsesExeInDepsDir(t *testing.T) {
+	useTempDataDir(t)
+	stubPath(t)
+	useGOOS(t, "windows")
+	bin := filepath.Join(DepsDir(), "bin", "ffmpeg.exe")
+	require.NoError(t, os.MkdirAll(filepath.Dir(bin), 0o755))
+	require.NoError(t, os.WriteFile(bin, []byte("exe"), 0o755)) //nolint:gosec // test binary must be executable
+	got := findBinary("ffmpeg", "ffmpeg")
+	assert.Equal(t, Binary{Name: "ffmpeg", Installed: true, Path: bin}, got)
+
+	// Without the suffix the same file is not found on another platform.
+	useGOOS(t, "linux")
+	assert.Equal(t, Binary{Name: "ffmpeg"}, findBinary("ffmpeg", "ffmpeg"))
+}
+
+// usePackageInstall replaces the package manager for one test.
+func usePackageInstall(t *testing.T, fn func(context.Context, []string, func(string)) error) {
+	t.Helper()
+	orig := packageInstall
+	packageInstall = fn
+	t.Cleanup(func() { packageInstall = orig })
+}
+
+func TestInstall_ReportsPackageInstallFailure(t *testing.T) {
+	useTempDataDir(t)
+	stubPath(t, "ffmpeg")
+	writeModel(t, "base.en")
+	var got []string
+	usePackageInstall(t, func(_ context.Context, pkgs []string, _ func(string)) error {
+		got = pkgs
+		return errors.New("brew exploded")
+	})
+	var log []string
+	st, err := Install(context.Background(), "base.en", func(l string) { log = append(log, l) })
+	require.EqualError(t, err, "brew exploded")
+	assert.Equal(t, []string{"whisper-cpp"}, got)
+	assert.Equal(t, []string{"Installing whisper-cpp"}, log)
+	assert.False(t, st.Whisper.Installed)
+	assert.True(t, st.Model.Downloaded)
+}
+
+func TestInstall_MissingModelPathIsNotDownloaded(t *testing.T) {
+	useTempDataDir(t)
+	stubPath(t, "whisper-cli", "ffmpeg")
+	useModelServer(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("a model path must not be downloaded")
+	})
+	path := filepath.Join(t.TempDir(), "missing.bin")
+	st, err := Install(context.Background(), path, nil)
+	require.EqualError(t, err, "model file "+path+" does not exist; put a ggml model there or choose a model such as "+DefaultModel)
+	assert.False(t, st.Model.Downloaded)
+	assert.NoFileExists(t, path)
+}
+
+func TestInstall_UnknownModelNameIsNotDownloaded(t *testing.T) {
+	useTempDataDir(t)
+	stubPath(t, "whisper-cli", "ffmpeg")
+	useModelServer(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("an unknown model must not be downloaded")
+	})
+	_, err := Install(context.Background(), "huge", nil)
+	require.EqualError(t, err, "model huge is not at "+ModelPath("huge")+"; download it there or choose a model such as "+DefaultModel)
+}
+
+func TestInstall_ReportsDownloadFailure(t *testing.T) {
+	useTempDataDir(t)
+	stubPath(t, "whisper-cli", "ffmpeg")
+	useModelServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "gone", http.StatusNotFound)
+	})
+	var log []string
+	st, err := Install(context.Background(), "tiny", func(l string) { log = append(log, l) })
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "tiny")
+	assert.Contains(t, err.Error(), "404")
+	assert.Equal(t, []string{"Downloading whisper model tiny"}, log)
+	assert.False(t, st.Model.Downloaded)
+	assert.NoFileExists(t, st.Model.Path)
+}
+
+// serveModel makes the model server answer with body.
+func serveModel(t *testing.T, body string) {
+	t.Helper()
+	useModelServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+}
+
+func TestDownloadModel_CreateTempFailure(t *testing.T) {
+	serveModel(t, "model-bytes")
+	orig := createTemp
+	createTemp = func(string, string) (*os.File, error) { return nil, errors.New("disk full") }
+	t.Cleanup(func() { createTemp = orig })
+	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
+	require.EqualError(t, downloadModel(context.Background(), "tiny", dest, discardLog), "disk full")
+	assertNoDownload(t, dest)
+}
+
+func TestDownloadModel_CloseFailure(t *testing.T) {
+	serveModel(t, "model-bytes")
+	orig := closeFile
+	closeFile = func(f *os.File) error {
+		require.NoError(t, f.Close())
+		return errors.New("flush failed")
+	}
+	t.Cleanup(func() { closeFile = orig })
+	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
+	require.EqualError(t, downloadModel(context.Background(), "tiny", dest, discardLog), "flush failed")
+	assertNoDownload(t, dest)
+}
+
+func TestDownloadModel_ChmodFailure(t *testing.T) {
+	serveModel(t, "model-bytes")
+	orig := chmod
+	var chmodded string
+	chmod = func(name string, _ os.FileMode) error {
+		chmodded = name
+		return errors.New("permission denied")
+	}
+	t.Cleanup(func() { chmod = orig })
+	dest := filepath.Join(t.TempDir(), "ggml-tiny.bin")
+	require.EqualError(t, downloadModel(context.Background(), "tiny", dest, discardLog), "permission denied")
+	assert.True(t, strings.HasPrefix(filepath.Base(chmodded), downloadPrefix), chmodded)
+	assertNoDownload(t, dest)
+}
+
+func TestDownloadProgress_FinishLogsUnloggedTotal(t *testing.T) {
+	var lines []string
+	p := &downloadProgress{total: 100, logf: func(l string) { lines = append(lines, l) }, last: time.Now()}
+	_, err := p.Write(make([]byte, 5))
+	require.NoError(t, err)
+	assert.Empty(t, lines, "5 of 100 bytes is under a tenth")
+	p.finish()
+	assert.Equal(t, []string{"Downloaded 5 B of 100 B (5%)"}, lines)
+	p.finish()
+	assert.Len(t, lines, 1, "finish does not repeat a total already logged")
+}
