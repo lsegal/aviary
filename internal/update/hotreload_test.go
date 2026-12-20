@@ -201,3 +201,78 @@ func TestWaitHotReload_EmptyRespIsNotAnAnswer(t *testing.T) {
 		t.Fatalf("result = %+v, want generation 2 applied", res)
 	}
 }
+
+func TestHotReloadGeneration_MissingDir(t *testing.T) {
+	if got := HotReloadGeneration(filepath.Join(t.TempDir(), "missing")); got != 0 {
+		t.Fatalf("generation of a missing dir = %d, want 0", got)
+	}
+}
+
+func TestWaitHotReload_ContextCancelled(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	opts := HotReloadWait{Poll: time.Hour, Timeout: time.Hour, Answer: time.Hour, Settle: time.Hour}
+	res := WaitHotReload(ctx, dir, 0, opts)
+	if res.Applied || res.Generation != 0 || res.Reason != "stopped waiting for forgo: "+context.Canceled.Error() {
+		t.Fatalf("result = %+v, want a stopped wait", res)
+	}
+}
+
+func TestWaitHotReload_DeadlineReturnsVerdict(t *testing.T) {
+	dir := t.TempDir()
+	writeCtl(t, dir, map[string]string{"link-3": "", "resp-3": "ok\n"})
+	// The verdict arrives at once, but the settle window outlasts the
+	// timeout, so the deadline ends the wait and reports that verdict.
+	opts := HotReloadWait{Poll: time.Hour, Timeout: 20 * time.Millisecond, Answer: time.Hour, Settle: time.Hour}
+	res := WaitHotReload(context.Background(), dir, 0, opts)
+	if !res.Applied || res.Generation != 3 || res.Reason != "" {
+		t.Fatalf("result = %+v, want generation 3 applied", res)
+	}
+}
+
+func TestHotReloadVerdict_NoLinkIsNotAnAnswer(t *testing.T) {
+	if res, ok := hotReloadVerdict(t.TempDir(), 4); ok {
+		t.Fatalf("verdict without a link or resp file = %+v, want none", res)
+	}
+}
+
+func TestPlanDevReload_GitDiffFails(t *testing.T) {
+	checkout, _ := setupCheckout(t)
+	plan, err := PlanDevReload(context.Background(), checkout, "no-such-ref", "HEAD", true)
+	if err == nil || !strings.Contains(err.Error(), "git diff") {
+		t.Fatalf("PlanDevReload error = %v, want a git diff failure", err)
+	}
+	if plan != (DevReloadPlan{}) {
+		t.Fatalf("plan = %+v, want empty on error", plan)
+	}
+}
+
+func TestPlanDevReload_NoChanges(t *testing.T) {
+	checkout, _ := setupCheckout(t)
+	plan, err := PlanDevReload(context.Background(), checkout, "HEAD", "HEAD", false)
+	if err != nil {
+		t.Fatalf("PlanDevReload: %v", err)
+	}
+	if plan != (DevReloadPlan{}) {
+		t.Fatalf("plan = %+v, want nothing to reload", plan)
+	}
+}
+
+func TestEmbedPatterns_MissingDir(t *testing.T) {
+	if got := embedPatterns(filepath.Join(t.TempDir(), "missing")); got != nil {
+		t.Fatalf("patterns of a missing dir = %v, want none", got)
+	}
+}
+
+func TestEmbedPatterns_SkipsUnopenableFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(filepath.Join(dir, "missing.go"), filepath.Join(dir, "broken.go")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	writeCtl(t, dir, map[string]string{"embed.go": "package x\n\n//go:embed \"assets\" all:static\nvar fs embed.FS\n"})
+	got := embedPatterns(dir)
+	if strings.Join(got, ",") != "assets,static" {
+		t.Fatalf("patterns = %v, want [assets static] from the readable file only", got)
+	}
+}
