@@ -252,7 +252,6 @@ func TestDefaultSignalAttachmentDirs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("home", home)
 	userHome, err := os.UserHomeDir()
 	if !assert.NoError(t, err) {
 		return
