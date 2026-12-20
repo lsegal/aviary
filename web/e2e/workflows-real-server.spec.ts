@@ -156,7 +156,7 @@ test("a wildcard match takes messages containing * and ? (#3134)", async ({
 	]);
 	expect(await matched("deploy *")).toEqual(["deploy *staging*"]);
 	expect(await matched("*?")).toHaveLength(6);
-	expect(await matched("*crash?")).toEqual(["is it a crash?"]);
+	expect(await matched("*crash?")).toEqual(["*crash*", "is it a crash?"]);
 });
 
 test("workflow_preview tests at most the latest 100 messages (#3136)", async ({
