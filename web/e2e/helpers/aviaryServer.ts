@@ -28,7 +28,10 @@ export interface AviaryServer {
 	agentDir: string;
 	/** Everything the server printed so far. */
 	output: () => string;
-	/** Runs an aviary CLI command against this server's config; resolves with its output. */
+	/**
+	 * Runs an aviary CLI command against this server's config; resolves with
+	 * its output, or rejects with an error whose message includes it.
+	 */
 	cli: (...args: string[]) => Promise<string>;
 }
 
@@ -239,7 +242,7 @@ ${aviaryYaml}`,
 									err
 										? reject(
 												new Error(
-													`aviary ${args.join(" ")}: ${err.message}\n${stderr}`,
+													`aviary ${args.join(" ")}: ${err.message}\n${stdout}${stderr}`,
 												),
 											)
 										: resolve(stdout + stderr),

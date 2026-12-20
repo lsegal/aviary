@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect } from "@playwright/test";
 import { type AviaryServer, test } from "./helpers/aviaryServer";
@@ -9,11 +9,15 @@ import { MCPClient } from "./helpers/mcpClient";
 // internal/mcp/workflow_tools_test.go the tools in process; these go through
 // the config on disk, as a restart reads it.
 
-/** bot's Slack channels: Team (ID T0TEAM) and Ops (ID T0OPS). */
+/**
+ * bot's Slack channels: Team (ID T0TEAM), Ops (ID T0OPS) and T0BUILDS, which
+ * has no name, so tasks refer to it by its ID.
+ */
 test.use({
 	aviaryYaml: `    channels:
       - {type: slack, id: T0TEAM, name: Team, token: xoxb-fake, url: xapp-fake, enabled: false}
       - {type: slack, id: T0OPS, name: Ops, token: xoxb-fake, url: xapp-fake, enabled: false}
+      - {type: slack, id: T0BUILDS, token: xoxb-fake, url: xapp-fake, enabled: false}
 `,
 });
 
@@ -66,14 +70,17 @@ const schedule = (aviary: AviaryServer, args: Record<string, unknown>) =>
  * starts instead of exiting with configuration errors.
  */
 async function expectDoctorClean(aviary: AviaryServer) {
-	const out = await aviary.cli("doctor");
-	expect(out).not.toContain("[ERROR]");
-	expect(out).not.toMatch(/configuration error/i);
+	// doctor also fails on the unreachable vllm provider, so only its
+	// Validation section counts.
+	const out = await aviary.cli("doctor").catch((err: Error) => err.message);
+	const validation = /\nValidation\n─+\n([\s\S]*?)\n\n/.exec(out)?.[1];
+	expect(validation, out).toBeDefined();
+	expect(validation).not.toContain("[ERROR]");
 }
 
 /**
- * Writes the Slack conversation entry, as the channel would have received
- * it: texts from user U1, oldest first.
+ * Writes the conversation entry Team received: texts from user U1, oldest
+ * first.
  */
 async function seedConversation(
 	aviary: AviaryServer,
@@ -98,6 +105,15 @@ async function seedConversation(
 	await writeFile(
 		path.join(dir, `slack_${entry}.jsonl`),
 		`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`,
+	);
+	// bot has several Slack channels, so the session names the one it is on.
+	await writeFile(
+		path.join(dir, `slack_${entry}.channels.json`),
+		JSON.stringify({
+			session_id: name,
+			agent_id: "bot",
+			channels: [{ type: "slack", configured_id: "T0TEAM", id: entry }],
+		}),
 	);
 }
 
@@ -213,22 +229,25 @@ test("model_balance survives creating and updating a workflow (#3136)", async ({
 });
 
 /**
- * Workflows on Team by name and by ID (hand-written), a workflow on Ops and
- * a scheduled task that both deliver to channel:Team.
+ * A workflow on Team, a hand-written workflow on T0BUILDS by its ID, and
+ * tasks on other channels that deliver to channel:Team and channel:T0BUILDS.
  */
-async function seedTeamReferences(aviary: AviaryServer) {
-	await schedule(aviary, { name: "by-name", channel: "Team" });
-	await schedule(aviary, { name: "by-id", channel: "Team" });
-	const file = path.join(aviary.agentDir, "tasks", "by-id.md");
-	const md = await readFile(file, "utf8");
-	expect(md).toMatch(/^channel: Team$/m);
-	await writeFile(file, md.replace(/^channel: Team$/m, "channel: T0TEAM"));
-	expect((await task(aviary, "by-id")).channel).toBe("T0TEAM");
-
+async function seedChannelReferences(aviary: AviaryServer) {
+	await schedule(aviary, { name: "on-team", channel: "Team" });
+	await writeFile(
+		path.join(aviary.agentDir, "tasks", "on-builds.md"),
+		"---\ntype: prompt\ntrigger: message\nchannel: T0BUILDS\nprecompile: false\n---\n\nTriage the build.\n",
+	);
+	expect((await task(aviary, "on-builds")).channel).toBe("T0BUILDS");
 	await schedule(aviary, {
 		name: "ops-to-team",
 		channel: "Ops",
 		target: "channel:Team",
+	});
+	await schedule(aviary, {
+		name: "ops-to-builds",
+		channel: "Ops",
+		target: "channel:T0BUILDS",
 	});
 	await call(aviary, "task_schedule", {
 		agent: "bot",
@@ -238,55 +257,58 @@ async function seedTeamReferences(aviary: AviaryServer) {
 		target: "channel:Team",
 		precompile: false,
 	});
+	await expectDoctorClean(aviary);
 }
 
 test("channel_rename moves the channel's workflows and the targets on it", async ({
 	aviary,
 }) => {
-	await seedTeamReferences(aviary);
+	await seedChannelReferences(aviary);
 
 	await call(aviary, "channel_rename", {
 		agent: "bot",
 		channel: "Team",
 		new_name: "Alerts",
 	});
+	await call(aviary, "channel_rename", {
+		agent: "bot",
+		channel: "T0BUILDS",
+		new_name: "Builds",
+	});
 
-	expect((await task(aviary, "by-name")).channel).toBe("Alerts");
-	expect(["Alerts", "T0TEAM"]).toContain((await task(aviary, "by-id")).channel);
+	expect((await task(aviary, "on-team")).channel).toBe("Alerts");
+	expect((await task(aviary, "on-builds")).channel).toBe("Builds");
 	expect(await task(aviary, "ops-to-team")).toMatchObject({
 		channel: "Ops",
 		target: "channel:Alerts",
 	});
+	expect(await task(aviary, "ops-to-builds")).toMatchObject({
+		channel: "Ops",
+		target: "channel:Builds",
+	});
 	expect((await task(aviary, "daily-to-team")).target).toBe("channel:Alerts");
-
-	// Both workflows still belong to the renamed channel.
-	const workflows = JSON.parse(
-		await call(aviary, "task_list", {}),
-	) as { name: string; channel?: string }[];
-	const onTeam = workflows
-		.filter((w) => w.name === "by-name" || w.name === "by-id")
-		.map((w) => w.channel);
-	expect(onTeam).toHaveLength(2);
 	await expectDoctorClean(aviary);
 });
 
 test("channel_remove deletes the channel's workflows and clears targets on it", async ({
 	aviary,
 }) => {
-	await seedTeamReferences(aviary);
+	await seedChannelReferences(aviary);
 
-	await call(aviary, "channel_remove", {
-		agent: "bot",
-		channel: "Team",
-		delete_data: true,
-	});
+	for (const channel of ["Team", "T0BUILDS"])
+		await call(aviary, "channel_remove", {
+			agent: "bot",
+			channel,
+			delete_data: true,
+		});
 
 	const left = await tasks(aviary);
 	expect(left.map((t) => t.name).sort()).toEqual([
 		"daily-to-team",
+		"ops-to-builds",
 		"ops-to-team",
 	]);
-	for (const t of left) expect(t.target ?? "").toBe("");
+	for (const t of left) expect(t.target ?? "", t.name).toBe("");
 	await expectDoctorClean(aviary);
 });
 
