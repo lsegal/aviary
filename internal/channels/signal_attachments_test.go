@@ -223,3 +223,87 @@ func TestDispatch_AttachmentFailureAsksSenderToResend(t *testing.T) {
 	assert.Contains(t, out, "id=img-42")
 	assert.Contains(t, out, "empty result")
 }
+
+func TestSignalAttachmentKind(t *testing.T) {
+	for contentType, want := range map[string]string{
+		"image/png":       "image",
+		"audio/aac":       "voice note",
+		"video/mp4":       "video",
+		"application/pdf": "file",
+		"":                "file",
+	} {
+		assert.Equal(t, want, signalAttachmentKind(contentType), contentType)
+	}
+}
+
+func TestTruncateForLog(t *testing.T) {
+	short := []byte(`{"id":1}`)
+	assert.Equal(t, string(short), truncateForLog(short))
+
+	exact := bytes.Repeat([]byte("a"), 200)
+	assert.Equal(t, string(exact), truncateForLog(exact))
+
+	long := bytes.Repeat([]byte("b"), 250)
+	got := truncateForLog(long)
+	assert.Equal(t, strings.Repeat("b", 200)+"…", got)
+}
+
+func TestDefaultSignalAttachmentDirs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("home", home)
+	userHome, err := os.UserHomeDir()
+	if !assert.NoError(t, err) {
+		return
+	}
+	homeDir := filepath.Join(userHome, ".local", "share", "signal-cli", "attachments")
+	xdg := t.TempDir()
+
+	t.Run("without XDG_DATA_HOME", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", "  ")
+		assert.Equal(t, []string{homeDir}, defaultSignalAttachmentDirs())
+	})
+	t.Run("with XDG_DATA_HOME", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", xdg)
+		assert.Equal(t, []string{filepath.Join(xdg, "signal-cli", "attachments"), homeDir}, defaultSignalAttachmentDirs())
+	})
+	t.Run("XDG_DATA_HOME is the home default", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", filepath.Join(userHome, ".local", "share"))
+		assert.Equal(t, []string{homeDir}, defaultSignalAttachmentDirs())
+	})
+}
+
+func TestFindSignalLocalAttachment_ExactAndExtensionMatches(t *testing.T) {
+	empty := t.TempDir()
+	store := t.TempDir()
+	assert.NoError(t, os.WriteFile(filepath.Join(store, "att-exact"), []byte("x"), 0o600))
+	assert.NoError(t, os.WriteFile(filepath.Join(store, "att-ext.jpg"), []byte("y"), 0o600))
+	assert.NoError(t, os.Mkdir(filepath.Join(store, "att-dir"), 0o700))
+	useSignalAttachmentRetry(t, time.Second, time.Millisecond, []string{empty, store})
+
+	assert.Equal(t, filepath.Join(store, "att-exact"), findSignalLocalAttachment("att-exact"))
+	assert.Equal(t, filepath.Join(store, "att-ext.jpg"), findSignalLocalAttachment("att-ext"))
+	assert.Empty(t, findSignalLocalAttachment("att-dir"), "directories are not attachments")
+	assert.Empty(t, findSignalLocalAttachment("att-missing"))
+}
+
+func TestIngestSignalAttachmentByID_JoinsLocalCopyError(t *testing.T) {
+	useTempDataDir(t)
+	store := t.TempDir()
+	// An empty stored file is found but cannot be ingested.
+	assert.NoError(t, os.WriteFile(filepath.Join(store, "att-empty"), nil, 0o600))
+	useSignalAttachmentRetry(t, 50*time.Millisecond, 10*time.Millisecond, []string{store})
+	calls := useSignalAttachmentFetcher(t, func(int) ([]byte, error) {
+		return nil, fmt.Errorf("rpc unavailable")
+	})
+	ch := NewSignalChannel("+12135550123", "", nil, true, true, true, true, "test", nil)
+
+	_, err := ch.ingestSignalAttachmentByID("att-empty", "+1555", "+1555", false, "", "image/png")
+
+	if assert.Error(t, err) {
+		assert.Contains(t, err.Error(), "rpc unavailable")
+		assert.Contains(t, err.Error(), "attachment is empty")
+	}
+	assert.GreaterOrEqual(t, calls.Load(), int32(1))
+}
