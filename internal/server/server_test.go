@@ -1158,6 +1158,11 @@ func TestWebFileServer_ReturnsHandler(t *testing.T) {
 	h.ServeHTTP(rr, req)
 	assert.Contains(t, []int{http.StatusOK, http.StatusServiceUnavailable}, rr.Code)
 
+	// The handler serves the embedded webdist directory, so a static asset
+	// that is not in it is a 404 rather than the SPA index.
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/assets/does-not-exist.js", nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
 }
 
 func TestFmtUptime_NegativeDuration(t *testing.T) {
