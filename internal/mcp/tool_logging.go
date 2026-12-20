@@ -76,10 +76,10 @@ func redactValue(key string, v any) any {
 		if err != nil {
 			return fmt.Sprintf("%v", v)
 		}
+		// Output that json.Marshal just produced is always valid JSON, so
+		// decoding it back cannot fail.
 		var generic any
-		if err := json.Unmarshal(b, &generic); err != nil {
-			return truncateForLog(string(b))
-		}
+		_ = json.Unmarshal(b, &generic)
 		return redactValue(key, generic)
 	}
 }
