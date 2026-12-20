@@ -27,12 +27,12 @@ func stubVar[T any](t *testing.T, v *T, stub T) {
 // failSaveConfig makes every config save after the first skip saves fail.
 func failSaveConfig(t *testing.T, skip int) {
 	t.Helper()
-	real := saveConfig
+	save := saveConfig
 	calls := 0
 	stubVar(t, &saveConfig, func(path string, cfg *config.Config) error {
 		calls++
 		if calls <= skip {
-			return real(path, cfg)
+			return save(path, cfg)
 		}
 		return errors.New("disk full")
 	})
