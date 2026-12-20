@@ -38,12 +38,14 @@ func WildcardMatch(pattern, text string) bool {
 	star, mark := -1, 0
 	for ti < len(t) {
 		switch {
+		case pi < len(p) && p[pi] == '*':
+			// Checked first so a pattern '*' is always a wildcard, even when
+			// the text has a literal '*' at this position.
+			star, mark = pi, ti
+			pi++
 		case pi < len(p) && (p[pi] == '?' || p[pi] == t[ti]):
 			pi++
 			ti++
-		case pi < len(p) && p[pi] == '*':
-			star, mark = pi, ti
-			pi++
 		case star >= 0:
 			pi = star + 1
 			mark++
