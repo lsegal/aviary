@@ -119,3 +119,58 @@ call "%AGENT%\run.cmd" %*
 		t.Fatalf("resolveBatchShim of a custom batch file = %q, want nil", got)
 	}
 }
+
+func TestResolveBatchShimUnreadableFile(t *testing.T) {
+	// A directory named like a shim stats fine but cannot be read as a file.
+	shim := filepath.Join(t.TempDir(), "claude.cmd")
+	if err := os.Mkdir(shim, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveBatchShim(shim); got != nil {
+		t.Fatalf("resolveBatchShim of an unreadable shim = %q, want nil", got)
+	}
+}
+
+func TestShimLineArgvRejectsUnusableCommands(t *testing.T) {
+	dir := t.TempDir()
+	writeShimFile(t, filepath.Join(dir, "other.cmd"), "")
+	t.Setenv("PATH", t.TempDir())
+	for name, line := range map[string]string{
+		"no command before %*":        `endLocal & %*`,
+		"program not on PATH":         `aviary-missing-program %*`,
+		"hands off to another batch":  `"%~dp0\other.cmd" %*`,
+		"pipe outside quotes":         `node script.js | more %*`,
+		"redirect outside quotes":     `node script.js > out.txt %*`,
+		"unterminated quoted program": `"%~dp0\node.exe %*`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := shimLineArgv(line, dir); got != nil {
+				t.Fatalf("shimLineArgv(%q) = %q, want nil", line, got)
+			}
+		})
+	}
+}
+
+func TestSplitShimCommand(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		want    []string
+		ok      bool
+	}{
+		{`@"C:\a b\node.exe"  script.js`, []string{`C:\a b\node.exe`, "script.js"}, true},
+		{"(\tnode\tscript.js\r", []string{"node", "script.js"}, true},
+		{`"a | b" c`, []string{"a | b", "c"}, true},
+		{"   ", nil, true},
+		{"a | b", nil, false},
+		{"a < b", nil, false},
+		{"a > b", nil, false},
+		{"a ^b", nil, false},
+		{"a (b)", nil, false},
+		{`"a b`, nil, false},
+	} {
+		got, ok := splitShimCommand(tc.command)
+		if ok != tc.ok || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("splitShimCommand(%q) = %q, %v; want %q, %v", tc.command, got, ok, tc.want, tc.ok)
+		}
+	}
+}
