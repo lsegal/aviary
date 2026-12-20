@@ -14,13 +14,9 @@ var webDistFS embed.FS
 // webFileServer returns an http.Handler serving the embedded web/dist files.
 // All unknown paths are served index.html for SPA client-side routing.
 func webFileServer() http.Handler {
-	sub, err := fs.Sub(webDistFS, "webdist")
-	if err != nil {
-		// Fallback: empty 404 handler.
-		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "web UI not embedded", http.StatusNotFound)
-		})
-	}
+	// fs.Sub fails only for an invalid path, and "webdist" is a valid
+	// constant that the go:embed directive above guarantees exists.
+	sub, _ := fs.Sub(webDistFS, "webdist")
 	return spaHandler{fs: http.FS(sub)}
 }
 
