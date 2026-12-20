@@ -76,8 +76,12 @@ var (
 	httpClient   = http.DefaultClient
 	// packageInstall installs packages with the platform package manager.
 	packageInstall = installPackages
-	// goos selects the platform package manager.
+	// goos selects the platform package manager and executable suffix.
 	goos = runtime.GOOS
+	// createTemp, closeFile, and chmod write a model download to disk.
+	createTemp = os.CreateTemp
+	closeFile  = (*os.File).Close
+	chmod      = os.Chmod
 )
 
 // DepsDir holds programs and models Aviary installs itself.
@@ -143,7 +147,7 @@ func findBinary(display string, names ...string) Binary {
 	bin := Binary{Name: display}
 	for _, name := range names {
 		local := filepath.Join(DepsDir(), "bin", name)
-		if runtime.GOOS == "windows" {
+		if goos == "windows" {
 			local += ".exe"
 		}
 		if info, err := os.Stat(local); err == nil && !info.IsDir() {
@@ -241,7 +245,7 @@ func downloadModel(ctx context.Context, name, dest string, logf func(string)) er
 		return err
 	}
 	removeStaleDownloads(dir)
-	tmp, err := os.CreateTemp(dir, downloadPrefix+"*")
+	tmp, err := createTemp(dir, downloadPrefix+"*")
 	if err != nil {
 		return err
 	}
@@ -252,12 +256,12 @@ func downloadModel(ctx context.Context, name, dest string, logf func(string)) er
 		return fmt.Errorf("downloading model %s: %w", name, err)
 	}
 	progress.finish()
-	if err := tmp.Close(); err != nil {
+	if err := closeFile(tmp); err != nil {
 		return err
 	}
 	// CreateTemp makes the file private; a model is as readable as any other
 	// downloaded file, so a deps directory shared with another user works.
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil { //nolint:gosec // model files are not secret
+	if err := chmod(tmp.Name(), 0o644); err != nil { //nolint:gosec // model files are not secret
 		return err
 	}
 	return os.Rename(tmp.Name(), dest)
