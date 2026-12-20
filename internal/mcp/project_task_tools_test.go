@@ -145,7 +145,7 @@ func TestProjectTaskListGetUpdatePauseRunDelete(t *testing.T) {
 	}
 
 	updated := callJSON(t, d, "project_task_update", map[string]any{
-		"name": "triage", "trigger": "daily", "every": "", "at": "08:30", "model": "test/y", "send_to": "silent", "new_name": "morning-triage",
+		"name": "triage", "trigger": "daily", "every": "", "at": "08:30", "model": "ollama/y", "send_to": "silent", "new_name": "morning-triage",
 	})
 	assert.Contains(t, updated["edit"], "edited its task file")
 	cfg, err := config.Load("")
@@ -158,7 +158,7 @@ func TestProjectTaskListGetUpdatePauseRunDelete(t *testing.T) {
 	}
 	assert.Equal(t, "daily", task.Trigger)
 	assert.Equal(t, "08:30", task.At)
-	assert.Equal(t, "test/y", task.Model.String())
+	assert.Equal(t, "ollama/y", task.Model.String())
 	assert.Equal(t, "silent", task.Target)
 	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "project_task_update", map[string]any{"name": "morning-triage", "at": "25:99"})), "invalid")
 	callJSON(t, d, "project_task_update", map[string]any{"name": "morning-triage", "notify_on_finish": "always"})

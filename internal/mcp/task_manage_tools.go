@@ -266,7 +266,7 @@ func hasScheduleSettings(task config.TaskConfig) bool {
 }
 
 func updateTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskUpdateArgs) (*sdkmcp.CallToolResult, struct{}, error) {
-	_, agentCfg, task, err := findConfiguredTask(args.Agent, args.Name)
+	cfg, agentCfg, task, err := findConfiguredTask(args.Agent, args.Name)
 	if err != nil {
 		return nil, struct{}{}, err
 	}
@@ -388,6 +388,9 @@ func updateTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskUpdateArg
 		}
 	case task.Watch == "":
 		return nil, struct{}{}, fmt.Errorf("task needs a schedule trigger or watch")
+	}
+	if err := config.ValidateTask(cfg, agentCfg.Name, task); err != nil {
+		return nil, struct{}{}, err
 	}
 	tasksDir := config.AgentTasksDir(agentCfg)
 	oldPath := ""

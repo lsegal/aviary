@@ -165,6 +165,8 @@ func toolErrorText(out string, err error) string {
 
 func TestTaskSchedule_ProjectTask(t *testing.T) {
 	d, s := setupDispatcherWithScheduler(t)
+	// Validation refuses a cli/ model whose CLI is not on PATH.
+	fakeClaudeOnPath(t)
 
 	_, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
 		"agent": "bot", "name": "triage", "type": "project", "project": "o/r", "model": "cli/claude/opus",
@@ -282,4 +284,13 @@ func TestTaskUpdate_InfersTriggerKindFromNewFields(t *testing.T) {
 		"at does not apply to")
 	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "task_update", map[string]any{"name": "digest", "trigger": "once", "start_at": "2020-01-01T00:00"})),
 		"is in the past")
+}
+
+// fakeClaudeOnPath puts an empty claude executable first on PATH, so config
+// validation accepts cli/claude models on hosts without the claude CLI.
+func fakeClaudeOnPath(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, exeName("claude")), []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }

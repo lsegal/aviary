@@ -200,6 +200,9 @@ func createWorkflow(args taskScheduleArgs) (*sdkmcp.CallToolResult, struct{}, er
 		}
 		task.Precompile = &precompile
 	}
+	if err := config.ValidateTask(cfg, a.Name, task); err != nil {
+		return nil, struct{}{}, err
+	}
 	if _, err := config.SaveMarkdownTask(config.AgentTasksDir(a), task); err != nil {
 		return nil, struct{}{}, err
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/cliagent"
 )
@@ -191,4 +192,53 @@ func TestValidate_ModelListEmptyEntry(t *testing.T) {
 	issues := Validate(cfg, nil)
 	assert.Equal(t, []string{"empty model in model list"}, issueMessages(issues, "agents[0].model[1]"))
 	assert.Empty(t, issueMessages(issues, "agents[0].model[0]"))
+}
+
+func TestValidateWorkflowOverlap(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:     "bot",
+		Channels: []ChannelConfig{{Type: "slack", ID: "team", Name: "Team"}},
+		Tasks:    []TaskConfig{{Name: "w", Prompt: "hi", Trigger: TriggerMessage, Channel: "Team", Overlap: "bogus"}},
+	}}}
+	taskErrors := func() []Issue {
+		var out []Issue
+		for _, issue := range Validate(cfg, nil) {
+			if issue.Level == LevelError {
+				out = append(out, issue)
+			}
+		}
+		return out
+	}
+	issues := taskErrors()
+	require.Len(t, issues, 1)
+	assert.Equal(t, "agents[0].tasks[0].overlap", issues[0].Field)
+	assert.Contains(t, issues[0].Message, `invalid overlap "bogus"`)
+
+	cfg.Agents[0].Tasks[0].Overlap = "skip"
+	assert.Empty(t, taskErrors())
+}
+
+func TestValidateTask(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:     "bot",
+		Channels: []ChannelConfig{{Type: "slack", ID: "team", Name: "Team"}},
+		Tasks:    []TaskConfig{{Name: "broken", Prompt: "hi", Every: "1h", Target: "channel:Gone"}},
+	}}}
+	ok := TaskConfig{Name: "new", Prompt: "hi", Every: "1h", Target: "channel:Team"}
+	assert.NoError(t, ValidateTask(cfg, "bot", ok), "errors in other tasks are not this task's")
+	assert.Len(t, cfg.Agents[0].Tasks, 1, "cfg is left unchanged")
+
+	bad := ok
+	bad.Target = "channel:Nope"
+	assert.EqualError(t, ValidateTask(cfg, "bot", bad), `target: agent "bot" has no channel named "Nope"`)
+
+	fixed := cfg.Agents[0].Tasks[0]
+	fixed.Target = "channel:Team"
+	assert.NoError(t, ValidateTask(cfg, "bot", fixed), "a task with the same name is replaced")
+
+	bad.Overlap = "bogus"
+	bad.Target = ""
+	assert.ErrorContains(t, ValidateTask(cfg, "bot", bad), `invalid overlap "bogus"`)
+
+	assert.ErrorContains(t, ValidateTask(cfg, "nobody", ok), `agent "nobody" not found`)
 }

@@ -3180,6 +3180,9 @@ func scheduleTask(ctx context.Context, _ *sdkmcp.CallToolRequest, args taskSched
 				break
 			}
 		}
+		if err := config.ValidateTask(loadedCfg, args.Agent, nextTask); err != nil {
+			return nil, struct{}{}, err
+		}
 		// Write the task definition to the agent's tasks/ directory as a
 		// markdown file.  This keeps task definitions out of aviary.yaml.
 		tasksDir := config.AgentTasksDir(loadedCfg.Agents[agentIdx])

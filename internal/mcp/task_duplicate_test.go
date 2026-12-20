@@ -54,7 +54,7 @@ func setupDuplicateProjects(t *testing.T) *Dispatcher {
 	callJSON(t, d, "project_task_create", map[string]any{
 		"project": "acme/app", "name": "release", "content": "Cut a release of acme/app from https://github.com/acme/app",
 		"trigger": "weekly", "days": "fri", "at": "16:00", "timezone": "UTC", "overlap": "skip", "missed": "run_once",
-		"model": "test/x", "precompile": false,
+		"model": "ollama/x", "precompile": false,
 	})
 	callJSON(t, d, "project_task_pause", map[string]any{"name": "bot/release"})
 	cfg, err = config.Load("")
@@ -101,7 +101,7 @@ func TestProjectTaskDuplicateSameProjectSuffixesName(t *testing.T) {
 	assert.Equal(t, "UTC", tc.Timezone)
 	assert.Equal(t, "skip", tc.Overlap)
 	assert.Equal(t, "run_once", tc.Missed)
-	assert.Equal(t, "test/x", tc.Model.String())
+	assert.Equal(t, "ollama/x", tc.Model.String())
 	assert.False(t, config.BoolOr(tc.Enabled, true), "the copy is paused like its source")
 	assert.Empty(t, tc.Compiled, "the compiled script is not copied")
 
