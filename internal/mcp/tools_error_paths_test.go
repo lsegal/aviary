@@ -328,7 +328,7 @@ func TestConfigSaveFollowUpErrors(t *testing.T) {
 		"rename":    func(t *testing.T) { stubSeam(t, &renameMatchingAgentDirs, failing) },
 		"templates": func(t *testing.T) { stubSeam(t, &ensureNewAgentTemplates, failing) },
 		"channels": func(t *testing.T) {
-			stubSeam(t, &updateChannelMetadataState, func(*config.Config, *config.Config, time.Time) error { return errInjected })
+			stubSeam(t, &updateChannelMetadata, func(*config.Config, *config.Config, time.Time) error { return errInjected })
 		},
 		"rekey": func(t *testing.T) { stubSeam(t, &rekeyChannelSessions, failing) },
 	}
@@ -391,7 +391,7 @@ func TestScheduleTaskRejectsUnknownTriggerType(t *testing.T) {
 
 func TestScheduleTaskSaveError(t *testing.T) {
 	d := tcSetup(t, botConfig())
-	stubSeam(t, &saveMarkdownTask, func(string, config.TaskConfig) (string, error) { return "", errInjected })
+	stubSeam(t, &saveTaskFile, func(string, config.TaskConfig) (string, error) { return "", errInjected })
 	out := tcCall(t, d, "task_schedule", map[string]any{"agent": "bot", "name": "hourly", "content": "run", "schedule": "0 * * * *", "precompile": false})
 	assert.Contains(t, out, errInjected.Error())
 }
@@ -421,7 +421,7 @@ func TestRenameTaskErrors(t *testing.T) {
 	})
 	t.Run("file write", func(t *testing.T) {
 		d := fileCfg(t)
-		stubSeam(t, &saveMarkdownTask, func(string, config.TaskConfig) (string, error) { return "", errInjected })
+		stubSeam(t, &saveTaskFile, func(string, config.TaskConfig) (string, error) { return "", errInjected })
 		out := tcCall(t, d, "config_task_rename", map[string]any{"agent": "bot", "task": "filed", "new_name": "moved"})
 		assert.Contains(t, out, "writing renamed task file")
 	})
@@ -454,7 +454,7 @@ func TestApplySavedAgentChangesErrors(t *testing.T) {
 	assert.ErrorIs(t, applySavedAgentChanges(prev, cfg), errInjected)
 
 	stubSeam(t, &ensureNewAgentTemplates, func(*config.Config, *config.Config) error { return nil })
-	stubSeam(t, &updateChannelMetadataState, func(*config.Config, *config.Config, time.Time) error { return errInjected })
+	stubSeam(t, &updateChannelMetadata, func(*config.Config, *config.Config, time.Time) error { return errInjected })
 	assert.ErrorIs(t, applySavedAgentChanges(prev, cfg), errInjected)
 }
 
@@ -490,7 +490,7 @@ func TestConfigSaveReloadError(t *testing.T) {
 
 func TestScheduleTaskReloadError(t *testing.T) {
 	d := tcSetup(t, botConfig())
-	stubSeam(t, &saveMarkdownTask, func(string, config.TaskConfig) (string, error) {
+	stubSeam(t, &saveTaskFile, func(string, config.TaskConfig) (string, error) {
 		tcCorruptConfig(t) // the reload that follows the write fails
 		return "", nil
 	})
@@ -502,7 +502,7 @@ func TestRenameFileTaskReloadError(t *testing.T) {
 	d := tcSetup(t, botConfig())
 	_, _, path := fileTaskConfig(t, "filed")
 	require.NoError(t, reloadTaskConfig())
-	stubSeam(t, &saveMarkdownTask, func(string, config.TaskConfig) (string, error) {
+	stubSeam(t, &saveTaskFile, func(string, config.TaskConfig) (string, error) {
 		tcCorruptConfig(t) // the reload that follows the write fails
 		return path, nil
 	})

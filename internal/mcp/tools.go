@@ -42,16 +42,14 @@ import (
 )
 
 // Seams for the config and store writes the tool handlers make, so tests can
-// fail them.
+// fail them. saveConfig, saveTaskFile and updateChannelMetadata live in
+// channel_tools.go.
 var (
-	saveConfig                 = config.Save
-	syncAgentTemplate          = store.SyncAgentTemplate
-	renameMatchingAgentDirs    = store.RenameMatchingAgentDirs
-	ensureNewAgentTemplates    = store.EnsureNewAgentTemplates
-	updateChannelMetadataState = store.UpdateChannelMetadataState
-	rekeyChannelSessions       = sessiontarget.RekeyChannels
-	renameTaskSession          = agent.RenameTaskSession
-	saveMarkdownTask           = config.SaveMarkdownTask
+	syncAgentTemplate       = store.SyncAgentTemplate
+	renameMatchingAgentDirs = store.RenameMatchingAgentDirs
+	ensureNewAgentTemplates = store.EnsureNewAgentTemplates
+	rekeyChannelSessions    = sessiontarget.RekeyChannels
+	renameTaskSession       = agent.RenameTaskSession
 )
 
 // ── Provider connectivity ping cache ─────────────────────────────────────────
@@ -3185,7 +3183,7 @@ func scheduleTask(ctx context.Context, _ *sdkmcp.CallToolRequest, args taskSched
 		// Write the task definition to the agent's tasks/ directory as a
 		// markdown file.  This keeps task definitions out of aviary.yaml.
 		tasksDir := config.AgentTasksDir(loadedCfg.Agents[agentIdx])
-		if _, saveErr := saveMarkdownTask(tasksDir, nextTask); saveErr != nil {
+		if _, saveErr := saveTaskFile(tasksDir, nextTask); saveErr != nil {
 			return nil, struct{}{}, saveErr
 		}
 		// Reload config (including newly written task file) then reconcile.
@@ -3314,7 +3312,7 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 		if err := renameTaskSession(args.Agent, args.Task, args.NewName); err != nil {
 			return nil, struct{}{}, fmt.Errorf("moving task session: %w", err)
 		}
-		newPath, serr := saveMarkdownTask(tasksDir, taskCfg)
+		newPath, serr := saveTaskFile(tasksDir, taskCfg)
 		if serr != nil {
 			return nil, struct{}{}, fmt.Errorf("writing renamed task file: %w", serr)
 		}
@@ -3380,7 +3378,7 @@ func applySavedAgentChanges(prev, cfg *config.Config) error {
 	if err := ensureNewAgentTemplates(prev, cfg); err != nil {
 		return err
 	}
-	return updateChannelMetadataState(prev, cfg, time.Now().UTC())
+	return updateChannelMetadata(prev, cfg, time.Now().UTC())
 }
 
 // agentRunStoppedResult is agent_run's result for a run that was stopped
