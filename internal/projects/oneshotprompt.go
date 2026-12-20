@@ -81,6 +81,13 @@ func noPromptFileCleanup() {
 	// Intentionally empty: only writePromptFile creates something to clean up.
 }
 
+// writePromptText writes the prompt into the open prompt file. Tests replace it
+// to fail the write after the file was created.
+var writePromptText = func(file *os.File, prompt string) error {
+	_, err := file.WriteString(prompt)
+	return err
+}
+
 // writePromptFile writes the prompt to a file in dir and replaces it with a
 // pointer to that file.
 func (call oneShotPrompt) writePromptFile(dir string) (oneShotPrompt, error) {
@@ -89,7 +96,7 @@ func (call oneShotPrompt) writePromptFile(dir string) (oneShotPrompt, error) {
 		return call, fmt.Errorf("write the prompt file: %w", err)
 	}
 	path := file.Name()
-	_, writeErr := file.WriteString(call.Values.Prompt)
+	writeErr := writePromptText(file, call.Values.Prompt)
 	if closeErr := file.Close(); writeErr == nil {
 		writeErr = closeErr
 	}

@@ -193,3 +193,60 @@ func TestScheduledRunDeliversLongPromptsOffArgv(t *testing.T) {
 		})
 	}
 }
+
+// An agent that cannot read stdin gets a one-shot prompt past the argv limit
+// through a prompt file in dir, and the cleanup removes that file.
+func TestOneShotPromptWritesLongPromptsToAFile(t *testing.T) {
+	definition, _ := oneShotRegistry(t).Lookup("argvagent")
+	dir := t.TempDir()
+	long := strings.Repeat("x", oneShotArgvPromptLimit+1)
+	call, err := newOneShotPrompt(definition, clidefs.Values{Prompt: long}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if call.Stdin != nil || call.Values.PromptStdin || !call.Values.OneShot || !call.Values.NoCheckout {
+		t.Errorf("long prompt call = %+v", call.Values)
+	}
+	match := promptFilePattern.FindStringSubmatch(call.Values.Prompt)
+	if match == nil {
+		t.Fatalf("prompt %q does not point at a prompt file", call.Values.Prompt)
+	}
+	if filepath.Dir(match[1]) != dir {
+		t.Errorf("prompt file %s is not in %s", match[1], dir)
+	}
+	got, err := os.ReadFile(match[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != long {
+		t.Errorf("prompt file holds %d characters, want the %d-character prompt", len(got), len(long))
+	}
+	call.cleanup()
+	if _, err := os.Stat(match[1]); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("prompt file after cleanup: %v, want it removed", err)
+	}
+}
+
+// A prompt file whose write fails is removed and the error says so, leaving
+// the prompt unchanged.
+func TestWritePromptFileRemovesTheFileWhenTheWriteFails(t *testing.T) {
+	failure := errors.New("disk full")
+	original := writePromptText
+	t.Cleanup(func() { writePromptText = original })
+	writePromptText = func(*os.File, string) error { return failure }
+	dir := t.TempDir()
+	call, err := oneShotPrompt{Values: clidefs.Values{Prompt: "hello"}, cleanup: noPromptFileCleanup}.writePromptFile(dir)
+	if !errors.Is(err, failure) || !strings.Contains(err.Error(), "write the prompt file") {
+		t.Fatalf("writePromptFile error = %v, want write the prompt file: %v", err, failure)
+	}
+	if call.Values.Prompt != "hello" {
+		t.Errorf("prompt = %q, want it unchanged", call.Values.Prompt)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("dir holds %d entries after a failed write, want the prompt file removed", len(entries))
+	}
+}
