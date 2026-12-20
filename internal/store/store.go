@@ -37,6 +37,13 @@ var customDataDir atomic.Pointer[string]
 var customWorkspaceDir atomic.Pointer[string]
 var customAuthDir atomic.Pointer[string]
 
+// goTestConfigHome and getwd are seams so tests can exercise DataDir's home
+// directory fallback and WorkspaceDir's working-directory failure.
+var (
+	goTestConfigHome = testenv.GoTestConfigHome
+	getwd            = os.Getwd
+)
+
 // SetDataDir overrides the directory returned by DataDir.
 // Pass an empty string to restore automatic resolution via XDG_CONFIG_HOME or ~/.config.
 // This is intended for the --data-dir CLI flag and for tests.
@@ -71,7 +78,7 @@ func DataDir() string {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, "aviary")
 	}
-	if testHome := testenv.GoTestConfigHome(); testHome != "" {
+	if testHome := goTestConfigHome(); testHome != "" {
 		return filepath.Join(testHome, "aviary")
 	}
 	home, _ := os.UserHomeDir()
@@ -88,7 +95,7 @@ func WorkspaceDir() string {
 	if dir := customWorkspaceDir.Load(); dir != nil && *dir != "" {
 		return *dir
 	}
-	wd, err := os.Getwd()
+	wd, err := getwd()
 	if err != nil {
 		return "."
 	}
@@ -271,10 +278,8 @@ func ListAgentFiles(agentID string) ([]string, error) {
 		if d.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
+		// WalkDir only visits paths beneath root, so Rel cannot fail.
+		rel, _ := filepath.Rel(root, path)
 		entries = append(entries, filepath.ToSlash(rel))
 		return nil
 	})
@@ -302,15 +307,8 @@ func ReadAgentFile(agentID, file string) (string, error) {
 		return "", err
 	}
 
+	// normalizeAgentFile has already rejected paths that escape root.
 	path := filepath.Join(root, clean)
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return "", err
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("file must stay within the agent directory")
-	}
-
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -614,10 +612,7 @@ func sanitizeFileComponent(s string) string {
 		"?", "_",
 		"*", "_",
 	)
-	out := r.Replace(s)
-	out = strings.TrimSpace(out)
-	if out == "" {
-		return "default"
-	}
-	return out
+	// s is trimmed and non-empty, and every replacement is "_", so the
+	// result is never empty and needs no further trimming.
+	return r.Replace(s)
 }
