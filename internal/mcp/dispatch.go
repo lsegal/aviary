@@ -48,6 +48,21 @@ func NewRemoteDispatcher(serverURL, token string) *Dispatcher {
 // present and process alive), it returns a RemoteClient. Otherwise it returns
 // an InProcessClient connected to a fresh local server.
 func (d *Dispatcher) Resolve(ctx context.Context) (Client, error) {
+	c, err := d.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// progressCallClient is a Client that also hands progress messages back. Both
+// clients Resolve returns are one.
+type progressCallClient interface {
+	Client
+	progressClient
+}
+
+func (d *Dispatcher) resolve(ctx context.Context) (progressCallClient, error) {
 	if d.ServerRunning() {
 		tok := d.token
 		if tok == "" {
@@ -116,14 +131,8 @@ func ensureInProcessDeps() error {
 
 	authPath := filepath.Join(store.SubDir(store.DirAuth), "credentials.json")
 	authStore, _ := auth.NewFileStore(authPath)
-	authResolver := func(ref string) (string, error) {
-		if authStore == nil {
-			return "", fmt.Errorf("auth store unavailable")
-		}
-		return auth.Resolve(authStore, ref)
-	}
 
-	factory := llm.NewFactory(authResolver, cfg.ProviderOptions)
+	factory := llm.NewFactory(fileAuthResolver(authStore), cfg.ProviderOptions)
 	if authStore != nil {
 		factory.WithTokenSetter(authStore.Set)
 	}
@@ -145,6 +154,17 @@ func ensureInProcessDeps() error {
 
 	agent.SetToolClientFactory(NewAgentToolClient)
 	return nil
+}
+
+// fileAuthResolver resolves "auth:" references against s. A nil s, from an
+// unreadable credentials file, fails every lookup.
+func fileAuthResolver(s *auth.FileStore) func(ref string) (string, error) {
+	return func(ref string) (string, error) {
+		if s == nil {
+			return "", fmt.Errorf("auth store unavailable")
+		}
+		return auth.Resolve(s, ref)
+	}
 }
 
 // CallTool is a convenience wrapper: resolves client, calls tool, closes client.
@@ -210,18 +230,13 @@ type progressClient interface {
 // onProgress reports whether a message is the call's last.
 // isError reports a result the tool marked as an error.
 func (d *Dispatcher) CallToolWithProgress(ctx context.Context, name string, args any, onProgress func(string) bool) (text string, isError bool, err error) {
-	c, err := d.Resolve(ctx)
+	c, err := d.resolve(ctx)
 	if err != nil {
 		return "", false, err
 	}
 	defer c.Close() //nolint:errcheck
 
-	var result *sdkmcp.CallToolResult
-	if pc, ok := c.(progressClient); ok {
-		result, err = pc.CallToolWithProgress(ctx, name, args, onProgress)
-	} else {
-		result, err = c.CallTool(ctx, name, args)
-	}
+	result, err := c.CallToolWithProgress(ctx, name, args, onProgress)
 	if err != nil {
 		return "", false, fmt.Errorf("calling tool %q: %w", name, err)
 	}
