@@ -151,3 +151,37 @@ func TestUpdatePreferences_WriteFailure(t *testing.T) {
 	_, statErr := os.Stat(PreferencesPath())
 	assert.True(t, os.IsNotExist(statErr))
 }
+
+func TestUpdatePreferences_DataDirCreationFailure(t *testing.T) {
+	parent := t.TempDir()
+	dataDir := filepath.Join(parent, "aviary")
+	usePreferencesDataDir(t, dataDir)
+
+	// Reading finds no preferences yet; fn then takes the data dir's place
+	// with a regular file, so creating the data dir fails before anything is
+	// written.
+	prefs, err := UpdatePreferences(func(p *Preferences) {
+		p.Display.Theme = "dark"
+		require.NoError(t, os.WriteFile(dataDir, []byte("x"), 0o600))
+	})
+	require.Error(t, err)
+	assert.Nil(t, prefs)
+	assert.Contains(t, err.Error(), "creating data dir")
+	data, readErr := os.ReadFile(dataDir)
+	require.NoError(t, readErr)
+	assert.Equal(t, "x", string(data))
+}
+
+func TestUpdatePreferences_SavesIndentedJSON(t *testing.T) {
+	usePreferencesDataDir(t, t.TempDir())
+
+	_, err := UpdatePreferences(func(p *Preferences) {
+		p.SidebarOrder = map[string][]string{"chats": {"b", "a"}}
+	})
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(PreferencesPath())
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "\n  \"navigation\": {")
+	assert.Contains(t, string(data), `"sidebarOrder"`)
+}

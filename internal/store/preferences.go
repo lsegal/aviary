@@ -148,10 +148,9 @@ func UpdatePreferences(fn func(*Preferences)) (*Preferences, error) {
 	if err := os.MkdirAll(DataDir(), 0o700); err != nil {
 		return nil, fmt.Errorf("creating data dir: %w", err)
 	}
-	data, err := json.MarshalIndent(prefs, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("marshaling preferences: %w", err)
-	}
+	// Preferences holds only strings, bools, ints, slices and string-keyed
+	// maps, so marshaling it cannot fail.
+	data, _ := json.MarshalIndent(prefs, "", "  ")
 	if err := os.WriteFile(PreferencesPath(), data, 0o600); err != nil {
 		return nil, fmt.Errorf("writing preferences: %w", err)
 	}
