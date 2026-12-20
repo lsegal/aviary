@@ -205,3 +205,85 @@ func TestParseProjectReserve(t *testing.T) {
 	_, err = parseProjectReserve("4", new(3))
 	assert.ErrorContains(t, err, "above the project's own concurrency")
 }
+
+func TestAgentProjectsListKeys(t *testing.T) {
+	cfg := &config.Config{Agents: []config.AgentConfig{{
+		Name: "bot", Model: config.Models("p/m"),
+		Projects: config.AgentProjectsConfig{{Target: "o/one"}, {Target: "o/two"}},
+	}}}
+	m := openAgentProjects(t, cfg, 0)
+
+	_, cmd := pressAgent(t, m, "ctrl+c")
+	assert.True(t, isQuitCmd(cmd), "ctrl+c quits from the projects list")
+
+	m, cmd = pressAgent(t, m, "j")
+	assert.Nil(t, cmd)
+	assert.Equal(t, 1, m.projectIdx)
+	m, _ = pressAgent(t, m, "down")
+	assert.Equal(t, 1, m.projectIdx, "down stops at the last project")
+
+	// Deleting the last project steps the cursor back onto the one before it.
+	m, cmd = pressAgent(t, m, "d")
+	assert.Nil(t, cmd)
+	assert.Equal(t, 0, m.projectIdx)
+	assert.Equal(t, config.AgentProjectsConfig{{Target: "o/one"}}, m.draft.Projects)
+	m, _ = pressAgent(t, m, "delete")
+	assert.Empty(t, m.draft.Projects)
+	assert.Equal(t, 0, m.projectIdx)
+	assert.Len(t, cfg.Agents[0].Projects, 2, "removing edits only the draft")
+
+	// With no projects, delete and open do nothing.
+	for _, key := range []string{"d", "enter", " "} {
+		next, cmd := pressAgent(t, m, key)
+		assert.Nil(t, cmd, key)
+		assert.Equal(t, agentModeProjects, next.mode, key)
+		assert.Empty(t, next.draft.Projects, key)
+	}
+}
+
+func TestAgentProjectFieldValuesReportsAllEvents(t *testing.T) {
+	m := newAgentMgrModel(&config.Config{}, filepath.Join(t.TempDir(), "aviary.yaml"))
+	m.project = config.ProjectConfig{
+		Target:  "o/r",
+		Reports: &config.ProjectReportsConfig{Agent: "bot", Targets: []string{"session:main"}},
+	}
+	assert.Equal(t, "all", m.projectFieldValues()[projFieldIdxReportsEvents], "enabled reports with no event list report every event")
+
+	m.project.Reports = &config.ProjectReportsConfig{Agent: "bot"}
+	assert.Equal(t, "", m.projectFieldValues()[projFieldIdxReportsEvents], "reports without targets are not enabled")
+}
+
+func TestAgentProjectEditRejectsBadLimits(t *testing.T) {
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m")}}}
+	m := openAgentProjects(t, cfg, 0)
+	m, _ = pressAgent(t, m, "n")
+	m.project.Concurrency = new(2)
+
+	m.fieldCursor = projFieldIdxConcurrency
+	m, _ = pressAgent(t, m, "enter")
+	m = typeAgentText(t, m, "many")
+	assert.Contains(t, m.err, `max running jobs must be a whole number of at least 1, got "many"`)
+	require.NotNil(t, m.project.Concurrency)
+	assert.Equal(t, 2, *m.project.Concurrency, "a rejected limit keeps the previous one")
+
+	m.err = ""
+	m.fieldCursor = projFieldIdxReserve
+	m, _ = pressAgent(t, m, "enter")
+	m = typeAgentText(t, m, "lots")
+	assert.Contains(t, m.err, `reserved slots must be a whole number of at least 1, got "lots"`)
+	assert.Nil(t, m.project.Reserve, "a rejected reserve keeps the previous one")
+}
+
+func TestAgentProjectSaveRejectsBadMode(t *testing.T) {
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m")}}}
+	m := openAgentProjects(t, cfg, 0)
+	m, _ = pressAgent(t, m, "n")
+	m.project = config.ProjectConfig{Target: "o/r", Mode: "sometimes"}
+	m.fieldCursor = projFieldIdxSave
+	m, cmd := pressAgent(t, m, "enter")
+	assert.Nil(t, cmd)
+	assert.Equal(t, agentModeProjectEdit, m.mode)
+	assert.NotEmpty(t, m.err)
+	assert.Contains(t, m.err, "sometimes")
+	assert.Empty(t, m.draft.Projects)
+}
