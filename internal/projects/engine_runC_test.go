@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/store"
 )
 
 // runCCorruptState overwrites the work state file with JSON that cannot be
@@ -197,7 +199,7 @@ func TestRunCIssueLeftUnclaimedWhenFreeSlotsAreReservedForOthers(t *testing.T) {
 	if got := claimsOn(t, comments, 8); got != 0 {
 		t.Fatalf("#8 got %d claim comment(s) while the free slot was reserved:\n%s", got, logs)
 	}
-	saved, err := os.ReadFile(statePath)
+	saved, err := store.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}

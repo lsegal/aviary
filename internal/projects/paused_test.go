@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/store"
 )
 
 func TestEnginePausesADependencyBlockedIssueUntilItsBlockerCloses(t *testing.T) {
@@ -99,7 +100,7 @@ func TestLoadWorkStateReadsParkedWorkAsPaused(t *testing.T) {
 	if err := saveScopedWorkState(statePath, state, []string{"acme/app"}); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := os.ReadFile(statePath)
+	saved, err := store.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}

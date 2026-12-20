@@ -123,13 +123,21 @@ func withBalancedRunner(w *Engine) {
 // must not take a slot.
 func assertPausedNoSlot(t *testing.T, sessions <-chan AgentSession, statePath string, issue int, waitingOn, took string) {
 	t.Helper()
+	assertPausedOn(t, sessions, statePath, issue, []string{waitingOn}, took)
+}
+
+// assertPausedOn is assertPausedNoSlot for an issue paused on every blocker
+// in waitingOn, and returns the paused record.
+func assertPausedOn(t *testing.T, sessions <-chan AgentSession, statePath string, issue int, waitingOn []string, took string) core.PausedWork {
+	t.Helper()
 	paused := waitForPaused(t, statePath, issue, core.PausedBlocked)
-	if !slices.Equal(paused.WaitingOn, []string{waitingOn}) {
-		t.Fatalf("paused record = %+v, want it waiting on %s", paused, waitingOn)
+	if !slices.Equal(paused.WaitingOn, waitingOn) {
+		t.Fatalf("paused record = %+v, want it waiting on %v", paused, waitingOn)
 	}
 	select {
 	case extra := <-sessions:
 		t.Fatalf("%s: %+v", took, extra)
 	case <-time.After(50 * time.Millisecond):
 	}
+	return paused
 }
