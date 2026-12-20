@@ -22,7 +22,7 @@ On every poll, Aviary looks for issues that are ready for work:
 
 - A repository issue is open and matches the issue filter (`filter`, `assignee:@me` by default). On a project board, the item's status is the ready state (`ready_state`, `Todo` or `Ready`).
 - Issues labeled `critical`, then `high`, go first, across all projects.
-- An issue with open sub-issues is a tracking issue and is skipped.
+- An issue with open sub-issues is a tracking issue. It waits, paused as blocked on those sub-issues (the board shows "waits on #20, #21"), and is dispatched again when the last one closes so its `gh-fix` run can close it. A run that splits its issue into sub-issues pauses on them the same way. See [Tracking issues](./projects#tracking-issues).
 - An issue blocked by open dependencies waits. Blocked by exactly one issue that already has an open pull request, on a repository that allows stacked pull requests, it runs stacked on that pull request instead.
 - `concurrency` caps how many jobs run at once in total, across every project of every agent. It and the other settings named on this page live in the one shared [`projects:` section](/reference/config#projects), edited on Code Loop Settings (`/projects/settings`).
 

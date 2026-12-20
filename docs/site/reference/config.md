@@ -180,7 +180,7 @@ channels:
 | `type` | string | _(required)_ | Channel type: `"slack"`, `"discord"`, or `"signal"` |
 | `enabled` | bool | `true` | Whether this channel connection is active |
 | `token` | string | | Bot token for the channel. For Slack this is the `xoxb-...` token. For Discord this is the bot token from the Discord Developer Portal. |
-| `id` | string | | Aviary's configured channel/integration ID. The channel's own session is keyed by its type and `id`. |
+| `id` | string | | Aviary's configured channel/integration ID. The channel's own session is keyed by its type and `id`, and its session files are named after them, so two channels of the same type whose IDs differ only in letter case (`Alerts` and `alerts`) fail validation with `duplicate channel id`. |
 | `name` | string | `id` | Display name in the **Channels** sidebar section, and the name delivery targets pick the channel by (`channel:<name>`). Unique per agent. |
 | `deliver_to` | string | | The conversation the channel's own session sends to: a Slack or Discord channel ID, or a Signal number or group ID. Empty keeps deliveries in Aviary. |
 | `url` | string | | Channel transport address. For Slack this is the App-Level token (`xapp-...`) used by Socket Mode. For Signal this is the `signal-cli` daemon address. Discord does not use `url`. |

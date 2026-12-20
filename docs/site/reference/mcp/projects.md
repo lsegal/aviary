@@ -84,7 +84,7 @@ Transcript events have a `kind`: `message`, `reasoning`, `tool_call` (`name`, `i
 
 ## project_job_explain
 
-Why a job is paused, blocked, waiting, queued, or looks stuck, what will wake it, and its last output. A queued job says whether it waits on its project's own concurrency limit, naming the project and its use, such as `waits for a free slot in owner/repo (3/3 running)`, or on the shared global limit.
+Why a job is paused, blocked, waiting, queued, or looks stuck, what will wake it, and its last output. A [tracking issue](/guide/projects#tracking-issues) paused on its open sub-issues says which ones it waits on, such as `waits on sub-issues #20, #21`, and wakes when the last of them closes. A queued job says whether it waits on its project's own concurrency limit, naming the project and its use, such as `waits for a free slot in owner/repo (3/3 running)`, or on the shared global limit.
 
 **Arguments:** `number`, `target`.
 
