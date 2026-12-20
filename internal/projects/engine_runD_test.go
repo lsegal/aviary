@@ -569,13 +569,11 @@ func TestRunDRetriesACompletedJobOnAFreshSession(t *testing.T) {
 func TestRunDStopOfAPausedJobReportsStatusAndSaveFailures(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := manuallyPausedUnlisted(t, statePath)
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
 	status := &runDStatuser{fail: map[string]bool{core.ProjectReadyState("", ""): true}}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src.fakePausingSource, Runner: runner, Status: status, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour,
-	}
+	w, _, logs := newFinishingEngine(src.fakePausingSource, statePath, withInterval(time.Hour), withClosureInterval(time.Hour), func(w *Engine) {
+		w.Status = status
+		w.UI = &snapshotReporter{}
+	})
 	runEngine(t, w)
 	pollTwice(t, w, src.fakeSource, logs)
 	waitForPaused(t, statePath, 7, core.PausedManual)
@@ -598,12 +596,7 @@ func TestRunDStopOfAPausedJobReportsStatusAndSaveFailures(t *testing.T) {
 func TestRunDRetryOfAnUnrequeuedPauseReportsASaveFailure(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := manuallyPausedUnlisted(t, statePath)
-	runner := runDBalancedRunner{&finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src.fakePausingSource, Runner: runner, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour,
-	}
+	w, runner, logs := newFinishingEngine(src.fakePausingSource, statePath, withInterval(time.Hour), withClosureInterval(time.Hour), withBalancedRunner, func(w *Engine) { w.UI = &snapshotReporter{} })
 	runEngine(t, w)
 	pollTwice(t, w, src.fakeSource, logs)
 	waitForJob(t, w, 7, func(job JobSnapshot) bool { return job.Status == "paused" })
@@ -627,12 +620,7 @@ func TestRunDRetryOfAnUnrequeuedPauseReportsASaveFailure(t *testing.T) {
 func TestRunDManualRetryReportsAFixRequestFailure(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := manuallyPausedUnlisted(t, statePath)
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Manual: core.NewManualTargets([]string{"o/r"}), Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour,
-	}
+	w, _, logs := newFinishingEngine(src, statePath, withInterval(time.Hour), withClosureInterval(time.Hour), withManual, func(w *Engine) { w.UI = &snapshotReporter{} })
 	blocked := fileBlockedPath(t, "fix-requests.json")
 	w.fixesOnce.Do(func() { w.fixes = &fixRequests{path: blocked} })
 	runEngine(t, w)

@@ -19,13 +19,7 @@ func TestEnginePausesADependencyBlockedIssueUntilItsBlockerCloses(t *testing.T) 
 	src := pausingSource(blockedOn12("open"))
 	// The blocker has no pull request to stack on, so the issue can only wait.
 	src.states[12] = OriginatingWorkState{IssueState: "open"}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)
 	if !slices.Equal(paused.WaitingOn, []string{"#12"}) {
@@ -51,12 +45,7 @@ func TestEngineForgetsAPausedBlockedIssueThatClosed(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := pausingSource(blockedOn12("open"))
 	src.states[12] = OriginatingWorkState{IssueState: "open"}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: io.Discard, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, _ := runFinishingEngine(t, src, statePath)
 
 	waitForPaused(t, statePath, 7, core.PausedBlocked)
 	// The issue was closed: it drops out of the open issues the poll lists,
@@ -139,13 +128,7 @@ func TestEngineDispatchesPausedPullRequestWorkWithNothingToWaitOn(t *testing.T) 
 	}
 	src := pausingSource(blockedOn12("closed"))
 	src.states[7] = OriginatingWorkState{IssueState: "open"}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	waitForSession(t, runner.sessions)
 	if !strings.Contains(logs.String(), "issue #7 unpaused: it has no open pull request and nothing blocks it; dispatching it") {
@@ -225,12 +208,7 @@ func TestEngineWebUIRetryKeepsPauseWhenNothingIsRequeued(t *testing.T) {
 	}
 	src := pausingSource(blockedOn12("open"), []Issue{})
 	src.states[12] = OriginatingWorkState{IssueState: "open"}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
+	w, runner, logs := newFinishingEngine(src, statePath, withInterval(time.Hour))
 	runEngine(t, w)
 
 	waitForLog(t, logs, "issue #7 paused: ")
@@ -298,13 +276,7 @@ func unlistedBlockedSource(t *testing.T, statePath string) *hydratingPausingSour
 func TestEngineWakesPausedWorkTheDispatchListNoLongerHas(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := unlistedBlockedSource(t, statePath)
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond, pausedInterval: 20 * time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath, withPausedInterval(20*time.Millisecond))
 
 	select {
 	case <-src.hydrateCh:
@@ -333,13 +305,11 @@ func TestEngineWakesPausedWorkTheDispatchListNoLongerHas(t *testing.T) {
 func TestEngineWatchesPausedWorkOnItsOwnInterval(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := unlistedBlockedSource(t, statePath)
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: io.Discard, closureInterval: time.Millisecond,
-		UseWebhooks: true, fallbackInterval: time.Hour, reapInterval: time.Hour, pausedInterval: 20 * time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, _ := runFinishingEngine(t, src, statePath, withPausedInterval(20*time.Millisecond), func(w *Engine) {
+		w.UseWebhooks = true
+		w.fallbackInterval = time.Hour
+		w.reapInterval = time.Hour
+	})
 
 	for range 3 {
 		select {

@@ -51,13 +51,7 @@ func newTrackingSource(issues []Issue) *trackingSource {
 func TestEnginePausesATrackingIssueUntilItsSubIssuesCloseThenWakesIt(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := newTrackingSource(trackingIssue("open", "closed"))
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)
 	if !slices.Equal(paused.WaitingOn, []string{"#20"}) {
@@ -81,13 +75,7 @@ func TestEngineRestartsACompletedTrackingIssueWhoseSubIssuesAllClosed(t *testing
 	// The completion check cannot be read, so the run is booked complete
 	// with its issue still open, as a split run once was.
 	src.errs = map[int]bool{7: true}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	first := waitForSession(t, runner.sessions)
 	waitForWorkStatus(t, statePath, 7, "completed")
@@ -146,13 +134,7 @@ func TestEngineRunThatSplitsItsIssuePausesItOnTheSubIssues(t *testing.T) {
 		split := trackingIssue("open", "open")[0]
 		issue.HasSubIssues, issue.SubIssues = split.HasSubIssues, split.SubIssues
 	}
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath)
 
 	waitForSession(t, runner.sessions)
 	paused := waitForPaused(t, statePath, 7, core.PausedBlocked)

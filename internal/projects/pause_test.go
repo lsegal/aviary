@@ -234,12 +234,7 @@ func manuallyPausedUnlisted(t *testing.T, statePath string) *hydratingPausingSou
 func TestEngineFinishesAManualPauseWhoseIssueClosed(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := manuallyPausedUnlisted(t, statePath)
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src.fakePausingSource, Runner: runner, Out: logs, closureInterval: time.Hour,
-	}
+	w, runner, logs := newFinishingEngine(src.fakePausingSource, statePath, withInterval(time.Hour), withClosureInterval(time.Hour))
 	runEngine(t, w)
 
 	// A merged pull request on an open issue still leaves it paused.
@@ -269,13 +264,7 @@ func TestEngineFinishesAManualPauseWhoseIssueClosed(t *testing.T) {
 func TestEnginePausedWatchFinishesAManualPauseWhoseIssueClosed(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := manuallyPausedUnlisted(t, statePath)
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: logs, closureInterval: time.Hour, pausedInterval: 20 * time.Millisecond,
-	}
-	runEngine(t, w)
+	runner, logs := runFinishingEngine(t, src, statePath, withClosureInterval(time.Hour), withPausedInterval(20*time.Millisecond))
 
 	select {
 	case <-src.hydrateCh:
@@ -304,13 +293,8 @@ func TestEnginePausedWatchFinishesAManualPauseWhoseIssueClosed(t *testing.T) {
 func TestEngineWebUIStopClearsAnUnlistedManualPause(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := manuallyPausedUnlisted(t, statePath)
-	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
 	comments := newFakeCommentClient()
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src.fakePausingSource, Runner: runner, Comments: comments, Out: logs, closureInterval: time.Hour,
-	}
+	w, runner, logs := newFinishingEngine(src.fakePausingSource, statePath, withInterval(time.Hour), withClosureInterval(time.Hour), func(w *Engine) { w.Comments = comments })
 	runEngine(t, w)
 	pollTwice(t, w, src.fakeSource, logs)
 	waitForPaused(t, statePath, 7, core.PausedManual)

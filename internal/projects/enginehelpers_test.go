@@ -4,6 +4,9 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/lsegal/aviary/internal/projects/core"
 )
 
 // startEngine runs w in the background and returns a function that stops it
@@ -53,4 +56,63 @@ func runEngine(t *testing.T, w *Engine) {
 		}
 		t.Fatal(err)
 	}
+}
+
+// newFinishingRunner returns the runner most engine tests share: it reports
+// the claude agent and finishes its first session.
+func newFinishingRunner() *finishingSessionRunner {
+	return &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4), finish: 1}
+}
+
+// newFinishingEngine builds the engine fixture most engine tests share: one
+// slot polling src every 5ms with a newFinishingRunner, logging to the
+// returned buffer and checking closure every millisecond. Each option adjusts
+// the engine before it is returned.
+func newFinishingEngine(src IssueSource, statePath string, opts ...func(*Engine)) (*Engine, *finishingSessionRunner, *syncBuffer) {
+	runner := newFinishingRunner()
+	logs := &syncBuffer{}
+	w := &Engine{
+		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
+		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
+	}
+	for _, opt := range opts {
+		opt(w)
+	}
+	return w, runner, logs
+}
+
+// runFinishingEngine builds a newFinishingEngine and runs it until the test
+// ends.
+func runFinishingEngine(t *testing.T, src IssueSource, statePath string, opts ...func(*Engine)) (*finishingSessionRunner, *syncBuffer) {
+	t.Helper()
+	w, runner, logs := newFinishingEngine(src, statePath, opts...)
+	runEngine(t, w)
+	return runner, logs
+}
+
+// withInterval sets the engine's poll interval.
+func withInterval(d time.Duration) func(*Engine) {
+	return func(w *Engine) { w.Interval = d }
+}
+
+// withClosureInterval sets how often the engine checks active work for
+// closure.
+func withClosureInterval(d time.Duration) func(*Engine) {
+	return func(w *Engine) { w.closureInterval = d }
+}
+
+// withPausedInterval sets how often the engine checks paused work.
+func withPausedInterval(d time.Duration) func(*Engine) {
+	return func(w *Engine) { w.pausedInterval = d }
+}
+
+// withManual makes the engine's o/r repository a manual project.
+func withManual(w *Engine) {
+	w.Manual = core.NewManualTargets([]string{"o/r"})
+}
+
+// withBalancedRunner wraps the engine's finishing runner in a
+// runDBalancedRunner.
+func withBalancedRunner(w *Engine) {
+	w.Runner = runDBalancedRunner{w.Runner.(*finishingSessionRunner)}
 }
