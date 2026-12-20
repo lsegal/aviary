@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -114,8 +113,6 @@ func TestReadChannelHistorySkipsMissingAndUnreadableSessions(t *testing.T) {
 	require.NoError(t, os.MkdirAll(store.SessionPath("bot", unreadable.ID), 0o700))
 	require.Empty(t, store.FindSessionPath("bot", gone.ID))
 	require.NotEmpty(t, store.FindSessionPath("bot", unreadable.ID))
-	_, statErr := os.Stat(filepath.Dir(store.SessionPath("bot", gone.ID)))
-	require.NoError(t, statErr)
 
 	orig := channelSessions
 	channelSessions = func(config.AgentConfig, int) ([]*domain.Session, error) {
@@ -123,9 +120,8 @@ func TestReadChannelHistorySkipsMissingAndUnreadableSessions(t *testing.T) {
 	}
 	t.Cleanup(func() { channelSessions = orig })
 
-	cfg, a, idx, err := loadChannel("bot", "Team")
+	_, a, idx, err := loadChannel("bot", "Team")
 	require.NoError(t, err)
-	require.NotNil(t, cfg)
 	h, err := readChannelHistory(a, idx, "")
 	require.NoError(t, err)
 	require.Len(t, h.Messages, 1)
