@@ -1836,6 +1836,28 @@ func TestAppendSessionMessage_WithMediaURL(t *testing.T) {
 
 }
 
+// Messages appended within the same clock tick must still get distinct IDs;
+// on Windows many appends share a timestamp, and a duplicate ID made history
+// replay stop at the wrong message (#3186).
+func TestAppendSessionMessage_UniqueIDsWithinSameTick(t *testing.T) {
+	setTestDataDir(t)
+	runner := NewAgentRunner(
+		&domain.Agent{ID: "agent_asm_ids", Name: "asm-ids"},
+		&config.AgentConfig{Name: "asm-ids"},
+		&mockProvider{}, nil,
+	)
+	sess, err := NewSessionManager().Create(runner.agent.ID)
+	require.NoError(t, err)
+
+	seen := make(map[string]bool)
+	for i := range 200 {
+		id := runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, fmt.Sprintf("m%d", i), nil, "")
+		require.NotEmpty(t, id)
+		require.False(t, seen[id], "duplicate message ID %q", id)
+		seen[id] = true
+	}
+}
+
 func TestLoadSessionConversation_ReplacesHistoricalMediaWithMarker(t *testing.T) {
 	setTestDataDir(t)
 	runner := NewAgentRunner(
