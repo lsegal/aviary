@@ -77,9 +77,10 @@ func registerChannelActivityTool(s *sdkmcp.Server) {
 			return nil, struct{}{}, err
 		}
 		limit := args.Limit
-		if limit <= 0 || limit > 100 {
+		if limit <= 0 {
 			limit = 5
 		}
+		limit = min(limit, 100)
 		h, err := readChannelHistory(a, idx, "")
 		if err != nil {
 			return nil, struct{}{}, err
