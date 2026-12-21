@@ -697,6 +697,13 @@ function slackWorkspaceState(agentIndex: number, channelIndex: number) {
 	return slackWorkspaceBrowsers.value[key];
 }
 
+const hostGoos = ref("");
+const saveSuccessVisible = ref(false);
+const headerNoticeText = ref("Settings saved");
+const revertAvailable = ref(false);
+
+const draft = ref<AppConfig>(emptyConfig());
+
 // A channel's Browse Channels result or error belongs to the bot token it was
 // loaded with; changing the token clears it.
 watch(
@@ -714,12 +721,6 @@ watch(
 	},
 	{ deep: true },
 );
-const hostGoos = ref("");
-const saveSuccessVisible = ref(false);
-const headerNoticeText = ref("Settings saved");
-const revertAvailable = ref(false);
-
-const draft = ref<AppConfig>(emptyConfig());
 
 // System → Skills' provider panel saves its own setting straight away; keep
 // the draft's copy current so Save Changes does not write the old value back.

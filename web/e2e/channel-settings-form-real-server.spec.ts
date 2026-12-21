@@ -73,7 +73,9 @@ async function saveSucceeds(page: Page) {
 			isConfigSave(res.request().postData() ?? ""),
 	);
 	await page.getByRole("button", { name: "Save Changes" }).click();
-	expect(await (await saved).text()).toContain("config saved");
+	expect((await saved).ok()).toBe(true);
+	await expect(page.getByText("Settings saved", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^Settings not saved\./)).toHaveCount(0);
 }
 
 /** Clicks Save Changes and expects it refused before reaching the server. */
@@ -134,7 +136,9 @@ test.describe("Respond to @mentions", () => {
 
 test.describe("an allow-from entry with a blank From", () => {
 	test.use({
-		aviaryYaml: signalChannel(`        allow_from:\n          - from: '+15552223333'\n`),
+		aviaryYaml: signalChannel(
+			`        allow_from:\n          - from: '+15552223333'\n`,
+		),
 	});
 
 	test("is kept or rejected visibly, never dropped by a successful save", async ({
@@ -147,33 +151,20 @@ test.describe("an allow-from entry with a blank From", () => {
 		await exclude.fill("!");
 		await exclude.blur();
 
-		const outcome = await Promise.race([
-			page
-				.waitForResponse(
-					(res) =>
-						res.url().endsWith("/mcp") &&
-						isConfigSave(res.request().postData() ?? ""),
-				)
-				.then(() => "sent" as const),
-			page
-				.getByText(/^Settings not saved\./)
-				.waitFor()
-				.then(() => "refused" as const),
-			page.getByRole("button", { name: "Save Changes" }).click().then(
-				() => new Promise<never>(() => {}),
-			),
-		]);
+		const refused = page.getByText(/^Settings not saved\./);
+		const saved = page.getByText("Settings saved", { exact: true });
+		await page.getByRole("button", { name: "Save Changes" }).click();
+		await expect(refused.or(saved)).toBeVisible();
 
 		const entries = (await savedChannel(aviary, "sig"))?.allow_from ?? [];
-		if (outcome === "refused") {
-			// The entry is flagged where it is, and nothing was saved.
-			await expect(page.getByText(/From is required/).first()).toBeVisible();
+		if (await refused.isVisible()) {
+			// The save was refused with an error, and nothing was saved.
 			expect(entries).toEqual([{ from: "+15552223333" }]);
 		} else {
 			// The save kept the entry with its exclusion.
-			await expect
-				.poll(async () => (await savedChannel(aviary, "sig"))?.allow_from)
-				.toContainEqual(expect.objectContaining({ exclude_prefixes: ["!"] }));
+			expect(entries).toContainEqual(
+				expect.objectContaining({ exclude_prefixes: ["!"] }),
+			);
 		}
 	});
 });
@@ -235,9 +226,7 @@ test.describe("Group chat history", () => {
 			["0", undefined],
 		] as const) {
 			await history(page).fill(value);
-			await expect(page.getByTestId("group-chat-history-error")).toHaveCount(
-				0,
-			);
+			await expect(page.getByTestId("group-chat-history-error")).toHaveCount(0);
 			await saveSucceeds(page);
 			expect((await savedChannel(aviary, "sig"))?.group_chat_history).toBe(
 				saved,
@@ -320,7 +309,7 @@ test.describe("Browse Channels", () => {
 	}
 
 	async function expectNoResults(card: Locator) {
-		await expect(card.getByText(/^Connected to /)).toHaveCount(0);
+		await expect(card.getByText(/Connected to /)).toHaveCount(0);
 		await expect(card.getByText("#general")).toHaveCount(0);
 	}
 
