@@ -2,12 +2,16 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -188,5 +192,53 @@ func TestOpenWindowWatchIgnoresTheExitErrorOnceCanceled(t *testing.T) {
 	// Both cases are ready, so either branch may run; both must report nil.
 	if err := w.watch(ctx); err != nil {
 		t.Fatalf("watch() error = %v, want nil once canceled", err)
+	}
+}
+
+// A page list that cannot be read says nothing about whether the window is
+// open, so watch must keep polling through failed reads instead of returning
+// or counting them as reads that found no page.
+func TestOpenWindowWatchKeepsPollingThroughFailedPageListReads(t *testing.T) {
+	interval := windowPollInterval
+	windowPollInterval = 5 * time.Millisecond
+	t.Cleanup(func() { windowPollInterval = interval })
+	// Read 1 finds the window, the next windowClosedPolls reads fail, read
+	// reopenedRead finds the window again, and every later read finds none.
+	const reopenedRead = windowClosedPolls + 2
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/json/list" {
+			http.NotFound(w, r)
+			return
+		}
+		n := reads.Add(1)
+		targets := []aviarybrowser.ChromeTab{}
+		switch {
+		case n > 1 && n < reopenedRead:
+			http.Error(w, "page list unavailable", http.StatusInternalServerError)
+			return
+		case n == 1 || n == reopenedRead:
+			targets = append(targets, aviarybrowser.ChromeTab{ID: "window", Type: "page"})
+		}
+		_ = json.NewEncoder(w).Encode(targets)
+	}))
+	t.Cleanup(server.Close)
+	w, process := startFakeWindow(t, time.Minute)
+	w.baseURL = server.URL
+	result := make(chan error, 1)
+	go func() { result <- w.watch(context.Background()) }()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("watch() error = %v, want nil once the window closed", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("watch() did not return after %d page-list reads", reads.Load())
+	}
+	if got, want := reads.Load(), int32(reopenedRead+windowClosedPolls); got < want {
+		t.Fatalf("watch() returned after %d page-list reads, want at least %d: failed reads ended the watch", got, want)
+	}
+	if !process.wasKilled() {
+		t.Fatal("watch() returned without stopping the browser")
 	}
 }
