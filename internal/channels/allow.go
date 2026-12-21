@@ -62,14 +62,12 @@ func checkAllowedReplyContinuation(
 
 // check applies entries' allowFrom rules to the message r describes.
 func (r allowRequest) check(entries []config.AllowFromEntry) allowResult {
+	if r.excluded(entries) {
+		return allowResult{}
+	}
 	for _, entry := range entries {
 		if !config.BoolOr(entry.Enabled, true) {
 			continue
-		}
-		// ExcludePrefixes is a global denylist: drop the message if any pattern
-		// matches, regardless of whether it is a DM or group message.
-		if matchesMentionPrefixes(r.text, entry.ExcludePrefixes) {
-			return allowResult{}
 		}
 		for _, id := range splitFrom(entry.From) {
 			if r.idAllows(entry, id) {
@@ -83,6 +81,19 @@ func (r allowRequest) check(entries []config.AllowFromEntry) allowResult {
 		}
 	}
 	return allowResult{}
+}
+
+// excluded reports whether any enabled entry's ExcludePrefixes matches the
+// message. ExcludePrefixes is a global denylist: it drops the message whatever
+// the entry order, sender, or DM/group context, and an entry that sets only
+// ExcludePrefixes still applies.
+func (r allowRequest) excluded(entries []config.AllowFromEntry) bool {
+	for _, entry := range entries {
+		if config.BoolOr(entry.Enabled, true) && matchesMentionPrefixes(r.text, entry.ExcludePrefixes) {
+			return true
+		}
+	}
+	return false
 }
 
 // allowRequest is the incoming message context checked against allowFrom entries.

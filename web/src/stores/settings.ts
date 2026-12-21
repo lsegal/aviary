@@ -354,8 +354,8 @@ export const useSettingsStore = defineStore("settings", () => {
 					allow_from: (ch.allow_from ?? []).map((entry) => ({
 						...entry,
 						enabled: entry.enabled !== false,
-						// Default respondToMentions to true when absent (omitempty hides false).
-						respond_to_mentions: entry.respond_to_mentions !== false,
+						// Absent means false, matching the server default (omitempty hides false).
+						respond_to_mentions: entry.respond_to_mentions === true,
 					})),
 				})),
 				tasks: (agent.tasks ?? []).map((task) => ({
