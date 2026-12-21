@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/clidoctor"
+	"github.com/lsegal/aviary/internal/codingskills"
 	"github.com/lsegal/aviary/internal/config"
 )
 
@@ -200,4 +201,46 @@ func TestProjectAddSavesPerKindModels(t *testing.T) {
 	require.Len(t, saved.Agents[0].Projects, 1)
 	assert.Equal(t, config.ProjectConfig{Target: "o/r", MergeModel: config.Models("codex/gpt-5"), UnblockModel: config.Models("claude/haiku")}, saved.Agents[0].Projects[0])
 	assert.Equal(t, "codex/gpt-5 (from project merge_model)", m.ProjectKindModels()["o/r"]["merge"].String())
+}
+
+// The default projectProviderAuth probes the CLI through clidoctor: a CLI
+// whose binary is not on PATH reads as signed out and an unknown provider as
+// unknown, without running anything.
+func TestProjectProviderAuthProbesTheCLI(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	models := config.ModelsConfig{}
+	assert.Equal(t, clidoctor.SignedOut, projectProviderAuth(context.Background(), models, "claude"))
+	assert.Equal(t, clidoctor.Unknown, projectProviderAuth(context.Background(), models, "nosuch"))
+}
+
+// A malformed model list is rejected before any provider is checked, with
+// the field prefix in the error.
+func TestValidateProjectModelOverrideRejectsAMalformedModelList(t *testing.T) {
+	stubProjectModelProviders(t, []string{"claude"}, nil)
+	called := false
+	projectProviderAuth = func(context.Context, config.ModelsConfig, string) string {
+		called = true
+		return clidoctor.SignedIn
+	}
+	warnings, err := validateProjectModelOverride(context.Background(), &config.Config{}, "merge_", "claude/opus*0", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `merge_model: model "claude/opus*0": weight must be a positive whole number`)
+	assert.Nil(t, warnings)
+	assert.False(t, called, "a malformed list never probes a provider")
+}
+
+// A provider without a coding-skills CLI entry gets no missing-skill
+// warning, while one with an entry still does.
+func TestValidateProjectModelOverrideSkipsProvidersWithoutASkillsCLI(t *testing.T) {
+	stubProjectModelProviders(t, []string{"claude", "codex"}, nil)
+	oldCLIs := projectCLIProviders
+	t.Cleanup(func() { projectCLIProviders = oldCLIs })
+	projectCLIProviders = func() []codingskills.CLI {
+		return []codingskills.CLI{{ID: "claude", Name: "Claude Code", Target: "claude-code", Binary: "claude"}}
+	}
+	warnings, err := validateProjectModelOverride(context.Background(), &config.Config{}, "", "codex/gpt-5", []string{"claude/opus"})
+	require.NoError(t, err)
+	require.Len(t, warnings, 1)
+	assert.Contains(t, warnings[0], "for claude,")
+	assert.NotContains(t, warnings[0], "codex")
 }
