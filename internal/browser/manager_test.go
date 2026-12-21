@@ -19,7 +19,7 @@ import (
 // HTTP server reporting f's WebSocket URL, so tab actions attach to f.
 func newManagerOnFakeTab(t *testing.T, f *fakeCDP) *Manager {
 	t.Helper()
-	srv := newFakeCDPServer(t, fakeCDPOptions{WebSocketURL: f.wsURL()})
+	srv := newFakeCDPServer(t, fakeCDPOptions{WebSocketURL: f.WSURL()})
 	m := NewManager("", srv.port(t), t.TempDir(), false)
 	t.Cleanup(func() {
 		m.mu.Lock()
@@ -50,9 +50,9 @@ func freeTCPPort(t *testing.T) int {
 
 func TestManagerEvalJSAttachesOnceAndReturnsTheResult(t *testing.T) {
 	f := newFakeCDP(t, nil)
-	f.evaluate = func(string) map[string]any {
+	f.onEvaluate(func(string) map[string]any {
 		return map[string]any{"type": "string", "value": "42"}
-	}
+	})
 	m := newManagerOnFakeTab(t, f)
 	ctx := managerTestCtx(t)
 
@@ -64,7 +64,7 @@ func TestManagerEvalJSAttachesOnceAndReturnsTheResult(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "42", got)
 
-	assert.Len(t, f.paramsOf("Target.attachToTarget"), 1, "the tab's session is cached between calls")
+	assert.Len(t, f.ParamsOf("Target.attachToTarget"), 1, "the tab's session is cached between calls")
 	assert.Contains(t, evaluatedExpressions(t, f), "6*7")
 	m.mu.Lock()
 	_, cached := m.sessions["tab-1"]
@@ -85,9 +85,9 @@ func TestManagerEvalJSReportsAScriptError(t *testing.T) {
 func TestManagerClickRunsInTheTab(t *testing.T) {
 	result := "clicked"
 	f := newFakeCDP(t, nil)
-	f.evaluate = func(string) map[string]any {
+	f.onEvaluate(func(string) map[string]any {
 		return map[string]any{"type": "string", "value": result}
-	}
+	})
 	m := newManagerOnFakeTab(t, f)
 	ctx := managerTestCtx(t)
 
@@ -104,7 +104,7 @@ func TestManagerResizeSetsTheWindowBounds(t *testing.T) {
 
 	require.NoError(t, m.Resize(managerTestCtx(t), "tab-1", 1024, 768))
 
-	calls := f.paramsOf("Browser.setWindowBounds")
+	calls := f.ParamsOf("Browser.setWindowBounds")
 	require.Len(t, calls, 1)
 	var p struct {
 		WindowID int `json:"windowId"`
@@ -168,7 +168,7 @@ func TestManagerTabActionsUseTheCachedSession(t *testing.T) {
 
 			err := action(m, managerTestCtx(t))
 			require.Error(t, err)
-			assert.Empty(t, f.paramsOf("Target.attachToTarget"))
+			assert.Empty(t, f.ParamsOf("Target.attachToTarget"))
 			assert.Same(t, s, m.sessions["tab-1"])
 		})
 	}

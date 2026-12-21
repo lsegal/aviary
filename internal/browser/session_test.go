@@ -4,17 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lsegal/aviary/internal/browser/cdptest"
 	"github.com/lsegal/aviary/internal/testenv"
 )
 
@@ -69,130 +66,42 @@ func TestFilteredChromeDPErrorfLogsIgnorableErrorsAtDebug(t *testing.T) {
 	}
 }
 
-// fakeCDP is a minimal DevTools endpoint that answers the commands chromedp
-// sends when attaching to an existing tab, plus the Browser window commands.
+// fakeCDP is the shared fake DevTools endpoint, answering the commands
+// chromedp sends when attaching to an existing tab.
 type fakeCDP struct {
-	server *httptest.Server
-	// fail maps a CDP method to the error message it answers with.
-	fail map[string]string
-	// evaluate, when set, answers Runtime.evaluate with the remote object it
-	// returns for the command's expression.
-	evaluate func(expression string) map[string]any
-
-	mu    sync.Mutex
-	calls []fakeCDPCall
+	*cdptest.Server
 }
 
-type fakeCDPCall struct {
-	Method string
-	Params json.RawMessage
-}
-
+// newFakeCDP starts a fake endpoint whose methods in fail answer with the
+// mapped error message.
 func newFakeCDP(t *testing.T, fail map[string]string) *fakeCDP {
 	t.Helper()
-	f := &fakeCDP{fail: fail}
-	upgrader := websocket.Upgrader{}
-	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.Close() }()
-		f.serve(conn)
-	}))
-	t.Cleanup(f.server.Close)
+	f := &fakeCDP{Server: cdptest.New(t)}
+	for method, message := range fail {
+		f.Fail(method, message)
+	}
 	return f
 }
 
-// serve records and answers each CDP command on conn until it closes.
-func (f *fakeCDP) serve(conn *websocket.Conn) {
-	for {
-		var msg struct {
-			ID        int64           `json:"id"`
-			SessionID string          `json:"sessionId,omitempty"`
-			Method    string          `json:"method"`
-			Params    json.RawMessage `json:"params"`
-		}
-		if err := conn.ReadJSON(&msg); err != nil {
-			return
-		}
-		f.mu.Lock()
-		f.calls = append(f.calls, fakeCDPCall{Method: msg.Method, Params: msg.Params})
-		f.mu.Unlock()
-		if err := conn.WriteJSON(f.reply(msg.ID, msg.SessionID, msg.Method, msg.Params)); err != nil {
-			return
-		}
-	}
-}
-
-// reply answers one command, with the error fail names for its method or
-// its canned result.
-func (f *fakeCDP) reply(id int64, sessionID, method string, params json.RawMessage) map[string]any {
-	reply := map[string]any{"id": id}
-	if sessionID != "" {
-		reply["sessionId"] = sessionID
-	}
-	if errMsg, ok := f.fail[method]; ok {
-		reply["error"] = map[string]any{"code": -32000, "message": errMsg}
-	} else if method == "Runtime.evaluate" && f.evaluate != nil {
+// onEvaluate answers Runtime.evaluate with the remote object evaluate
+// returns for the command's expression.
+func (f *fakeCDP) onEvaluate(evaluate func(expression string) map[string]any) {
+	f.Handle("Runtime.evaluate", func(r *cdptest.Request) (any, error) {
 		var p struct {
 			Expression string `json:"expression"`
 		}
-		_ = json.Unmarshal(params, &p)
-		reply["result"] = map[string]any{"result": f.evaluate(p.Expression)}
-	} else {
-		reply["result"] = fakeCDPResult(method)
-	}
-	return reply
-}
-
-func fakeCDPResult(method string) any {
-	switch method {
-	case "Target.attachToTarget":
-		return map[string]any{"sessionId": "session-1"}
-	case "Runtime.evaluate":
-		return map[string]any{"result": map[string]any{"type": "object", "className": "Window"}}
-	case "Page.getFrameTree":
-		return map[string]any{"frameTree": map[string]any{"frame": map[string]any{
-			"id": "frame-1", "loaderId": "loader-1", "url": "about:blank",
-			"domainAndRegistry": "", "securityOrigin": "null", "mimeType": "text/html",
-			"secureContextType": "InsecureScheme", "crossOriginIsolatedContextType": "NotIsolated",
-			"gatedAPIFeatures": []string{},
-		}}}
-	case "DOM.getDocument":
-		return map[string]any{"root": map[string]any{
-			"nodeId": 1, "backendNodeId": 1, "nodeType": 9, "nodeName": "#document",
-			"localName": "", "nodeValue": "",
-		}}
-	case "Browser.getWindowForTarget":
-		return map[string]any{"windowId": 7, "bounds": map[string]any{"width": 800, "height": 600}}
-	default:
-		return map[string]any{}
-	}
-}
-
-func (f *fakeCDP) wsURL() string {
-	return "ws" + strings.TrimPrefix(f.server.URL, "http") + "/devtools/browser/fake"
-}
-
-// paramsOf returns the params of every call to method, in order.
-func (f *fakeCDP) paramsOf(method string) []json.RawMessage {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []json.RawMessage
-	for _, c := range f.calls {
-		if c.Method == method {
-			out = append(out, c.Params)
+		if err := r.Decode(&p); err != nil {
+			return nil, err
 		}
-	}
-	return out
+		return map[string]any{"result": evaluate(p.Expression)}, nil
+	})
 }
 
 func attachFakeSession(t *testing.T, f *fakeCDP) *Session {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	s, err := newRemoteSessionForTab(ctx, f.wsURL(), "tab-1")
+	s, err := newRemoteSessionForTab(ctx, f.WSURL(), "tab-1")
 	require.NoError(t, err)
 	t.Cleanup(s.Detach)
 	return s
@@ -203,7 +112,7 @@ func TestNewRemoteSessionForTabAttachesToTheTab(t *testing.T) {
 	s := attachFakeSession(t, f)
 
 	assert.Equal(t, "tab-1", s.TabID())
-	attaches := f.paramsOf("Target.attachToTarget")
+	attaches := f.ParamsOf("Target.attachToTarget")
 	require.Len(t, attaches, 1)
 	var params struct {
 		TargetID string `json:"targetId"`
@@ -213,7 +122,7 @@ func TestNewRemoteSessionForTabAttachesToTheTab(t *testing.T) {
 	assert.Equal(t, "tab-1", params.TargetID)
 	assert.True(t, params.Flatten)
 	// Attaching must never create a new tab.
-	assert.Empty(t, f.paramsOf("Target.createTarget"))
+	assert.Empty(t, f.ParamsOf("Target.createTarget"))
 }
 
 func TestNewRemoteSessionForTabReportsAnAttachFailure(t *testing.T) {
@@ -221,7 +130,7 @@ func TestNewRemoteSessionForTabReportsAnAttachFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	s, err := newRemoteSessionForTab(ctx, f.wsURL(), "tab-1")
+	s, err := newRemoteSessionForTab(ctx, f.WSURL(), "tab-1")
 	require.Error(t, err)
 	assert.Nil(t, s)
 	assert.Contains(t, err.Error(), "attaching to tab tab-1")
@@ -234,7 +143,7 @@ func TestResizeWindowSetsTheTabsWindowBounds(t *testing.T) {
 
 	require.NoError(t, s.ResizeWindow(1280, 720))
 
-	sets := f.paramsOf("Browser.setWindowBounds")
+	sets := f.ParamsOf("Browser.setWindowBounds")
 	require.Len(t, sets, 1)
 	var params struct {
 		WindowID int64 `json:"windowId"`
@@ -256,7 +165,7 @@ func TestResizeWindowReportsAMissingWindow(t *testing.T) {
 	err := s.ResizeWindow(1280, 720)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Browser window not found")
-	assert.Empty(t, f.paramsOf("Browser.setWindowBounds"))
+	assert.Empty(t, f.ParamsOf("Browser.setWindowBounds"))
 }
 
 func TestResizeWindowReportsASetBoundsFailure(t *testing.T) {
@@ -275,5 +184,5 @@ func TestResizeWindowFailsAfterTheSessionCloses(t *testing.T) {
 
 	err := s.ResizeWindow(1280, 720)
 	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, f.paramsOf("Browser.getWindowForTarget"))
+	assert.Empty(t, f.ParamsOf("Browser.getWindowForTarget"))
 }
