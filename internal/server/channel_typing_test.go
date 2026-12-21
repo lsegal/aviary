@@ -26,6 +26,8 @@ type typingRecorder struct {
 	blocked chan struct{}
 	// failStops makes this many stops fail before one succeeds.
 	failStops int
+	// failStarts makes this many typing starts fail before one succeeds.
+	failStarts int
 }
 
 func (c *typingRecorder) ShowTyping() bool { return true }
@@ -48,6 +50,11 @@ func (c *typingRecorder) SendTyping(_ string, stop bool) error {
 	if stop && c.failStops > 0 {
 		c.failStops--
 		c.events = append(c.events, "stop-failed")
+		return errors.New("daemon unavailable")
+	}
+	if !stop && c.failStarts > 0 {
+		c.failStarts--
+		c.events = append(c.events, "start-failed")
 		return errors.New("daemon unavailable")
 	}
 	if stop {
@@ -144,6 +151,28 @@ func TestChannelTyping_RetriesFailedStop(t *testing.T) {
 
 	assert.Eventually(t, ch.stoppedOnce, time.Second, time.Millisecond)
 	assert.Equal(t, []string{"start", "stop-failed", "stop"}, ch.snapshot())
+}
+
+func TestChannelTyping_RefreshAfterStopSendsNothing(t *testing.T) {
+	ch := &typingRecorder{}
+	typing := &channelTyping{ts: ch, channel: "+15550001", done: make(chan struct{})}
+	typing.stopped.Store(true)
+
+	typing.refresh()
+
+	assert.Empty(t, ch.snapshot(), "a stopped indicator is not refreshed")
+}
+
+func TestChannelTyping_RefreshSurvivesSendError(t *testing.T) {
+	ch := &typingRecorder{failStarts: 1}
+	typing := &channelTyping{ts: ch, channel: "+15550001", done: make(chan struct{})}
+
+	require.NotPanics(t, typing.refresh)
+	assert.Equal(t, []string{"start-failed"}, ch.snapshot())
+	assert.False(t, typing.stopped.Load(), "a failed refresh does not stop the indicator")
+
+	typing.refresh()
+	assert.Equal(t, []string{"start-failed", "start"}, ch.snapshot(), "the next refresh sends again")
 }
 
 func TestHandleIncomingChannelMessage_StopsTypingWhenTurnEnds(t *testing.T) {
