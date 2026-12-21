@@ -2,13 +2,11 @@ package mcp
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,263 +16,207 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/auth"
 	"github.com/lsegal/aviary/internal/browser"
+	"github.com/lsegal/aviary/internal/browser/cdptest"
 	"github.com/lsegal/aviary/internal/channels"
 	"github.com/lsegal/aviary/internal/store"
 )
 
 // ── Fake Chrome DevTools endpoint ────────────────────────────────────────────
 
-// baCDP is a minimal in-process stand-in for Chrome's DevTools endpoint: the
-// HTTP /json routes plus a browser WebSocket that answers the CDP commands the
-// browser manager and chromedp send. It records what it was asked to do so
-// tests can assert the side effects of each browser tool.
+// baCDP is the shared fake DevTools endpoint with the page behavior the
+// browser tools need: an execution context on Runtime.enable, a document
+// holding one input, element geometry, navigation events and scripted
+// evaluation results.
 type baCDP struct {
-	srv *httptest.Server
+	*cdptest.Server
 
-	mu          sync.Mutex
-	tabs        []browser.ChromeTab
-	nextTab     int
-	closed      []string
-	failNew     bool
-	failAttach  map[string]bool   // tab IDs whose attach fails
-	failMethods map[string]string // CDP method -> error message
-	evalFn      func(expr string) (any, error)
-	exprs       []string
-	navigated   []string
-	bounds      [][2]int64
-	setValues   []string
-	keys        []string
-}
-
-type baCDPMsg struct {
-	ID        int64           `json:"id"`
-	Method    string          `json:"method"`
-	Params    json.RawMessage `json:"params"`
-	SessionID string          `json:"sessionId,omitempty"`
+	mu         sync.Mutex
+	evalFn     func(expr string) (any, error)
+	failAttach map[string]bool // tab IDs whose attach fails
 }
 
 func baNewCDP(t *testing.T) *baCDP {
 	t.Helper()
-	f := &baCDP{failAttach: map[string]bool{}, failMethods: map[string]string{}}
-	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/json/version", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"webSocketDebuggerUrl": "ws://" + r.Host + "/devtools/browser/fake",
+	f := &baCDP{Server: cdptest.New(t), failAttach: map[string]bool{}}
+	f.Handle("Target.attachToTarget", func(r *cdptest.Request) (any, error) {
+		var p struct {
+			TargetID string `json:"targetId"`
+		}
+		_ = r.Decode(&p)
+		f.mu.Lock()
+		bad := f.failAttach[p.TargetID]
+		f.mu.Unlock()
+		if bad {
+			return nil, &cdptest.Error{Code: -32602, Message: "No target with given id found"}
+		}
+		return r.Default(), nil
+	})
+	f.Handle("Runtime.enable", func(r *cdptest.Request) (any, error) {
+		r.EventAfter("Runtime.executionContextCreated", map[string]any{
+			"context": map[string]any{
+				"id": 1, "origin": "", "name": "", "uniqueId": "u1",
+				"auxData": map[string]any{"frameId": cdptest.FrameID, "isDefault": true, "type": "default"},
+			},
 		})
+		return map[string]any{}, nil
 	})
-	mux.HandleFunc("/json/list", func(w http.ResponseWriter, _ *http.Request) {
-		f.mu.Lock()
-		tabs := append([]browser.ChromeTab(nil), f.tabs...)
-		f.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(tabs)
+	f.Handle("Runtime.evaluate", f.evaluate)
+	f.Handle("DOM.getDocument", func(*cdptest.Request) (any, error) {
+		return cdptest.Document(map[string]any{
+			"nodeId": 2, "parentId": 1, "backendNodeId": 2, "nodeType": 1, "nodeName": "INPUT",
+			"localName": "input", "nodeValue": "", "attributes": []string{"id", "q"},
+		}), nil
 	})
-	mux.HandleFunc("/json/new", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if f.failNew {
-			http.Error(w, "boom", http.StatusInternalServerError)
-			return
+	f.Handle("DOM.querySelector", func(*cdptest.Request) (any, error) {
+		return map[string]any{"nodeId": 2}, nil
+	})
+	f.Handle("DOM.getBoxModel", func(*cdptest.Request) (any, error) {
+		quad := []float64{0, 0, 10, 0, 10, 10, 0, 10}
+		return map[string]any{"model": map[string]any{
+			"content": quad, "padding": quad, "border": quad, "margin": quad, "width": 10, "height": 10,
+		}}, nil
+	})
+	f.Handle("DOM.resolveNode", func(*cdptest.Request) (any, error) {
+		return map[string]any{"object": map[string]any{"type": "object", "objectId": "node-2"}}, nil
+	})
+	f.Handle("Runtime.callFunctionOn", func(r *cdptest.Request) (any, error) {
+		var p struct {
+			Arguments []struct {
+				Value json.RawMessage `json:"value"`
+			} `json:"arguments"`
 		}
-		pageURL, _ := url.QueryUnescape(r.URL.RawQuery)
-		f.nextTab++
-		tab := browser.ChromeTab{ID: "new-" + strconv.Itoa(f.nextTab), Type: "page", URL: pageURL}
-		f.tabs = append(f.tabs, tab)
-		_ = json.NewEncoder(w).Encode(tab)
-	})
-	mux.HandleFunc("/json/close/", func(w http.ResponseWriter, r *http.Request) {
-		id := strings.TrimPrefix(r.URL.Path, "/json/close/")
-		f.mu.Lock()
-		f.closed = append(f.closed, id)
-		kept := f.tabs[:0]
-		for _, tab := range f.tabs {
-			if tab.ID != id {
-				kept = append(kept, tab)
-			}
+		_ = r.Decode(&p)
+		if len(p.Arguments) > 0 {
+			return map[string]any{"result": map[string]any{"type": "string", "value": p.Arguments[len(p.Arguments)-1].Value}}, nil
 		}
-		f.tabs = kept
-		f.mu.Unlock()
-		_, _ = io.WriteString(w, "Target is closing")
+		return map[string]any{"result": map[string]any{"type": "boolean", "value": true}}, nil
 	})
-	mux.HandleFunc("/devtools/browser/fake", func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
+	f.Handle("Page.navigate", func(r *cdptest.Request) (any, error) {
+		var p struct {
+			URL string `json:"url"`
 		}
-		defer conn.Close() //nolint:errcheck
-		f.serveWS(conn)
+		_ = r.Decode(&p)
+		if strings.Contains(p.URL, "unreachable") {
+			return map[string]any{"frameId": cdptest.FrameID, "loaderId": "L2", "errorText": "net::ERR_NAME_NOT_RESOLVED"}, nil
+		}
+		r.Event("Page.lifecycleEvent", map[string]any{"frameId": cdptest.FrameID, "loaderId": "L2", "name": "init", "timestamp": 1})
+		r.EventAfter("Page.loadEventFired", map[string]any{"timestamp": 2})
+		return map[string]any{"frameId": cdptest.FrameID, "loaderId": "L2"}, nil
 	})
-	f.srv = httptest.NewServer(mux)
-	t.Cleanup(f.srv.Close)
 	return f
 }
 
-func (f *baCDP) port(t *testing.T) int {
-	t.Helper()
-	u, err := url.Parse(f.srv.URL)
-	require.NoError(t, err)
-	p, err := strconv.Atoi(u.Port())
-	require.NoError(t, err)
-	return p
+// evaluate answers Runtime.evaluate: chromedp's own "self" probe gets the
+// window, and anything else evalFn's value, or "ok" without one.
+func (f *baCDP) evaluate(r *cdptest.Request) (any, error) {
+	var p struct {
+		Expression string `json:"expression"`
+	}
+	_ = r.Decode(&p)
+	if p.Expression == "self" {
+		return r.Default(), nil
+	}
+	f.mu.Lock()
+	fn := f.evalFn
+	f.mu.Unlock()
+	var val any = "ok"
+	if fn != nil {
+		var err error
+		if val, err = fn(p.Expression); err != nil {
+			return nil, err
+		}
+	}
+	raw, _ := json.Marshal(val)
+	typ := "object"
+	if _, isStr := val.(string); isStr {
+		typ = "string"
+	}
+	return map[string]any{"result": map[string]any{"type": typ, "value": json.RawMessage(raw)}}, nil
 }
 
-func (f *baCDP) serveWS(conn *websocket.Conn) {
-	send := func(v map[string]any) bool {
-		return conn.WriteJSON(v) == nil
+// setEval makes Runtime.evaluate answer with fn's value for an expression.
+func (f *baCDP) setEval(fn func(expr string) (any, error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.evalFn = fn
+}
+
+// failAttachTo makes attaching to tab id fail.
+func (f *baCDP) failAttachTo(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failAttach[id] = true
+}
+
+// baParams decodes the params of every call of method into a T.
+func baParams[T any](f *baCDP, method string) []T {
+	var out []T
+	for _, raw := range f.ParamsOf(method) {
+		var v T
+		_ = json.Unmarshal(raw, &v)
+		out = append(out, v)
 	}
-	for {
-		var msg baCDPMsg
-		if err := conn.ReadJSON(&msg); err != nil {
-			return
-		}
-		reply := func(result any) bool {
-			out := map[string]any{"id": msg.ID, "result": result}
-			if msg.SessionID != "" {
-				out["sessionId"] = msg.SessionID
-			}
-			return send(out)
-		}
-		event := func(method string, params any) bool {
-			return send(map[string]any{"method": method, "params": params, "sessionId": msg.SessionID})
-		}
-		f.mu.Lock()
-		failMsg, fail := f.failMethods[msg.Method]
-		f.mu.Unlock()
-		if fail {
-			out := map[string]any{"id": msg.ID, "error": map[string]any{"code": -32000, "message": failMsg}}
-			if msg.SessionID != "" {
-				out["sessionId"] = msg.SessionID
-			}
-			if !send(out) {
-				return
-			}
-			continue
-		}
-		var params map[string]any
-		_ = json.Unmarshal(msg.Params, &params)
-		var ok bool
-		switch msg.Method {
-		case "Target.attachToTarget":
-			id, _ := params["targetId"].(string)
-			f.mu.Lock()
-			bad := f.failAttach[id]
-			f.mu.Unlock()
-			if bad {
-				ok = send(map[string]any{"id": msg.ID, "error": map[string]any{"code": -32602, "message": "No target with given id found"}})
-				break
-			}
-			ok = reply(map[string]any{"sessionId": "S-" + id})
-		case "Runtime.enable":
-			ok = reply(map[string]any{}) && event("Runtime.executionContextCreated", map[string]any{
-				"context": map[string]any{
-					"id": 1, "origin": "", "name": "", "uniqueId": "u1",
-					"auxData": map[string]any{"frameId": "F1", "isDefault": true, "type": "default"},
-				},
-			})
-		case "Runtime.evaluate":
-			expr, _ := params["expression"].(string)
-			if expr == "self" {
-				ok = reply(map[string]any{"result": map[string]any{"type": "object", "className": "Window", "objectId": "win"}})
-				break
-			}
-			f.mu.Lock()
-			f.exprs = append(f.exprs, expr)
-			fn := f.evalFn
-			f.mu.Unlock()
-			var val any = "ok"
-			var err error
-			if fn != nil {
-				val, err = fn(expr)
-			}
-			if err != nil {
-				ok = send(map[string]any{"id": msg.ID, "sessionId": msg.SessionID, "error": map[string]any{"code": -32000, "message": err.Error()}})
-				break
-			}
-			raw, _ := json.Marshal(val)
-			typ := "object"
-			if _, isStr := val.(string); isStr {
-				typ = "string"
-			}
-			ok = reply(map[string]any{"result": map[string]any{"type": typ, "value": json.RawMessage(raw)}})
-		case "Page.getFrameTree":
-			ok = reply(map[string]any{"frameTree": map[string]any{"frame": map[string]any{
-				"id": "F1", "loaderId": "L1", "url": "about:blank", "securityOrigin": "null", "mimeType": "text/html",
-			}}})
-		case "DOM.getDocument":
-			ok = reply(map[string]any{"root": map[string]any{
-				"nodeId": 1, "backendNodeId": 1, "nodeType": 9, "nodeName": "#document", "localName": "", "nodeValue": "",
-				"childNodeCount": 1,
-				"children": []any{map[string]any{
-					"nodeId": 2, "parentId": 1, "backendNodeId": 2, "nodeType": 1, "nodeName": "INPUT",
-					"localName": "input", "nodeValue": "", "attributes": []string{"id", "q"},
-				}},
-			}})
-		case "DOM.querySelector":
-			ok = reply(map[string]any{"nodeId": 2})
-		case "DOM.getBoxModel":
-			quad := []float64{0, 0, 10, 0, 10, 10, 0, 10}
-			ok = reply(map[string]any{"model": map[string]any{
-				"content": quad, "padding": quad, "border": quad, "margin": quad, "width": 10, "height": 10,
-			}})
-		case "DOM.resolveNode":
-			ok = reply(map[string]any{"object": map[string]any{"type": "object", "objectId": "node-2"}})
-		case "Runtime.callFunctionOn":
-			args, _ := params["arguments"].([]any)
-			if len(args) > 0 {
-				last, _ := args[len(args)-1].(map[string]any)
-				f.mu.Lock()
-				f.setValues = append(f.setValues, fmt.Sprint(last["value"]))
-				f.mu.Unlock()
-				raw, _ := json.Marshal(last["value"])
-				ok = reply(map[string]any{"result": map[string]any{"type": "string", "value": json.RawMessage(raw)}})
-				break
-			}
-			ok = reply(map[string]any{"result": map[string]any{"type": "boolean", "value": true}})
-		case "Input.dispatchKeyEvent":
-			if txt, _ := params["text"].(string); txt != "" {
-				f.mu.Lock()
-				f.keys = append(f.keys, txt)
-				f.mu.Unlock()
-			}
-			ok = reply(map[string]any{})
-		case "Page.captureScreenshot":
-			ok = reply(map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("fake-image-bytes"))})
-		case "Browser.getWindowForTarget":
-			ok = reply(map[string]any{"windowId": 7, "bounds": map[string]any{"width": 800, "height": 600}})
-		case "Browser.setWindowBounds":
-			b, _ := params["bounds"].(map[string]any)
-			w, _ := b["width"].(float64)
-			h, _ := b["height"].(float64)
-			f.mu.Lock()
-			f.bounds = append(f.bounds, [2]int64{int64(w), int64(h)})
-			f.mu.Unlock()
-			ok = reply(map[string]any{})
-		case "Page.navigate":
-			target, _ := params["url"].(string)
-			f.mu.Lock()
-			f.navigated = append(f.navigated, target)
-			f.mu.Unlock()
-			if strings.Contains(target, "unreachable") {
-				ok = reply(map[string]any{"frameId": "F1", "loaderId": "L2", "errorText": "net::ERR_NAME_NOT_RESOLVED"})
-				break
-			}
-			ok = event("Page.lifecycleEvent", map[string]any{"frameId": "F1", "loaderId": "L2", "name": "init", "timestamp": 1}) &&
-				reply(map[string]any{"frameId": "F1", "loaderId": "L2"}) &&
-				event("Page.loadEventFired", map[string]any{"timestamp": 2})
-		default:
-			ok = reply(map[string]any{})
-		}
-		if !ok {
-			return
+	return out
+}
+
+// exprs lists the page expressions evaluated, excluding chromedp's own probe.
+func (f *baCDP) exprs() []string {
+	var out []string
+	for _, p := range baParams[struct{ Expression string }](f, "Runtime.evaluate") {
+		if p.Expression != "self" {
+			out = append(out, p.Expression)
 		}
 	}
+	return out
+}
+
+// navigated lists the URLs Page.navigate was sent.
+func (f *baCDP) navigated() []string {
+	var out []string
+	for _, p := range baParams[struct{ URL string }](f, "Page.navigate") {
+		out = append(out, p.URL)
+	}
+	return out
+}
+
+// bounds lists the window sizes Browser.setWindowBounds was sent.
+func (f *baCDP) bounds() [][2]int64 {
+	var out [][2]int64
+	type size struct{ Width, Height int64 }
+	for _, p := range baParams[struct{ Bounds size }](f, "Browser.setWindowBounds") {
+		out = append(out, [2]int64{p.Bounds.Width, p.Bounds.Height})
+	}
+	return out
+}
+
+// keys lists the text of each key event dispatched.
+func (f *baCDP) keys() []string {
+	var out []string
+	for _, p := range baParams[struct{ Text string }](f, "Input.dispatchKeyEvent") {
+		if p.Text != "" {
+			out = append(out, p.Text)
+		}
+	}
+	return out
+}
+
+// setValues lists the last argument of each Runtime.callFunctionOn, the value
+// chromedp sets on an element.
+func (f *baCDP) setValues() []string {
+	var out []string
+	type arg struct{ Value any }
+	for _, p := range baParams[struct{ Arguments []arg }](f, "Runtime.callFunctionOn") {
+		if len(p.Arguments) > 0 {
+			out = append(out, fmt.Sprint(p.Arguments[len(p.Arguments)-1].Value))
+		}
+	}
+	return out
 }
 
 // baSetupBrowser wires a browser manager pointed at a fresh fake DevTools
@@ -284,7 +226,7 @@ func baSetupBrowser(t *testing.T) (*Dispatcher, *baCDP) {
 	store.SetDataDir(t.TempDir())
 	t.Cleanup(func() { store.SetDataDir("") })
 	f := baNewCDP(t)
-	useInProcessDispatch(t, &Deps{Browser: browser.NewManager("", f.port(t), t.TempDir(), true)})
+	useInProcessDispatch(t, &Deps{Browser: browser.NewManager("", f.Port(), t.TempDir(), true)})
 	return NewDispatcher("https://localhost:16677", ""), f
 }
 
@@ -311,7 +253,7 @@ func baCallErr(t *testing.T, d *Dispatcher, tool string, args map[string]any) st
 
 func TestBrowserAuthOpenReusesTabAndCloseRemovesIt(t *testing.T) {
 	d, f := baSetupBrowser(t)
-	f.tabs = []browser.ChromeTab{{ID: "existing", Type: "page", URL: "https://example.com/"}}
+	f.SetTabs(cdptest.Tab{ID: "existing", Type: "page", URL: "https://example.com/"})
 
 	out, err := d.CallTool(context.Background(), "browser_tabs", nil)
 	require.NoError(t, err)
@@ -333,13 +275,13 @@ func TestBrowserAuthOpenReusesTabAndCloseRemovesIt(t *testing.T) {
 	out, err = d.CallTool(context.Background(), "browser_close", map[string]any{"tab_id": "new-1"})
 	require.NoError(t, err)
 	assert.Contains(t, out, `"closed": true`)
-	assert.Equal(t, []string{"new-1"}, f.closed)
-	assert.Len(t, f.tabs, 1)
+	assert.Equal(t, []string{"new-1"}, f.Closed())
+	assert.Len(t, f.Tabs(), 1)
 }
 
 func TestBrowserAuthOpenFailsWhenTabCreationFails(t *testing.T) {
 	d, f := baSetupBrowser(t)
-	f.failNew = true
+	f.FailNewTab()
 	got := baCallErr(t, d, "browser_open", map[string]any{"url": "https://new.test"})
 	assert.Contains(t, got, "creating tab")
 }
@@ -380,13 +322,13 @@ func TestBrowserAuthEmptyTabIDRejected(t *testing.T) {
 	assert.Contains(t, baCallErr(t, d, "browser_query", map[string]any{"tab_id": "t", "selector": ""}), "selector is required")
 	assert.Contains(t, baCallErr(t, d, "browser_resize", map[string]any{"tab_id": "t", "width": 0, "height": 10}), "must be positive")
 	// None of the rejected calls reached the browser.
-	assert.Empty(t, f.exprs)
-	assert.Empty(t, f.closed)
+	assert.Empty(t, f.exprs())
+	assert.Empty(t, f.Closed())
 }
 
 func TestBrowserAuthTabOperationsFailWhenAttachFails(t *testing.T) {
 	d, f := baSetupBrowser(t)
-	f.failAttach["gone"] = true
+	f.failAttachTo("gone")
 	cases := []struct {
 		tool string
 		args map[string]any
@@ -416,7 +358,7 @@ func TestBrowserAuthNavigateWaitsForLoadAndReportsLoadErrors(t *testing.T) {
 
 	got := baCallErr(t, d, "browser_navigate", map[string]any{"tab_id": "t1", "url": "https://unreachable.test/"})
 	assert.Contains(t, got, "ERR_NAME_NOT_RESOLVED")
-	assert.Equal(t, []string{"https://ok.test/", "https://unreachable.test/"}, f.navigated)
+	assert.Equal(t, []string{"https://ok.test/", "https://unreachable.test/"}, f.navigated())
 }
 
 func TestBrowserAuthWaitClampsTimeout(t *testing.T) {
@@ -433,12 +375,12 @@ func TestBrowserAuthWaitClampsTimeout(t *testing.T) {
 
 func TestBrowserAuthClickReportsMissingElement(t *testing.T) {
 	d, f := baSetupBrowser(t)
-	f.evalFn = func(expr string) (any, error) {
+	f.setEval(func(expr string) (any, error) {
 		if strings.Contains(expr, `"#missing"`) {
 			return "not_found", nil
 		}
 		return "clicked", nil
-	}
+	})
 	out, err := d.CallTool(context.Background(), "browser_click", map[string]any{"tab_id": "t1", "selector": "#go"})
 	require.NoError(t, err)
 	assert.Equal(t, `clicked "#go" in tab t1`, out)
@@ -452,48 +394,48 @@ func TestBrowserAuthKeystrokeAndFillReachThePage(t *testing.T) {
 	out, err := d.CallTool(context.Background(), "browser_keystroke", map[string]any{"tab_id": "t1", "selector": "#q", "text": "hi"})
 	require.NoError(t, err)
 	assert.Equal(t, `keystrokes sent to "#q" in tab t1`, out)
-	assert.Equal(t, []string{"h", "i"}, f.keys)
+	assert.Equal(t, []string{"h", "i"}, f.keys())
 
 	out, err = d.CallTool(context.Background(), "browser_fill", map[string]any{"tab_id": "t1", "selector": "#q", "text": "filled value"})
 	require.NoError(t, err)
 	assert.Equal(t, `filled "#q" in tab t1`, out)
-	assert.Contains(t, f.setValues, "filled value")
+	assert.Contains(t, f.setValues(), "filled value")
 }
 
 func TestBrowserAuthTextBuildsExpressionAndParsesPayload(t *testing.T) {
 	d, f := baSetupBrowser(t)
-	f.evalFn = func(string) (any, error) {
+	f.setEval(func(string) (any, error) {
 		return `{"tab_id":"t1","title":"Home","match_count":2,"text":"hello world"}`, nil
-	}
+	})
 	out, err := d.CallTool(context.Background(), "browser_text", map[string]any{"tab_id": "t1", "selector": ".msg"})
 	require.NoError(t, err)
 	assert.Contains(t, out, `"text": "hello world"`)
 	assert.Contains(t, out, `"match_count": 2`)
-	require.NotEmpty(t, f.exprs)
-	last := f.exprs[len(f.exprs)-1]
+	require.NotEmpty(t, f.exprs())
+	last := f.exprs()[len(f.exprs())-1]
 	assert.Contains(t, last, `const selector = ".msg";`)
 	assert.Contains(t, last, ".slice(0, 4000)")
 
 	_, err = d.CallTool(context.Background(), "browser_text", map[string]any{"tab_id": "t1", "max_length": 50000})
 	require.NoError(t, err)
-	assert.Contains(t, f.exprs[len(f.exprs)-1], ".slice(0, 20000)")
+	assert.Contains(t, f.exprs()[len(f.exprs())-1], ".slice(0, 20000)")
 
-	f.evalFn = func(string) (any, error) { return "not json", nil }
+	f.setEval(func(string) (any, error) { return "not json", nil })
 	assert.Contains(t, baCallErr(t, d, "browser_text", map[string]any{"tab_id": "t1"}), "parsing browser_text result")
 
-	f.failMethods["Runtime.evaluate"] = "page crashed"
+	f.Fail("Runtime.evaluate", "page crashed")
 	assert.Contains(t, baCallErr(t, d, "browser_text", map[string]any{"tab_id": "t1"}), "page crashed")
 }
 
 func TestBrowserAuthQueryClampsLimitsAndParsesPayload(t *testing.T) {
 	d, f := baSetupBrowser(t)
-	f.evalFn = func(string) (any, error) {
+	f.setEval(func(string) (any, error) {
 		return `{"tab_id":"t1","count":1,"items":[{"index":0,"tag_name":"a","href":"https://x.test"}]}`, nil
-	}
+	})
 	out, err := d.CallTool(context.Background(), "browser_query", map[string]any{"tab_id": "t1", "selector": "a"})
 	require.NoError(t, err)
 	assert.Contains(t, out, `"href": "https://x.test"`)
-	last := f.exprs[len(f.exprs)-1]
+	last := f.exprs()[len(f.exprs())-1]
 	assert.Contains(t, last, ".slice(0, 20)")
 	assert.Contains(t, last, ".slice(0, 500)")
 	assert.Contains(t, last, "html: false ?")
@@ -502,15 +444,15 @@ func TestBrowserAuthQueryClampsLimitsAndParsesPayload(t *testing.T) {
 		"tab_id": "t1", "selector": "a", "count": 1000, "max_text_length": 99999, "include_html": true,
 	})
 	require.NoError(t, err)
-	last = f.exprs[len(f.exprs)-1]
+	last = f.exprs()[len(f.exprs())-1]
 	assert.Contains(t, last, ".slice(0, 100)")
 	assert.Contains(t, last, ".slice(0, 5000)")
 	assert.Contains(t, last, "html: true ?")
 
-	f.evalFn = func(string) (any, error) { return "{broken", nil }
+	f.setEval(func(string) (any, error) { return "{broken", nil })
 	assert.Contains(t, baCallErr(t, d, "browser_query", map[string]any{"tab_id": "t1", "selector": "a"}), "parsing browser_query result")
 
-	f.failMethods["Runtime.evaluate"] = "query exploded"
+	f.Fail("Runtime.evaluate", "query exploded")
 	assert.Contains(t, baCallErr(t, d, "browser_query", map[string]any{"tab_id": "t1", "selector": "a"}), "query exploded")
 }
 
@@ -526,7 +468,7 @@ func TestBrowserAuthScreenshotSavesFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "fake-image-bytes", string(data))
 
-	f.failMethods["Page.captureScreenshot"] = "capture refused"
+	f.Fail("Page.captureScreenshot", "capture refused")
 	assert.Contains(t, baCallErr(t, d, "browser_screenshot", map[string]any{"tab_id": "t1"}), "capture refused")
 }
 
@@ -544,20 +486,20 @@ func TestBrowserAuthResizeSetsWindowBounds(t *testing.T) {
 	out, err := d.CallTool(context.Background(), "browser_resize", map[string]any{"tab_id": "t1", "width": 1280, "height": 720})
 	require.NoError(t, err)
 	assert.Equal(t, "resized tab t1 to 1280x720", out)
-	assert.Equal(t, [][2]int64{{1280, 720}}, f.bounds)
+	assert.Equal(t, [][2]int64{{1280, 720}}, f.bounds())
 
-	f.failMethods["Browser.setWindowBounds"] = "bounds rejected"
+	f.Fail("Browser.setWindowBounds", "bounds rejected")
 	assert.Contains(t, baCallErr(t, d, "browser_resize", map[string]any{"tab_id": "t1", "width": 10, "height": 10}), "bounds rejected")
 }
 
 func TestBrowserAuthEvalReturnsResult(t *testing.T) {
 	d, f := baSetupBrowser(t)
-	f.evalFn = func(expr string) (any, error) {
+	f.setEval(func(expr string) (any, error) {
 		if expr == "document.title" {
 			return "My Page", nil
 		}
 		return map[string]any{"n": 3}, nil
-	}
+	})
 	out, err := d.CallTool(context.Background(), "browser_eval", map[string]any{"tab_id": "t1", "javascript": "document.title"})
 	require.NoError(t, err)
 	assert.Equal(t, "My Page", out)
@@ -566,7 +508,7 @@ func TestBrowserAuthEvalReturnsResult(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, `{"n":3}`, out)
 
-	f.failMethods["Runtime.evaluate"] = "ReferenceError"
+	f.Fail("Runtime.evaluate", "ReferenceError")
 	assert.Contains(t, baCallErr(t, d, "browser_eval", map[string]any{"tab_id": "t1", "javascript": "nope"}), "ReferenceError")
 }
 

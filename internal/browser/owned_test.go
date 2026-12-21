@@ -2,11 +2,9 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/lsegal/aviary/internal/browser/cdptest"
 )
 
 // fakeBrowserEnv makes this test binary act as a browser when LaunchOwned
@@ -61,42 +59,16 @@ func runFakeBrowser(mode string, args []string) int {
 	}
 	closed := make(chan struct{})
 	var once sync.Once
-	mux := http.NewServeMux()
-	mux.HandleFunc("/json/version", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"webSocketDebuggerUrl": "ws://127.0.0.1:" + port + "/devtools/browser/fake",
-		})
-	})
-	mux.HandleFunc("/devtools/browser/fake", func(w http.ResponseWriter, r *http.Request) {
-		method, err := readDevToolsMethod(w, r)
-		if err == nil && method == "Browser.close" && mode == "serve" {
+	devtools := cdptest.NewUnstarted()
+	if mode == "serve" {
+		devtools.Handle("Browser.close", func(r *cdptest.Request) (any, error) {
 			once.Do(func() { close(closed) })
-		}
-	})
-	go func() { _ = http.Serve(listener, mux) }()
+			return r.Default(), nil
+		})
+	}
+	go func() { _ = http.Serve(listener, devtools) }()
 	<-closed
 	return 0
-}
-
-// readDevToolsMethod upgrades a DevTools WebSocket request and returns the
-// method of the first message sent over it.
-func readDevToolsMethod(w http.ResponseWriter, r *http.Request) (string, error) {
-	conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = conn.Close() }()
-	var message struct {
-		ID     int64  `json:"id"`
-		Method string `json:"method"`
-	}
-	if err := conn.ReadJSON(&message); err != nil {
-		return "", err
-	}
-	if message.ID != 1 {
-		return "", errors.New("unexpected message id")
-	}
-	return message.Method, nil
 }
 
 // fakeSupervisor stands in for a process supervisor: the "process" runs until
@@ -339,27 +311,24 @@ func TestOwnedChildStopKillsSoonerWhenTheRequestFails(t *testing.T) {
 }
 
 func TestCloseOverDevToolsSendsBrowserClose(t *testing.T) {
-	methods := make(chan string, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		method, err := readDevToolsMethod(w, r)
-		if err != nil {
-			method = "error: " + err.Error()
-		}
-		methods <- method
-	}))
-	defer server.Close()
+	requests := make(chan cdptest.Request, 1)
+	devtools := cdptest.New(t)
+	devtools.Handle("Browser.close", func(r *cdptest.Request) (any, error) {
+		requests <- *r
+		return r.Default(), nil
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := CloseOverDevTools(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/devtools/browser/x"); err != nil {
+	if err := CloseOverDevTools(ctx, devtools.WSURL()); err != nil {
 		t.Fatalf("CloseOverDevTools() error = %v", err)
 	}
 	select {
-	case method := <-methods:
-		if method != "Browser.close" {
-			t.Fatalf("browser received %q, want Browser.close", method)
+	case request := <-requests:
+		if request.ID != 1 {
+			t.Fatalf("Browser.close sent with id %d, want 1", request.ID)
 		}
 	case <-ctx.Done():
-		t.Fatal("browser received nothing")
+		t.Fatalf("browser received %v, want Browser.close", devtools.Calls())
 	}
 }
 
