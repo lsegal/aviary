@@ -53,9 +53,8 @@ describe("signalIdProblem", () => {
 	it.each(["", "  ", "+15551234567", " +442071838750 "])("accepts %j", (id) =>
 		expect(signalIdProblem(id)).toBe(""),
 	);
-	it.each(["ws-bot", "15551234567", "+1555", "+0123456789"])(
-		"flags %j",
-		(id) => expect(signalIdProblem(id)).toMatch(/E\.164/),
+	it.each(["ws-bot", "15551234567", "+1555", "+0123456789"])("flags %j", (id) =>
+		expect(signalIdProblem(id)).toMatch(/E\.164/),
 	);
 	it("accepts a missing ID", () => expect(signalIdProblem()).toBe(""));
 });
@@ -74,6 +73,9 @@ describe("signalAddressProblem", () => {
 		"127.0.0.1:70000",
 		":7583",
 		"http://localhost:8080",
-	])("flags %j", (url) => expect(signalAddressProblem(url)).toMatch(/host:port/));
-	it("accepts a missing address", () => expect(signalAddressProblem()).toBe(""));
+	])("flags %j", (url) =>
+		expect(signalAddressProblem(url)).toMatch(/host:port/),
+	);
+	it("accepts a missing address", () =>
+		expect(signalAddressProblem()).toBe(""));
 });

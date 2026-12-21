@@ -686,9 +686,9 @@ describe("channel settings", () => {
 		expect(w.get('[data-testid="channel-signal-id-problem"]').text()).toContain(
 			"E.164",
 		);
-		expect(w.get('[data-testid="channel-signal-url-problem"]').text()).toContain(
-			"Slack token",
-		);
+		expect(
+			w.get('[data-testid="channel-signal-url-problem"]').text(),
+		).toContain("Slack token");
 		expect(url.attributes("aria-invalid")).toBe("true");
 	});
 
