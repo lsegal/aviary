@@ -1129,6 +1129,19 @@ func TestFilterTools_PerMessageOverride(t *testing.T) {
 
 }
 
+func TestFilterTools_EmptyRestrictionAllowsNoTools(t *testing.T) {
+	runner := NewAgentRunner(
+		&domain.Agent{ID: "agent_bot", Name: "bot"},
+		&config.AgentConfig{Name: "bot"},
+		&mockProvider{},
+		nil,
+	)
+	tools := []ToolInfo{{Name: "tool_a"}, {Name: "tool_b"}}
+
+	assert.Empty(t, runner.filterTools(tools, []string{}, nil))
+	assert.Len(t, runner.filterTools(tools, nil, nil), 2)
+}
+
 func TestFilterTools_DisabledWinsAfterAllowList(t *testing.T) {
 	runner := NewAgentRunner(
 		&domain.Agent{ID: "agent_bot", Name: "bot"},

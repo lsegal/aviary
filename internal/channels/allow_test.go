@@ -187,6 +187,22 @@ func TestCheckAllowed_RestrictTools(t *testing.T) {
 
 }
 
+// TestCheckAllowed_EmptyRestrictToolsStaysRestricted verifies an empty
+// restriction reaches the runner as "no tools", not as "unrestricted".
+func TestCheckAllowed_EmptyRestrictToolsStaysRestricted(t *testing.T) {
+	entries := []config.AllowFromEntry{
+		{From: "+1", RestrictTools: config.ToolRestriction{}},
+		{From: "+2"},
+	}
+	result := checkAllowed(entries, "+1", "", "hello", false, "", false)
+	assert.True(t, result.allowed)
+	assert.NotNil(t, result.restrictTools)
+	assert.Empty(t, result.restrictTools)
+
+	result = checkAllowed(entries, "+2", "", "hello", false, "", false)
+	assert.Nil(t, result.restrictTools)
+}
+
 // TestMatchesAllowedGroup verifies group matching logic.
 func TestMatchesAllowedGroup(t *testing.T) {
 	tests := []struct {
