@@ -89,3 +89,45 @@ func TestUserDefinitionPermissions(t *testing.T) {
 		}
 	}
 }
+
+// TestPermissionArgsSkipsBlankPatterns checks a command or path rule whose
+// pattern is blank passes nothing, while the rules around it still pass
+// their arguments.
+func TestPermissionArgsSkipsBlankPatterns(t *testing.T) {
+	d := Definition{Permissions: map[ApprovalMode]PermissionTemplates{
+		ApprovalAuto: {
+			AllowCommand: []string{"--allow", "shell{commandSpec}"},
+			DenyCommand:  []string{"--deny", "shell{commandSpec}"},
+			AllowPath:    []string{"--write", "{path}"},
+			DenyPath:     []string{"--nowrite", "{path}"},
+		},
+	}}
+	commands := []Rule{{Pattern: "  "}, {Pattern: "ls"}, {Pattern: "\t", Deny: true}}
+	paths := []PathRule{
+		{Rule: Rule{Pattern: " "}, Dir: "/blank"},
+		{Rule: Rule{Pattern: "/work/**"}, Dir: "/work"},
+		{Rule: Rule{Pattern: "  ", Deny: true}, Dir: "/blank"},
+	}
+	want := []string{"--allow", "shell(ls)", "--write", "/work/**"}
+	if got := d.PermissionArgs(ApprovalAuto, commands, paths); !reflect.DeepEqual(got, want) {
+		t.Errorf("PermissionArgs = %q, want %q", got, want)
+	}
+	blankOnly := d.PermissionArgs(ApprovalAuto, []Rule{{Pattern: " "}}, []PathRule{{Rule: Rule{Pattern: " "}}})
+	if blankOnly != nil {
+		t.Errorf("blank rules passed %q", blankOnly)
+	}
+}
+
+// TestFillTemplateKeepsUnknownPlaceholders checks a placeholder with no
+// value is left in the argument as written, beside ones that are replaced.
+func TestFillTemplateKeepsUnknownPlaceholders(t *testing.T) {
+	template := []string{"--allow", "{known}:{unknown}", "{unknown}"}
+	got := fillTemplate(template, map[string]string{"known": "yes"})
+	want := []string{"--allow", "yes:{unknown}", "{unknown}"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("fillTemplate = %q, want %q", got, want)
+	}
+	if template[1] != "{known}:{unknown}" {
+		t.Errorf("fillTemplate changed its input: %q", template)
+	}
+}
