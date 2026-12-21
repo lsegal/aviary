@@ -471,6 +471,12 @@
     "supports_image_input": true
   },
   {
+    "id": "github-copilot/gemini-helium",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true
+  },
+  {
     "id": "github-copilot/gpt-5.3-codex",
     "input_tokens": 400000,
     "output_tokens": 128000,
@@ -552,6 +558,12 @@
     "id": "github-copilot/grok-4.7",
     "input_tokens": 500000,
     "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/kimi-k3.1-pro",
+    "input_tokens": 1048576,
+    "output_tokens": 1048576,
     "supports_image_input": true
   },
   {
