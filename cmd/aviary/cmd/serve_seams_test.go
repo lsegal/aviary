@@ -136,7 +136,7 @@ func TestRunStopProcessErrors(t *testing.T) {
 		child := startHelperProcess(t)
 		env.writePID(t, child.Process.Pid)
 		// A process that has been waited on cannot be signalled on any
-		// platform.
+		// platform (Windows cannot send it an interrupt at all).
 		exe, err := os.Executable()
 		require.NoError(t, err)
 		done := exec.Command(exe, "-test.run=^$")
@@ -145,6 +145,5 @@ func TestRunStopProcessErrors(t *testing.T) {
 
 		err = runStop(nil, nil)
 		require.ErrorContains(t, err, "sending interrupt to PID "+strconv.Itoa(child.Process.Pid))
-		require.ErrorIs(t, err, os.ErrProcessDone)
 	})
 }
