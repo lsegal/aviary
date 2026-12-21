@@ -2,7 +2,9 @@ package projects
 
 import (
 	"context"
+	"io"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -115,7 +117,7 @@ func withManual(w *Engine) {
 // withBalancedRunner wraps the engine's finishing runner in a
 // runDBalancedRunner.
 func withBalancedRunner(w *Engine) {
-	w.Runner = runDBalancedRunner{w.Runner.(*finishingSessionRunner)}
+	w.Runner = newRunDBalancedRunner(w.Runner.(*finishingSessionRunner))
 }
 
 // assertPausedNoSlot waits for issue to be paused on its blocker waitingOn,
@@ -140,4 +142,72 @@ func assertPausedOn(t *testing.T, sessions <-chan AgentSession, statePath string
 	case <-time.After(50 * time.Millisecond):
 	}
 	return paused
+}
+
+// namedSessionRunner is a session runner that names its agent.
+type namedSessionRunner interface {
+	AgentRunner
+	SessionAgentRunner
+	AgentName() string
+}
+
+// withOutput lets a session runner run under a UI reporter, which launches
+// sessions through RunSessionWithOutput. The output is dropped.
+type withOutput struct{ namedSessionRunner }
+
+func (r withOutput) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
+	return r.RunSession(ctx, issue, session, update)
+}
+
+// seedReusableClone makes an o/r clone named r-gh-fix-5 under root that
+// issue #5 left behind: rec, with its Path set to the clone, is recorded in
+// the clone registry next to statePath and #5's work state is saved as done
+// in it. It returns the clone's path.
+func seedReusableClone(t *testing.T, statePath, root string, rec cloneRecord) string {
+	t.Helper()
+	clone := makeClone(t, root, "r-gh-fix-5", "o/r")
+	reg, err := loadCloneRegistry(clonesPathFor(statePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Path = clone
+	if err := reg.record(rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveWorkState(statePath, map[int]workState{5: {Status: "done", CheckoutDirectory: clone}}); err != nil {
+		t.Fatal(err)
+	}
+	return clone
+}
+
+// originGit is a checkpointGit for an o/r clone with only a main branch. It
+// runs before, when set, ahead of every git call, and fails the call with the
+// error before returns.
+func originGit(before func(ctx context.Context, dir string) error) checkpointGit {
+	return func(ctx context.Context, dir string, args ...string) (string, error) {
+		if before != nil {
+			if err := before(ctx, dir); err != nil {
+				return "", err
+			}
+		}
+		switch strings.Join(args, " ") {
+		case "config --local --get remote.origin.url":
+			return "https://github.com/o/r.git", nil
+		case "for-each-ref --format=%(refname:short) refs/heads/":
+			return "main", nil
+		}
+		return "", nil
+	}
+}
+
+// newReusedCloneEngine is an engine for o/r that runs #7 with runner, may
+// reuse clones under root, and prepares them with git.
+func newReusedCloneEngine(statePath, root string, runner AgentRunner, git checkpointGit) *Engine {
+	w := &Engine{
+		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
+		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Target: "o/r"}}}}, Runner: runner,
+		checkpointGit: git,
+	}
+	w.SetTempDirs([]string{root})
+	return w
 }

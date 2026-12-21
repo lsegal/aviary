@@ -190,38 +190,16 @@ func TestCheckoutStateForJobDetail(t *testing.T) {
 }
 
 func TestEngineHandsAFinishedJobsCloneToTheNextJob(t *testing.T) {
-	dir := t.TempDir()
 	root := t.TempDir()
-	statePath := filepath.Join(dir, "state.json")
-	clone := makeClone(t, root, "r-gh-fix-5", "o/r")
-	reg, err := loadCloneRegistry(clonesPathFor(statePath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reg.record(cloneRecord{Path: clone, Repository: "o/r", Issue: 5, Job: "o/r#5", PullRequest: 50}); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveWorkState(statePath, map[int]workState{5: {Status: "done", CheckoutDirectory: clone}}); err != nil {
-		t.Fatal(err)
-	}
+	statePath := filepath.Join(t.TempDir(), "state.json")
+	clone := seedReusableClone(t, statePath, root, cloneRecord{Repository: "o/r", Issue: 5, Job: "o/r#5", PullRequest: 50})
 	var prepared []string
-	git := func(_ context.Context, dir string, args ...string) (string, error) {
+	git := originGit(func(_ context.Context, dir string) error {
 		prepared = append(prepared, dir)
-		switch strings.Join(args, " ") {
-		case "config --local --get remote.origin.url":
-			return "https://github.com/o/r.git", nil
-		case "for-each-ref --format=%(refname:short) refs/heads/":
-			return "main", nil
-		}
-		return "", nil
-	}
+		return nil
+	})
 	runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 1)}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Target: "o/r"}}}}, Runner: runner,
-		checkpointGit: git,
-	}
-	w.SetTempDirs([]string{root})
+	w := newReusedCloneEngine(statePath, root, runner, git)
 	runEngine(t, w)
 
 	select {

@@ -3,7 +3,6 @@ package projects
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +17,11 @@ import (
 // primaries, so a restart or a retry picks the job's model again.
 type runDBalancedRunner struct {
 	*finishingSessionRunner
+	withOutput
+}
+
+func newRunDBalancedRunner(r *finishingSessionRunner) runDBalancedRunner {
+	return runDBalancedRunner{r, withOutput{r}}
 }
 
 func (runDBalancedRunner) Balanced(string, string) bool { return true }
@@ -345,7 +349,7 @@ func TestRunDPauseRepliesWhenTheEngineStopsFirst(t *testing.T) {
 	logs := &syncBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: src, Runner: runDOutput{runner}, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour, checkpointGit: (&recordingGit{}).run,
+		Issues: src, Runner: withOutput{runner}, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour, checkpointGit: (&recordingGit{}).run,
 	}
 	stop := startEngine(t, w)
 	// Cleanups run last-registered first, so the runner is let go before
@@ -539,7 +543,7 @@ func TestRunDRefusesNonStopActionsOnDiscussions(t *testing.T) {
 func TestRunDRetriesACompletedJobOnAFreshSession(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := &fakeSource{batches: [][]Issue{{{Number: 7}}}}
-	runner := runDBalancedRunner{&finishingSessionRunner{agent: "codex", sessions: make(chan AgentSession, 4), finish: 1}}
+	runner := newRunDBalancedRunner(&finishingSessionRunner{agent: "codex", sessions: make(chan AgentSession, 4), finish: 1})
 	logs := &syncBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -657,7 +661,7 @@ func TestRunDJobActionsWhileAPollWaitsForASlot(t *testing.T) {
 	logs := &syncBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runDOutput{runner}, Out: logs, UI: &snapshotReporter{},
+		Issues: src, Runner: withOutput{runner}, Out: logs, UI: &snapshotReporter{},
 	}
 	runEngine(t, w)
 	if issue := <-runner.sessions; issue.Number != 7 {
@@ -686,48 +690,26 @@ func TestRunDJobActionsWhileAPollWaitsForASlot(t *testing.T) {
 // A job still preparing its reused clone has no run to cancel yet, so a stop
 // or a retry of it is refused rather than reported as done.
 func TestRunDStopAndRetryRefuseAJobStillPreparingItsClone(t *testing.T) {
-	dir := t.TempDir()
 	root := t.TempDir()
-	statePath := filepath.Join(dir, "state.json")
-	clone := makeClone(t, root, "r-gh-fix-5", "o/r")
-	reg, err := loadCloneRegistry(clonesPathFor(statePath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reg.record(cloneRecord{Path: clone, Repository: "o/r", Issue: 5, Job: "o/r#5"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveWorkState(statePath, map[int]workState{5: {Status: "done", CheckoutDirectory: clone}}); err != nil {
-		t.Fatal(err)
-	}
+	statePath := filepath.Join(t.TempDir(), "state.json")
+	clone := seedReusableClone(t, statePath, root, cloneRecord{Repository: "o/r", Issue: 5, Job: "o/r#5"})
 	preparing := make(chan struct{}, 1)
 	release := make(chan struct{})
-	git := func(ctx context.Context, _ string, args ...string) (string, error) {
+	git := originGit(func(ctx context.Context, _ string) error {
 		select {
 		case preparing <- struct{}{}:
 		default:
 		}
 		select {
 		case <-release:
+			return nil
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return ctx.Err()
 		}
-		switch strings.Join(args, " ") {
-		case "config --local --get remote.origin.url":
-			return "https://github.com/o/r.git", nil
-		case "for-each-ref --format=%(refname:short) refs/heads/":
-			return "main", nil
-		}
-		return "", nil
-	}
+	})
 	runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 1)}
-	logs := &syncBuffer{}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Target: "o/r"}}}}, Runner: runDOutput{runner}, Out: logs, UI: &snapshotReporter{},
-		checkpointGit: git,
-	}
-	w.SetTempDirs([]string{root})
+	w := newReusedCloneEngine(statePath, root, withOutput{runner}, git)
+	w.Out, w.UI = &syncBuffer{}, &snapshotReporter{}
 	runEngine(t, w)
 	t.Cleanup(func() {
 		select {
@@ -751,23 +733,4 @@ func TestRunDStopAndRetryRefuseAJobStillPreparingItsClone(t *testing.T) {
 	if session := waitForSession(t, runner.sessions); session.CheckoutDirectory != clone {
 		t.Fatalf("session = %+v, want the job to run in its reused clone", session)
 	}
-}
-
-// runDSessionRunner is a session runner that names its agent.
-type runDSessionRunner interface {
-	AgentRunner
-	SessionAgentRunner
-	AgentName() string
-}
-
-// runDOutput lets a session runner run under a UI reporter, which launches
-// sessions through RunSessionWithOutput.
-type runDOutput struct{ runDSessionRunner }
-
-func (r runDOutput) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
-}
-
-func (r runDBalancedRunner) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
 }

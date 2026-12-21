@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"io"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -35,10 +34,6 @@ type endingTurnRunner struct {
 
 func (r *endingTurnRunner) AgentName() string                { return "claude" }
 func (r *endingTurnRunner) Run(context.Context, Issue) error { return nil }
-func (r *endingTurnRunner) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
-}
-
 func (r *endingTurnRunner) RunSession(ctx context.Context, _ Issue, session AgentSession, _ func(AgentSession)) error {
 	r.mu.Lock()
 	r.calls++
@@ -68,7 +63,7 @@ func startKeepaliveEngine(t *testing.T, runner *endingTurnRunner, src *fakeClosu
 	logs := &syncBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Active: &activeAgents{}, Out: logs, UI: reporter,
+		Issues: src, Runner: withOutput{runner}, Active: &activeAgents{}, Out: logs, UI: reporter,
 		closureInterval: closureInterval,
 	}
 	stop := startEngine(t, w)

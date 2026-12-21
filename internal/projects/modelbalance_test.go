@@ -1,8 +1,6 @@
 package projects
 
 import (
-	"context"
-	"io"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -119,7 +117,7 @@ func TestManagerReportsBalancedProjectModels(t *testing.T) {
 // saved agent back instead of asking again.
 func TestEngineRecordsAndKeepsBalancedAssignment(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	runner := &assigningRunner{fakeSessionRunner: fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 2), reported: AgentSession{ID: "session-7"}}}
+	runner := newAssigningRunner(&fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 2), reported: AgentSession{ID: "session-7"}})
 	logs := &syncBuffer{}
 	reporter := &snapshotReporter{}
 	w := &Engine{
@@ -168,19 +166,16 @@ func TestEngineRecordsAndKeepsBalancedAssignment(t *testing.T) {
 // assigningRunner assigns every new job codex/gpt-5 as the second of two
 // balanced primaries, and counts the assignments.
 type assigningRunner struct {
-	fakeSessionRunner
+	*fakeSessionRunner
+	withOutput
 	assigned int
+}
+
+func newAssigningRunner(r *fakeSessionRunner) *assigningRunner {
+	return &assigningRunner{fakeSessionRunner: r, withOutput: withOutput{r}}
 }
 
 func (r *assigningRunner) AssignAgent(string, string) (string, string) {
 	r.assigned++
 	return "codex/gpt-5", "round_robin 2/2"
-}
-
-func (r *assigningRunner) RunSession(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession)) error {
-	return r.fakeSessionRunner.RunSession(ctx, issue, session, update)
-}
-
-func (r *assigningRunner) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
 }

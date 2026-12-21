@@ -3,7 +3,6 @@ package projects
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,10 +46,6 @@ func (r *runCStepRunner) RunSession(ctx context.Context, _ Issue, session AgentS
 	}
 }
 
-func (r *runCStepRunner) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
-}
-
 func (r *runCStepRunner) do(t *testing.T, step func(update func(AgentSession))) {
 	t.Helper()
 	select {
@@ -71,7 +66,7 @@ func TestRunCSessionUpdatesReachTheJobCardAndWorkState(t *testing.T) {
 	runner := &runCStepRunner{agent: "claude", started: make(chan AgentSession, 1), steps: make(chan func(func(AgentSession))), stepDone: make(chan struct{})}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "seven"}}}}, Runner: runner, Out: logs, UI: &snapshotReporter{},
+		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "seven"}}}}, Runner: withOutput{runner}, Out: logs, UI: &snapshotReporter{},
 	}
 	runEngine(t, w)
 	waitForSession(t, runner.started)
@@ -120,34 +115,27 @@ func TestRunCSessionUpdatesReachTheJobCardAndWorkState(t *testing.T) {
 	}
 }
 
-// runCTargetRunner names its agent per target rather than once.
+// runCTargetRunner names its agent per target rather than once. The runner
+// it wraps names none, so a session's agent can only come from its target.
 type runCTargetRunner struct {
-	sessions chan AgentSession
-	targets  chan string
+	withOutput
+	targets chan string
 }
 
 func (r *runCTargetRunner) AgentNameFor(target string) string {
 	r.targets <- target
 	return "codex"
 }
-func (r *runCTargetRunner) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
-}
-func (r *runCTargetRunner) Run(context.Context, Issue) error { return nil }
-func (r *runCTargetRunner) RunSession(ctx context.Context, _ Issue, session AgentSession, _ func(AgentSession)) error {
-	r.sessions <- session
-	<-ctx.Done()
-	return nil
-}
 
 func TestRunCNewJobTakesTheAgentItsTargetNames(t *testing.T) {
-	runner := &runCTargetRunner{sessions: make(chan AgentSession, 1), targets: make(chan string, 8)}
+	sessions := &fakeSessionRunner{sessions: make(chan AgentSession, 1)}
+	runner := &runCTargetRunner{withOutput: withOutput{sessions}, targets: make(chan string, 8)}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "seven"}}}}, Runner: runner, Out: &syncBuffer{}, UI: &snapshotReporter{},
 	}
 	runEngine(t, w)
-	session := waitForSession(t, runner.sessions)
+	session := waitForSession(t, sessions.sessions)
 	if session.Agent != "codex" {
 		t.Fatalf("session agent = %q, want the one its target named", session.Agent)
 	}
@@ -306,43 +294,20 @@ func TestRunCRememberedCommentsSaveFailureIsLogged(t *testing.T) {
 	waitForLog(t, logs, "issue #7 failed to save work state")
 }
 
-// runCOutputSessionRunner is a fakeSessionRunner a UI-backed engine runs
-// through its output-capturing entry point.
-type runCOutputSessionRunner struct{ *fakeSessionRunner }
-
-func (r runCOutputSessionRunner) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
-}
-
 func TestRunCReusedCloneThatCannotBeResetIsDropped(t *testing.T) {
-	dir := t.TempDir()
 	root := t.TempDir()
-	statePath := filepath.Join(dir, "state.json")
-	clone := makeClone(t, root, "r-gh-fix-5", "o/r")
-	reg, err := loadCloneRegistry(clonesPathFor(statePath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reg.record(cloneRecord{Path: clone, Repository: "o/r", Issue: 5, Job: "o/r#5"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveWorkState(statePath, map[int]workState{5: {Status: "done", CheckoutDirectory: clone}}); err != nil {
-		t.Fatal(err)
-	}
+	statePath := filepath.Join(t.TempDir(), "state.json")
+	clone := seedReusableClone(t, statePath, root, cloneRecord{Repository: "o/r", Issue: 5, Job: "o/r#5"})
 	// Resetting the clone fails, and so does saving that the job dropped it.
-	git := func(context.Context, string, ...string) (string, error) {
+	git := originGit(func(context.Context, string) error {
 		runCCorruptState(t, statePath)
-		return "", errors.New("git boom")
-	}
+		return errors.New("git boom")
+	})
 	logs := &syncBuffer{}
 	reporter := &snapshotReporter{}
 	runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 1)}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Target: "o/r"}}}}, Runner: runCOutputSessionRunner{runner}, Out: logs, UI: reporter,
-		checkpointGit: git,
-	}
-	w.SetTempDirs([]string{root})
+	w := newReusedCloneEngine(statePath, root, withOutput{runner}, git)
+	w.Out, w.UI = logs, reporter
 	runEngine(t, w)
 
 	session := waitForSession(t, runner.sessions)
@@ -405,7 +370,7 @@ func TestRunCEngineStopDuringAWakeupWaitDoesNotResumeTheAgent(t *testing.T) {
 	src.state = OriginatingWorkState{IssueState: "OPEN"}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Active: &activeAgents{}, Out: &syncBuffer{}, UI: reporter,
+		Issues: src, Runner: withOutput{runner}, Active: &activeAgents{}, Out: &syncBuffer{}, UI: reporter,
 		closureInterval: time.Hour, wakeupDelayOverride: time.Hour,
 	}
 	stop := startEngine(t, w)
