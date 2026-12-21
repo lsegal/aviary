@@ -41,23 +41,3 @@ export function firstChannelFieldError(
 	}
 	return null;
 }
-
-// Fields whose meaning depends on the channel type: a Signal daemon address
-// in url would become a Slack app-level token, a Signal number a Slack
-// integration ID.
-const TYPE_SPECIFIC_FIELDS = [
-	"id",
-	"url",
-	"token",
-	"separate_top_level_sessions",
-] as const;
-
-// setChannelType changes the channel's type and clears the fields that belong
-// only to the old type.
-export function setChannelType(ch: AgentChannel, type: string): void {
-	if (ch.type === type) return;
-	if (ch.type) {
-		for (const field of TYPE_SPECIFIC_FIELDS) delete ch[field];
-	}
-	ch.type = type;
-}

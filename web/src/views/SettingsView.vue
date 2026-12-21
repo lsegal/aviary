@@ -359,7 +359,6 @@ import {
 	allowFromError,
 	firstChannelFieldError,
 	groupChatHistoryError,
-	setChannelType,
 } from "../lib/channelSettingsValidation";
 import {
 	channelName,
@@ -2324,8 +2323,9 @@ function hydrateDraftConfig(config: AppConfig): AppConfig {
 			if (ch.send_read_receipts === undefined) ch.send_read_receipts = true;
 			(ch.allow_from ?? []).forEach((entry) => {
 				if (entry.enabled === undefined) entry.enabled = true;
+				// Absent means false, matching the server default.
 				if (entry.respond_to_mentions === undefined) {
-					entry.respond_to_mentions = true;
+					entry.respond_to_mentions = false;
 				}
 			});
 		});
@@ -4047,7 +4047,6 @@ const settingsContext = proxyRefs({
 	concurrencyInput,
 	generalFieldErrors,
 	groupChatHistoryError,
-	setChannelType,
 	configuredProviders,
 	chatDisplayName,
 	configuredTaskChannelOptions,

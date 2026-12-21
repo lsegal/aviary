@@ -6,7 +6,6 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import {
 	allowFromError,
 	groupChatHistoryError,
-	setChannelType,
 } from "../../lib/channelSettingsValidation";
 import { settingsViewContextKey } from "./context";
 
@@ -165,7 +164,6 @@ function makeCtx(agents: Obj[], over: Obj = {}): Ctx {
 		channelTypeLabel: (ch: Obj) => `type:${ch.type}`,
 		isChannelEnabled: (ch: Obj) => ch.enabled !== false,
 		setChannelEnabled: vi.fn(),
-		setChannelType,
 		allowFromError,
 		groupChatHistoryError,
 		channelPrimaryLabel: () => "Primary",
@@ -666,6 +664,40 @@ describe("channel settings", () => {
 		expect(ch).toMatchObject({ id: "+1555", url: "127.0.0.1:1" });
 	});
 
+	it("clears a slack channel's secrets when switched to signal and flags bad signal fields", async () => {
+		const { w, ch } = await mountChannel({
+			type: "slack",
+			name: "alerts",
+			id: "ws-bot",
+			url: "xapp-fake",
+			token: "xoxb-fake-one",
+		});
+		expect(w.get('[data-testid="channel-type-help"]').text()).toContain(
+			"clears the connection fields",
+		);
+		comp(w, '[aria-label="Type"]').vm.$emit("update:modelValue", "signal");
+		await flushPromises();
+		expect(ch).toMatchObject({ type: "signal", name: "alerts" });
+		expect(ch.url).toBeUndefined();
+		expect(ch.token).toBeUndefined();
+		expect(ch.id).toBeUndefined();
+		const url = w.get<HTMLInputElement>('[data-testid="channel-signal-url"]');
+		expect(url.element.value).toBe("");
+		expect(w.find('[data-testid="channel-signal-url-problem"]').exists()).toBe(
+			false,
+		);
+
+		await w.get('[data-testid="channel-signal-id"]').setValue("ws-bot");
+		await url.setValue("xapp-fake");
+		expect(w.get('[data-testid="channel-signal-id-problem"]').text()).toContain(
+			"E.164",
+		);
+		expect(
+			w.get('[data-testid="channel-signal-url-problem"]').text(),
+		).toContain("Slack token");
+		expect(url.attributes("aria-invalid")).toBe("true");
+	});
+
 	it("edits a discord channel", async () => {
 		const { ctx, w, ch } = await mountChannel({ type: "discord" });
 		expect(
@@ -693,15 +725,23 @@ describe("channel settings", () => {
 		await checkboxByLabel(w, "Show typing indicator").setValue(true);
 		await checkboxByLabel(w, "Reply to replies").setValue(true);
 		await checkboxByLabel(w, "Deliver reactions to agent").setValue(true);
-		await checkboxByLabel(w, "Send read receipts").setValue(true);
 		await inputByPlaceholder(w, "50").setValue("12");
 		expect(ch).toMatchObject({
 			show_typing: true,
 			reply_to_replies: true,
 			react_to_emoji: true,
-			send_read_receipts: true,
 			group_chat_history: 12,
 		});
+	});
+
+	it("shows Send read receipts only for Signal channels", async () => {
+		for (const type of ["slack", "discord"]) {
+			const { w } = await mountChannel({ type });
+			expect(w.text()).not.toContain("Send read receipts");
+		}
+		const { w, ch } = await mountChannel({ type: "signal" });
+		await checkboxByLabel(w, "Send read receipts").setValue(true);
+		expect(ch.send_read_receipts).toBe(true);
 	});
 });
 
@@ -819,20 +859,6 @@ describe("allow-from entries", () => {
 		expect(w.find('[data-testid="group-chat-history-error"]').exists()).toBe(
 			false,
 		);
-	});
-
-	it("clears the old type's fields when the type changes (#3245)", async () => {
-		const { w, ch } = await mountChannel({
-			type: "signal",
-			name: "phone",
-			id: "+15550001111",
-			url: "127.0.0.1:7583",
-		});
-		expect(w.text()).toContain("Changing the type clears");
-		comp(w, '[aria-label="Type"]').vm.$emit("update:modelValue", "slack");
-		expect(ch).toMatchObject({ type: "slack", name: "phone" });
-		expect(ch.id).toBeUndefined();
-		expect(ch.url).toBeUndefined();
 	});
 
 	it("edits an entry", async () => {
