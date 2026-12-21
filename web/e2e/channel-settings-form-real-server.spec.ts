@@ -184,10 +184,13 @@ test.describe("switching a Signal channel to Slack", () => {
 		await expect(
 			page.getByText("App-Level Token (xapp-…)", { exact: true }),
 		).toBeVisible();
+		// The switch clears the Signal number, and a channel needs an ID.
+		await page.getByPlaceholder("workspace-bot").fill("ws");
 		await saveSucceeds(page);
 
 		const saved = await savedChannel(aviary, "sig");
 		expect(saved?.type).toBe("slack");
+		expect(saved?.id).toBe("ws");
 		expect(saved?.url).toBeUndefined();
 		expect(await readAviaryYaml(aviary)).not.toContain("127.0.0.1:7583");
 	});
