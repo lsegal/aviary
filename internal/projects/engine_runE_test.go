@@ -459,41 +459,21 @@ func TestRunEReapAndPausedWatchPollErrorsAreReported(t *testing.T) {
 // reused clone has no run to pause yet, and an unknown action on it is
 // refused.
 func TestRunEIssueJobRefusesPauseBeforeItsRunStartsAndUnknownActions(t *testing.T) {
-	dir := t.TempDir()
 	root := t.TempDir()
-	statePath := filepath.Join(dir, "state.json")
-	clone := makeClone(t, root, "r-gh-fix-5", "o/r")
-	reg, err := loadCloneRegistry(clonesPathFor(statePath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reg.record(cloneRecord{Path: clone, Repository: "o/r", Issue: 5, Job: "o/r#5"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveWorkState(statePath, map[int]workState{5: {Status: "done", CheckoutDirectory: clone}}); err != nil {
-		t.Fatal(err)
-	}
+	statePath := filepath.Join(t.TempDir(), "state.json")
+	clone := seedReusableClone(t, statePath, root, cloneRecord{Repository: "o/r", Issue: 5, Job: "o/r#5"})
 	gitRelease := make(chan struct{})
-	git := func(ctx context.Context, _ string, args ...string) (string, error) {
+	git := originGit(func(ctx context.Context, _ string) error {
 		select {
 		case <-gitRelease:
+			return nil
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return ctx.Err()
 		}
-		switch strings.Join(args, " ") {
-		case "config --local --get remote.origin.url":
-			return "https://github.com/o/r.git", nil
-		case "for-each-ref --format=%(refname:short) refs/heads/":
-			return "main", nil
-		}
-		return "", nil
-	}
+	})
 	runner := &relayRunner{sessions: make(chan AgentSession, 1), block: true}
-	w := &Engine{
-		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: listingSource(Issue{Number: 7, Target: "o/r"}), Runner: runner, checkpointGit: git, UI: &snapshotReporter{},
-	}
-	w.SetTempDirs([]string{root})
+	w := newReusedCloneEngine(statePath, root, runner, git)
+	w.Issues, w.UI = listingSource(Issue{Number: 7, Target: "o/r"}), &snapshotReporter{}
 	stop := startEngine(t, w)
 	waitForJob(t, w, 7, func(j JobSnapshot) bool { return j.Status == "active" })
 	ctx := t.Context()

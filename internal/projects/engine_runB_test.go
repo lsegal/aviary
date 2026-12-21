@@ -163,14 +163,6 @@ func TestRunBPublishDropsASnapshotOvertakenByANewerOne(t *testing.T) {
 	}
 }
 
-// runBOutputRunner is pausableRunner for an engine with a UI, which launches
-// sessions with their output.
-type runBOutputRunner struct{ *pausableRunner }
-
-func (r runBOutputRunner) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
-}
-
 // startRunBQueuedEngine runs #7 in the only slot while #8, owned from an
 // earlier run, waits in the queue for it.
 func startRunBQueuedEngine(t *testing.T) (*Engine, *pausableRunner, *syncBuffer, func() error) {
@@ -184,7 +176,7 @@ func startRunBQueuedEngine(t *testing.T) (*Engine, *pausableRunner, *syncBuffer,
 	logs := &syncBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}, {Number: 8, Title: "8"}}}}, Runner: runBOutputRunner{runner}, Out: logs, UI: &snapshotReporter{},
+		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}, {Number: 8, Title: "8"}}}}, Runner: withOutput{runner}, Out: logs, UI: &snapshotReporter{},
 	}
 	stop := startEngine(t, w)
 	select {

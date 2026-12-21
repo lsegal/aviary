@@ -117,7 +117,7 @@ func withManual(w *Engine) {
 // withBalancedRunner wraps the engine's finishing runner in a
 // runDBalancedRunner.
 func withBalancedRunner(w *Engine) {
-	w.Runner = runDBalancedRunner{w.Runner.(*finishingSessionRunner)}
+	w.Runner = newRunDBalancedRunner(w.Runner.(*finishingSessionRunner))
 }
 
 // assertPausedNoSlot waits for issue to be paused on its blocker waitingOn,
@@ -144,8 +144,8 @@ func assertPausedOn(t *testing.T, sessions <-chan AgentSession, statePath string
 	return paused
 }
 
-// sessionRunner is a session runner that names its agent.
-type sessionRunner interface {
+// namedSessionRunner is a session runner that names its agent.
+type namedSessionRunner interface {
 	AgentRunner
 	SessionAgentRunner
 	AgentName() string
@@ -153,7 +153,7 @@ type sessionRunner interface {
 
 // withOutput lets a session runner run under a UI reporter, which launches
 // sessions through RunSessionWithOutput. The output is dropped.
-type withOutput struct{ sessionRunner }
+type withOutput struct{ namedSessionRunner }
 
 func (r withOutput) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
 	return r.RunSession(ctx, issue, session, update)
