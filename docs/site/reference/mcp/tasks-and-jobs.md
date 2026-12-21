@@ -97,6 +97,8 @@ Schedule a one-time or recurring task.
 
 **Workflows:** with `trigger=message` the task runs when a matching message arrives on `channel`, and replaces the agent's own reply to it. A workflow takes no schedule, `in`, `every`, `at`, `days`, `start_at`, `run_once` or `missed`. A prompt workflow keeps its prompt; with `precompile` (default `scheduler.precompute_tasks`) a deterministic one runs a compiled script on each matching message and falls back to the model when the script fails; see [Precompiled workflows](/guide/workflows#precompiled-workflows). Its `target` may also be `reply`, which answers in the conversation that triggered the run, and `model` overrides the agent's model, with one model or a list balanced per run by `model_balance`. `overlap` applies as for scheduled tasks.
 
+**Validation:** before saving, the task is checked with the same config validation `aviary serve` and `aviary doctor` run, with the new task in place. When it reports an error for this task, the call fails with that error, prefixed by the field, and nothing is saved: the config and the agent's `tasks/` directory stay as they were. For example, a `target` naming a channel the agent doesn't have fails with `target: agent "bot" has no channel named "Nope"`. An invalid `model`, including a `cli/` model whose CLI isn't on `PATH`, and a workflow `overlap` other than `queue` or `skip` are refused the same way. Errors in other tasks or settings don't block the save.
+
 **Notes:** `in` and a schedule trigger are mutually exclusive — set exactly one per call. To both create a recurring task and fire it once immediately for testing, make two separate `task_schedule`/`task_run` calls rather than passing both fields at once. For `type=script`, `content` must be Aviary embedded Lua — not shell commands or shebang scripts. Do not add timezone conversion logic unless the task explicitly requires it.
 
 ---
@@ -108,6 +110,8 @@ Change fields of an existing task. Only the fields passed change; an empty strin
 **Arguments:** `name` (required; `agent/task` or a task name), `agent`, and any of `enabled`, `content`, `target`, `schedule`, `trigger`, `every`, `at`, `days`, `timezone`, `start_at`, `run_once`, `overlap`, `missed`, `watch`, `project`, `model` (project tasks and workflows: one model or a comma-separated list, each entry optionally followed by `*<weight>`), `model_balance` (`round_robin` or `random`), `precompile` (prompt and project tasks, scheduled or workflows: turns the precompiled script on or off; script tasks have no prompt to compile), and for workflows `channel`, `entry` and `match`.
 
 **Side effects:** Writes the task's markdown file in the agent's `tasks/` directory and reloads the scheduler.
+
+**Validation:** the updated task is checked against the config as for [`task_schedule`](#task-schedule). When validation reports an error for it, such as `target: agent "bot" has no channel named "Nope"`, an invalid `model` or a workflow `overlap` other than `queue` or `skip`, the call fails with that error and the task is left unchanged. Errors in other tasks or settings don't block the update.
 
 ---
 

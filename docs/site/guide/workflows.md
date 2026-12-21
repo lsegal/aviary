@@ -21,7 +21,7 @@ Open **Channels**, pick the channel, open its **Settings** and choose the **Work
 The form is the task form, with a trigger in place of the schedule:
 
 - **Source entry** is the conversation to watch: a Slack or Discord channel, or a Signal contact or group. The picker lists the conversations the channel has received messages on ([`workflow_entries`](/reference/mcp/browser-and-channels#workflow-entries)). Empty watches every conversation on the channel.
-- **Text match** is a case-insensitive wildcard over the whole message text. `*` matches any run of characters, including none and line breaks, and `?` matches exactly one. `*crash*` matches every message containing "crash", and `deploy *` matches messages that start with "deploy ". Empty matches every message, like `*`.
+- **Text match** is a case-insensitive wildcard over the whole message text. `*` matches any run of characters, including none and line breaks, and `?` matches exactly one. `*crash*` matches every message containing "crash", and `deploy *` matches messages that start with "deploy ". A `*` in the pattern also matches a literal `*` or `?` in the message, so `*crash*` matches Markdown bold such as `**crash** in prod`. Empty matches every message, like `*`.
 - **Would match** tests the current text match against the entry's recent messages as you type ([`workflow_preview`](/reference/mcp/browser-and-channels#workflow-preview)).
 - **Type** is a prompt (default) or a Lua script, as for tasks. A prompt run gets the triggering message, and the few messages before it, below the prompt.
 - **Model override** runs the workflow on a different model than the agent's. Pick several to balance runs across them: once two or more are picked, a **Balance across them** choice (round robin or random) appears, and each run uses one of the picked models. See [Model lists](/reference/config#model-lists).
@@ -34,7 +34,7 @@ The form is the task form, with a trigger in place of the schedule:
   - another **channel** — deliver into that channel's own session.
 - **While a run is active** picks what a new match does while an earlier run is still queued or running: queue another run (default) or skip it.
 
-You can also create and change workflows from chat or another MCP client with [`task_schedule`](/reference/mcp/tasks-and-jobs#task-schedule) and [`task_update`](/reference/mcp/tasks-and-jobs#task-update) using `trigger=message`, or in YAML (see [Configuration](#configuration)).
+You can also create and change workflows from chat or another MCP client with [`task_schedule`](/reference/mcp/tasks-and-jobs#task-schedule) and [`task_update`](/reference/mcp/tasks-and-jobs#task-update) using `trigger=message`, or in YAML (see [Configuration](#configuration)). Both tools check the workflow with the same config validation `aviary serve` and `aviary doctor` run before saving, and refuse to save one that fails it, such as a `target` naming a channel the agent doesn't have (`target: agent "bot" has no channel named "Nope"`), an invalid `model`, or an `overlap` other than `queue` or `skip`. The saved workflows are left unchanged. Errors in other tasks or settings don't block the save.
 
 `task_schedule` with the name of an existing workflow replaces that workflow with the arguments given: a paused workflow comes back active, and a setting left out, such as `model`, goes back to its default. Use `task_update` to change some fields and keep the rest.
 
@@ -189,7 +189,7 @@ agents:
         prompt: Triage this crash report and reply with next steps.
 ```
 
-A workflow takes no `schedule`, `every`, `at`, `days`, `start_at`, `run_once` or `missed`. Workflows stay out of the Scheduled Tasks list. Renaming a channel moves its workflows along, and removing a channel deletes them. See [`agents[].tasks`](/reference/config#agents-tasks) for every field.
+A workflow takes no `schedule`, `every`, `at`, `days`, `start_at`, `run_once` or `missed`. `overlap` must be `queue` or `skip`; config validation, and so `aviary doctor` and `aviary serve`, reports any other value as `invalid overlap "bogus"; must be "queue" or "skip"`. Workflows stay out of the Scheduled Tasks list. Renaming a channel moves its workflows along, and removing a channel deletes them. See [`agents[].tasks`](/reference/config#agents-tasks) for every field.
 
 ## MCP tools
 
