@@ -80,6 +80,14 @@
     "output_cost_per_mtok": 20
   },
   {
+    "id": "google/gemini-helium",
+    "input_tokens": 1048576,
+    "output_tokens": 65536,
+    "supports_image_input": true,
+    "input_cost_per_mtok": 1.5,
+    "output_cost_per_mtok": 7.5
+  },
+  {
     "id": "google-gemini/gemini-2.5-flash-lite",
     "input_tokens": 1048576,
     "output_tokens": 65536,
