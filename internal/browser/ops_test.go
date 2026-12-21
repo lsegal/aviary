@@ -13,7 +13,7 @@ import (
 func evaluatedExpressions(t *testing.T, f *fakeCDP) []string {
 	t.Helper()
 	var out []string
-	for _, raw := range f.paramsOf("Runtime.evaluate") {
+	for _, raw := range f.ParamsOf("Runtime.evaluate") {
 		var p struct {
 			Expression string `json:"expression"`
 		}
@@ -25,9 +25,9 @@ func evaluatedExpressions(t *testing.T, f *fakeCDP) []string {
 
 func TestSessionClickClicksTheVisibleElement(t *testing.T) {
 	f := newFakeCDP(t, nil)
-	f.evaluate = func(string) map[string]any {
+	f.onEvaluate(func(string) map[string]any {
 		return map[string]any{"type": "string", "value": "clicked"}
-	}
+	})
 	s := attachFakeSession(t, f)
 
 	require.NoError(t, s.Click(`button[data-name="it's \"ok\""]`))
@@ -42,9 +42,9 @@ func TestSessionClickClicksTheVisibleElement(t *testing.T) {
 
 func TestSessionClickReportsWhenNoVisibleElementMatches(t *testing.T) {
 	f := newFakeCDP(t, nil)
-	f.evaluate = func(string) map[string]any {
+	f.onEvaluate(func(string) map[string]any {
 		return map[string]any{"type": "string", "value": "not_found"}
-	}
+	})
 	s := attachFakeSession(t, f)
 
 	err := s.Click("#missing")
@@ -77,7 +77,7 @@ func TestSessionEvalJSFormatsTheResult(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeCDP(t, nil)
-			f.evaluate = func(string) map[string]any { return tt.remote }
+			f.onEvaluate(func(string) map[string]any { return tt.remote })
 			s := attachFakeSession(t, f)
 
 			got, err := s.EvalJS("document.title")
