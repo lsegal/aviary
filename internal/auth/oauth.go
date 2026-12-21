@@ -54,6 +54,15 @@ const (
 // open before Aviary automatically tears them down.
 const BrowserLoginTimeout = 2 * time.Minute
 
+// Test seams for randomness, the browser-login lifetime, the device-flow poll
+// unit, and the operating system OpenBrowser launches for.
+var (
+	randRead        = rand.Read
+	browserLoginTTL = BrowserLoginTimeout
+	copilotPollUnit = time.Second
+	goos            = runtime.GOOS
+)
+
 // GitHub OAuth endpoints used for PKCE login. The client ID must be supplied
 // by setting the GITHUB_OAUTH_CLIENT_ID environment variable.
 const (
@@ -286,7 +295,7 @@ func (p *pendingBrowserLogin) shutdown() {
 // GeneratePKCE creates new random PKCE parameters.
 func GeneratePKCE() (PKCEParams, error) {
 	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
+	if _, err := randRead(b); err != nil {
 		return PKCEParams{}, fmt.Errorf("generating PKCE verifier: %w", err)
 	}
 	verifier := base64.RawURLEncoding.EncodeToString(b)
@@ -459,7 +468,7 @@ func startBrowserLogin(spec browserLoginSpec) (*BrowserLoginStart, error) {
 
 	// Generate an independent random state (the PKCE verifier is not reused as state).
 	stateBuf := make([]byte, 16)
-	if _, err := rand.Read(stateBuf); err != nil {
+	if _, err := randRead(stateBuf); err != nil {
 		return nil, fmt.Errorf("generating OAuth state: %w", err)
 	}
 	state := base64.RawURLEncoding.EncodeToString(stateBuf)
@@ -475,7 +484,7 @@ func startBrowserLogin(spec browserLoginSpec) (*BrowserLoginStart, error) {
 	errCh := make(chan error, 1)
 	flow := &pendingBrowserLogin{
 		callbackURL: spec.redirectURI,
-		expiresAt:   time.Now().Add(BrowserLoginTimeout),
+		expiresAt:   time.Now().Add(browserLoginTTL),
 		done:        make(chan struct{}),
 	}
 
@@ -519,7 +528,7 @@ func startBrowserLogin(spec browserLoginSpec) (*BrowserLoginStart, error) {
 		case <-flow.done:
 			return
 		case <-time.After(time.Until(flow.expiresAt)):
-			flow.setResult(nil, fmt.Errorf("%s OAuth login timed out after %s", spec.provider, BrowserLoginTimeout))
+			flow.setResult(nil, fmt.Errorf("%s OAuth login timed out after %s", spec.provider, browserLoginTTL))
 		case err := <-errCh:
 			flow.setResult(nil, err)
 		case cb := <-codeCh:
@@ -1075,7 +1084,7 @@ func CopilotPollDevice(ctx context.Context, state *CopilotDeviceState) (*OAuthTo
 	pollBody.Set("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
 
 	interval := state.Interval
-	ticker := time.NewTicker(time.Duration(interval) * time.Second)
+	ticker := time.NewTicker(time.Duration(interval) * copilotPollUnit)
 	defer ticker.Stop()
 	deadline := time.Now().Add(time.Duration(state.ExpiresIn) * time.Second)
 
@@ -1120,7 +1129,7 @@ func CopilotPollDevice(ctx context.Context, state *CopilotDeviceState) (*OAuthTo
 				continue
 			case "slow_down":
 				interval += 5
-				ticker.Reset(time.Duration(interval) * time.Second)
+				ticker.Reset(time.Duration(interval) * copilotPollUnit)
 				continue
 			case "expired_token":
 				return nil, fmt.Errorf("copilot device flow: device code expired; try again")
@@ -1195,7 +1204,7 @@ func CopilotTokenExchange(ctx context.Context, ghToken string) (string, time.Tim
 // OpenBrowser opens rawURL in the system default browser.
 func OpenBrowser(rawURL string) error {
 	var cmd *exec.Cmd
-	switch runtime.GOOS {
+	switch goos {
 	case "windows":
 		// cmd.exe interprets & in OAuth URLs as a command separator, so
 		// bypass the shell entirely via rundll32.
