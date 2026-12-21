@@ -54,7 +54,7 @@ agents:
 
 Shared channel behavior:
 
-- `id` is Aviary's configured integration name for that channel connection, not the remote platform's workspace or channel ID. The channel's own session is keyed by its type and `id`, and its session files are named after them. Two channels of the same type whose IDs differ only in letter case, such as `Alerts` and `alerts`, fail validation with `duplicate channel id`.
+- `id` is Aviary's configured integration name for that channel connection, not the remote platform's workspace or channel ID. The channel's own session is keyed by its type and `id`, and its session files are named after them. Two channels of the same type whose IDs differ only in letter case, such as `Alerts` and `alerts`, fail validation with `duplicate channel id`. Every channel needs an `id`, including a disabled one, so saving a channel with an empty `id` fails validation with `channel id is required`.
 - `name` is the channel's display name, and the name delivery targets pick it by. It defaults to the `id`.
 - `deliver_to` is the conversation the channel's own session sends to: a Slack or Discord channel ID, or a Signal number or group ID. Without it, messages delivered to the channel stay in Aviary.
 - `disabled_tools` can only restrict what the agent already has permission to use.
@@ -62,7 +62,7 @@ Shared channel behavior:
 - Channel-level `model` and `fallbacks` override the agent defaults for messages arriving through that channel.
 - `show_typing` applies to Signal typing notifications and the Slack "is working" agent session indicator. Discord does not support it.
 - `send_read_receipts` applies to Signal only. Slack and Discord ignore it, so the settings form shows **Send read receipts** only for Signal channels.
-- An `allow_from` entry's `restrict_tools` narrows the agent's tools for matching messages. An empty or omitted list falls back to the agent's tools; it cannot limit an entry to zero tools.
+- An `allow_from` entry's `restrict_tools` narrows the agent's tools for matching messages. An empty list (`restrict_tools: []`) gives matching senders no tools; leaving the field out keeps the agent's tools.
 
 ### Attachments
 

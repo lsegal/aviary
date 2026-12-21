@@ -582,6 +582,11 @@ func (v *validator) checkChannel(field string, ch ChannelConfig) {
 	default:
 		v.errorf(field+".type", "unknown channel type %q; must be \"slack\", \"discord\", or \"signal\"", ch.Type)
 	}
+	// The id keys the channel's session, which exists whether or not the
+	// channel is enabled, so a disabled channel needs one too.
+	if strings.TrimSpace(ch.ID) == "" {
+		v.errorf(field+".id", "channel id is required; use a stable unique identifier per agent and channel type")
+	}
 
 	if !BoolOr(ch.Enabled, true) {
 		return
@@ -627,10 +632,6 @@ func (v *validator) checkChannel(field string, ch ChannelConfig) {
 				v.warnf(field+".url", "auth reference %q not found in credential store — run 'aviary auth set %s <token>'", ch.URL, key)
 			}
 		}
-	}
-
-	if strings.TrimSpace(ch.ID) == "" {
-		v.errorf(field+".id", "channel id is required; use a stable unique identifier per agent and channel type")
 	}
 
 	if ch.Type == "signal" {

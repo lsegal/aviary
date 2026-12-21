@@ -17,7 +17,7 @@ type IncomingMessage struct {
 	Text          string
 	Attachments   []Attachment // files attached to the message, in the order sent
 	ReceivedAt    time.Time
-	RestrictTools []string // per-entry tool allow-list override; nil means use agent defaults
+	RestrictTools []string // per-entry tool allow-list override; nil means use agent defaults, empty means no tools
 	DisabledTools []string // per-channel tool deny-list override; applied after the allow-list
 	Model         string   // per-entry model override; "" means use agent default
 	Fallbacks     []string // per-entry fallbacks override; nil means use agent defaults

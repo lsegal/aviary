@@ -118,6 +118,17 @@ describe("resolveToolPermissions", () => {
 		expect(resolved.finalTools).toEqual(["web_search"]);
 	});
 
+	it("treats an empty override as a restriction to no tools", () => {
+		const resolved = resolveToolPermissions({
+			availableTools,
+			agentTools: ["memory_get"],
+			overrideRestrictTools: [],
+		});
+		expect(resolved.restrictionSource).toBe("override");
+		expect(resolved.effectiveRestrictTools).toEqual([]);
+		expect(resolved.finalTools).toEqual([]);
+	});
+
 	it("applies agent restrictions and merges disabled tools from both sources", () => {
 		const resolved = resolveToolPermissions({
 			preset: "full",

@@ -229,7 +229,7 @@ Each entry controls which senders and groups can trigger the agent.
 | `exclude_prefixes` | []string | | Glob patterns; messages matching any pattern are silently dropped, whatever the sender or entry order |
 | `respond_to_mentions` | bool | `false` | Also forward group messages that directly @mention the bot |
 | `mention_prefix_group_only` | bool | `true` | When `true`, prefix/mention filtering applies only to group messages; direct messages from allowed senders are always forwarded. |
-| `restrict_tools` | []string | | Override the tool allowlist for messages matching this entry. Tools the permissions preset does not allow are dropped. An empty or omitted list, including one left empty after that, falls back to the agent's tools, so this cannot limit an entry to zero tools |
+| `restrict_tools` | []string | | Override the tool allowlist for messages matching this entry. Tools the permissions preset does not allow are dropped. When set, only the listed tools are available; an empty list (`restrict_tools: []`), including one left empty after that, allows no tools. Leave it out to use the agent's tools. |
 | `model` | string | | Override model for messages matching this entry |
 | `fallbacks` | []string | | Override fallbacks for messages matching this entry |
 
