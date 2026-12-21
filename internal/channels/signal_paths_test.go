@@ -77,10 +77,7 @@ func TestDownloadTempImage_Errors(t *testing.T) {
 
 	t.Run("temp file cannot be created", func(t *testing.T) {
 		srv := newLinkPreviewServer(t, "text/html", "")
-		missing := filepath.Join(t.TempDir(), "missing")
-		for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
-			t.Setenv(k, missing)
-		}
+		testenv.BreakTempDir(t)
 		_, err := downloadTempImage(context.Background(), srv.URL+"/img.png")
 		assert.Error(t, err)
 	})

@@ -22,6 +22,7 @@ import (
 	internalmcp "github.com/lsegal/aviary/internal/mcp"
 	"github.com/lsegal/aviary/internal/server"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestWatchTargets(t *testing.T) {
@@ -115,10 +116,8 @@ func setupRunWatchFailures(t *testing.T) (globalDir, badConfig, stale string) {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(key, tmp)
-	}
-	stale = filepath.Join(tmp, fmt.Sprintf("%s%d-abc", watchDirPrefix, deadPID(t)))
+	testenv.SetTempDir(t, tmp)
+	stale = filepath.Join(tmp, fmt.Sprintf("%s%d-abc", watchDirPrefix, testenv.ExitedPID(t)))
 	if err := os.MkdirAll(stale, 0o700); err != nil {
 		t.Fatal(err)
 	}

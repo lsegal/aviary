@@ -17,6 +17,7 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/lsegal/aviary/internal/transcript"
 )
 
@@ -91,10 +92,7 @@ func TestRunFailsWhenTheDecoderCannotFlushTheLastMessage(t *testing.T) {
 func TestRunOnceFailsWhenTheOversizedPromptCannotBeWritten(t *testing.T) {
 	binary, log := writeFakeAgent(t, "", 0)
 	registry := runnerCovDefinition(t, binary, `{"format":"text"}`)
-	missing := filepath.Join(t.TempDir(), "missing")
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(name, missing)
-	}
+	testenv.BreakTempDir(t)
 	runner := CommandRunner{Agent: "acme", Definitions: registry, Repo: "o/r"}
 	issue := Issue{Number: 6, Target: "o/r", Prompt: strings.Repeat("x", oneShotArgvPromptLimit+1), ScheduleID: "nightly"}
 	_, err := runner.runOnce(context.Background(), issue, AgentSession{}, nil, io.Discard)

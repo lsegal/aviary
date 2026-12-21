@@ -3,7 +3,6 @@ package cmd
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/server"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // fakeServiceManager records the service-manager calls the handlers make.
@@ -291,10 +291,9 @@ func TestRunStatusNotRunning(t *testing.T) {
 func TestRunStatusRemovesStalePIDFile(t *testing.T) {
 	pidFile := useStatusPIDFile(t)
 	// A process that has already exited leaves a stale PID behind.
-	child := exec.Command(os.Args[0], "-test.run=^$")
-	require.NoError(t, child.Run())
-	require.False(t, server.ProcessAlive(child.Process.Pid))
-	require.NoError(t, os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)+"\n"), 0o600))
+	pid := testenv.ExitedPID(t)
+	require.False(t, server.ProcessAlive(pid))
+	require.NoError(t, os.WriteFile(pidFile, []byte(strconv.Itoa(pid)+"\n"), 0o600))
 
 	out, err := captureStdout(t, func() error { return runStatus(nil, nil) })
 	require.NoError(t, err)

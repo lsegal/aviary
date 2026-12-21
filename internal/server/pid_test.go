@@ -2,13 +2,14 @@ package server
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // stubConfigBaseDir replaces the config base dir resolver for the test.
@@ -17,14 +18,6 @@ func stubConfigBaseDir(t *testing.T, base string) {
 	orig := configBaseDir
 	configBaseDir = func() string { return base }
 	t.Cleanup(func() { configBaseDir = orig })
-}
-
-// exitedPID returns the PID of a child process that has already exited.
-func exitedPID(t *testing.T) int {
-	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec
-	require.NoError(t, cmd.Run())
-	return cmd.Process.Pid
 }
 
 func TestPIDPath_UsesConfigBaseDir(t *testing.T) {
@@ -148,7 +141,7 @@ func TestIsRunning_NoPIDFile(t *testing.T) {
 func TestIsRunning_StalePIDFile(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "aviary.pid")
 	t.Setenv("AVIARY_PID_FILE", pidFile)
-	stale := exitedPID(t)
+	stale := testenv.ExitedPID(t)
 	require.NoError(t, os.WriteFile(pidFile, []byte(strconv.Itoa(stale)+"\n"), 0o600))
 
 	running, pid, err := IsRunning()
@@ -171,5 +164,5 @@ func TestIsRunning_GarbagePIDFile(t *testing.T) {
 
 func TestProcessAlive(t *testing.T) {
 	assert.True(t, ProcessAlive(os.Getpid()))
-	assert.False(t, ProcessAlive(exitedPID(t)))
+	assert.False(t, ProcessAlive(testenv.ExitedPID(t)))
 }

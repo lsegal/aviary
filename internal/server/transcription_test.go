@@ -21,6 +21,7 @@ import (
 	"github.com/lsegal/aviary/internal/channels"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/lsegal/aviary/internal/transcribe"
 )
 
@@ -335,10 +336,7 @@ func TestTranscribeHandler_TranscriberConstructionError(t *testing.T) {
 func TestTranscribeHandler_TempFileError(t *testing.T) {
 	engine := &stubTranscriber{text: "unused"}
 	useTranscriber(t, engine)
-	missing := filepath.Join(t.TempDir(), "missing")
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(key, missing)
-	}
+	testenv.BreakTempDir(t)
 	code, resp := postRecording(t, &Server{cfg: &config.Config{}}, "webm-bytes")
 	assert.Equal(t, http.StatusInternalServerError, code)
 	assert.NotEmpty(t, resp.Error)
@@ -393,9 +391,7 @@ func TestTranscribeHandler_GenericEngineError(t *testing.T) {
 
 func TestTranscribeHandler_RemovesTemporaryFiles(t *testing.T) {
 	tmp := t.TempDir()
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(key, tmp)
-	}
+	testenv.SetTempDir(t, tmp)
 	var seen string
 	useTranscriber(t, engineFunc(func(_ context.Context, path string, _ transcribe.Options) (transcribe.Transcript, error) {
 		seen = path

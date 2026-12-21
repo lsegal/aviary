@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestLockProfileRefusesASecondClaim(t *testing.T) {
@@ -162,7 +164,7 @@ func TestLockProfileTreatsASecondClaimFromThisProcessAsItsOwn(t *testing.T) {
 func TestLockProfileReclaimsALockLeftByAnExitedRun(t *testing.T) {
 	profile := t.TempDir()
 	host, _ := os.Hostname()
-	stale, _ := json.Marshal(ProfileOwner{PID: deadPID(t), Hostname: host, Started: time.Now().Add(-time.Hour)})
+	stale, _ := json.Marshal(ProfileOwner{PID: testenv.ExitedPID(t), Hostname: host, Started: time.Now().Add(-time.Hour)})
 	if err := os.WriteFile(filepath.Join(profile, profileOwnerName), stale, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -271,16 +273,6 @@ func TestManagerReusesThisInstancesBrowserOnTheProfile(t *testing.T) {
 	}
 }
 
-// deadPID returns the PID of a process that has exited.
-func deadPID(t *testing.T) int {
-	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^$")
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("run short-lived process: %v", err)
-	}
-	return cmd.Process.Pid
-}
-
 // holdProfileEnv names the profile TestHelperHoldProfile holds when this test
 // binary is run as the child of holdProfileInChild.
 const holdProfileEnv = "AVIARY_TEST_HOLD_BROWSER_PROFILE"
@@ -338,7 +330,7 @@ func TestProfileLockedErrorMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dead := deadPID(t)
+	dead := testenv.ExitedPID(t)
 	tests := []struct {
 		name     string
 		err      *ProfileLockedError
@@ -385,7 +377,7 @@ func TestProfileOwnerAlive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dead := deadPID(t)
+	dead := testenv.ExitedPID(t)
 	if (ProfileOwner{PID: os.Getpid(), Hostname: host}).alive() != true {
 		t.Error("alive() for this process = false, want true")
 	}
