@@ -40,7 +40,7 @@ func (r *relayRunner) RunSessionWithOutput(ctx context.Context, _ Issue, session
 }
 
 // startRelayEngine runs an engine on targets with runner and discussions.
-func startRelayEngine(t *testing.T, runner *relayRunner, targets []string, discussions DiscussionSource) (*Engine, context.Context) {
+func startRelayEngine(t *testing.T, runner AgentRunner, targets []string, discussions DiscussionSource) (*Engine, context.Context) {
 	t.Helper()
 	w := &Engine{
 		Targets: targets, Interval: time.Hour, Concurrency: 2,
@@ -174,6 +174,60 @@ func TestEngineCarriesOutputAScheduledRunMissedToTheNextRun(t *testing.T) {
 	}
 	if got := w.jobInbox().pending(scheduleInboxKey("o/r", "bot/sweep")); got != 1 {
 		t.Fatalf("schedule queue has %d messages, want the missed output carried over", got)
+	}
+}
+
+// sessionRunner implements RunSession but not RunSessionWithOutput, like a
+// runner that resumes sessions without copying output. A fresh session
+// reports its ID and blocks until its run is interrupted; a resumed one
+// finishes at once.
+type sessionRunner struct{ sessions chan AgentSession }
+
+func (r *sessionRunner) Run(context.Context, Issue) error { return nil }
+func (r *sessionRunner) RunSession(ctx context.Context, _ Issue, session AgentSession, update func(AgentSession)) error {
+	r.sessions <- session
+	if session.Resume {
+		return nil
+	}
+	update(AgentSession{ID: "plain-session"})
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestEngineRetriesRelayingOutputThatArrivesWithoutANudge(t *testing.T) {
+	previous := inboxRetryInterval
+	inboxRetryInterval = 5 * time.Millisecond
+	t.Cleanup(func() { inboxRetryInterval = previous })
+	runner := &sessionRunner{sessions: make(chan AgentSession, 4)}
+	w, ctx := startRelayEngine(t, runner, []string{"o/r"}, nil)
+	fire := time.Date(2026, 11, 23, 11, 0, 0, 0, time.UTC)
+	errs := make(chan error, 1)
+	go func() {
+		_, err := w.runProjectTask(ctx, scheduler.ProjectRun{TaskID: "bot/poll", Name: "poll", Project: "o/r", Prompt: "Poll", Fire: fire}, "o/r", AgentSession{})
+		errs <- err
+	}()
+	if first := waitForSession(t, runner.sessions); first.Resume {
+		t.Fatalf("first session = %+v, want a fresh session", first)
+	}
+	key := "o/r#" + strconv.Itoa(int(fire.Unix()))
+	waitForJob(t, w, int(fire.Unix()), func(j JobSnapshot) bool { return j.Target == "o/r" && j.SessionID == "plain-session" })
+	// Let the retry timer find the inbox empty a few times first.
+	time.Sleep(10 * inboxRetryInterval)
+	select {
+	case session := <-runner.sessions:
+		t.Fatalf("session %+v started with nothing queued", session)
+	default:
+	}
+	// Queued without a nudge, the output is relayed only by the retry timer.
+	if err := w.jobInbox().add(key, InboxMessage{Source: "workflow bot/triage", Text: "build is red", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	assertRelayed(t, w, key, waitForSession(t, runner.sessions), "plain-session")
+	if err := <-errs; err != nil {
+		t.Fatalf("run error = %v", err)
+	}
+	if got := w.jobInbox().pending(key); got != 0 {
+		t.Fatalf("inbox still holds %d messages after the relay", got)
 	}
 }
 
