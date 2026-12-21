@@ -81,3 +81,63 @@ export function isKnownChannelType(
 export function channelTypeLabel(type: string): string {
 	return CHANNEL_TYPES.find((t) => t.value === type)?.label ?? type;
 }
+
+/** The connection fields whose meaning depends on the channel's type. */
+const TYPE_FIELDS = [
+	"id",
+	"url",
+	"token",
+	"deliver_to",
+	"separate_top_level_sessions",
+] as const;
+type TypeFields = Partial<Pick<AgentChannel, (typeof TYPE_FIELDS)[number]>>;
+
+/** Each channel's connection fields, kept per type while its form is open. */
+const typeFieldStash = new WeakMap<AgentChannel, Map<string, TypeFields>>();
+
+/**
+ * Switches ch to type. The old type's connection fields are cleared, since a
+ * Slack app token would otherwise land in Signal's plain-text daemon address,
+ * and are kept aside so switching back restores them.
+ */
+export function setChannelType(ch: AgentChannel, type: string): void {
+	if (ch.type === type) return;
+	let stash = typeFieldStash.get(ch);
+	if (!stash) {
+		stash = new Map();
+		typeFieldStash.set(ch, stash);
+	}
+	const kept: TypeFields = {};
+	for (const field of TYPE_FIELDS) {
+		if (ch[field] !== undefined) Object.assign(kept, { [field]: ch[field] });
+		delete ch[field];
+	}
+	stash.set(ch.type, kept);
+	Object.assign(ch, stash.get(type) ?? {});
+	ch.type = type;
+}
+
+/** Whether value looks like a Slack app or bot token. */
+function looksLikeSlackToken(value: string): boolean {
+	return /^xox[a-z]-|^xapp-/.test(value);
+}
+
+/** A problem with a Signal channel's ID (its E.164 phone number), or "". */
+export function signalIdProblem(id?: string): string {
+	const v = id?.trim() ?? "";
+	if (!v || /^\+[1-9][0-9]{6,14}$/.test(v)) return "";
+	return "Expected an E.164 phone number, such as +15551234567.";
+}
+
+/** A problem with a Signal channel's signal-cli daemon address, or "". */
+export function signalAddressProblem(url?: string): string {
+	const v = url?.trim() ?? "";
+	if (!v || v.startsWith("auth:")) return "";
+	if (looksLikeSlackToken(v)) {
+		return "This looks like a Slack token, not a daemon address. Clear it and enter host:port.";
+	}
+	const m = /^(\[[^\]]+\]|[^:\s/]+):(\d+)$/.exec(v);
+	const port = m ? Number(m[2]) : 0;
+	if (port >= 1 && port <= 65535) return "";
+	return "Expected host:port, such as 127.0.0.1:7583.";
+}

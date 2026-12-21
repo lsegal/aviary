@@ -658,6 +658,40 @@ describe("channel settings", () => {
 		expect(ch).toMatchObject({ id: "+1555", url: "127.0.0.1:1" });
 	});
 
+	it("clears a slack channel's secrets when switched to signal and flags bad signal fields", async () => {
+		const { w, ch } = await mountChannel({
+			type: "slack",
+			name: "alerts",
+			id: "ws-bot",
+			url: "xapp-fake",
+			token: "xoxb-fake-one",
+		});
+		expect(w.get('[data-testid="channel-type-help"]').text()).toContain(
+			"clears the connection fields",
+		);
+		comp(w, '[aria-label="Type"]').vm.$emit("update:modelValue", "signal");
+		await flushPromises();
+		expect(ch).toMatchObject({ type: "signal", name: "alerts" });
+		expect(ch.url).toBeUndefined();
+		expect(ch.token).toBeUndefined();
+		expect(ch.id).toBeUndefined();
+		const url = w.get<HTMLInputElement>('[data-testid="channel-signal-url"]');
+		expect(url.element.value).toBe("");
+		expect(w.find('[data-testid="channel-signal-url-problem"]').exists()).toBe(
+			false,
+		);
+
+		await w.get('[data-testid="channel-signal-id"]').setValue("ws-bot");
+		await url.setValue("xapp-fake");
+		expect(w.get('[data-testid="channel-signal-id-problem"]').text()).toContain(
+			"E.164",
+		);
+		expect(w.get('[data-testid="channel-signal-url-problem"]').text()).toContain(
+			"Slack token",
+		);
+		expect(url.attributes("aria-invalid")).toBe("true");
+	});
+
 	it("edits a discord channel", async () => {
 		const { ctx, w, ch } = await mountChannel({ type: "discord" });
 		expect(

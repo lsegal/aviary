@@ -642,6 +642,10 @@ func (v *validator) checkChannel(field string, ch ChannelConfig) {
 // signal-cli accepts.
 var signalPhonePattern = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
 
+// slackTokenPattern matches a Slack app-level (xapp-) or bot/user (xox?-)
+// token.
+var slackTokenPattern = regexp.MustCompile(`^(xox[a-z]-|xapp-)`)
+
 // checkSignalChannel validates the Signal-specific fields of ch: its ID is
 // the account's E.164 phone number and its URL, when set, the host:port of a
 // signal-cli daemon. Values that look like a Slack token are rejected: they
@@ -658,7 +662,7 @@ func (v *validator) checkSignalChannel(field string, ch ChannelConfig) {
 	if addr == "" || strings.HasPrefix(addr, "auth:") {
 		return
 	}
-	if strings.HasPrefix(addr, "xapp-") || strings.HasPrefix(addr, "xoxb-") {
+	if slackTokenPattern.MatchString(addr) {
 		v.errorf(field+".url", "signal daemon address looks like a Slack token; expected host:port (e.g. 127.0.0.1:7583)")
 		return
 	}
