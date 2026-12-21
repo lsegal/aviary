@@ -242,7 +242,6 @@ test.describe("changing Type", () => {
 		aviaryYaml: channelYaml([slackChannel("Team", "T0TEAM")]),
 	});
 
-	test.fail(true, "#3242: the Slack secrets stay and the session is orphaned");
 	test("drops the old type's secrets and keeps the session (#3242)", async ({
 		page,
 		aviary,
@@ -250,6 +249,9 @@ test.describe("changing Type", () => {
 		await seedMessage(aviary, "Team", "hello before the switch");
 		await openSettings(page, aviary, "Team");
 		await chooseValue(page.getByLabel("Type", { exact: true }), "signal");
+		// The switch clears Slack's connection fields; Signal needs its number.
+		await expect(field(page, "Channel ID (E.164)")).toHaveValue("");
+		await field(page, "Channel ID (E.164)").fill("+15551234567");
 		await save(page);
 
 		await expect
