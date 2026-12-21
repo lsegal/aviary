@@ -51,20 +51,29 @@ async function savedChannel(aviary: AviaryServer, name: string) {
 	return (await savedChannels(aviary)).find((c) => c.name === name);
 }
 
+/** The channel's sessions, once the server has started its channels. */
 async function channelSessions(
 	aviary: AviaryServer,
 	channel: string,
 ): Promise<ChannelSession[]> {
-	return JSON.parse(
-		await new MCPClient(aviary).callTool("channel_sessions", {
-			agent: "bot",
-			channel,
-		}),
-	) as ChannelSession[];
+	let sessions: ChannelSession[] = [];
+	await expect(async () => {
+		sessions = JSON.parse(
+			await new MCPClient(aviary).callTool("channel_sessions", {
+				agent: "bot",
+				channel,
+			}),
+		) as ChannelSession[];
+	}).toPass({ timeout: 15_000 });
+	return sessions;
 }
 
 /** Appends a user message with text to the channel's own session. */
-async function seedMessage(aviary: AviaryServer, channel: string, text: string) {
+async function seedMessage(
+	aviary: AviaryServer,
+	channel: string,
+	text: string,
+) {
 	const own = (await channelSessions(aviary, channel)).find((s) => s.own);
 	expect(own, `${channel} has its own session`).toBeDefined();
 	const file = path.join(
@@ -98,7 +107,9 @@ const chatURL = (aviary: AviaryServer, name: string) =>
 async function openSettings(page: Page, aviary: AviaryServer, name: string) {
 	await page.goto(`${chatURL(aviary, name)}/settings`);
 	await expect(page.getByTestId("channel-settings-tabs")).toBeVisible();
-	await expect(page.getByRole("button", { name: "Save Changes" })).toBeEnabled();
+	await expect(
+		page.getByRole("button", { name: "Save Changes" }),
+	).toBeEnabled();
 }
 
 /** Clicks Save Changes and waits for the save to finish. */
@@ -122,6 +133,7 @@ function field(page: Page, text: string): Locator {
 /** The checkbox labelled text in the open channel's Allow From entry. */
 const entryCheckbox = (page: Page, text: string) =>
 	page
+		.getByTestId("channel-settings")
 		.locator("label")
 		.filter({ hasText: text })
 		.locator('input[type="checkbox"]');
@@ -157,31 +169,24 @@ test.describe("Restrict tools", () => {
 		]),
 	});
 
-	test.fail(
-		true,
-		"#3240: unchecking every tool turns the restriction off",
-	);
+	test.fail(true, "#3240: unchecking every tool turns the restriction off");
 	test("with nothing checked stays restricted or is refused (#3240)", async ({
 		page,
 		aviary,
 	}) => {
 		await openSettings(page, aviary, "Team");
+		await expect(entryCheckbox(page, "Restrict tools")).toBeChecked();
 		await expect(toolCheckbox(page, SEED_TOOL)).toBeChecked();
-		await toolCheckbox(page, SEED_TOOL).uncheck();
+		// Not uncheck(): the tool list goes away with the restriction.
+		await toolCheckbox(page, SEED_TOOL).click();
 		await save(page);
 
+		// Refused or saved, the entry must not fall back to every tool.
+		await expect(entryCheckbox(page, "Restrict tools")).toBeChecked();
 		const entry = (await savedChannel(aviary, "Team"))?.allow_from?.[0];
-		const refused = await page
-			.getByText(/restrict/i)
-			.filter({ hasText: /tool/i })
-			.and(page.locator(".text-red-700, .text-red-600"))
-			.count();
-		// Either the save was refused, or the entry still allows no tools.
-		if (!refused) {
-			expect(entry?.restrict_tools ?? []).not.toEqual([]);
-			await page.reload();
-			await expect(entryCheckbox(page, "Restrict tools")).toBeChecked();
-		}
+		expect(entry?.restrict_tools ?? []).not.toEqual([]);
+		await page.reload();
+		await expect(entryCheckbox(page, "Restrict tools")).toBeChecked();
 	});
 });
 
@@ -237,10 +242,7 @@ test.describe("changing Type", () => {
 		aviaryYaml: channelYaml([slackChannel("Team", "T0TEAM")]),
 	});
 
-	test.fail(
-		true,
-		"#3242: the Slack secrets stay and the session is orphaned",
-	);
+	test.fail(true, "#3242: the Slack secrets stay and the session is orphaned");
 	test("drops the old type's secrets and keeps the session (#3242)", async ({
 		page,
 		aviary,
@@ -272,10 +274,7 @@ test.describe("changing the ID", () => {
 		aviaryYaml: channelYaml([slackChannel("Team", "T0OLD")]),
 	});
 
-	test("keeps the channel's messages in its chat", async ({
-		page,
-		aviary,
-	}) => {
+	test("keeps the channel's messages in its chat", async ({ page, aviary }) => {
 		await seedMessage(aviary, "Team", "hello before the new ID");
 		await openSettings(page, aviary, "Team");
 		await field(page, "Integration ID").fill("T0NEW");
@@ -305,7 +304,9 @@ test.describe("clearing the ID", () => {
 
 		if ((await savedChannel(aviary, "Team"))?.id === "T0TEAM") {
 			// Refused: the form says why.
-			await expect(page.getByText(/\bID\b.*required|required.*\bID\b/i)).toBeVisible();
+			await expect(
+				page.getByText(/\bID\b.*required|required.*\bID\b/i),
+			).toBeVisible();
 			return;
 		}
 		await expectChatShows(page, aviary, "Team", "hello before clearing");
@@ -351,8 +352,7 @@ test.describe("Allow From entries", () => {
 		const entry = async () =>
 			(await savedChannel(aviary, "Team"))?.allow_from?.[0];
 		const groupOnly = () => entryCheckbox(page, "Group chats only");
-		const dmPrefix = () =>
-			entryCheckbox(page, "Require mention prefix in DMs");
+		const dmPrefix = () => entryCheckbox(page, "Require mention prefix in DMs");
 
 		await openSettings(page, aviary, "Team");
 		await expect(groupOnly()).toBeChecked();
