@@ -233,3 +233,82 @@ func TestGate_StaleUnlockLeavesNewerRestartAlone(t *testing.T) {
 	require.NoError(t, err)
 	release()
 }
+
+func TestGate_SetTimingsDefaultsNonPositive(t *testing.T) {
+	g := testGate(time.Second, 2*time.Second, 3*time.Second)
+	assert.Equal(t, time.Second, g.grace)
+	assert.Equal(t, 2*time.Second, g.maxWait)
+	assert.Equal(t, 3*time.Second, g.admitWait)
+
+	g.SetTimings(0, -time.Second, 0)
+	assert.Equal(t, DefaultCallGrace, g.grace)
+	assert.Equal(t, DefaultCallMaxWait, g.maxWait)
+	assert.Equal(t, DefaultCallAdmitWait, g.admitWait)
+}
+
+func TestGate_AcquireCanceledWhileBlocked(t *testing.T) {
+	g := testGate(time.Minute, time.Minute, time.Hour)
+	unlock, _, err := g.Lock(context.Background(), LockOptions{})
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		release, err := g.Acquire(ctx)
+		assert.Nil(t, release)
+		done <- err
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Acquire did not return after its context was canceled")
+	}
+	assert.Equal(t, 0, g.Active())
+
+	unlock()
+	release, err := g.Acquire(context.Background())
+	require.NoError(t, err)
+	release()
+}
+
+func TestGate_LockCanceledWhileWaitingReopens(t *testing.T) {
+	g := testGate(time.Minute, time.Hour, time.Second)
+	release, err := g.Acquire(context.Background())
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	waiting := make(chan int, 1)
+	done := make(chan lockResult, 1)
+	go func() {
+		unlock, abandoned, err := g.Lock(ctx, LockOptions{OnWait: func(n int) { waiting <- n }})
+		done <- lockResult{unlock, abandoned, err}
+	}()
+	assert.Equal(t, 1, <-waiting)
+	cancel()
+	select {
+	case res := <-done:
+		require.ErrorIs(t, res.err, context.Canceled)
+		assert.Nil(t, res.unlock)
+		assert.Zero(t, res.abandoned)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Lock did not return after its context was canceled")
+	}
+
+	// The withdrawn restart reopened the gate: new calls are admitted at once.
+	g.mu.Lock()
+	assert.False(t, g.locked)
+	assert.True(t, g.pending.IsZero())
+	g.mu.Unlock()
+	second, err := g.Acquire(context.Background())
+	require.NoError(t, err)
+	second()
+	release()
+
+	// A later Lock still succeeds.
+	unlock, abandoned, err := g.Lock(context.Background(), LockOptions{})
+	require.NoError(t, err)
+	assert.Zero(t, abandoned)
+	unlock()
+}
