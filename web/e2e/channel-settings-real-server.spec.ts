@@ -10,7 +10,6 @@ import { chooseValue } from "./helpers/select";
 // Channels. Each test saves with Save Changes and reads back what landed in
 // aviary.yaml (config_get) and in the channel's sessions (channel_sessions).
 // The form has mocked tests in components/settings/SettingsAgentsTab.test.ts.
-// Tests for bugs that are still open are marked test.fail with the issue.
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -169,22 +168,29 @@ test.describe("Restrict tools", () => {
 		]),
 	});
 
-	test.fail(true, "#3240: unchecking every tool turns the restriction off");
-	test("with nothing checked stays restricted or is refused (#3240)", async ({
+	test("with nothing checked stays restricted to no tools (#3240)", async ({
 		page,
 		aviary,
 	}) => {
 		await openSettings(page, aviary, "Team");
 		await expect(entryCheckbox(page, "Restrict tools")).toBeChecked();
-		await expect(toolCheckbox(page, SEED_TOOL)).toBeChecked();
-		// Not uncheck(): the tool list goes away with the restriction.
-		await toolCheckbox(page, SEED_TOOL).click();
+		await toolCheckbox(page, SEED_TOOL).uncheck();
+		await expect(
+			page.getByText(
+				"No tools selected: senders matching this entry get no tools.",
+			),
+		).toBeVisible();
 		await save(page);
 
-		// Refused or saved, the entry must not fall back to every tool.
+		// An empty restriction means no tools; it must not fall back to every
+		// tool by dropping restrict_tools.
 		await expect(entryCheckbox(page, "Restrict tools")).toBeChecked();
-		const entry = (await savedChannel(aviary, "Team"))?.allow_from?.[0];
-		expect(entry?.restrict_tools ?? []).not.toEqual([]);
+		await expect
+			.poll(
+				async () =>
+					(await savedChannel(aviary, "Team"))?.allow_from?.[0]?.restrict_tools,
+			)
+			.toEqual([]);
 		await page.reload();
 		await expect(entryCheckbox(page, "Restrict tools")).toBeChecked();
 	});
@@ -294,7 +300,6 @@ test.describe("clearing the ID", () => {
 		aviaryYaml: channelYaml([slackChannel("Team", "T0TEAM")]),
 	});
 
-	test.fail(true, "#3244: an empty ID saves and breaks the channel's chat");
 	test("is refused or leaves a working chat (#3244)", async ({
 		page,
 		aviary,
