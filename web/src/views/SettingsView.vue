@@ -675,6 +675,8 @@ const slackWorkspaceBrowsers = ref<
 			loading: boolean;
 			error: string;
 			result: SlackWorkspaceBrowseResult | null;
+			// The bot token the result or error was loaded with.
+			token: string;
 		}
 	>
 >({});
@@ -690,10 +692,29 @@ function slackWorkspaceState(agentIndex: number, channelIndex: number) {
 			loading: false,
 			error: "",
 			result: null,
+			token: "",
 		};
 	}
 	return slackWorkspaceBrowsers.value[key];
 }
+
+// A channel's Browse Channels result or error belongs to the bot token it was
+// loaded with; changing the token clears it.
+watch(
+	() =>
+		(draft.value.agents ?? []).map((agent) =>
+			(agent.channels ?? []).map((ch) => ch.token ?? ""),
+		),
+	(tokens) => {
+		for (const [key, state] of Object.entries(slackWorkspaceBrowsers.value)) {
+			const [agentIndex, channelIndex] = key.split(":").map(Number);
+			if (tokens[agentIndex]?.[channelIndex] === state.token) continue;
+			state.result = null;
+			state.error = "";
+		}
+	},
+	{ deep: true },
+);
 const hostGoos = ref("");
 const saveSuccessVisible = ref(false);
 const headerNoticeText = ref("Settings saved");
@@ -2878,12 +2899,13 @@ async function browseSlackChannels(
 	channel: AgentChannel,
 ) {
 	const state = slackWorkspaceState(agentIndex, channelIndex);
+	const token = channel.token ?? "";
 	state.loading = true;
 	state.error = "";
+	state.token = token;
 	try {
-		const raw = await callTool("slack_channels_list", {
-			bot_token: channel.token ?? "",
-		});
+		const raw = await callTool("slack_channels_list", { bot_token: token });
+		if (state.token !== token || (channel.token ?? "") !== token) return;
 		state.result = safeJsonParse<SlackWorkspaceBrowseResult>(raw, {
 			channels: [],
 		});
@@ -2891,6 +2913,7 @@ async function browseSlackChannels(
 			state.result.channels = [];
 		}
 	} catch (error) {
+		if (state.token !== token || (channel.token ?? "") !== token) return;
 		state.result = null;
 		state.error = error instanceof Error ? error.message : String(error);
 	} finally {
