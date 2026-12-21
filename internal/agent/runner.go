@@ -735,8 +735,9 @@ func listToolsSafe(ctx context.Context, toolClient ToolClient) ([]ToolInfo, erro
 
 // filterTools applies the effective tool allow-list to the full tool set and
 // then removes any disabled tools. Per-message restrictTools (from an
-// allowFrom entry) takes precedence; when empty the agent-level permissions are
-// used. Disabled tools are always applied after the allow-list so an explicit
+// allowFrom entry) takes precedence whenever it is non-nil, and an empty but
+// non-nil list allows no tools; when nil the agent-level permissions are used.
+// Disabled tools are always applied after the allow-list so an explicit
 // exclusion wins over inclusion.
 func (r *AgentRunner) filterTools(tools []ToolInfo, restrictTools, disabledTools []string) []ToolInfo {
 	var perms *config.PermissionsConfig
@@ -752,15 +753,13 @@ func (r *AgentRunner) filterTools(tools []ToolInfo, restrictTools, disabledTools
 		}
 	}
 
-	effective := restrictTools
-	if len(effective) == 0 && perms != nil {
-		effective = perms.Tools
-	}
-	effective = config.ClampToolNamesForPreset(preset, effective)
-
 	filtered := available
-	if len(effective) > 0 {
-		filtered = filterToolsByName(available, effective, true)
+	if restrictTools != nil {
+		filtered = filterToolsByName(available, config.ClampToolNamesForPreset(preset, restrictTools), true)
+	} else if perms != nil {
+		if effective := config.ClampToolNamesForPreset(preset, perms.Tools); len(effective) > 0 {
+			filtered = filterToolsByName(available, effective, true)
+		}
 	}
 
 	disabled := disabledTools

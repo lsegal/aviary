@@ -2190,6 +2190,41 @@ describe("tool permissions", () => {
 		m.wrapper.unmount();
 	});
 
+	it("keeps a sender restricted to no tools when every tool is unchecked", async () => {
+		fakes.listTools.mockResolvedValue(tools);
+		const cfg = permsConfig();
+		cfg.agents[0].channels?.[0].allow_from?.push({ from: "U2" });
+		const m = await mountSettings("/agents/alpha/settings", cfg);
+		const [entry, open] = m.ctx.draft.agents[0].channels[0].allow_from;
+		m.ctx.toggleEntryTool(entry, "browser_open", false);
+		expect(entry.restrict_tools).toEqual([]);
+		expect(m.ctx.hasEntryToolRestriction(entry)).toBe(true);
+		expect(m.ctx.isEntryToolEnabled(entry, "browser_open")).toBe(false);
+		expect(m.ctx.hasEntryToolRestriction(open)).toBe(false);
+		expect(
+			m.ctx.entryToolResolution(
+				m.ctx.draft.agents[0],
+				m.ctx.draft.agents[0].channels[0],
+				entry,
+			).finalTools,
+		).toEqual([]);
+
+		// A preset change keeps the empty restriction and leaves the
+		// unrestricted entry unrestricted.
+		m.ctx.updateAgentPermissionsPreset(m.ctx.draft.agents[0], "full");
+		expect(entry.restrict_tools).toEqual([]);
+		expect(open.restrict_tools).toBeUndefined();
+
+		await buttonByText(m.wrapper, "Save Changes").trigger("click");
+		await Promise.resolve();
+		await Promise.resolve();
+		const saved = fakes.settings.saveConfig.mock.calls[0][0];
+		const [savedEntry, savedOpen] = saved.agents[0].channels[0].allow_from;
+		expect(savedEntry.restrict_tools).toEqual([]);
+		expect(savedOpen.restrict_tools).toBeUndefined();
+		m.wrapper.unmount();
+	});
+
 	it("restricts a sender's tools within the agent's", async () => {
 		fakes.listTools.mockResolvedValue(tools);
 		const m = await mountSettings("/agents/alpha/settings", permsConfig());

@@ -258,14 +258,26 @@ type AllowFromEntry struct {
 	// then silently dropped even when the sender is in the allow-list.
 	MentionPrefixGroupOnly *bool `yaml:"mention_prefix_group_only,omitempty" json:"mention_prefix_group_only,omitempty"`
 	// RestrictTools overrides the agent's tool allow-list for messages that
-	// match this entry.  When non-empty only the listed tools are available;
-	// an absent or empty slice falls back to the agent-level permissions.
-	RestrictTools []string `yaml:"restrict_tools,omitempty" json:"restrict_tools,omitempty"`
+	// match this entry.  When set, only the listed tools are available, and
+	// an empty list allows no tools; when absent (nil) the agent-level
+	// permissions apply.
+	RestrictTools ToolRestriction `yaml:"restrict_tools,omitempty" json:"restrict_tools,omitzero"`
 	// Model overrides the agent's default model for messages matching this entry.
 	Model string `yaml:"model,omitempty" json:"model,omitempty"`
 	// Fallbacks overrides the agent's default fallbacks for messages matching this entry.
 	Fallbacks []string `yaml:"fallbacks,omitempty" json:"fallbacks,omitempty"`
 }
+
+// ToolRestriction is an allow-from entry's tool allow-list. A nil
+// ToolRestriction leaves tools unrestricted (the agent's own permissions
+// apply); a non-nil empty one restricts the entry's senders to no tools, and
+// is written to YAML and JSON as an empty list so the distinction survives a
+// save.
+type ToolRestriction []string
+
+// IsZero reports whether r is unset. yaml.v3 omitempty and encoding/json
+// omitzero call it, so an empty but set restriction is still written.
+func (r ToolRestriction) IsZero() bool { return r == nil }
 
 // UnmarshalYAML lets a plain YAML string act as AllowFromEntry{From: "<string>"}
 // for backward compatibility with the old []string allowFrom format.
@@ -974,9 +986,11 @@ func normalize(cfg *Config) {
 				if len(ch.AllowFrom[k].MentionPrefixes) == 0 {
 					ch.AllowFrom[k].MentionPrefixes = nil
 				}
-				ch.AllowFrom[k].RestrictTools = ClampToolNamesForPreset(preset, ch.AllowFrom[k].RestrictTools)
-				if len(ch.AllowFrom[k].RestrictTools) == 0 {
-					ch.AllowFrom[k].RestrictTools = nil
+				if restrict := ch.AllowFrom[k].RestrictTools; restrict != nil {
+					// An empty restriction means "no tools", so clamping
+					// keeps it set instead of dropping it to nil, which
+					// would hand the entry's senders every tool.
+					ch.AllowFrom[k].RestrictTools = append(ToolRestriction{}, ClampToolNamesForPreset(preset, restrict)...)
 				}
 			}
 		}

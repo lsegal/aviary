@@ -508,6 +508,11 @@
 													</div>
 												</div>
 											</div>
+											<p v-if="hasEntryToolRestriction(entry) && !entry.restrict_tools?.length"
+												:data-testid="`entry-tool-none-${agent.name || i}-${k}-${ei}`"
+												class="mt-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+												No tools selected: senders matching this entry get no tools.
+											</p>
 											<p v-if="hasEntryToolRestriction(entry) && !toolGroupEntries.length"
 												class="mt-2 text-xs text-gray-400 dark:text-gray-500">
 												No tools found. The server may not be reachable.
