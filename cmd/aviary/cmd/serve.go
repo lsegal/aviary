@@ -53,6 +53,14 @@ var newServer = func(cfg *config.Config, tok string) aviaryServer { return serve
 // reexec replaces the process with a new server binary; tests replace it.
 var reexec = update.Reexec
 
+// OS calls whose failures tests cannot provoke portably; tests replace them.
+var (
+	absPath     = filepath.Abs
+	chdir       = os.Chdir
+	writePID    = server.WritePID
+	findProcess = os.FindProcess
+)
+
 var serveCmd = &cobra.Command{
 	Use:   "serve [start|stop]",
 	Short: "Manage the Aviary server (start/stop)",
@@ -89,7 +97,7 @@ func init() {
 // startDaemon launches 'aviary serve start' as a background process
 // detached from the terminal, running in the config's directory.
 func startDaemon() error {
-	exe, err := os.Executable()
+	exe, err := osExecutable()
 	if err != nil {
 		return fmt.Errorf("resolving executable: %w", err)
 	}
@@ -143,7 +151,7 @@ func resolveConfigPath(path string) (string, error) {
 	if path == "" {
 		path = config.DefaultPath()
 	}
-	abs, err := filepath.Abs(path)
+	abs, err := absPath(path)
 	if err != nil {
 		return "", fmt.Errorf("resolving config path: %w", err)
 	}
@@ -159,7 +167,7 @@ func chdirToConfigDir(path string) (string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", fmt.Errorf("creating config dir: %w", err)
 	}
-	if err := os.Chdir(dir); err != nil {
+	if err := chdir(dir); err != nil {
 		return "", fmt.Errorf("changing to config dir: %w", err)
 	}
 	return resolved, nil
@@ -227,7 +235,7 @@ func runStart(_ *cobra.Command, _ []string) error {
 	}
 
 	// Write PID file.
-	if err := server.WritePID(); err != nil {
+	if err := writePID(); err != nil {
 		return fmt.Errorf("writing PID: %w", err)
 	}
 	defer server.RemovePID() //nolint:errcheck
@@ -409,7 +417,7 @@ func runStop(_ *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	proc, err := os.FindProcess(pid)
+	proc, err := findProcess(pid)
 	if err != nil {
 		return fmt.Errorf("finding process %d: %w", pid, err)
 	}
