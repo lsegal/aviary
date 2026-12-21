@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -323,5 +324,85 @@ func TestLaunchArgsHeaded(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("headed launch is missing %v: %v", want, args)
+	}
+}
+
+// closeFailListener is a listener whose Close fails, standing in for a
+// reservation the OS could not release.
+type closeFailListener struct {
+	net.Listener
+	err error
+}
+
+func (l closeFailListener) Close() error {
+	_ = l.Listener.Close()
+	return l.err
+}
+
+// fakeListen replaces FreePort's listener for the duration of a test.
+func fakeListen(t *testing.T, listen func(network, address string) (net.Listener, error)) {
+	t.Helper()
+	previous := listenTCP
+	t.Cleanup(func() { listenTCP = previous })
+	listenTCP = listen
+}
+
+// TestFreePortListenError checks a failed reservation is reported with its
+// cause instead of returning a port nobody holds.
+func TestFreePortListenError(t *testing.T) {
+	cause := errors.New("no ports left")
+	var gotNetwork, gotAddress string
+	fakeListen(t, func(network, address string) (net.Listener, error) {
+		gotNetwork, gotAddress = network, address
+		return nil, cause
+	})
+	port, err := FreePort()
+	if !errors.Is(err, cause) {
+		t.Fatalf("FreePort error = %v, want it to wrap %v", err, cause)
+	}
+	if !strings.Contains(err.Error(), "reserve browser debugging port") {
+		t.Fatalf("error %q does not say what failed", err)
+	}
+	if port != 0 {
+		t.Fatalf("port = %d, want 0 on failure", port)
+	}
+	if gotNetwork != "tcp" || gotAddress != "127.0.0.1:0" {
+		t.Fatalf("listened on %s %s, want an OS-assigned loopback TCP port", gotNetwork, gotAddress)
+	}
+}
+
+// TestFreePortCloseError checks a port whose listener could not be released
+// is not handed to the browser, which would then fail to bind it.
+func TestFreePortCloseError(t *testing.T) {
+	cause := errors.New("close failed")
+	fakeListen(t, func(network, address string) (net.Listener, error) {
+		listener, err := net.Listen(network, address)
+		if err != nil {
+			return nil, err
+		}
+		return closeFailListener{Listener: listener, err: cause}, nil
+	})
+	port, err := FreePort()
+	if !errors.Is(err, cause) {
+		t.Fatalf("FreePort error = %v, want it to wrap %v", err, cause)
+	}
+	if port != 0 {
+		t.Fatalf("port = %d, want 0 on failure", port)
+	}
+}
+
+// TestGetJSONInvalidURL checks a URL that cannot form a request fails before
+// anything is sent, leaving the output untouched.
+func TestGetJSONInvalidURL(t *testing.T) {
+	out := map[string]string{"kept": "yes"}
+	err := getJSON(context.Background(), "http://127.0.0.1:1/json\x7f", &out)
+	if err == nil {
+		t.Fatal("getJSON with an invalid URL succeeded")
+	}
+	if !strings.Contains(err.Error(), "invalid control character") {
+		t.Fatalf("error %q is not the URL parse failure", err)
+	}
+	if out["kept"] != "yes" || len(out) != 1 {
+		t.Fatalf("output changed to %v", out)
 	}
 }
