@@ -917,6 +917,24 @@ describe("allow-from entries", () => {
 		).toBeDefined();
 	});
 
+	it("warns when an entry's restriction allows no tools", async () => {
+		const { w } = await mountChannel({
+			type: "slack",
+			allow_from: [
+				{ from: "*", tools: [], restrict_tools: [] },
+				{ from: "U1", tools: [], restrict_tools: ["file_write"] },
+				{ from: "U2" },
+			],
+		});
+		const none = (ei: number) =>
+			w.find(`[data-testid="entry-tool-none-alpha-0-${ei}"]`);
+		expect(none(0).text()).toContain(
+			"No tools selected: senders matching this entry get no tools.",
+		);
+		expect(none(1).exists()).toBe(false);
+		expect(none(2).exists()).toBe(false);
+	});
+
 	it("says when no tools could be listed for an entry", async () => {
 		const { w } = await mountChannel(
 			{ type: "slack", allow_from: [{ from: "*", tools: [] }] },
