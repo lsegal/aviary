@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -481,4 +482,113 @@ func TestTaskAnalyzeLogsFailures(t *testing.T) {
 	buf.Reset()
 	logTaskAnalyzeFailure(taskAnalyzeArgs{Agent: "bot", Editor: "task-editor-1"}, errTaskAnalysisSuperseded)
 	assert.NotContains(t, buf.String(), "task_analyze failed", "superseded analyses log below the default level")
+}
+
+func TestTaskAnalysisCacheInMemoryOnlyWhenPathEmpty(t *testing.T) {
+	stubTaskAnalyzer(t, nil)
+	cache := newTaskAnalysisCache(func() string { return "" })
+	cache.put("k", &taskAnalysisEntry{Analysis: &compileTaskAnalysis{Reason: "kept"}, AnalyzedAt: time.Now()})
+	entry, ok := cache.get("k")
+	require.True(t, ok, "an in-memory cache still serves its entries")
+	assert.Equal(t, "kept", entry.Analysis.Reason)
+	assert.NoFileExists(t, taskAnalysisCachePath(), "an empty path persists nothing")
+}
+
+func TestTaskAnalysisCacheLogsUnreadableFile(t *testing.T) {
+	stubTaskAnalyzer(t, nil)
+	buf := testenv.CaptureLogs(t, nil)
+	path := filepath.Join(t.TempDir(), "task-analyses.json")
+	require.NoError(t, os.WriteFile(path, []byte("{not json"), 0o600))
+
+	cache := newTaskAnalysisCache(func() string { return path })
+	_, ok := cache.get("k")
+	assert.False(t, ok, "a malformed cache file loads as empty")
+	assert.Contains(t, buf.String(), "failed to read analysis cache")
+
+	buf.Reset()
+	missing := newTaskAnalysisCache(func() string { return filepath.Join(t.TempDir(), "absent.json") })
+	_, ok = missing.get("k")
+	assert.False(t, ok)
+	assert.NotContains(t, buf.String(), "failed to read analysis cache", "a missing file is not an error")
+}
+
+func TestTaskAnalysisCacheLogsWriteFailure(t *testing.T) {
+	stubTaskAnalyzer(t, nil)
+	buf := testenv.CaptureLogs(t, nil)
+	file := filepath.Join(t.TempDir(), "regular-file")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+
+	cache := newTaskAnalysisCache(func() string { return filepath.Join(file, "task-analyses.json") })
+	cache.put("k", &taskAnalysisEntry{Analysis: &compileTaskAnalysis{}, AnalyzedAt: time.Now()})
+	assert.Contains(t, buf.String(), "failed to write analysis cache")
+	_, ok := cache.get("k")
+	assert.True(t, ok, "the entry stays cached in memory when it cannot be persisted")
+}
+
+func TestTaskAnalyzeRequiresAgentAndContent(t *testing.T) {
+	calls := stubTaskAnalyzer(t, sampleTaskAnalyses)
+	_, err := analyzeTaskForEditor(context.Background(), taskAnalyzeArgs{Agent: "  ", Content: "Say hello"})
+	require.EqualError(t, err, "agent is required")
+	_, err = analyzeTaskForEditor(context.Background(), taskAnalyzeArgs{Agent: "bot", Content: " \n"})
+	require.EqualError(t, err, "content is required")
+	assert.Zero(t, *calls)
+}
+
+func TestTaskAnalyzeNewerRequestSupersedesEditorsRun(t *testing.T) {
+	stubTaskAnalyzer(t, sampleTaskAnalyses)
+	started := make(chan struct{})
+	taskAnalyzerFunc = func(ctx context.Context, _, prompt, _ string) (*taskAnalyzerResult, error) {
+		if prompt == "find something interesting to tell me" {
+			close(started)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return &taskAnalyzerResult{Analysis: sampleTaskAnalyses[prompt], Model: "test/model"}, nil
+	}
+
+	firstErr := make(chan error, 1)
+	go func() {
+		_, err := analyzeTaskForEditor(context.Background(), taskAnalyzeArgs{Agent: "bot", Content: "find something interesting to tell me", Editor: "ed-1"})
+		firstErr <- err
+	}()
+	<-started
+
+	second, err := analyzeTaskForEditor(context.Background(), taskAnalyzeArgs{Agent: "bot", Content: "Say hello", Editor: "ed-1"})
+	require.NoError(t, err)
+	assert.Equal(t, taskVerdictDeterministic, second.Verdict)
+
+	select {
+	case err := <-firstErr:
+		require.ErrorIs(t, err, errTaskAnalysisSuperseded)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the earlier analysis was not cancelled")
+	}
+	taskAnalyses.mu.Lock()
+	defer taskAnalyses.mu.Unlock()
+	assert.Empty(t, taskAnalyses.inflight, "finished analyses release the editor's slot")
+}
+
+func TestRecordTaskEditorUsageSkipsAndLogsFailures(t *testing.T) {
+	stubTaskAnalyzer(t, nil)
+	buf := testenv.CaptureLogs(t, nil)
+
+	recordTaskEditorUsage("bot", nil, nil)
+	assert.NoFileExists(t, store.UsagePath(), "nothing to record without a result or an error")
+
+	// A directory where the usage log should be makes the append fail.
+	require.NoError(t, os.MkdirAll(store.UsagePath(), 0o700))
+	recordTaskEditorUsage("bot", nil, errors.New("boom"))
+	assert.Contains(t, buf.String(), "failed to record usage")
+}
+
+func TestBuildTaskAnalysisResultDefaultsReasonWhenNotDeterministic(t *testing.T) {
+	res := buildTaskAnalysisResult(&taskAnalysisEntry{
+		Analysis: &compileTaskAnalysis{
+			NeedsDiscovery: true,
+			Steps:          []compiledTaskStep{{Kind: "agent_run", Description: "decide"}},
+		},
+		Model: "test/model",
+	}, "decide something", "", false, false)
+	assert.Equal(t, taskVerdictNonDeterministic, res.Verdict)
+	assert.Equal(t, "task could not be validated as deterministic enough for script compilation", res.Reason)
 }
