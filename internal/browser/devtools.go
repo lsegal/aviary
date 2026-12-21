@@ -40,12 +40,16 @@ func DebugURL(port int) string {
 	return "http://127.0.0.1:" + strconv.Itoa(port)
 }
 
+// listenTCP opens the listener FreePort reserves a port with. Tests replace it
+// to exercise the listen and close failure paths.
+var listenTCP = net.Listen
+
 // FreePort reserves a port for a browser's DevTools endpoint by letting the OS
 // assign one and closing the listener again. Several Aviary instances can run
 // owned browsers at once, so a fixed port would have them collide on the
 // endpoint and drive each other's browser.
 func FreePort() (int, error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := listenTCP("tcp", "127.0.0.1:0")
 	if err != nil {
 		return 0, fmt.Errorf("reserve browser debugging port: %w", err)
 	}
