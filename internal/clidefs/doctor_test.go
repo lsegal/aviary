@@ -192,7 +192,7 @@ func TestClaudeKnownModelsIncludeOpus55(t *testing.T) {
 	if !ok {
 		t.Fatal("builtin registry has no claude definition")
 	}
-	if got, want := strings.Join(claude.Doctor.KnownModels, ","), "fable,opus,sonnet,haiku,claude-fable-5-2,claude-opus-5-5"; got != want {
+	if got, want := strings.Join(claude.Doctor.KnownModels, ","), "fable,opus,sonnet,haiku,claude-fable-5-2,claude-opus-5-5,claude-opus-5-6"; got != want {
 		t.Errorf("Claude known models = %q, want %q", got, want)
 	}
 }
