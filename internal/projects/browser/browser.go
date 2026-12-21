@@ -573,16 +573,20 @@ func (t *Tab) awaitLoadSlot(url string) {
 // newTab opens a tab and starts watching it for the status of its
 // main-frame navigations.
 func newTab(allocCtx context.Context, opts ...chromedp.ContextOption) (*Tab, error) {
-	ctx, cancel := chromedp.NewContext(allocCtx, append([]chromedp.ContextOption{chromedp.WithErrorf(aviarybrowser.FilteredChromeDPErrorf)}, opts...)...)
-	tab := &Tab{ctx: ctx, cancel: cancel}
-	// Network events carry the status code, and the frame tree identifies which
-	// of them belong to the tab itself rather than to an embedded frame.
+	tab := &Tab{}
+	// The tab is watched from the moment chromedp attaches to it, so no
+	// navigation event can slip past before the listener is registered.
+	// chromedp enables the Network domain on attach, which is what delivers
+	// the status codes; the frame tree identifies which of them belong to the
+	// tab itself rather than to an embedded frame.
+	ctx, cancel := chromedp.NewContext(allocCtx, append([]chromedp.ContextOption{
+		chromedp.WithErrorf(aviarybrowser.FilteredChromeDPErrorf),
+		chromedp.WithListener(tab.observe),
+	}, opts...)...)
+	tab.ctx, tab.cancel = ctx, cancel
 	setup := make(chan error, 1)
 	go func() {
 		setup <- chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			if _, err := cdp.Call(ctx, t, network.Enable, network.EnableParams{}); err != nil {
-				return err
-			}
 			tree, err := cdp.Call(ctx, t, page.GetFrameTree, cdp.Empty{})
 			if err != nil {
 				return err
@@ -605,10 +609,6 @@ func newTab(allocCtx context.Context, opts ...chromedp.ContextOption) (*Tab, err
 		err = fmt.Errorf("browser did not open a tab within %s", core.FormatInterval(tabOpenTimeout))
 	}
 	if err != nil {
-		cancel()
-		return nil, err
-	}
-	if err := chromedp.Listen(ctx, tab.observe); err != nil {
 		cancel()
 		return nil, err
 	}
