@@ -149,7 +149,7 @@ func writeSystemPromptFile(prompt string) (string, func(), error) {
 // writeTempFile writes data to a new temporary file named after pattern and
 // returns its path and a cleanup that removes it.
 func writeTempFile(pattern string, data []byte) (string, func(), error) {
-	file, err := os.CreateTemp("", pattern)
+	file, err := createTemp("", pattern)
 	if err != nil {
 		return "", nil, err
 	}

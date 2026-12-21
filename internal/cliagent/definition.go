@@ -206,14 +206,12 @@ func (s *definitionSession) turnError(name string, mode clidefs.Mode, waitErr er
 	if msg == "" && messages == 0 {
 		msg = strings.TrimSpace(output)
 	}
-	switch {
-	case msg != "":
-		return fmt.Errorf("%s exited: %s", name, msg)
-	case waitErr != nil:
+	if msg == "" {
+		// A lost resume names its session in stderr or the output, so only
+		// a failed exit can leave nothing to quote.
 		return fmt.Errorf("%s exited: %w", name, waitErr)
-	default:
-		return fmt.Errorf("%s exited without resuming its session", name)
 	}
+	return fmt.Errorf("%s exited: %s", name, msg)
 }
 
 // recordSession stores the session ID the CLI reported, or the one this turn
@@ -247,14 +245,16 @@ func (s *definitionSession) aviaryToolPrefix() string {
 // from the definition, writing the files they name. cleanup removes them.
 func (s *definitionSession) wiring() (args, env []string, cleanup func(), err error) {
 	var cleanups []func()
-	cleanup = func() {
+	removeAll := func() {
 		for _, c := range cleanups {
 			c()
 		}
 	}
+	// A failed return sets cleanup to nil, so remove what was written
+	// through removeAll.
 	defer func() {
 		if err != nil {
-			cleanup()
+			removeAll()
 		}
 	}()
 	if s.servesMCP() {
@@ -273,7 +273,7 @@ func (s *definitionSession) wiring() (args, env []string, cleanup func(), err er
 		args = append(args, promptArgs...)
 		env = append(env, promptEnv...)
 	}
-	return args, env, cleanup, nil
+	return args, env, removeAll, nil
 }
 
 // mcpWiring renders the MCP arguments and environment, writing the allow and
@@ -336,7 +336,7 @@ func (s *definitionSession) systemPromptWiring(cleanups *[]func()) (args, env []
 func (s *definitionSession) missingSession(output string) bool {
 	lower := strings.ToLower(output)
 	for _, phrase := range s.definition.MissingSessionPatterns() {
-		if phrase != "" && strings.Contains(lower, strings.ToLower(phrase)) {
+		if strings.TrimSpace(phrase) != "" && strings.Contains(lower, strings.ToLower(phrase)) {
 			return true
 		}
 	}
