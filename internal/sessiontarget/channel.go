@@ -137,11 +137,13 @@ func ReleaseChannel(a config.AgentConfig, idx int, deleteData bool) error {
 	return nil
 }
 
-// RekeyChannels moves the sessions of channels whose type stayed but whose ID
-// changed between prev and next, matched by their position in each agent's
-// channel list: the channel's own session moves to its new name, and its
-// conversations record the new configured ID. Without this, editing a
-// channel's ID (a Signal channel's phone number) would orphan its session.
+// RekeyChannels moves the sessions of channels whose type or ID changed
+// between prev and next, matched by their position in each agent's channel
+// list: the channel's own session moves to its new name. When only the ID
+// changed, its conversations record the new configured ID; when the type
+// changed, they belong to the old service and are kept as regular chats,
+// as removing the channel would. Without this, editing a channel's ID (a
+// Signal channel's phone number) or type would orphan its session.
 func RekeyChannels(prev, next *config.Config) error {
 	if prev == nil || next == nil {
 		return nil
@@ -171,7 +173,7 @@ func findAgentConfig(cfg *config.Config, name string) *config.AgentConfig {
 }
 
 // rekeyAgentChannels rekeys each of na's channels whose counterpart at the
-// same position in pa kept its type but changed its ID.
+// same position in pa changed its type or ID.
 func rekeyAgentChannels(sm *agent.SessionManager, pa, na *config.AgentConfig) error {
 	for j, nc := range na.Channels {
 		if j >= len(pa.Channels) {
@@ -185,16 +187,18 @@ func rekeyAgentChannels(sm *agent.SessionManager, pa, na *config.AgentConfig) er
 }
 
 // rekeyChannel moves the sessions owned by pa's channel pc over to na's
-// channel nc, when nc is pc with a new ID that no other channel still uses.
+// channel nc, when nc is pc with a new type or ID and no other channel still
+// uses pc's type and ID.
 func rekeyChannel(sm *agent.SessionManager, pa, na *config.AgentConfig, pc, nc config.ChannelConfig) error {
 	oldID, newID := strings.TrimSpace(pc.ID), strings.TrimSpace(nc.ID)
-	idChanged := pc.Type == nc.Type && oldID != newID && newID != ""
-	if !idChanged {
+	oldType, newType := strings.TrimSpace(pc.Type), strings.TrimSpace(nc.Type)
+	if newID == "" || newType == "" || (oldType == newType && oldID == newID) {
 		return nil
 	}
-	// Another channel still uses the old ID. IDs match case-insensitively, so
-	// a case-only change finds the renamed channel itself.
-	if idx := na.ChannelByKey(pc.Type, pc.ID); idx >= 0 && strings.TrimSpace(na.Channels[idx].ID) != newID {
+	// Another channel still uses the old type and ID. IDs match
+	// case-insensitively, so a case-only ID change finds the renamed channel
+	// itself.
+	if idx := na.ChannelByKey(pc.Type, pc.ID); idx >= 0 && (oldType != newType || strings.TrimSpace(na.Channels[idx].ID) != newID) {
 		return nil
 	}
 	owned, err := ChannelSessions(*pa, pa.ChannelByKey(pc.Type, pc.ID))
@@ -211,14 +215,32 @@ func rekeyChannel(sm *agent.SessionManager, pa, na *config.AgentConfig, pc, nc c
 
 // rekeyChannelSession renames pc's own session to nc's session name (unless
 // that name is taken), or rewrites the configured ID recorded by one of its
-// conversations.
+// conversations. After a type change a conversation is archived instead: its
+// recorded conversation ID belongs to the old service and cannot be reached
+// through nc.
 func rekeyChannelSession(sm *agent.SessionManager, agentName string, sess *domain.Session, pc, nc config.ChannelConfig) error {
 	if sess.Name == pc.SessionName() {
 		if store.FindSessionPath(agentName, nc.SessionName()) != "" {
 			return nil
 		}
-		_, err := sm.Rekey(agentName, sess.ID, nc.SessionName())
-		return err
+		moved, err := sm.Rekey(agentName, sess.ID, nc.SessionName())
+		if err != nil || strings.TrimSpace(pc.Type) == strings.TrimSpace(nc.Type) {
+			return err
+		}
+		// The carried-over delivery target names the old service.
+		agent.ClearSessionDelivery(agentName, moved.ID)
+		return store.SetSessionChannelTarget(agentName, moved.ID, store.SessionChannel{
+			Type:         strings.TrimSpace(nc.Type),
+			ConfiguredID: strings.TrimSpace(nc.ID),
+			ID:           strings.TrimSpace(nc.DeliverTo),
+		})
+	}
+	if strings.TrimSpace(pc.Type) != strings.TrimSpace(nc.Type) {
+		label := sess.Title
+		if label == "" {
+			label = sess.Name
+		}
+		return archiveSession(agentName, sess, pc.EffectiveName()+": "+label)
 	}
 	cfg, err := store.ReadSessionChannels(agentName, sess.ID)
 	if err != nil || len(cfg.Channels) == 0 {

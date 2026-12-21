@@ -3,9 +3,11 @@ package config
 import (
 	"fmt"
 	"math"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -632,9 +634,48 @@ func (v *validator) checkChannel(field string, ch ChannelConfig) {
 		}
 	}
 
-	if ch.Type == "signal" && ch.ID != "" && !strings.HasPrefix(ch.ID, "+") {
-		v.warnf(field+".id", "signal id %q does not look like E.164 format; expected a leading '+' (e.g. +15551234567)", ch.ID)
+	if ch.Type == "signal" {
+		v.checkSignalChannel(field, ch)
 	}
+}
+
+// signalPhonePattern matches an E.164 phone number, the only account ID
+// signal-cli accepts.
+var signalPhonePattern = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
+
+// slackTokenPattern matches a Slack app-level (xapp-) or bot/user (xox?-)
+// token.
+var slackTokenPattern = regexp.MustCompile(`^(xox[a-z]-|xapp-)`)
+
+// checkSignalChannel validates the Signal-specific fields of ch: its ID is
+// the account's E.164 phone number and its URL, when set, the host:port of a
+// signal-cli daemon. Values that look like a Slack token are rejected: they
+// are left over from switching a Slack channel's type, and keeping them would
+// store a secret in a field the settings form shows in plain text.
+func (v *validator) checkSignalChannel(field string, ch ChannelConfig) {
+	if id := strings.TrimSpace(ch.ID); id != "" && !signalPhonePattern.MatchString(id) {
+		v.warnf(field+".id", "signal id %q is not an E.164 phone number; expected a leading '+' and digits (e.g. +15551234567)", ch.ID)
+	}
+	if strings.TrimSpace(ch.Token) != "" {
+		v.warnf(field+".token", "signal channels do not use a token; remove it (it may be left over from another channel type)")
+	}
+	addr := strings.TrimSpace(ch.URL)
+	if addr == "" || strings.HasPrefix(addr, "auth:") {
+		return
+	}
+	if slackTokenPattern.MatchString(addr) {
+		v.errorf(field+".url", "signal daemon address looks like a Slack token; expected host:port (e.g. 127.0.0.1:7583)")
+		return
+	}
+	if host, port, err := net.SplitHostPort(addr); err != nil || host == "" || !validPort(port) {
+		v.warnf(field+".url", "signal daemon address %q is not host:port (e.g. 127.0.0.1:7583)", addr)
+	}
+}
+
+// validPort reports whether port is a TCP port number from 1 to 65535.
+func validPort(port string) bool {
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535
 }
 
 // checkModels validates ModelsConfig provider auth refs and default model strings.
