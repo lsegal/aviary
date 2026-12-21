@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -277,5 +278,89 @@ func setTempDir(t *testing.T, dir string) {
 	t.Helper()
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(name, dir)
+	}
+}
+
+// failTempWrites makes createTemp return a file that is already closed, so
+// writing to it fails after the file exists on disk.
+func failTempWrites(t *testing.T) {
+	t.Helper()
+	orig := createTemp
+	t.Cleanup(func() { createTemp = orig })
+	createTemp = func(dir, pattern string) (*os.File, error) {
+		f, err := orig(dir, pattern)
+		if err == nil {
+			err = f.Close()
+		}
+		return f, err
+	}
+}
+
+func TestWriteCodexProfile_WriteFailureRemovesFile(t *testing.T) {
+	home := t.TempDir()
+	failTempWrites(t)
+
+	profile, cleanup, err := writeCodexProfile(Options{Env: []string{"CODEX_HOME=" + home}, SystemPrompt: "rules"})
+	require.ErrorIs(t, err, os.ErrClosed)
+	assert.ErrorContains(t, err, "writing the codex profile: ")
+	assert.Empty(t, profile)
+	assert.Nil(t, cleanup)
+	entries, err := os.ReadDir(home)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "a failed write removes the partial profile")
+}
+
+func TestWriteTempImage_WriteFailureRemovesFile(t *testing.T) {
+	tmp := t.TempDir()
+	setTempDir(t, tmp)
+	failTempWrites(t)
+
+	path, err := writeTempImage(context.Background(), redPixel)
+	require.ErrorIs(t, err, os.ErrClosed)
+	assert.Empty(t, path)
+	entries, err := os.ReadDir(tmp)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "a failed write removes the partial image")
+}
+
+func TestFetchImage_TruncatedBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Content-Length", "1024")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial"))
+	}))
+	t.Cleanup(srv.Close)
+
+	data, mediaType, err := fetchImage(context.Background(), srv.URL+"/cut.png")
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.ErrorContains(t, err, "fetching image: ")
+	assert.Nil(t, data)
+	assert.Empty(t, mediaType)
+}
+
+func TestCodexArgs_Ephemeral(t *testing.T) {
+	assert.Contains(t, codexArgs(Options{Model: "gpt", Ephemeral: true}, "", "", nil), "--ephemeral")
+	assert.NotContains(t, codexArgs(Options{Model: "gpt"}, "", "", nil), "--ephemeral")
+}
+
+func TestCodexMapper_IgnoresNonJSONLines(t *testing.T) {
+	var events []Event
+	m := newCodexMapper(func(ev Event) { events = append(events, ev) })
+
+	done, err := m.handle([]byte("WARN some log noise"))
+	require.NoError(t, err)
+	assert.False(t, done)
+	assert.Empty(t, events)
+	assert.Empty(t, m.threadID)
+}
+
+func TestCodexMapper_TurnFailedWithoutMessage(t *testing.T) {
+	m := newCodexMapper(nil)
+
+	for _, line := range []string{`{"type":"turn.failed"}`, `{"type":"turn.failed","error":{"message":""}}`} {
+		done, err := m.handle([]byte(line))
+		assert.True(t, done, line)
+		assert.EqualError(t, err, "codex: turn failed", line)
 	}
 }

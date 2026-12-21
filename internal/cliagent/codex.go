@@ -130,7 +130,7 @@ func writeCodexProfile(opts Options) (string, func(), error) {
 	if home == "" || opts.SystemPrompt == "" {
 		return "", noCleanup, nil
 	}
-	file, err := os.CreateTemp(home, clidefs.LaunchFilePrefix+"*"+codexProfileSuffix)
+	file, err := createTemp(home, clidefs.LaunchFilePrefix+"*"+codexProfileSuffix)
 	if err != nil {
 		return "", nil, fmt.Errorf("writing the codex profile: %w", err)
 	}
@@ -146,6 +146,10 @@ func writeCodexProfile(opts Options) (string, func(), error) {
 	}
 	return strings.TrimSuffix(filepath.Base(path), codexProfileSuffix), cleanup, nil
 }
+
+// createTemp creates the codex profile and image temp files. Tests replace it
+// to make writing them fail.
+var createTemp = os.CreateTemp
 
 // codexProfileSuffix ends the name of the file codex reads `--profile NAME`
 // from: $CODEX_HOME/NAME.config.toml.
@@ -324,7 +328,7 @@ func writeTempImage(ctx context.Context, mediaURL string) (string, error) {
 	if exts, _ := mime.ExtensionsByType(strings.TrimSpace(strings.Split(mediaType, ";")[0])); len(exts) > 0 {
 		ext = exts[0]
 	}
-	f, err := os.CreateTemp("", "aviary-image-*"+ext)
+	f, err := createTemp("", "aviary-image-*"+ext)
 	if err != nil {
 		return "", err
 	}
