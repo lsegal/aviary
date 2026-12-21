@@ -685,15 +685,23 @@ describe("channel settings", () => {
 		await checkboxByLabel(w, "Show typing indicator").setValue(true);
 		await checkboxByLabel(w, "Reply to replies").setValue(true);
 		await checkboxByLabel(w, "Deliver reactions to agent").setValue(true);
-		await checkboxByLabel(w, "Send read receipts").setValue(true);
 		await inputByPlaceholder(w, "50").setValue("12");
 		expect(ch).toMatchObject({
 			show_typing: true,
 			reply_to_replies: true,
 			react_to_emoji: true,
-			send_read_receipts: true,
 			group_chat_history: 12,
 		});
+	});
+
+	it("shows Send read receipts only for Signal channels", async () => {
+		for (const type of ["slack", "discord"]) {
+			const { w } = await mountChannel({ type });
+			expect(w.text()).not.toContain("Send read receipts");
+		}
+		const { w, ch } = await mountChannel({ type: "signal" });
+		await checkboxByLabel(w, "Send read receipts").setValue(true);
+		expect(ch.send_read_receipts).toBe(true);
 	});
 });
 

@@ -190,7 +190,7 @@ channels:
 | `separate_top_level_sessions` | bool | `false` | For Slack, start a distinct session for each top-level message thread instead of sharing one channel session |
 | `react_to_emoji` | bool | `true` | Deliver emoji reactions on the agent's own messages to the agent as reaction events (Signal, Slack, Discord). Reactions are stored on the message either way |
 | `reply_to_replies` | bool | `true` | Respond when someone replies to one of the agent's messages. On Discord and Signal, the agent's answer to any channel message is sent as a native reply to that message |
-| `send_read_receipts` | bool | `true` | Send read receipts for messages the agent will act on |
+| `send_read_receipts` | bool | `true` | Signal only. Send read receipts for messages the agent will act on. Slack and Discord ignore it, and the settings form shows it only for Signal channels |
 | `group_chat_history` | int | `50` | Number of recent group chat messages retained as context. Set to `-1` to disable. |
 | `disabled_tools` | []string | | Tools disabled for messages arriving on this channel |
 | `allow_from` | []AllowFromEntry | | Sender and group filtering rules (see below) |
@@ -229,7 +229,7 @@ Each entry controls which senders and groups can trigger the agent.
 | `exclude_prefixes` | []string | | Glob patterns; messages matching any pattern are silently dropped |
 | `respond_to_mentions` | bool | `false` | Also forward group messages that directly @mention the bot |
 | `mention_prefix_group_only` | bool | `true` | When `true`, prefix/mention filtering applies only to group messages; direct messages from allowed senders are always forwarded. |
-| `restrict_tools` | []string | | Override the tool allowlist for messages matching this entry |
+| `restrict_tools` | []string | | Override the tool allowlist for messages matching this entry. Tools the permissions preset does not allow are dropped. An empty or omitted list, including one left empty after that, falls back to the agent's tools, so this cannot limit an entry to zero tools |
 | `model` | string | | Override model for messages matching this entry |
 | `fallbacks` | []string | | Override fallbacks for messages matching this entry |
 
