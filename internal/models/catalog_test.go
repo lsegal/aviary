@@ -108,12 +108,14 @@ var catalogLineups = []catalogLineup{
 			"anthropic/claude-fable-5-2",
 			"anthropic/claude-fable-5-1",
 			"anthropic/claude-fable-5",
+			"anthropic/claude-opus-5-6",
 			"anthropic/claude-opus-5-5",
 			"anthropic/claude-opus-5",
 			"anthropic/claude-opus-4-8",
 			"anthropic/claude-opus-4-7",
 			"anthropic/claude-opus-4-6",
 			"anthropic/claude-opus-4-5",
+			"anthropic/claude-sonnet-5-6",
 			"anthropic/claude-sonnet-5-5",
 			"anthropic/claude-sonnet-5",
 			"anthropic/claude-sonnet-4-6",
@@ -127,6 +129,10 @@ var catalogLineups = []catalogLineup{
 		limits: map[string][2]int{
 			"anthropic/claude-opus-4-5":  {200000, 64000},
 			"anthropic/claude-haiku-4-5": {200000, 64000},
+		},
+		prices: map[string][2]float64{
+			"anthropic/claude-opus-5-6":   {4, 20},
+			"anthropic/claude-sonnet-5-6": {2, 10},
 		},
 	},
 	{
