@@ -182,9 +182,12 @@ func unknownConfigKeyError(data []byte) error {
 	return fmt.Errorf("unknown config key %q", issue.Field)
 }
 
+// yamlMarshal is yaml.Marshal, swappable in tests to exercise marshal failures.
+var yamlMarshal = yaml.Marshal
+
 // configToMap marshals cfg through YAML to produce a map keyed by YAML field names.
 func configToMap(cfg *config.Config) (map[string]any, error) {
-	data, err := yaml.Marshal(cfg)
+	data, err := yamlMarshal(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +200,7 @@ func configToMap(cfg *config.Config) (map[string]any, error) {
 // value (unset, so the runtime default applies) instead of keeping the old
 // value, and it rejects keys that are not part of the config schema.
 func mapToConfig(m map[string]any, cfg *config.Config) error {
-	data, err := yaml.Marshal(m)
+	data, err := yamlMarshal(m)
 	if err != nil {
 		return err
 	}
