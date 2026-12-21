@@ -356,6 +356,12 @@ import {
 import { agentPagePath } from "../lib/agentPages";
 import { APPROVAL_MODES } from "../lib/approval";
 import {
+	allowFromError,
+	firstChannelFieldError,
+	groupChatHistoryError,
+	setChannelType,
+} from "../lib/channelSettingsValidation";
+import {
 	channelName,
 	channelPath,
 	channelTarget,
@@ -372,12 +378,6 @@ import {
 	HEADER_COLLAPSE_ICON_CLS,
 	HEADER_COLLAPSE_LABEL_CLS,
 } from "../lib/headerActions";
-import {
-	allowFromError,
-	firstChannelFieldError,
-	groupChatHistoryError,
-	setChannelType,
-} from "../lib/channelSettingsValidation";
 import { normalizedModelList } from "../lib/modelList";
 import { projectSaveNotice } from "../lib/projectSaveNotice";
 import { projectTargets } from "../lib/projectSettings";
@@ -3284,26 +3284,24 @@ function normalizedDraftConfig(): AppConfig {
 					? ch.group_chat_history
 					: undefined,
 			allow_from: (ch.allow_from ?? []).map((entry) => ({
-					...entry,
-					enabled: entry.enabled === false ? false : undefined,
-					from: (entry.from ?? "").trim(),
-					allowed_groups: (entry.allowed_groups ?? "").trim() || undefined,
-					model: (entry.model ?? "").trim() || undefined,
-					fallbacks: (entry.fallbacks ?? [])
-						.map((v) => v.trim())
-						.filter(Boolean),
-					mention_prefixes: (entry.mention_prefixes ?? [])
-						.map((v) => v.trim())
-						.filter(Boolean),
-					exclude_prefixes: (entry.exclude_prefixes ?? [])
-						.map((v) => v.trim())
-						.filter(Boolean),
-					restrict_tools: (entry.restrict_tools ?? [])
-						.map((v) => v.trim())
-						.filter(Boolean),
-					mention_prefix_group_only:
-						entry.mention_prefix_group_only === false ? false : undefined,
-				})),
+				...entry,
+				enabled: entry.enabled === false ? false : undefined,
+				from: (entry.from ?? "").trim(),
+				allowed_groups: (entry.allowed_groups ?? "").trim() || undefined,
+				model: (entry.model ?? "").trim() || undefined,
+				fallbacks: (entry.fallbacks ?? []).map((v) => v.trim()).filter(Boolean),
+				mention_prefixes: (entry.mention_prefixes ?? [])
+					.map((v) => v.trim())
+					.filter(Boolean),
+				exclude_prefixes: (entry.exclude_prefixes ?? [])
+					.map((v) => v.trim())
+					.filter(Boolean),
+				restrict_tools: (entry.restrict_tools ?? [])
+					.map((v) => v.trim())
+					.filter(Boolean),
+				mention_prefix_group_only:
+					entry.mention_prefix_group_only === false ? false : undefined,
+			})),
 		})),
 		tasks: (agent.tasks ?? []).map((task) => ({
 			...task,

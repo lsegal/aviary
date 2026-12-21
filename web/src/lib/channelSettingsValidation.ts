@@ -1,12 +1,15 @@
 // Validation for a channel's settings form. Invalid input is reported inline
 // and blocks Save instead of being dropped or failing the save with a server
 // error (#3245).
-import { channelName } from "./channels";
+
 import type { AgentChannel, AllowFromEntry } from "../stores/settings";
+import { channelName } from "./channels";
 
 // allowFromError returns a message when the entry names no sender; an entry
 // without From would otherwise be dropped on save.
-export function allowFromError(entry: Pick<AllowFromEntry, "from">): string | null {
+export function allowFromError(
+	entry: Pick<AllowFromEntry, "from">,
+): string | null {
 	if ((entry.from ?? "").trim()) return null;
 	return "From is required. Enter *, a user ID or a phone number, or remove the entry.";
 }

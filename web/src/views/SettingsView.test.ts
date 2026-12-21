@@ -296,6 +296,99 @@ describe("loading and saving", () => {
 		m.wrapper.unmount();
 	});
 
+	it("blocks saving a blank allow-from sender and invalid group chat history (#3245)", async () => {
+		const m = await mountSettings(
+			"/system/settings",
+			makeConfig({
+				agents: [
+					agent("a", {
+						channels: [
+							{
+								type: "signal",
+								id: "+15550001111",
+								deliver_to: "  +15559998888  ",
+							},
+						],
+					}),
+				],
+			}),
+		);
+		const save = () => buttonByText(m.wrapper, "Save Changes").trigger("click");
+		const ch = m.ctx.draft.agents[0].channels[0];
+		m.ctx.addAllowFrom(0, 0);
+		ch.allow_from[0].allowed_groups = "*";
+		await save();
+		await m.settle();
+		expect(m.wrapper.text()).toContain(
+			"Settings not saved. a / +15550001111, Allow From entry 1: From is required.",
+		);
+
+		ch.allow_from[0].from = " * ";
+		for (const bad of [2.5, -7]) {
+			ch.group_chat_history = bad;
+			await save();
+			await m.settle();
+			expect(m.wrapper.text()).toContain(
+				`Settings not saved. a / +15550001111: Group chat history must be a whole number of at least -1, not ${bad}.`,
+			);
+		}
+		expect(fakes.settings.saveConfig).not.toHaveBeenCalled();
+
+		ch.group_chat_history = -1;
+		await save();
+		await m.settle();
+		const saved =
+			fakes.settings.saveConfig.mock.calls[0][0].agents[0].channels[0];
+		expect(saved.allow_from).toHaveLength(1);
+		expect(saved.allow_from[0]).toMatchObject({
+			from: "*",
+			allowed_groups: "*",
+		});
+		expect(saved.group_chat_history).toBe(-1);
+		expect(saved.deliver_to).toBe("+15559998888");
+		m.wrapper.unmount();
+	});
+
+	it("clears the old type's fields when a channel's type changes (#3245)", async () => {
+		const m = await mountSettings(
+			"/system/settings",
+			makeConfig({
+				agents: [
+					agent("a", {
+						channels: [
+							{
+								type: "signal",
+								name: "phone",
+								id: "+15550001111",
+								url: "127.0.0.1:7583",
+								deliver_to: "+15559998888",
+							},
+						],
+					}),
+				],
+			}),
+		);
+		const ch = m.ctx.draft.agents[0].channels[0];
+		m.ctx.setChannelType(ch, "signal");
+		expect(ch.url).toBe("127.0.0.1:7583");
+		m.ctx.setChannelType(ch, "slack");
+		expect(ch).toMatchObject({
+			type: "slack",
+			name: "phone",
+			deliver_to: "+15559998888",
+		});
+		expect(ch.id).toBeUndefined();
+		expect(ch.url).toBeUndefined();
+		await buttonByText(m.wrapper, "Save Changes").trigger("click");
+		await m.settle();
+		const saved =
+			fakes.settings.saveConfig.mock.calls[0][0].agents[0].channels[0];
+		expect(saved.type).toBe("slack");
+		expect(saved.url).toBeUndefined();
+		expect(saved.id).toBeUndefined();
+		m.wrapper.unmount();
+	});
+
 	it("reverts to the latest backup", async () => {
 		const m = await mountSettings("/system/settings");
 		m.ctx.draft.server.port = 1234;
@@ -2493,7 +2586,6 @@ describe("channels and tasks", () => {
 										mention_prefix_group_only: false,
 										fallbacks: [" h "],
 									},
-									{ from: " " },
 								],
 							},
 						],
