@@ -3,6 +3,10 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, reactive } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import {
+	allowFromError,
+	groupChatHistoryError,
+} from "../../lib/channelSettingsValidation";
 import { settingsViewContextKey } from "./context";
 
 const fakes = vi.hoisted(() => ({
@@ -160,6 +164,8 @@ function makeCtx(agents: Obj[], over: Obj = {}): Ctx {
 		channelTypeLabel: (ch: Obj) => `type:${ch.type}`,
 		isChannelEnabled: (ch: Obj) => ch.enabled !== false,
 		setChannelEnabled: vi.fn(),
+		allowFromError,
+		groupChatHistoryError,
 		channelPrimaryLabel: () => "Primary",
 		channelPrimaryPlaceholder: () => "primary-placeholder",
 		channelPrimaryHelp: () => "primary help",
@@ -828,6 +834,31 @@ describe("allow-from entries", () => {
 		expect(w.text()).toContain("No entries — all messages will be rejected.");
 		await buttonByText(w, "+ Add Entry").trigger("click");
 		expect(ctx.addAllowFrom).toHaveBeenCalledWith(0, 0);
+	});
+
+	it("flags a blank From and invalid group chat history inline (#3245)", async () => {
+		const { w, ch } = await mountChannel({
+			type: "signal",
+			allow_from: [{ from: "", allowed_groups: "*" }],
+			group_chat_history: 2.5,
+		});
+		const from = w.get('[data-testid="allow-from-from-0-0"]');
+		expect(from.attributes("required")).toBeDefined();
+		expect(from.attributes("aria-invalid")).toBe("true");
+		expect(w.get('[data-testid="allow-from-error-0-0"]').text()).toContain(
+			"From is required",
+		);
+		expect(w.get('[data-testid="group-chat-history-error"]').text()).toBe(
+			"Group chat history must be a whole number of at least -1, not 2.5.",
+		);
+
+		await from.setValue("*");
+		await w.get('[data-testid="group-chat-history"]').setValue("-1");
+		expect(ch.group_chat_history).toBe(-1);
+		expect(w.find('[data-testid="allow-from-error-0-0"]').exists()).toBe(false);
+		expect(w.find('[data-testid="group-chat-history-error"]').exists()).toBe(
+			false,
+		);
 	});
 
 	it("edits an entry", async () => {

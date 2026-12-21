@@ -356,6 +356,11 @@ import {
 import { agentPagePath } from "../lib/agentPages";
 import { APPROVAL_MODES } from "../lib/approval";
 import {
+	allowFromError,
+	firstChannelFieldError,
+	groupChatHistoryError,
+} from "../lib/channelSettingsValidation";
+import {
 	channelName,
 	channelPath,
 	channelTarget,
@@ -3268,6 +3273,7 @@ function normalizedDraftConfig(): AppConfig {
 			token: (ch.token ?? "").trim() || undefined,
 			id: (ch.id ?? "").trim() || undefined,
 			url: (ch.url ?? "").trim() || undefined,
+			deliver_to: (ch.deliver_to ?? "").trim() || undefined,
 			model: (ch.model ?? "").trim() || undefined,
 			fallbacks: (ch.fallbacks ?? []).map((v) => v.trim()).filter(Boolean),
 			disabled_tools: (ch.disabled_tools ?? [])
@@ -3283,29 +3289,25 @@ function normalizedDraftConfig(): AppConfig {
 				ch.group_chat_history && ch.group_chat_history !== 0
 					? ch.group_chat_history
 					: undefined,
-			allow_from: (ch.allow_from ?? [])
-				.map((entry) => ({
-					...entry,
-					enabled: entry.enabled === false ? false : undefined,
-					from: (entry.from ?? "").trim(),
-					allowed_groups: (entry.allowed_groups ?? "").trim() || undefined,
-					model: (entry.model ?? "").trim() || undefined,
-					fallbacks: (entry.fallbacks ?? [])
-						.map((v) => v.trim())
-						.filter(Boolean),
-					mention_prefixes: (entry.mention_prefixes ?? [])
-						.map((v) => v.trim())
-						.filter(Boolean),
-					exclude_prefixes: (entry.exclude_prefixes ?? [])
-						.map((v) => v.trim())
-						.filter(Boolean),
-					restrict_tools: entry.restrict_tools
-						?.map((v) => v.trim())
-						.filter(Boolean),
-					mention_prefix_group_only:
-						entry.mention_prefix_group_only === false ? false : undefined,
-				}))
-				.filter((entry) => entry.from),
+			allow_from: (ch.allow_from ?? []).map((entry) => ({
+				...entry,
+				enabled: entry.enabled === false ? false : undefined,
+				from: (entry.from ?? "").trim(),
+				allowed_groups: (entry.allowed_groups ?? "").trim() || undefined,
+				model: (entry.model ?? "").trim() || undefined,
+				fallbacks: (entry.fallbacks ?? []).map((v) => v.trim()).filter(Boolean),
+				mention_prefixes: (entry.mention_prefixes ?? [])
+					.map((v) => v.trim())
+					.filter(Boolean),
+				exclude_prefixes: (entry.exclude_prefixes ?? [])
+					.map((v) => v.trim())
+					.filter(Boolean),
+				restrict_tools: entry.restrict_tools
+					?.map((v) => v.trim())
+					.filter(Boolean),
+				mention_prefix_group_only:
+					entry.mention_prefix_group_only === false ? false : undefined,
+			})),
 		})),
 		tasks: (agent.tasks ?? []).map((task) => ({
 			...task,
@@ -3426,7 +3428,9 @@ function flashHeaderNotice(message: string) {
 }
 async function saveAll() {
 	okMessage.value = "";
-	const fieldError = firstGeneralFieldError(generalFieldErrors.value);
+	const fieldError =
+		firstGeneralFieldError(generalFieldErrors.value) ??
+		firstChannelFieldError(draft.value.agents ?? []);
 	if (fieldError) {
 		errorMessage.value = `Settings not saved. ${fieldError}`;
 		return;
@@ -4009,6 +4013,7 @@ const settingsContext = proxyRefs({
 	deleteAgentEntry,
 	renameAgentEntry,
 	addAllowFrom,
+	allowFromError,
 	addProviderApiKey,
 	addProviderEndpoint,
 	addProviderOAuth,
@@ -4047,6 +4052,7 @@ const settingsContext = proxyRefs({
 	completeCopilot,
 	concurrencyInput,
 	generalFieldErrors,
+	groupChatHistoryError,
 	configuredProviders,
 	chatDisplayName,
 	configuredTaskChannelOptions,

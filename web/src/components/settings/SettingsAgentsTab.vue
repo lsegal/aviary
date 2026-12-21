@@ -382,8 +382,12 @@
 										</p>
 										<div class="grid gap-2 lg:grid-cols-[1fr_auto]">
 											<div>
-												<label class="field-label">From (*, user ID, phone number — comma-separated)</label>
-												<input v-model="entry.from" type="text" class="field-input" placeholder="*, +15551234567" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+												<label class="field-label" :for="`allow-from-${i}-${k}-${ei}`">From (*, user ID, phone number — comma-separated) <span aria-hidden="true">*</span></label>
+												<input :id="`allow-from-${i}-${k}-${ei}`" v-model="entry.from" type="text" class="field-input" placeholder="*, +15551234567" required
+													:data-testid="`allow-from-from-${k}-${ei}`"
+													:aria-invalid="allowFromError(entry) ? 'true' : undefined" :aria-describedby="allowFromError(entry) ? `allow-from-${i}-${k}-${ei}-error` : undefined"
+													autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+												<p v-if="allowFromError(entry)" :id="`allow-from-${i}-${k}-${ei}-error`" class="field-error" :data-testid="`allow-from-error-${k}-${ei}`">{{ allowFromError(entry) }}</p>
 											</div>
 										</div>
 										<div class="grid gap-2 lg:grid-cols-2">
@@ -651,11 +655,16 @@
 										Send read receipts
 									</label>
 								</div>
-								<div class="flex items-center gap-2 pt-1">
-									<label class="text-xs text-gray-600 dark:text-gray-400">Group chat history:</label>
-									<input type="number" v-model.number="ch.group_chat_history" min="-1" step="1" placeholder="50"
-										class="w-20 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
-									<span class="text-xs text-gray-500 dark:text-gray-500">messages (0 = default 50, -1 = disabled)</span>
+								<div class="pt-1">
+									<div class="flex items-center gap-2">
+										<label class="text-xs text-gray-600 dark:text-gray-400" :for="`group-chat-history-${i}-${k}`">Group chat history:</label>
+										<input :id="`group-chat-history-${i}-${k}`" type="number" v-model.number="ch.group_chat_history" min="-1" step="1" placeholder="50"
+											data-testid="group-chat-history"
+											:aria-invalid="groupChatHistoryError(ch.group_chat_history) ? 'true' : undefined" :aria-describedby="groupChatHistoryError(ch.group_chat_history) ? `group-chat-history-${i}-${k}-error` : undefined"
+											class="w-20 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+										<span class="text-xs text-gray-500 dark:text-gray-500">messages (0 = default 50, -1 = disabled)</span>
+									</div>
+									<p v-if="groupChatHistoryError(ch.group_chat_history)" :id="`group-chat-history-${i}-${k}-error`" class="field-error" data-testid="group-chat-history-error">{{ groupChatHistoryError(ch.group_chat_history) }}</p>
 								</div>
 							</div>
 							</template>
