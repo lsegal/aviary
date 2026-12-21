@@ -75,6 +75,8 @@ func providerKey(s string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyDown}
 	case "tab":
 		return tea.KeyMsg{Type: tea.KeyTab}
+	case "shift+tab":
+		return tea.KeyMsg{Type: tea.KeyShiftTab}
 	case "ctrl+c":
 		return tea.KeyMsg{Type: tea.KeyCtrlC}
 	case " ":
@@ -734,4 +736,80 @@ func TestIsProviderCredential(t *testing.T) {
 	} {
 		assert.Equal(t, want, isProviderCredential(key), key)
 	}
+}
+
+func TestNewProviderMgrModelNilConfigUsesDefault(t *testing.T) {
+	m := newProviderMgrModel(nil, "aviary.yaml", newProviderTestStore())
+	require.NotNil(t, m.cfg)
+	assert.Equal(t, config.Default(), *m.cfg)
+	assert.Equal(t, "aviary.yaml", m.cfgPath)
+}
+
+func TestProviderMgrMethodEscReturnsToList(t *testing.T) {
+	m, _, _ := newTestProviderMgr(t)
+	m.cursor = providerIndex(t, "meta")
+
+	m, _ = sendProviderKeys(t, m, "enter")
+	assert.Equal(t, "method", m.mode)
+
+	m, cmd := sendProviderKeys(t, m, "esc")
+	assert.Equal(t, "", m.mode)
+	assert.False(t, isQuit(cmd))
+	assert.NotContains(t, m.View(), "Connect Meta (Muse)")
+}
+
+func TestProviderMgrEndpointShiftTabCyclesBackward(t *testing.T) {
+	m, st, _ := newTestProviderMgr(t)
+	m.cursor = providerIndex(t, "vllm")
+
+	m, _ = sendProviderKeys(t, m, "enter")
+	require.True(t, m.baseInput.Focused())
+
+	m, _ = sendProviderKeys(t, m, "shift+tab")
+	assert.False(t, m.baseInput.Focused())
+	assert.True(t, m.keyInput.Focused(), "shift+tab wraps from the first field to the last")
+
+	m, _ = sendProviderKeys(t, m, "shift+tab")
+	assert.True(t, m.baseInput.Focused())
+	assert.False(t, m.keyInput.Focused())
+
+	// With a stored token the form gains a third field, so shift+tab from
+	// the first field wraps to it instead of the key field.
+	st.data["vllm:default"] = "tok"
+	m, _ = sendProviderKeys(t, m, "shift+tab")
+	assert.Equal(t, 2, m.endpointFocus)
+	assert.False(t, m.baseInput.Focused())
+	assert.False(t, m.keyInput.Focused())
+}
+
+func TestRunProviderMgr(t *testing.T) {
+	orig := runFormProgram
+	t.Cleanup(func() { runFormProgram = orig })
+
+	t.Run("loads config", func(t *testing.T) {
+		path := useConfigureCfgFile(t, "models:\n  providers:\n    vllm:\n      base_uri: http://gpu:8000/v1\n")
+		st := newProviderTestStore()
+		var got tea.Model
+		runFormProgram = func(m tea.Model) error { got = m; return nil }
+
+		require.NoError(t, runProviderMgr(st))
+		pm, ok := got.(providerMgrModel)
+		require.True(t, ok)
+		assert.Equal(t, path, pm.cfgPath)
+		assert.Same(t, st, pm.store)
+		assert.Equal(t, "http://gpu:8000/v1", pm.currentBaseURI("vllm"))
+	})
+
+	t.Run("falls back to default on load error", func(t *testing.T) {
+		path := useConfigureCfgFile(t, "models: [not, a, map\n")
+		boom := errors.New("tty unavailable")
+		var got tea.Model
+		runFormProgram = func(m tea.Model) error { got = m; return boom }
+
+		assert.ErrorIs(t, runProviderMgr(newProviderTestStore()), boom)
+		pm, ok := got.(providerMgrModel)
+		require.True(t, ok)
+		assert.Equal(t, path, pm.cfgPath)
+		assert.Equal(t, config.Default(), *pm.cfg)
+	})
 }
