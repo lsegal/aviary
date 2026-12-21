@@ -540,7 +540,7 @@
 										<div class="flex flex-wrap items-center justify-between gap-3">
 											<div>
 												<div class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Workspace Channels</div>
-												<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Use your bot token to validate the Slack workspace and load visible channels for task routing.</p>
+												<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Use your bot token to validate the Slack workspace and list the channels it can see. The list is for reference: copy a channel ID into Deliver to or Allowed Groups.</p>
 											</div>
 											<button
 												type="button"
@@ -628,7 +628,7 @@
 											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Deliver reactions to agent
 									</label>
-									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+									<label v-if="ch.type === 'signal'" class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input type="checkbox" v-model="ch.send_read_receipts"
 											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Send read receipts
