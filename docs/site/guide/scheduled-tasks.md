@@ -164,6 +164,8 @@ Every trigger is evaluated in `timezone`, an IANA zone such as `America/Toronto`
 
 A task uses one trigger's fields. `task_schedule` and `task_update` refuse fields the trigger would ignore, such as `every` together with `schedule`, and a `once` trigger whose `start_at` is in the past. When `task_update` gets another trigger's fields without `trigger`, it switches the task to that trigger and drops the fields it no longer uses: `--days mon --at 10:00` turns an interval task into a weekly one.
 
+Before saving, `task_schedule` and `task_update` also check the new or changed task with the same config validation `aviary serve` and [`aviary doctor`](/reference/cli#aviary-doctor) run. When it finds an error in that task, the call fails with the error and nothing is saved, for example `target: agent "bot" has no channel named "Nope"` for a channel the agent doesn't have, or an invalid `model`, including a `cli/` model whose CLI isn't on `PATH`. Errors in other tasks or settings don't block the save.
+
 Three settings control what happens when things do not go to plan:
 
 - **`overlap`**: what a fire does while the previous run is still pending or running. `queue` (default) queues another run; `skip` drops the fire.

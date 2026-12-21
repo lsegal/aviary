@@ -274,6 +274,7 @@ tasks:
 | `match` | string | | Workflows: case-insensitive wildcard (`*`, `?`) the whole message must match; empty matches every message |
 | `model` | string or list | | Project tasks and workflows: a model override for the task's runs, or a list balanced per run by `model_balance` |
 | `model_balance` | string | `round_robin` | How a `model` list is balanced: `round_robin` or `random` |
+| `overlap` | string | `queue` | What a fire or matching message does while an earlier run is still queued or running: `queue` another run or `skip` it. Any other value is a validation error (`invalid overlap "bogus"; must be "queue" or "skip"`), reported by `aviary doctor` and refused by `task_schedule` and `task_update` |
 
 A [workflow](/guide/workflows) is a task with `trigger: message`. It takes `channel`, `entry` and `match` instead of a schedule, and its `target` may be `reply`:
 
