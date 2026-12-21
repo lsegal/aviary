@@ -2140,7 +2140,7 @@ describe("tool permissions", () => {
 	it("keeps a sender restricted to no tools when every tool is unchecked", async () => {
 		fakes.listTools.mockResolvedValue(tools);
 		const cfg = permsConfig();
-		cfg.agents[0].channels[0].allow_from.push({ from: "U2" });
+		cfg.agents[0].channels?.[0].allow_from?.push({ from: "U2" });
 		const m = await mountSettings("/agents/alpha/settings", cfg);
 		const [entry, open] = m.ctx.draft.agents[0].channels[0].allow_from;
 		m.ctx.toggleEntryTool(entry, "browser_open", false);

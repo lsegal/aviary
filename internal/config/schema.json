@@ -322,7 +322,8 @@
                           "respond_to_mentions": { "type": "boolean" },
                           "restrict_tools": {
                             "type": "array",
-                            "items": { "type": "string" }
+                            "items": { "type": "string" },
+                            "description": "Only these tools are available to matching senders; an empty list allows no tools. Omit to use the agent's tools."
                           },
                           "model": { "type": "string" },
                           "fallbacks": {

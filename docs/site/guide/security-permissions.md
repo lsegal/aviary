@@ -90,7 +90,7 @@ On top of presets, you can narrow the surface further:
 - `disabled_tools` removes tools even if the preset would allow them.
 - `tools` selectively adds tools when the preset and policy allow them.
 - `channels[].disabled_tools` narrows tools for messages arriving from a specific integration.
-- `allow_from[].restrict_tools` narrows tools even further for a specific sender rule.
+- `allow_from[].restrict_tools` narrows tools even further for a specific sender rule. An empty list (`restrict_tools: []`) gives that rule's senders no tools at all; leaving the field out keeps the agent's tools.
 
 Useful patterns:
 
