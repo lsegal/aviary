@@ -312,3 +312,29 @@ func TestCheckAllowed_ExcludePrefixes_GlobPattern(t *testing.T) {
 	assert.False(t, checkAllowed(entries, "+1", "+1", "bot: do something", false, "", false).allowed)
 	assert.True(t, checkAllowed(entries, "+1", "+1", "human: do something", false, "", false).allowed)
 }
+
+func TestCheckAllowed_ExcludePrefixes_AppliesRegardlessOfEntryOrder(t *testing.T) {
+	disabled := false
+	cases := map[string][]config.AllowFromEntry{
+		"exclusion on later entry":  {{From: "*"}, {From: "*", ExcludePrefixes: []string{"!"}}},
+		"exclusion on first entry":  {{From: "*", ExcludePrefixes: []string{"!"}}, {From: "*"}},
+		"deny-only entry after":     {{From: "+1"}, {ExcludePrefixes: []string{"!"}}},
+		"other sender's exclusion":  {{From: "+1"}, {From: "+2", ExcludePrefixes: []string{"!"}}},
+		"group allowed before deny": {{From: "*", AllowedGroups: "*"}, {ExcludePrefixes: []string{"!"}}},
+	}
+	for name, entries := range cases {
+		t.Run(name, func(t *testing.T) {
+			isGroup := name == "group allowed before deny"
+			assert.False(t, checkAllowed(entries, "+1", "grp1", "!secret", isGroup, "", false).allowed)
+			assert.True(t, checkAllowed(entries, "+1", "grp1", "hello", isGroup, "", false).allowed)
+		})
+	}
+
+	t.Run("disabled entry's exclusion is ignored", func(t *testing.T) {
+		entries := []config.AllowFromEntry{
+			{From: "*"},
+			{Enabled: &disabled, From: "*", ExcludePrefixes: []string{"!"}},
+		}
+		assert.True(t, checkAllowed(entries, "+1", "", "!secret", false, "", false).allowed)
+	})
+}

@@ -16,7 +16,7 @@ Each agent's **Channels** section lists its channels:
 
 - **+** on the **Channels** row adds a channel: give it a name and a type. It starts disabled, its settings open next, and its own chat session is created right away.
 - Clicking a channel opens its conversation in the normal chat UI: the channel's own session first, plus any conversations the channel received from other chats. The gear in the header opens the channel's settings, the only place a channel is edited.
-- A channel's **…** menu offers **Edit** (its settings), **Rename** and **Remove**. Renaming keeps its session and history, and tasks and reports that deliver to it follow the new name. Removing offers **Delete session data and files**, checked by default, which deletes its sessions with their messages and media; unchecked keeps them with their history as regular chats under **Chats**.
+- A channel's **…** menu offers **Edit** (its settings), **Rename** and **Remove**. Renaming keeps its session and history, and tasks and reports that deliver to it follow the new name. Changing the **Integration ID** or **Channel ID** in its settings also keeps them: the channel's session and history move to the new ID. Changing its **Type** does not move them: the channel starts a new, empty session, and the old type's session file stays on disk but no longer appears under the channel. Removing offers **Delete session data and files**, checked by default, which deletes its sessions with their messages and media; unchecked keeps them with their history as regular chats under **Chats**.
 
 Channel sessions live under their channel, not under **Chats**.
 
@@ -61,6 +61,8 @@ Shared channel behavior:
 - `allow_from` controls which senders and group contexts are allowed to reach the agent.
 - Channel-level `model` and `fallbacks` override the agent defaults for messages arriving through that channel.
 - `show_typing` applies to Signal typing notifications and the Slack "is working" agent session indicator. Discord does not support it.
+- `send_read_receipts` applies to Signal only. Slack and Discord ignore it, so the settings form shows **Send read receipts** only for Signal channels.
+- An `allow_from` entry's `restrict_tools` narrows the agent's tools for matching messages. An empty list (`restrict_tools: []`) gives matching senders no tools; leaving the field out keeps the agent's tools.
 
 ### Attachments
 
@@ -186,7 +188,7 @@ Slack-specific notes:
 - Slack apps connected through Events API and Socket Mode cannot emit classic typing notifications. When `show_typing` is enabled, Aviary marks the thread's Slack agent session as processing instead, which shows "is working" with a Stop control. See [Enable The Stop Control](#enable-the-stop-control).
 - Reactions need the `reactions:read` and `reactions:write` scopes and the `reaction_added` and `reaction_removed` event subscriptions. Reactions on any message Aviary stored are routed, including replies inside a thread, not just the thread's first message. Reinstall the app after adding scopes.
 - `users:read` is required if you want Aviary to resolve Slack user names and support name-based routing instead of raw user IDs only.
-- In the control panel, a Slack channel's settings include a **Browse Channels** action that validates the bot token and lists channels visible to the app.
+- In the control panel, a Slack channel's settings include a **Browse Channels** action that validates the bot token and lists the channels visible to the app, with their IDs. The list is for reference only: picking a channel there does not fill in anything. Copy a channel's ID into **Deliver to** or **Allowed Groups** yourself.
 
 ### Common Confusions
 
@@ -284,7 +286,7 @@ Signal-specific notes:
 - `from: "*"` matches any sender; a specific phone number matches only that sender.
 - `allowed_groups` restricts to specific group IDs. Without it, only direct messages match.
 - `mention_prefixes` filters group messages by text pattern.
-- `exclude_prefixes` silently drops matching messages before any other rule applies.
+- `exclude_prefixes` silently drops matching messages before any other rule applies. Every enabled entry's exclusions apply to all senders, whatever the entry order, so an entry can set only `exclude_prefixes`.
 - Reactions pass through `allow_from` the same as messages: a reaction from a sender or group the rules don't allow is dropped. Aviary no longer copies a user's reaction back onto the agent's message.
 - The agent's answer to a message is sent as a native reply that quotes it.
 - By default, group mention filtering applies only to group messages. Set `mention_prefix_group_only: false` if you also want direct messages to require a prefix match.

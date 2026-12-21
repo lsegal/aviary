@@ -122,6 +122,11 @@ describe("fetchConfig", () => {
 								allow_from: [
 									{ from: "*" },
 									{ from: "u1", enabled: false, respond_to_mentions: false },
+									{
+										from: "u2",
+										allowed_groups: "*",
+										respond_to_mentions: true,
+									},
 								],
 							},
 							{
@@ -169,8 +174,9 @@ describe("fetchConfig", () => {
 			react_to_emoji: true,
 			send_read_receipts: true,
 			allow_from: [
-				{ from: "*", enabled: true, respond_to_mentions: true },
+				{ from: "*", enabled: true, respond_to_mentions: false },
 				{ from: "u1", enabled: false, respond_to_mentions: false },
+				{ from: "u2", enabled: true, respond_to_mentions: true },
 			],
 		});
 		expect(bot.channels[1]).toMatchObject({

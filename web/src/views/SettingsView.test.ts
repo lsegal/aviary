@@ -2078,7 +2078,7 @@ describe("tool permissions", () => {
 			"browser_open",
 		]);
 		expect(a.channels[0].enabled).toBe(true);
-		expect(a.channels[0].allow_from[0].respond_to_mentions).toBe(true);
+		expect(a.channels[0].allow_from[0].respond_to_mentions).toBe(false);
 		expect(m.ctx.agentPermissionsPreset(a)).toBe("standard");
 		expect(m.ctx.toolGroupEntries.map(([g]: [string]) => g)).toContain(
 			"browser",
