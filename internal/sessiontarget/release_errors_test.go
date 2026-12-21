@@ -105,14 +105,10 @@ func TestReleaseAgentDataRemovalFails(t *testing.T) {
 func TestFindOrphansSessionListError(t *testing.T) {
 	setupStore(t)
 	t.Setenv("AVIARY_CONFIG_BASE_DIR", store.DataDir())
-	// A file where the sessions directory belongs cannot be listed.
-	sessions := filepath.Join(store.AgentDir("bot"), "sessions")
-	require.NoError(t, os.RemoveAll(sessions))
-	require.NoError(t, os.MkdirAll(filepath.Dir(sessions), 0o700))
-	require.NoError(t, os.WriteFile(sessions, []byte("not a dir"), 0o600))
+	failListing(t)
 
 	orphans, err := FindOrphans(&config.Config{Agents: []config.AgentConfig{{Name: "bot"}}})
-	require.Error(t, err)
+	require.ErrorIs(t, err, errList)
 	assert.Contains(t, err.Error(), `agent "bot"`)
 	assert.Nil(t, orphans)
 }
