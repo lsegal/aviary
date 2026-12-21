@@ -112,6 +112,9 @@ func TestClearJobs(t *testing.T) {
 		t.Fatalf("no transcript to clear: %v", err)
 	}
 
+	if _, err := m.ClearJobs(nil, "", "o/a", 99); err == nil || !strings.Contains(err.Error(), "99") {
+		t.Fatalf("clearing an unknown job = %v", err)
+	}
 	for _, refused := range []int{5, 6, 7} {
 		if _, err := m.ClearJobs(nil, "", "", refused); err == nil {
 			t.Fatalf("#%d was cleared", refused)
@@ -136,9 +139,18 @@ func TestClearJobs(t *testing.T) {
 	if list := m.ListJobs(nil, "", nil, nil, "", 0, 0); !slices.Equal(jobNumbers(list), []int{2, 3, 5, 6, 7}) {
 		t.Fatalf("jobs after clearing = %v", list)
 	}
-	result, err = m.ClearJobs(nil, ClearFinished, "", 0)
+	// Without which, every finished job is cleared.
+	result, err = m.ClearJobs(nil, "", "", 0)
 	if err != nil || !slices.Equal(result["cleared"].([]string), []string{"o/a#2", "o/b#3"}) {
 		t.Fatalf("clearing every finished job = %v, %v", result, err)
+	}
+	// Nothing left to clear reports an empty list, never nil.
+	result, err = m.ClearJobs(nil, ClearFinished, "", 0)
+	if err != nil || result["count"] != 0 {
+		t.Fatalf("clearing with nothing finished = %v, %v", result, err)
+	}
+	if cleared, ok := result["cleared"].([]string); !ok || cleared == nil || len(cleared) != 0 {
+		t.Fatalf("cleared with nothing finished = %#v, want an empty list", result["cleared"])
 	}
 
 	// A restart does not bring the cleared runs back, while a later run of
@@ -235,5 +247,19 @@ func TestSetWatchFinishedTTL(t *testing.T) {
 	}
 	if ok, _ := m.SetWatchFinishedTTL("o/missing", "1d"); ok {
 		t.Fatal("a project without a runtime watch reported one")
+	}
+}
+
+func TestFormatFinishedTTL(t *testing.T) {
+	for ttl, want := range map[time.Duration]string{
+		0:                   "0",
+		14 * 24 * time.Hour: "2w",
+		3 * 24 * time.Hour:  "3d",
+		36 * time.Hour:      "36h0m0s",
+		90 * time.Minute:    "1h30m0s",
+	} {
+		if got := formatFinishedTTL(ttl); got != want {
+			t.Errorf("formatFinishedTTL(%v) = %q, want %q", ttl, got, want)
+		}
 	}
 }
