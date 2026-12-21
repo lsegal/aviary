@@ -1,11 +1,15 @@
 package codingskills
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,4 +68,37 @@ func TestInstallOnFirstLaunchRunsOnce(t *testing.T) {
 
 	m.InstallOnFirstLaunch(context.Background(), dir)
 	assert.Len(t, npx.calls, 5, "later starts skip the install")
+}
+
+func TestInstallGlobalReportsABundleThatCannotBeExtracted(t *testing.T) {
+	m, npx, _ := newTestManager(t, "dev", "claude")
+	// A dev build whose bundle lacks the shipped skills cannot extract them.
+	m.Bundle = fstest.MapFS{}
+
+	result, err := m.InstallGlobal(context.Background())
+	require.ErrorIs(t, err, fs.ErrNotExist)
+	assert.Empty(t, result.Installed)
+	assert.Empty(t, npx.calls, "nothing is installed without the bundled copies")
+}
+
+func TestInstallOnFirstLaunchRetriesWhenTheMarkerCannotBeRecorded(t *testing.T) {
+	m, npx, _ := newTestManager(t, "2.0.0")
+	// A config "directory" that is a regular file makes MkdirAll fail.
+	dir := filepath.Join(t.TempDir(), "aviary")
+	require.NoError(t, os.WriteFile(dir, []byte("not a directory"), 0o644))
+
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	m.InstallOnFirstLaunch(context.Background(), dir)
+	require.Len(t, npx.calls, 4, "the install itself succeeds")
+	assert.Contains(t, logs.String(), "could not record the first-launch install")
+	data, err := os.ReadFile(dir)
+	require.NoError(t, err)
+	assert.Equal(t, "not a directory", string(data), "no marker is written")
+
+	m.InstallOnFirstLaunch(context.Background(), dir)
+	assert.Len(t, npx.calls, 8, "the next start installs again")
 }
