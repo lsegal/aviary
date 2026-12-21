@@ -460,3 +460,39 @@ func TestRunConfigGetSet_ChatSettings(t *testing.T) {
 	_, err = runConfigCommand(t, "chat.ack_reaction", "true")
 	assert.ErrorContains(t, err, "unknown config key")
 }
+
+// stubYAMLMarshal replaces yamlMarshal for the duration of the test.
+func stubYAMLMarshal(t *testing.T, fn func(any) ([]byte, error)) {
+	t.Helper()
+	orig := yamlMarshal
+	yamlMarshal = fn
+	t.Cleanup(func() { yamlMarshal = orig })
+}
+
+func TestConfigGetKey_NullValueReturnsEmpty(t *testing.T) {
+	stubYAMLMarshal(t, func(any) ([]byte, error) {
+		return []byte("server:\n  port: null\n"), nil
+	})
+	cfg := config.Default()
+	got, err := configGetKey(&cfg, "server.port")
+	require.NoError(t, err)
+	assert.Equal(t, "", got)
+}
+
+func TestConfigKeys_MarshalErrorPropagates(t *testing.T) {
+	marshalErr := errors.New("marshal failed")
+	stubYAMLMarshal(t, func(any) ([]byte, error) { return nil, marshalErr })
+	cfg := config.Default()
+	cfg.Server.Port = 8080
+
+	_, err := configGetKey(&cfg, "server.port")
+	assert.ErrorIs(t, err, marshalErr)
+
+	err = configSetKey(&cfg, "server.port", "9090")
+	assert.ErrorIs(t, err, marshalErr)
+	assert.Equal(t, 8080, cfg.Server.Port, "config must be unchanged after a failed set")
+
+	err = mapToConfig(map[string]any{"server": map[string]any{"port": 9090}}, &cfg)
+	assert.ErrorIs(t, err, marshalErr)
+	assert.Equal(t, 8080, cfg.Server.Port, "config must be unchanged after a failed decode")
+}
