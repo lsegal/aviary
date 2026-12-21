@@ -175,7 +175,9 @@ type fatalTB struct {
 
 type fatalStop struct{}
 
-func (f *fatalTB) Helper() {}
+func (f *fatalTB) Helper() {
+	// Intentionally empty: the fake has no call-site reporting to adjust.
+}
 
 func (f *fatalTB) Fatalf(format string, args ...any) {
 	f.msg = fmt.Sprintf(format, args...)
