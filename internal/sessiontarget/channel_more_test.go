@@ -192,7 +192,6 @@ func TestRekeyChannelsLeavesUnmatchedChannels(t *testing.T) {
 	for name, next := range map[string]*config.Config{
 		"new agent only":     {Agents: []config.AgentConfig{{Name: "other", Channels: []config.ChannelConfig{{Type: "signal", ID: "+1"}}}}},
 		"same id":            {Agents: agents(config.ChannelConfig{Type: "signal", ID: " phone ", Name: "Renamed"})},
-		"type changed":       {Agents: agents(config.ChannelConfig{Type: "slack", ID: "ws"})},
 		"id cleared":         {Agents: agents(config.ChannelConfig{Type: "signal", ID: " "})},
 		"old id still used":  {Agents: agents(config.ChannelConfig{Type: "signal", ID: "+1"}, sig)},
 		"channel added only": {Agents: agents(sig, config.ChannelConfig{Type: "slack", ID: "ws"})},

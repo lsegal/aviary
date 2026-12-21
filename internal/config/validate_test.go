@@ -242,3 +242,41 @@ func TestValidateTask(t *testing.T) {
 
 	assert.ErrorContains(t, ValidateTask(cfg, "nobody", ok), `agent "nobody" not found`)
 }
+
+func TestValidate_SignalChannelFields(t *testing.T) {
+	signal := func(id, url, token string) []Issue {
+		return Validate(&Config{Agents: []AgentConfig{{
+			Name:     "bot",
+			Model:    Models("ollama/llama"),
+			Channels: []ChannelConfig{{Type: "signal", ID: id, URL: url, Token: token, AllowFrom: []AllowFromEntry{{From: "*"}}}},
+		}}}, nil)
+	}
+	levels := func(issues []Issue, field string) []IssueLevel {
+		var out []IssueLevel
+		for _, iss := range issues {
+			if iss.Field == field {
+				out = append(out, iss.Level)
+			}
+		}
+		return out
+	}
+	const f = "agents[0].channels[0]"
+
+	ok := signal("+15551234567", "127.0.0.1:7583", "")
+	assert.Empty(t, levels(ok, f+".id"))
+	assert.Empty(t, levels(ok, f+".url"))
+	assert.Empty(t, levels(ok, f+".token"))
+	assert.Empty(t, levels(signal("+15551234567", "auth:signal_addr", ""), f+".url"), "auth refs are not parsed")
+
+	// A Slack channel switched to Signal keeps its ID, xapp- token and bot token.
+	switched := signal("ws-bot", "xapp-fake", "xoxb-fake-one")
+	assert.Equal(t, []IssueLevel{LevelWarning}, levels(switched, f+".id"))
+	assert.Equal(t, []string{"signal daemon address looks like a Slack token; expected host:port (e.g. 127.0.0.1:7583)"}, issueMessages(switched, f+".url"))
+	assert.Equal(t, []IssueLevel{LevelError}, levels(switched, f+".url"))
+	assert.Equal(t, []IssueLevel{LevelWarning}, levels(switched, f+".token"))
+
+	for _, bad := range []string{"localhost", "127.0.0.1:0", "127.0.0.1:99999", ":7583", "http://localhost:8080"} {
+		assert.Equal(t, []IssueLevel{LevelWarning}, levels(signal("+15551234567", bad, ""), f+".url"), bad)
+	}
+	assert.Equal(t, []IssueLevel{LevelWarning}, levels(signal("+1555", "", ""), f+".id"), "too short for E.164")
+}
