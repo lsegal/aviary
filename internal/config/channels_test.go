@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,6 +63,26 @@ func TestValidateRejectsCaseOnlyChannelIDs(t *testing.T) {
 	issues := Validate(cfg, nil)
 	assert.True(t, hasIssue(issues, `duplicate channel id "alerts" for type "slack"`))
 	assert.False(t, hasIssue(issues, `for type "discord"`), "other types may reuse the ID")
+}
+
+func TestValidateRequiresChannelID(t *testing.T) {
+	disabled := false
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:  "bot",
+		Model: Models("anthropic/claude-sonnet-4-5"),
+		Channels: []ChannelConfig{
+			{Type: "discord", ID: "  ", Name: "dc"},
+			{Type: "slack", Name: "off", Enabled: &disabled},
+			{Type: "slack", ID: "team", Name: "ok"},
+		},
+	}}}
+	var fields []string
+	for _, issue := range Validate(cfg, nil) {
+		if issue.Level == LevelError && strings.Contains(issue.Message, "channel id is required") {
+			fields = append(fields, issue.Field)
+		}
+	}
+	assert.Equal(t, []string{"agents[0].channels[0].id", "agents[0].channels[1].id"}, fields)
 }
 
 func TestValidateChannelNamesAndTargets(t *testing.T) {

@@ -54,7 +54,7 @@ agents:
 
 Shared channel behavior:
 
-- `id` is Aviary's configured integration name for that channel connection, not the remote platform's workspace or channel ID. The channel's own session is keyed by its type and `id`, and its session files are named after them. Two channels of the same type whose IDs differ only in letter case, such as `Alerts` and `alerts`, fail validation with `duplicate channel id`.
+- `id` is Aviary's configured integration name for that channel connection, not the remote platform's workspace or channel ID. The channel's own session is keyed by its type and `id`, and its session files are named after them. Two channels of the same type whose IDs differ only in letter case, such as `Alerts` and `alerts`, fail validation with `duplicate channel id`. Every channel needs an `id`, including a disabled one, so saving a channel with an empty `id` fails validation with `channel id is required`.
 - `name` is the channel's display name, and the name delivery targets pick it by. It defaults to the `id`.
 - `deliver_to` is the conversation the channel's own session sends to: a Slack or Discord channel ID, or a Signal number or group ID. Without it, messages delivered to the channel stay in Aviary.
 - `disabled_tools` can only restrict what the agent already has permission to use.
