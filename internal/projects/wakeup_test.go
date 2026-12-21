@@ -184,10 +184,6 @@ func (r *wakeupRunner) RunSession(ctx context.Context, _ Issue, session AgentSes
 	return nil
 }
 
-func (r *wakeupRunner) RunSessionWithOutput(ctx context.Context, issue Issue, session AgentSession, update func(AgentSession), _ io.Writer) error {
-	return r.RunSession(ctx, issue, session, update)
-}
-
 func (r *wakeupRunner) callCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -244,7 +240,7 @@ func startWakeupHarness(t *testing.T, runner *wakeupRunner, delay time.Duration)
 	h.src.state = OriginatingWorkState{IssueState: "OPEN", IssueBody: "original"}
 	h.w = &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: h.statePath,
-		Issues: h.src, Runner: runner, Active: &activeAgents{}, Out: h.out, UI: h.reporter,
+		Issues: h.src, Runner: withOutput{runner}, Active: &activeAgents{}, Out: h.out, UI: h.reporter,
 		closureInterval: time.Millisecond, wakeupDelayOverride: delay,
 	}
 	h.ctx = t.Context()

@@ -370,7 +370,7 @@ func TestRunCEngineStopDuringAWakeupWaitDoesNotResumeTheAgent(t *testing.T) {
 	src.state = OriginatingWorkState{IssueState: "OPEN"}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Active: &activeAgents{}, Out: &syncBuffer{}, UI: reporter,
+		Issues: src, Runner: withOutput{runner}, Active: &activeAgents{}, Out: &syncBuffer{}, UI: reporter,
 		closureInterval: time.Hour, wakeupDelayOverride: time.Hour,
 	}
 	stop := startEngine(t, w)
