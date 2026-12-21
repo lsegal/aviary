@@ -372,6 +372,12 @@ import {
 	HEADER_COLLAPSE_ICON_CLS,
 	HEADER_COLLAPSE_LABEL_CLS,
 } from "../lib/headerActions";
+import {
+	allowFromError,
+	firstChannelFieldError,
+	groupChatHistoryError,
+	setChannelType,
+} from "../lib/channelSettingsValidation";
 import { normalizedModelList } from "../lib/modelList";
 import { projectSaveNotice } from "../lib/projectSaveNotice";
 import { projectTargets } from "../lib/projectSettings";
@@ -3261,6 +3267,7 @@ function normalizedDraftConfig(): AppConfig {
 			token: (ch.token ?? "").trim() || undefined,
 			id: (ch.id ?? "").trim() || undefined,
 			url: (ch.url ?? "").trim() || undefined,
+			deliver_to: (ch.deliver_to ?? "").trim() || undefined,
 			model: (ch.model ?? "").trim() || undefined,
 			fallbacks: (ch.fallbacks ?? []).map((v) => v.trim()).filter(Boolean),
 			disabled_tools: (ch.disabled_tools ?? [])
@@ -3276,8 +3283,7 @@ function normalizedDraftConfig(): AppConfig {
 				ch.group_chat_history && ch.group_chat_history !== 0
 					? ch.group_chat_history
 					: undefined,
-			allow_from: (ch.allow_from ?? [])
-				.map((entry) => ({
+			allow_from: (ch.allow_from ?? []).map((entry) => ({
 					...entry,
 					enabled: entry.enabled === false ? false : undefined,
 					from: (entry.from ?? "").trim(),
@@ -3297,8 +3303,7 @@ function normalizedDraftConfig(): AppConfig {
 						.filter(Boolean),
 					mention_prefix_group_only:
 						entry.mention_prefix_group_only === false ? false : undefined,
-				}))
-				.filter((entry) => entry.from),
+				})),
 		})),
 		tasks: (agent.tasks ?? []).map((task) => ({
 			...task,
@@ -3419,7 +3424,9 @@ function flashHeaderNotice(message: string) {
 }
 async function saveAll() {
 	okMessage.value = "";
-	const fieldError = firstGeneralFieldError(generalFieldErrors.value);
+	const fieldError =
+		firstGeneralFieldError(generalFieldErrors.value) ??
+		firstChannelFieldError(draft.value.agents ?? []);
 	if (fieldError) {
 		errorMessage.value = `Settings not saved. ${fieldError}`;
 		return;
@@ -4002,6 +4009,7 @@ const settingsContext = proxyRefs({
 	deleteAgentEntry,
 	renameAgentEntry,
 	addAllowFrom,
+	allowFromError,
 	addProviderApiKey,
 	addProviderEndpoint,
 	addProviderOAuth,
@@ -4040,6 +4048,8 @@ const settingsContext = proxyRefs({
 	completeCopilot,
 	concurrencyInput,
 	generalFieldErrors,
+	groupChatHistoryError,
+	setChannelType,
 	configuredProviders,
 	chatDisplayName,
 	configuredTaskChannelOptions,
