@@ -284,7 +284,7 @@ Signal-specific notes:
 - `from: "*"` matches any sender; a specific phone number matches only that sender.
 - `allowed_groups` restricts to specific group IDs. Without it, only direct messages match.
 - `mention_prefixes` filters group messages by text pattern.
-- `exclude_prefixes` silently drops matching messages before any other rule applies.
+- `exclude_prefixes` silently drops matching messages before any other rule applies. Every enabled entry's exclusions apply to all senders, whatever the entry order, so an entry can set only `exclude_prefixes`.
 - Reactions pass through `allow_from` the same as messages: a reaction from a sender or group the rules don't allow is dropped. Aviary no longer copies a user's reaction back onto the agent's message.
 - The agent's answer to a message is sent as a native reply that quotes it.
 - By default, group mention filtering applies only to group messages. Set `mention_prefix_group_only: false` if you also want direct messages to require a prefix match.
