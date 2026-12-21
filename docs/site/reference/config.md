@@ -226,7 +226,7 @@ Each entry controls which senders and groups can trigger the agent.
 | `enabled` | bool | `true` | Whether this entry is active |
 | `allowed_groups` | string | | Comma-separated group/channel IDs or `"*"` for any group. When empty, only direct messages match. |
 | `mention_prefixes` | []string | | Glob patterns matched against group message text. At least one must match (unless `respond_to_mentions` triggers). |
-| `exclude_prefixes` | []string | | Glob patterns; messages matching any pattern are silently dropped |
+| `exclude_prefixes` | []string | | Glob patterns; messages matching any pattern are silently dropped, whatever the sender or entry order |
 | `respond_to_mentions` | bool | `false` | Also forward group messages that directly @mention the bot |
 | `mention_prefix_group_only` | bool | `true` | When `true`, prefix/mention filtering applies only to group messages; direct messages from allowed senders are always forwarded. |
 | `restrict_tools` | []string | | Override the tool allowlist for messages matching this entry |
