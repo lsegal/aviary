@@ -20,6 +20,7 @@ import (
 	"github.com/lsegal/aviary/internal/server"
 	"github.com/lsegal/aviary/internal/startup"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/lsegal/aviary/internal/update"
 )
 
@@ -377,7 +378,7 @@ func TestRunStop(t *testing.T) {
 	})
 	t.Run("stale PID file is removed", func(t *testing.T) {
 		env := setupServeEnv(t)
-		env.writePID(t, exitedPID(t))
+		env.writePID(t, testenv.ExitedPID(t))
 		out, err := captureStdout(t, func() error { return runStop(nil, nil) })
 		require.NoError(t, err)
 		assert.Equal(t, "Aviary is not running.\n", out)
@@ -512,16 +513,6 @@ var invalidPathErr = func() string {
 	}
 	return "setting config base dir"
 }()
-
-// exitedPID returns the PID of a process that has already exited.
-func exitedPID(t *testing.T) int {
-	t.Helper()
-	exe, err := os.Executable()
-	require.NoError(t, err)
-	c := exec.Command(exe, "-test.run=^$")
-	require.NoError(t, c.Run())
-	return c.Process.Pid
-}
 
 // startHelperProcess starts a copy of the test binary that sleeps until it
 // is signalled, standing in for a running server.

@@ -14,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // writeFakeGH writes a stand-in for the real gh into a new directory that
@@ -184,19 +186,11 @@ func TestRunReportsDirectGHCalls(t *testing.T) {
 	}
 }
 
-// setTempDir points os.TempDir at dir for the test on every platform.
-func setTempDir(t *testing.T, dir string) {
-	t.Helper()
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(key, dir)
-	}
-}
-
 // A shim that cannot make its directory fails, and a run whose shim fails
 // gets none, so it calls the real gh as it would have without one.
 func TestGHShimFailsWithoutATempDir(t *testing.T) {
 	realDir, _ := writeFakeGH(t)
-	setTempDir(t, filepath.Join(t.TempDir(), "missing"))
+	testenv.BreakTempDir(t)
 
 	shim, err := newGHShim(filepath.Join(realDir, "gh"))
 	assert.Nil(t, shim)
@@ -213,7 +207,7 @@ func TestGHShimRefusesAQuotedTempDir(t *testing.T) {
 	}
 	tmp := filepath.Join(t.TempDir(), `a"b`)
 	require.NoError(t, os.Mkdir(tmp, 0o700))
-	setTempDir(t, tmp)
+	testenv.SetTempDir(t, tmp)
 
 	shim, err := newGHShim("/usr/bin/gh")
 	assert.Nil(t, shim)

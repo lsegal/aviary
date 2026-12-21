@@ -4,8 +4,9 @@ package server
 
 import (
 	"os"
-	"os/exec"
 	"testing"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestPidAliveRunningProcess(t *testing.T) {
@@ -23,12 +24,7 @@ func TestPidAliveProcessOfAnotherUser(t *testing.T) {
 }
 
 func TestPidAliveExitedProcess(t *testing.T) {
-	// -test.run=^$ makes the test binary exit without running any test.
-	cmd := exec.Command(os.Args[0], "-test.run=^$")
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("run child: %v", err)
-	}
-	if pid := cmd.Process.Pid; pidAlive(pid) {
+	if pid := testenv.ExitedPID(t); pidAlive(pid) {
 		t.Errorf("pidAlive(%d) = true for an exited child", pid)
 	}
 }

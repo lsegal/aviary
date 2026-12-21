@@ -19,6 +19,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestWatchDirPID(t *testing.T) {
@@ -37,19 +38,9 @@ func TestWatchDirPID(t *testing.T) {
 	}
 }
 
-// deadPID returns the PID of a process that has exited.
-func deadPID(t *testing.T) int {
-	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^$")
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("running a short-lived process: %v", err)
-	}
-	return cmd.Process.Pid
-}
-
 func TestSweepStaleWatchDirs(t *testing.T) {
 	parent := t.TempDir()
-	stale := filepath.Join(parent, fmt.Sprintf("%s%d-abc", watchDirPrefix, deadPID(t)))
+	stale := filepath.Join(parent, fmt.Sprintf("%s%d-abc", watchDirPrefix, testenv.ExitedPID(t)))
 	// The test's parent process, `go test`, is alive throughout.
 	live := filepath.Join(parent, fmt.Sprintf("%s%d-def", watchDirPrefix, os.Getppid()))
 	own := filepath.Join(parent, fmt.Sprintf("%s%d-ghi", watchDirPrefix, os.Getpid()))

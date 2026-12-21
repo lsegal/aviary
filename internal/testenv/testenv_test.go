@@ -23,9 +23,7 @@ func setArgv0(t *testing.T, name string) {
 // next GoTestConfigHome call creates a directory there.
 func resetConfigHome(t *testing.T, tmp string) {
 	t.Helper()
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(key, tmp)
-	}
+	SetTempDir(t, tmp)
 	t.Setenv(configHomeEnv, "")
 	configHomeOnce = sync.Once{}
 	t.Cleanup(func() { configHomeOnce = sync.Once{} })

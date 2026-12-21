@@ -205,3 +205,41 @@ func assertPerm(t *testing.T, want os.FileMode, path string) {
 	require.NoError(t, err)
 	assert.Equal(t, want, info.Mode().Perm())
 }
+
+func TestExitedPID(t *testing.T) {
+	pid := ExitedPID(t)
+	assert.Positive(t, pid)
+	assert.NotEqual(t, os.Getpid(), pid)
+}
+
+func TestExitedPIDFailsWhenTheProcessCannotRun(t *testing.T) {
+	setArgv0(t, filepath.Join(t.TempDir(), "missing"))
+	tb := &fatalTB{TB: t}
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				_, ok := r.(fatalStop)
+				require.True(t, ok, "unexpected panic: %v", r)
+			}
+		}()
+		ExitedPID(tb)
+	}()
+	assert.Contains(t, tb.msg, "running a short-lived process")
+}
+
+func TestSetTempDir(t *testing.T) {
+	dir := t.TempDir()
+	SetTempDir(t, dir)
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		assert.Equal(t, dir, os.Getenv(key), key)
+	}
+	assert.Equal(t, dir, os.TempDir())
+}
+
+func TestBreakTempDir(t *testing.T) {
+	missing := BreakTempDir(t)
+	assert.Equal(t, missing, os.TempDir())
+	assert.NoDirExists(t, missing)
+	_, err := os.CreateTemp("", "x")
+	assert.Error(t, err, "creating a temp file fails")
+}

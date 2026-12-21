@@ -15,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestCodexExitError(t *testing.T) {
@@ -227,7 +229,7 @@ func TestReadImage(t *testing.T) {
 
 func TestWriteTempImage(t *testing.T) {
 	tmp := t.TempDir()
-	setTempDir(t, tmp)
+	testenv.SetTempDir(t, tmp)
 	ctx := context.Background()
 	srv := imageServer(t)
 
@@ -268,17 +270,9 @@ func TestWriteTempImage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries, "a failed image leaves no temp file")
 
-	setTempDir(t, filepath.Join(tmp, "missing"))
+	testenv.SetTempDir(t, filepath.Join(tmp, "missing"))
 	_, err = writeTempImage(ctx, redPixel)
 	assert.Error(t, err, "a temp directory that cannot be written fails the image")
-}
-
-// setTempDir points os.TempDir at dir on every platform.
-func setTempDir(t *testing.T, dir string) {
-	t.Helper()
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(name, dir)
-	}
 }
 
 // failTempWrites makes createTemp return a file that is already closed, so
@@ -312,7 +306,7 @@ func TestWriteCodexProfile_WriteFailureRemovesFile(t *testing.T) {
 
 func TestWriteTempImage_WriteFailureRemovesFile(t *testing.T) {
 	tmp := t.TempDir()
-	setTempDir(t, tmp)
+	testenv.SetTempDir(t, tmp)
 	failTempWrites(t)
 
 	path, err := writeTempImage(context.Background(), redPixel)

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"log/slog"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
@@ -112,4 +114,33 @@ func CaptureLogs(t testing.TB, level slog.Leveler) *LogBuffer {
 	slog.SetDefault(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: level})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return buf
+}
+
+// ExitedPID runs the test binary with no tests to completion and returns its
+// PID, which belongs to a process that has already exited.
+func ExitedPID(t testing.TB) int {
+	t.Helper()
+	// -test.run=^$ makes the test binary exit without running any test.
+	cmd := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec // the test binary itself
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("running a short-lived process: %v", err)
+	}
+	return cmd.Process.Pid
+}
+
+// SetTempDir points os.TempDir at dir on every platform until the test ends.
+func SetTempDir(t testing.TB, dir string) {
+	t.Helper()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, dir)
+	}
+}
+
+// BreakTempDir points os.TempDir at a directory that does not exist, so
+// creating temporary files fails until the test ends. It returns that path.
+func BreakTempDir(t testing.TB) string {
+	t.Helper()
+	missing := filepath.Join(t.TempDir(), "missing")
+	SetTempDir(t, missing)
+	return missing
 }
