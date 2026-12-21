@@ -270,9 +270,11 @@
 								<div class="grid gap-3 lg:grid-cols-[160px_1fr]">
 									<div>
 										<label class="field-label">Type</label>
-										<AppSelect :model-value="ch.type" :options="CHANNEL_TYPE_OPTIONS" aria-label="Type" data-testid="channel-type"
-											@update:model-value="setChannelType(ch, String($event ?? ''))" />
-										<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">Changing the type clears its ID, tokens and address.</p>
+										<AppSelect :model-value="ch.type" :options="CHANNEL_TYPE_OPTIONS" aria-label="Type"
+											@update:model-value="setChannelType(ch, $event)" />
+										<p class="mt-1 text-xs text-gray-400 dark:text-gray-500" data-testid="channel-type-help">
+											Changing the type clears the connection fields; the channel keeps its history.
+										</p>
 									</div>
 									<div>
 										<label class="field-label">{{ channelPrimaryLabel(ch) }}</label>
@@ -546,7 +548,7 @@
 										<div class="flex flex-wrap items-center justify-between gap-3">
 											<div>
 												<div class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Workspace Channels</div>
-												<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Use your bot token to validate the Slack workspace and load visible channels for task routing.</p>
+												<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Use your bot token to validate the Slack workspace and list the channels it can see. The list is for reference: copy a channel ID into Deliver to or Allowed Groups.</p>
 											</div>
 											<button
 												type="button"
@@ -609,11 +611,19 @@
 								<div v-if="ch.type === 'signal'" class="grid gap-3 lg:grid-cols-2">
 									<div>
 										<label class="field-label">Channel ID (E.164)</label>
-										<input v-model="ch.id" type="text" class="field-input" placeholder="+15551234567" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+										<input v-model="ch.id" type="text" class="field-input" placeholder="+15551234567" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+											data-testid="channel-signal-id" :aria-invalid="signalIdProblem(ch.id) ? 'true' : undefined" />
+										<p v-if="signalIdProblem(ch.id)" class="mt-1 text-xs text-amber-600 dark:text-amber-400" data-testid="channel-signal-id-problem">
+											{{ signalIdProblem(ch.id) }}
+										</p>
 									</div>
 									<div>
 										<label class="field-label">signal-cli Daemon Address</label>
-										<input v-model="ch.url" type="text" class="field-input" placeholder="127.0.0.1:7583" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+										<input v-model="ch.url" type="text" class="field-input" placeholder="127.0.0.1:7583" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
+											data-testid="channel-signal-url" :aria-invalid="signalAddressProblem(ch.url) ? 'true' : undefined" />
+										<p v-if="signalAddressProblem(ch.url)" class="mt-1 text-xs text-amber-600 dark:text-amber-400" data-testid="channel-signal-url-problem">
+											{{ signalAddressProblem(ch.url) }}
+										</p>
 									</div>
 								</div>
 
@@ -634,7 +644,7 @@
 											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Deliver reactions to agent
 									</label>
-									<label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+									<label v-if="ch.type === 'signal'" class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
 										<input type="checkbox" v-model="ch.send_read_receipts"
 											class="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" autocomplete="off" />
 										Send read receipts
@@ -839,7 +849,13 @@ import { SwitchRoot, SwitchThumb } from "radix-vue";
 import { computed, defineComponent, inject } from "vue";
 import { useRoute } from "vue-router";
 import { useAgentItemDialogs } from "../../composables/useAgentItemDialogs";
-import { channelName, channelPath } from "../../lib/channels";
+import {
+	channelName,
+	channelPath,
+	setChannelType,
+	signalAddressProblem,
+	signalIdProblem,
+} from "../../lib/channels";
 import { projectOwner } from "../../lib/projectSettings";
 import { projectPath } from "../../lib/projects";
 import {
@@ -965,6 +981,9 @@ export default defineComponent({
 			channelDeliverToPlaceholder,
 			channelName,
 			channelPath,
+			setChannelType,
+			signalAddressProblem,
+			signalIdProblem,
 			CHANNEL_TYPE_OPTIONS,
 			TASK_TYPE_OPTIONS,
 			NOTIFY_ON_FINISH_OPTIONS,

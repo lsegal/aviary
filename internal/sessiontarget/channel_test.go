@@ -163,3 +163,63 @@ func TestRekeyChannelsFollowsIDChange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "+1555", sidecar.Channels[0].ConfiguredID)
 }
+
+func TestRekeyChannelsFollowsTypeChange(t *testing.T) {
+	setupStore(t)
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "slack", ID: "ws-bot", Name: "alerts"}}}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "signal", ID: "+15551234567", Name: "alerts"}}}}}
+	own, err := EnsureChannel("bot", prev.Agents[0].Channels[0], nil)
+	require.NoError(t, err)
+	require.NoError(t, agent.AppendMessageToSessionWithSender("bot", own.ID, domain.MessageRoleUser, "history", nil))
+	conv := conversation(t, "bot", "slack:C9", store.SessionChannel{Type: "slack", ConfiguredID: "ws-bot", ID: "C9"})
+
+	require.NoError(t, RekeyChannels(prev, next))
+
+	sessions, err := ChannelSessions(next.Agents[0], 0)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"channel:signal:+15551234567"}, names(sessions))
+	assert.Contains(t, sessionText(t, sessions[0].ID), "history")
+	assert.Empty(t, store.FindSessionPath("bot", own.ID))
+	sidecar, err := store.ReadSessionChannels("bot", sessions[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, "signal", sidecar.Channels[0].Type)
+	assert.Equal(t, "+15551234567", sidecar.Channels[0].ConfiguredID)
+
+	// The Slack conversation cannot be reached through Signal, so it is kept
+	// as a regular chat instead of being left orphaned.
+	assert.Empty(t, store.FindSessionPath("bot", conv.ID))
+	assert.Equal(t, domain.SessionTypeUser, sessionTitles(t)["alerts: slack:C9 (archived)"])
+	orphans, err := FindOrphans(next)
+	require.NoError(t, err)
+	assert.Empty(t, orphans)
+}
+
+func TestRekeyChannelsTypeChangeSameID(t *testing.T) {
+	setupStore(t)
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "slack", ID: "bot1"}}}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "discord", ID: "bot1"}}}}}
+	own, err := EnsureChannel("bot", prev.Agents[0].Channels[0], nil)
+	require.NoError(t, err)
+
+	require.NoError(t, RekeyChannels(prev, next))
+
+	sessions, err := ChannelSessions(next.Agents[0], 0)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"channel:discord:bot1"}, names(sessions))
+	assert.Empty(t, store.FindSessionPath("bot", own.ID))
+}
+
+func TestRekeyChannelsTypeChangeKeepsSessionOfChannelStillUsingOldKey(t *testing.T) {
+	setupStore(t)
+	// The first channel switched to Signal while a second channel took over
+	// its old Slack type and ID; the Slack session stays with that channel.
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "slack", ID: "ws"}}}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Channels: []config.ChannelConfig{{Type: "signal", ID: "+15551234567"}, {Type: "slack", ID: "WS"}}}}}
+	own, err := EnsureChannel("bot", prev.Agents[0].Channels[0], nil)
+	require.NoError(t, err)
+
+	require.NoError(t, RekeyChannels(prev, next))
+
+	assert.NotEmpty(t, store.FindSessionPath("bot", own.ID))
+	assert.Empty(t, store.FindSessionPath("bot", "channel:signal:+15551234567"))
+}

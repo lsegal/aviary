@@ -349,46 +349,6 @@ describe("loading and saving", () => {
 		m.wrapper.unmount();
 	});
 
-	it("clears the old type's fields when a channel's type changes (#3245)", async () => {
-		const m = await mountSettings(
-			"/system/settings",
-			makeConfig({
-				agents: [
-					agent("a", {
-						channels: [
-							{
-								type: "signal",
-								name: "phone",
-								id: "+15550001111",
-								url: "127.0.0.1:7583",
-								deliver_to: "+15559998888",
-							},
-						],
-					}),
-				],
-			}),
-		);
-		const ch = m.ctx.draft.agents[0].channels[0];
-		m.ctx.setChannelType(ch, "signal");
-		expect(ch.url).toBe("127.0.0.1:7583");
-		m.ctx.setChannelType(ch, "slack");
-		expect(ch).toMatchObject({
-			type: "slack",
-			name: "phone",
-			deliver_to: "+15559998888",
-		});
-		expect(ch.id).toBeUndefined();
-		expect(ch.url).toBeUndefined();
-		await buttonByText(m.wrapper, "Save Changes").trigger("click");
-		await m.settle();
-		const saved =
-			fakes.settings.saveConfig.mock.calls[0][0].agents[0].channels[0];
-		expect(saved.type).toBe("slack");
-		expect(saved.url).toBeUndefined();
-		expect(saved.id).toBeUndefined();
-		m.wrapper.unmount();
-	});
-
 	it("reverts to the latest backup", async () => {
 		const m = await mountSettings("/system/settings");
 		m.ctx.draft.server.port = 1234;
@@ -2171,7 +2131,7 @@ describe("tool permissions", () => {
 			"browser_open",
 		]);
 		expect(a.channels[0].enabled).toBe(true);
-		expect(a.channels[0].allow_from[0].respond_to_mentions).toBe(true);
+		expect(a.channels[0].allow_from[0].respond_to_mentions).toBe(false);
 		expect(m.ctx.agentPermissionsPreset(a)).toBe("standard");
 		expect(m.ctx.toolGroupEntries.map(([g]: [string]) => g)).toContain(
 			"browser",

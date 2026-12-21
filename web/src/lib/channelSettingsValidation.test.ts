@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { AgentChannel } from "../stores/settings";
 import {
 	allowFromError,
 	firstChannelFieldError,
 	groupChatHistoryError,
-	setChannelType,
 } from "./channelSettingsValidation";
 
 describe("allowFromError", () => {
@@ -65,36 +63,5 @@ describe("firstChannelFieldError", () => {
 		).toBe(
 			"Agent / discord: Group chat history must be a whole number of at least -1, not -3.",
 		);
-	});
-});
-
-describe("setChannelType", () => {
-	it("clears the old type's fields and keeps shared ones", () => {
-		const ch: AgentChannel = {
-			type: "signal",
-			name: "phone",
-			id: "+15550001111",
-			url: "127.0.0.1:7583",
-			token: "auth:x",
-			separate_top_level_sessions: true,
-			deliver_to: "+15559998888",
-			group_chat_history: 10,
-		};
-		setChannelType(ch, "slack");
-		expect(ch).toEqual({
-			type: "slack",
-			name: "phone",
-			deliver_to: "+15559998888",
-			group_chat_history: 10,
-		});
-	});
-
-	it("keeps fields when the type is unchanged or first set", () => {
-		const ch: AgentChannel = { type: "slack", id: "w", url: "auth:a" };
-		setChannelType(ch, "slack");
-		expect(ch).toEqual({ type: "slack", id: "w", url: "auth:a" });
-		const fresh: AgentChannel = { type: "", id: "w" };
-		setChannelType(fresh, "discord");
-		expect(fresh).toEqual({ type: "discord", id: "w" });
 	});
 });
