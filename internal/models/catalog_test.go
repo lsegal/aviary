@@ -77,9 +77,13 @@ var catalogLineups = []catalogLineup{
 			"google/gemini-4-hydrogen",
 			"google/gemini-4-neon",
 			"google/gemini-4-carbon",
+			"google/gemini-helium",
 		},
 		input: 1048576, output: 65536, images: true,
-		prices: map[string][2]float64{"google/gemini-4-hydrogen": {1.5, 7.5}},
+		prices: map[string][2]float64{
+			"google/gemini-4-hydrogen": {1.5, 7.5},
+			"google/gemini-helium":     {1.5, 7.5},
+		},
 	},
 	{
 		provider: "google-gemini",
