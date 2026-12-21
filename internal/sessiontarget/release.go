@@ -273,7 +273,7 @@ func FindOrphans(cfg *config.Config) ([]Orphan, error) {
 		if _, err := config.LoadAgentTaskFiles(a); err != nil {
 			continue
 		}
-		sessions, err := agent.NewSessionManager().List(a.Name)
+		sessions, err := listSessions(a.Name)
 		if err != nil {
 			return nil, fmt.Errorf("agent %q: %w", a.Name, err)
 		}
