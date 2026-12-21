@@ -146,7 +146,10 @@ export function resolveToolPermissions(
 		isToolAccessibleForPreset(preset, name),
 	);
 
-	const requestedRestrictTools = input.overrideRestrictTools?.length
+	// A set override restricts even when empty (no tools); an empty agent
+	// list means the agent is unrestricted.
+	const hasOverride = Array.isArray(input.overrideRestrictTools);
+	const requestedRestrictTools = hasOverride
 		? uniqueToolNames(input.overrideRestrictTools)
 		: uniqueToolNames(input.agentTools);
 	const effectiveRestrictTools = clampToolNamesForPreset(
@@ -155,7 +158,7 @@ export function resolveToolPermissions(
 	);
 
 	let filteredTools = presetAccessibleTools;
-	if (effectiveRestrictTools.length > 0) {
+	if (hasOverride || effectiveRestrictTools.length > 0) {
 		const allowed = new Set(effectiveRestrictTools);
 		filteredTools = presetAccessibleTools.filter((name) => allowed.has(name));
 	}
@@ -180,7 +183,7 @@ export function resolveToolPermissions(
 		preset,
 		availableTools,
 		presetAccessibleTools,
-		restrictionSource: input.overrideRestrictTools?.length
+		restrictionSource: hasOverride
 			? "override"
 			: input.agentTools?.length
 				? "agent"

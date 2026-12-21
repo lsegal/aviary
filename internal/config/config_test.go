@@ -1575,7 +1575,64 @@ func TestNormalize_PermissionsPresetClampsInaccessibleTools(t *testing.T) {
 		assert.Equal(t, []string{"job_list"}, perms.DisabledTools)
 	}
 	assert.Equal(t, []string{"task_run"}, cfg.Agents[0].Channels[0].DisabledTools)
-	assert.Equal(t, []string{"task_run"}, cfg.Agents[0].Channels[0].AllowFrom[0].RestrictTools)
+	assert.Equal(t, ToolRestriction{"task_run"}, cfg.Agents[0].Channels[0].AllowFrom[0].RestrictTools)
+}
+
+func TestNormalize_RestrictToolsKeepsEmptyRestriction(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:        "bot",
+		Permissions: &PermissionsConfig{Preset: PermissionsPresetMinimal},
+		Channels: []ChannelConfig{{AllowFrom: []AllowFromEntry{
+			{From: "+1", RestrictTools: ToolRestriction{}},
+			{From: "+2", RestrictTools: ToolRestriction{"auth_set"}},
+			{From: "+3"},
+		}}},
+	}}}
+
+	normalize(cfg)
+
+	entries := cfg.Agents[0].Channels[0].AllowFrom
+	assert.Equal(t, ToolRestriction{}, entries[0].RestrictTools)
+	// Clamping every listed tool away leaves an empty restriction, not none.
+	assert.Equal(t, ToolRestriction{}, entries[1].RestrictTools)
+	assert.Nil(t, entries[2].RestrictTools)
+}
+
+func TestSave_RestrictToolsEmptyRoundTrips(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := Default()
+	cfg.Agents = []AgentConfig{{
+		Name: "bot",
+		Channels: []ChannelConfig{{Type: "signal", AllowFrom: []AllowFromEntry{
+			{From: "*", RestrictTools: ToolRestriction{}},
+			{From: "+1"},
+		}}},
+	}}
+	require.NoError(t, Save(path, &cfg))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(data), "restrict_tools: []"))
+
+	loaded, err := Load(path)
+	require.NoError(t, err)
+	entries := loaded.Agents[0].Channels[0].AllowFrom
+	assert.NotNil(t, entries[0].RestrictTools)
+	assert.Empty(t, entries[0].RestrictTools)
+	assert.Nil(t, entries[1].RestrictTools)
+}
+
+func TestAllowFromEntry_RestrictToolsJSON(t *testing.T) {
+	var entry AllowFromEntry
+	require.NoError(t, json.Unmarshal([]byte(`{"from":"*","restrict_tools":[]}`), &entry))
+	assert.NotNil(t, entry.RestrictTools)
+	out, err := json.Marshal(entry)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"restrict_tools":[]`)
+
+	out, err = json.Marshal(AllowFromEntry{From: "*"})
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "restrict_tools")
 }
 
 func TestIsToolAllowedByPreset_StandardAllowsAgentAndMemoryTools(t *testing.T) {

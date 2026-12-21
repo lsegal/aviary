@@ -1699,10 +1699,14 @@ function sanitizeAgentToolSelections(agent: AgentEntry) {
 			channel.disabled_tools,
 		);
 		for (const entry of channel.allow_from ?? []) {
-			entry.restrict_tools = clampToolNamesForPreset(
-				preset,
-				entry.restrict_tools,
-			);
+			// An empty restriction means "no tools", so only clamp a set one
+			// and never turn an unset one into an empty (restricted) list.
+			if (entry.restrict_tools) {
+				entry.restrict_tools = clampToolNamesForPreset(
+					preset,
+					entry.restrict_tools,
+				);
+			}
 		}
 	}
 }
@@ -2934,8 +2938,10 @@ function setEntryExcludePrefixes(entry: AllowFromEntry, event: Event) {
 		.filter(Boolean);
 }
 
+// An entry is restricted whenever restrict_tools is set, including when it is
+// empty: an empty restriction allows no tools rather than every tool.
 function hasEntryToolRestriction(entry: AllowFromEntry): boolean {
-	return (entry.restrict_tools?.length ?? 0) > 0;
+	return Array.isArray(entry.restrict_tools);
 }
 
 function setEntryToolRestriction(entry: AllowFromEntry, restricted: boolean) {
@@ -3293,8 +3299,8 @@ function normalizedDraftConfig(): AppConfig {
 					exclude_prefixes: (entry.exclude_prefixes ?? [])
 						.map((v) => v.trim())
 						.filter(Boolean),
-					restrict_tools: (entry.restrict_tools ?? [])
-						.map((v) => v.trim())
+					restrict_tools: entry.restrict_tools
+						?.map((v) => v.trim())
 						.filter(Boolean),
 					mention_prefix_group_only:
 						entry.mention_prefix_group_only === false ? false : undefined,

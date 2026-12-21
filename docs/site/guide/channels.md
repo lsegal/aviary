@@ -62,7 +62,7 @@ Shared channel behavior:
 - Channel-level `model` and `fallbacks` override the agent defaults for messages arriving through that channel.
 - `show_typing` applies to Signal typing notifications and the Slack "is working" agent session indicator. Discord does not support it.
 - `send_read_receipts` applies to Signal only. Slack and Discord ignore it, so the settings form shows **Send read receipts** only for Signal channels.
-- An `allow_from` entry's `restrict_tools` narrows the agent's tools for matching messages. An empty or omitted list falls back to the agent's tools; it cannot limit an entry to zero tools.
+- An `allow_from` entry's `restrict_tools` narrows the agent's tools for matching messages. An empty list (`restrict_tools: []`) gives matching senders no tools; leaving the field out keeps the agent's tools.
 
 ### Attachments
 
