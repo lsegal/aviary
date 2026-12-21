@@ -548,3 +548,85 @@ func TestWatcherDebouncesBurstOfChanges(t *testing.T) {
 	require.Eventually(t, func() bool { return cw.count() > settled }, 5*time.Second, 10*time.Millisecond)
 	assert.Never(t, func() bool { return cw.count() > settled+1 }, watchDebounce*2, 20*time.Millisecond)
 }
+
+// closedFSWatcher returns an fsnotify watcher that is already closed, so every
+// Add fails and its event channel is closed.
+func closedFSWatcher() (*fsnotify.Watcher, error) {
+	fw, err := fsnotify.NewWatcher()
+	if err != nil {
+		return nil, err
+	}
+	return fw, fw.Close()
+}
+
+func TestNewWatcherSkipsBlankDirs(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "skills")
+
+	w := NewWatcher("", "   ", root, "\t")
+
+	assert.Equal(t, []string{root}, w.dirs)
+}
+
+func TestWatcherStartReportsWatcherCreationError(t *testing.T) {
+	failure := errors.New("too many open files")
+	w := NewWatcher(filepath.Join(t.TempDir(), "skills"))
+	w.newFS = func() (*fsnotify.Watcher, error) { return nil, failure }
+
+	require.ErrorIs(t, w.Start(), failure)
+}
+
+func TestWatcherStartReportsInitialWatchError(t *testing.T) {
+	w := NewWatcher(filepath.Join(t.TempDir(), "skills"))
+	w.newFS = closedFSWatcher
+
+	require.ErrorIs(t, w.Start(), fsnotify.ErrClosed)
+}
+
+func TestWatcherStartReturnsWhenEventsClose(t *testing.T) {
+	w := &Watcher{done: make(chan struct{}), newFS: closedFSWatcher}
+
+	select {
+	case err := <-startWatcher(t, w):
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start did not return after its events closed")
+	}
+}
+
+func TestWatcherRefreshSkipsDirsThatCannotBeWatched(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "skills")
+	newSkillFile(t, root)
+	w := NewWatcher(root)
+	fw, err := closedFSWatcher()
+	require.NoError(t, err)
+	watched := map[string]struct{}{}
+	renamed := map[string]struct{}{root: {}}
+
+	w.refresh(fw, watched, renamed)
+
+	assert.Empty(t, watched, "nothing can be watched on a closed watcher")
+	assert.Empty(t, renamed, "the existing renamed dir is still dropped")
+}
+
+func TestWatchAppearedSkipsDirsThatCannotBeWatched(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "skills")
+	newSkillFile(t, root)
+	w := NewWatcher(root)
+	fw, err := closedFSWatcher()
+	require.NoError(t, err)
+	watched := map[string]struct{}{}
+
+	assert.False(t, w.watchAppeared(fw, watched))
+	assert.Empty(t, watched)
+}
+
+func TestAddWatchRootsReportsParentWatchError(t *testing.T) {
+	fw, err := closedFSWatcher()
+	require.NoError(t, err)
+	watched := map[string]struct{}{}
+
+	err = addWatchRoots(fw, watched, filepath.Join(t.TempDir(), "skills"))
+
+	require.ErrorIs(t, err, fsnotify.ErrClosed)
+	assert.Empty(t, watched)
+}

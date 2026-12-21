@@ -28,6 +28,8 @@ type Watcher struct {
 	handlers []func()
 	mu       sync.Mutex
 	done     chan struct{}
+	// newFS creates the underlying fsnotify watcher. Tests replace it.
+	newFS func() (*fsnotify.Watcher, error)
 }
 
 // NewWatcher creates a watcher for the provided dirs.
@@ -37,8 +39,9 @@ func NewWatcher(dirs ...string) *Watcher {
 		dirs = InstalledDirs()
 	}
 	return &Watcher{
-		dirs: normalizeWatchDirs(dirs),
-		done: make(chan struct{}),
+		dirs:  normalizeWatchDirs(dirs),
+		done:  make(chan struct{}),
+		newFS: fsnotify.NewWatcher,
 	}
 }
 
@@ -51,7 +54,7 @@ func (w *Watcher) OnChange(fn func()) {
 
 // Start begins watching skill directories until Stop is called.
 func (w *Watcher) Start() error {
-	fw, err := fsnotify.NewWatcher()
+	fw, err := w.newFS()
 	if err != nil {
 		return err
 	}
@@ -77,12 +80,7 @@ func (w *Watcher) Start() error {
 		}
 		debounceTimer = time.AfterFunc(watchDebounce, func() {
 			watchedMu.Lock()
-			dropStaleWatches(fw, renamed)
-			for _, dir := range w.dirs {
-				if err := addWatchRoots(fw, watched, dir); err != nil {
-					slog.Warn("skills watcher: refresh failed", "dir", dir, "err", err)
-				}
-			}
+			w.refresh(fw, watched, renamed)
 			watchedMu.Unlock()
 			w.notify()
 		})
@@ -135,6 +133,18 @@ func (w *Watcher) Start() error {
 			if event.Has(fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
 				trigger()
 			}
+		}
+	}
+}
+
+// refresh drops the stale watches of replaced directories and watches whatever
+// appeared under the dirs since the last refresh. A dir that cannot be watched
+// is logged and skipped so the others still refresh.
+func (w *Watcher) refresh(fw *fsnotify.Watcher, watched, renamed map[string]struct{}) {
+	dropStaleWatches(fw, renamed)
+	for _, dir := range w.dirs {
+		if err := addWatchRoots(fw, watched, dir); err != nil {
+			slog.Warn("skills watcher: refresh failed", "dir", dir, "err", err)
 		}
 	}
 }
@@ -276,10 +286,11 @@ func normalizeWatchDirs(dirs []string) []string {
 	out := make([]string, 0, len(dirs))
 	seen := make(map[string]struct{}, len(dirs))
 	for _, dir := range dirs {
-		dir = filepath.Clean(strings.TrimSpace(dir))
+		dir = strings.TrimSpace(dir)
 		if dir == "" {
 			continue
 		}
+		dir = filepath.Clean(dir)
 		if _, ok := seen[dir]; ok {
 			continue
 		}
