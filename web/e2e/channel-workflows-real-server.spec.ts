@@ -35,7 +35,14 @@ interface TaskFile {
 /** A frontmatter scalar without its quotes. */
 function unquote(value: string): string {
 	const v = value.trim();
-	if (v.startsWith('"')) return JSON.parse(v) as string;
+	// YAML's double quotes escape characters past U+FFFF as \UXXXXXXXX,
+	// which JSON lacks.
+	if (v.startsWith('"'))
+		return JSON.parse(
+			v.replace(/\\U([0-9A-Fa-f]{8})/g, (_, hex: string) =>
+				String.fromCodePoint(Number.parseInt(hex, 16)),
+			),
+		) as string;
 	if (v.startsWith("'")) return v.slice(1, -1).replaceAll("''", "'");
 	return v;
 }
@@ -136,7 +143,9 @@ async function startNew(page: Page, name: string, prompt: string) {
 async function startEdit(page: Page, name: string) {
 	await row(page, name).getByTestId("workflow-edit").click();
 	await expect(form(page)).toBeVisible();
-	await expect(form(page).getByRole("heading")).toHaveText(`Edit ${name}`);
+	await expect(
+		form(page).getByRole("heading", { name: `Edit ${name}`, exact: true }),
+	).toBeVisible();
 }
 
 /** Saves the form and expects it to close with no error. */
@@ -274,7 +283,6 @@ test("Compile failed shows in the row and the channel card", async ({
 	aviary,
 }) => {
 	test.fail(true, "#3307");
-	test.setTimeout(90_000);
 	await openWorkflows(page, aviary, "Team");
 	await startNew(page, "compiles", "Reply with the word ok.");
 	// bot's model, vllm/test, has no server, so the compile fails.
@@ -282,18 +290,30 @@ test("Compile failed shows in the row and the channel card", async ({
 	await saveSucceeds(page);
 	expect((await taskFile(aviary, "compiles"))?.fields.precompile).toBe("true");
 
+	await expect
+		.poll(
+			() =>
+				call(aviary, "task_compile_query", { agent: "bot", task: "compiles" }),
+			{ timeout: 30_000 },
+		)
+		.toContain('"failed"');
 	// The task's own page loads its compile attempts.
 	await page.goto(`${aviary.url}/agents/bot/tasks/compiles`);
 	await expect(
-		page.getByTestId("compiled-status-chip").filter({ hasText: "Compile failed" }).first(),
-	).toBeVisible({ timeout: 45_000 });
+		page
+			.getByTestId("compiled-status-chip")
+			.filter({ hasText: "Compile failed" })
+			.first(),
+	).toBeVisible();
 
 	await openWorkflows(page, aviary, "Team");
 	await expect(
 		row(page, "compiles").getByTestId("compiled-status-chip"),
 	).toHaveText("Compile failed");
 	await page.goto(channelURL(aviary, "Team"));
-	const card = page.locator('[data-testid="workflow-card"][data-workflow="compiles"]');
+	const card = page.locator(
+		'[data-testid="workflow-card"][data-workflow="compiles"]',
+	);
 	await expect(card.getByTestId("compiled-status-chip")).toHaveText(
 		"Compile failed",
 	);
@@ -311,7 +331,9 @@ test("create, edit, pause and delete a workflow from the tab", async ({
 	await chooseOption(form(page).getByLabel("Source entry"), /C1/);
 	await page.getByTestId("workflow-match").fill("*crash*");
 	await expect(
-		page.locator('[data-testid="workflow-preview-message"][data-matches="true"]'),
+		page.locator(
+			'[data-testid="workflow-preview-message"][data-matches="true"]',
+		),
 	).toHaveCount(1);
 	await chooseOption(form(page).getByLabel("Overlap"), "Skip the new run");
 	await chooseOption(sendVia(page), "channel: Ops");
@@ -342,7 +364,9 @@ test("create, edit, pause and delete a workflow from the tab", async ({
 		target: "reply",
 	});
 
-	await row(page, "crashes").getByRole("switch", { name: "crashes enabled" }).click();
+	await row(page, "crashes")
+		.getByRole("switch", { name: "crashes enabled" })
+		.click();
 	await expect(row(page, "crashes").getByText("Paused")).toBeVisible();
 	await expect
 		.poll(async () => (await taskFile(aviary, "crashes"))?.fields.enabled)
