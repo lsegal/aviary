@@ -17,14 +17,15 @@
 		</div>
 		<div class="mt-2 flex gap-2 overflow-x-auto pb-1" :class="collapsed ? 'flex-nowrap' : 'flex-wrap'">
 			<WorkflowCard v-for="w in shown" :key="w.name" :agent="agent" :workflow="w" :status="statusOf(w.name)"
-				:compact="collapsed" />
+				:attempts="attemptsOf(w)" :compact="collapsed" />
 		</div>
 	</section>
 </template>
 
 <script setup lang="ts">
 import ChevronDownIcon from "@heroicons/vue/24/outline/ChevronDownIcon";
-import { computed, ref, watch } from "vue";
+import { computed, ref, toRef, watch } from "vue";
+import { useListCompileAttempts } from "../../composables/useListCompileAttempts";
 import type { WorkflowStatus } from "../../composables/useWorkflowStatus";
 import type { AgentTask } from "../../stores/settings";
 import WorkflowCard from "./WorkflowCard.vue";
@@ -38,6 +39,11 @@ const props = defineProps<{
 	workflows: AgentTask[];
 	statusOf: (name: string) => WorkflowStatus;
 }>();
+
+const { attemptsOf } = useListCompileAttempts(
+	toRef(props, "agent"),
+	toRef(props, "workflows"),
+);
 
 const COLLAPSED_KEY = "aviary.channel.workflows.collapsed";
 const HIDE_PAUSED_KEY = "aviary.channel.workflows.hidePaused";

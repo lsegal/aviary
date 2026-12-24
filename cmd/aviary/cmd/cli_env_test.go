@@ -32,6 +32,42 @@ import (
 // cliProcessEnv makes the test binary act as the aviary CLI.
 const cliProcessEnv = "AVIARY_CMD_TEST_RUN_CLI"
 
+// processWaitDelay bounds how long Wait keeps copying a killed process's
+// output after it exits, so a grandchild that inherited its stdout or stderr
+// cannot keep Wait from returning.
+const processWaitDelay = 10 * time.Second
+
+// processExitTimeout bounds how long a test waits for a killed aviary process
+// to be reaped. On macOS runners a process sent SIGKILL has stayed unreaped
+// for the whole package timeout (#3316); nothing in the process can cause
+// that, so the test reports it and moves on instead of hanging the package.
+const processExitTimeout = 30 * time.Second
+
+// awaitExit waits up to timeout for exited to close. When it does not, it
+// returns false and what ps reports about pid, for the test's error.
+func awaitExit(exited <-chan struct{}, pid int, timeout time.Duration) (bool, string) {
+	select {
+	case <-exited:
+		return true, ""
+	case <-time.After(timeout):
+		return false, processState(pid)
+	}
+}
+
+// processState describes pid as ps reports it, or why it could not.
+func processState(pid int) string {
+	if runtime.GOOS == "windows" {
+		return "(process state is not available on Windows)"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ps", "-o", "pid,ppid,stat,etime,command", "-p", strconv.Itoa(pid)).CombinedOutput()
+	if err != nil {
+		return fmt.Sprintf("ps -p %d: %v\n%s", pid, err, out)
+	}
+	return string(out)
+}
+
 // cliEnv is an isolated XDG config home shared by CLI and server processes.
 type cliEnv struct {
 	configHome string
@@ -92,6 +128,7 @@ func (e *cliEnv) command(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	c.Env = append(c.Env, cliProcessEnv+"=1", "XDG_CONFIG_HOME="+e.configHome)
 	c.Env = append(c.Env, e.env...)
+	c.WaitDelay = processWaitDelay
 	return c
 }
 
@@ -125,14 +162,26 @@ func captureOutput(c *exec.Cmd) (finish func(error) (cliResult, error)) {
 	}
 }
 
-// run runs the aviary CLI with args and waits for it to exit.
+// run runs the aviary CLI with args and waits for it to exit. The process is
+// killed after a minute, and the test fails if it is not reaped soon after.
 func (e *cliEnv) run(t *testing.T, args ...string) cliResult {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	const runTimeout = 60 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
 	c := e.command(ctx, args...)
 	finish := captureOutput(c)
-	res, err := finish(c.Run())
+	require.NoError(t, c.Start(), "starting aviary %v", args)
+	var waitErr error
+	exited := make(chan struct{})
+	go func() {
+		waitErr = c.Wait()
+		close(exited)
+	}()
+	if ok, state := awaitExit(exited, c.Process.Pid, runTimeout+processExitTimeout); !ok {
+		t.Fatalf("aviary %v (pid %d) did not exit within %s of being killed:\n%s", args, c.Process.Pid, processExitTimeout, state)
+	}
+	res, err := finish(waitErr)
 	require.NoError(t, err, "running aviary %v", args)
 	return res
 }
@@ -205,7 +254,10 @@ func (e *cliEnv) startServer(t *testing.T) (stop func()) {
 	// removed (Windows cannot remove files an open process holds).
 	stop = sync.OnceFunc(func() {
 		cancel()
-		<-exited
+		if ok, state := awaitExit(exited, c.Process.Pid, processExitTimeout); !ok {
+			t.Logf("aviary serve (pid %d) was killed but not reaped within %s; leaving it behind:\n%s",
+				c.Process.Pid, processExitTimeout, state)
+		}
 	})
 	t.Cleanup(func() {
 		stop()

@@ -8,6 +8,7 @@ import { boundingBoxOf } from "./helpers/box";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
+	() => import("../views/ChannelView.vue"),
 	() => import("../views/SettingsView.vue"),
 	() => import("../views/TaskView.vue"),
 );
@@ -141,7 +142,11 @@ function mockCompiled(
 			};
 		},
 		task_compile_query: (args?: Record<string, unknown>) =>
-			attempts[String(args?.task)] ?? [],
+			args?.task === undefined
+				? Object.entries(attempts).flatMap(([task_name, list]) =>
+						list.map((a) => ({ task_name, ...a })),
+					)
+				: (attempts[String(args.task)] ?? []),
 		job_query: opts.jobs ?? [],
 		job_list: (args?: Record<string, unknown>) =>
 			(opts.jobs ?? []).filter((j) => j.task_id === args?.task),
@@ -236,6 +241,50 @@ test("workflow rows show each compiled state in the shared chip", async () => {
 		.element(chip("flaky"))
 		.toHaveAttribute("title", expect.stringMatching(/last error: gh 404/));
 	await expect.poll(count(chip("off"))).toBe(0);
+});
+
+test("a failed compile shows Compile failed in workflow rows and cards, not Compiling… (#3307)", async () => {
+	mockCompiled(
+		[
+			{ ...COMPILED, compiled: "", compiled_key: "" },
+			{ ...COMPILED, name: "fresh", compiled: "", compiled_key: "" },
+		],
+		{
+			attempts: {
+				triage: [
+					{
+						id: "c1",
+						status: "failed",
+						prompt: "Reply with the crash ID.",
+						reason: "connection refused",
+						created_at: AGO,
+					},
+				],
+			},
+		},
+	);
+	await renderApp(WORKFLOWS_URL);
+	const row = (name: string) =>
+		page
+			.locator(`[data-testid=workflow-row][data-workflow=${name}]`)
+			.getByTestId("compiled-status-chip");
+	await expect.element(row("triage")).toHaveAttribute("data-state", "failed");
+	await expect.element(row("triage")).toHaveText("Compile failed");
+	await expect
+		.element(row("triage"))
+		.toHaveAttribute("title", "connection refused");
+	await expect.element(row("fresh")).toHaveAttribute("data-state", "compiling");
+
+	await renderApp("/agents/assistant/channels/Team%20Slack");
+	const card = (name: string) =>
+		page
+			.locator(`[data-testid=workflow-card][data-workflow=${name}]`)
+			.getByTestId("compiled-status-chip");
+	await expect.element(card("triage")).toHaveAttribute("data-state", "failed");
+	await expect.element(card("triage")).toHaveText("Compile failed");
+	await expect
+		.element(card("fresh"))
+		.toHaveAttribute("data-state", "compiling");
 });
 
 test("a failed compile shows Compile failed in the editor", async () => {

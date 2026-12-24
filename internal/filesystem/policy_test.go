@@ -549,3 +549,84 @@ func TestResolveLinkPathThroughSymlinkLoopFails(t *testing.T) {
 	_, err := ResolveLinkPath(filepath.Join(loop, "child"), workspace)
 	require.ErrorContains(t, err, "resolving symlinks")
 }
+
+// fakeVolumes makes volumeName report a "C:" drive prefix on every host.
+func fakeVolumes(t *testing.T) {
+	t.Helper()
+	old := volumeName
+	t.Cleanup(func() { volumeName = old })
+	volumeName = func(path string) string {
+		if strings.HasPrefix(path, "C:") {
+			return "C:"
+		}
+		return ""
+	}
+}
+
+func TestSplitPathPartsWithVolume(t *testing.T) {
+	fakeVolumes(t)
+	sep := string(filepath.Separator)
+	assert.Equal(t, []string{"C:"}, splitPathParts("C:"))
+	assert.Equal(t, []string{"C:" + sep, "a", "b"}, splitPathParts("C:/a/b"))
+	assert.Equal(t, []string{"C:", "a"}, splitPathParts("C:a"))
+}
+
+func TestExpandPathRejectsDriveRelativeVolume(t *testing.T) {
+	fakeVolumes(t)
+	_, err := ResolvePath("C:temp/file.txt", t.TempDir())
+	require.ErrorContains(t, err, "drive-relative paths are not allowed: C:temp/file.txt")
+	_, err = NewPolicy([]string{"C:*.txt"}, t.TempDir())
+	require.ErrorContains(t, err, `invalid allowlist rule "C:*.txt"`)
+}
+
+func TestNormalizePathFoldsCaseOnWindows(t *testing.T) {
+	old := goos
+	t.Cleanup(func() { goos = old })
+	goos = "windows"
+	assert.Equal(t, "dir/file.txt", normalizePath(filepath.Join("Dir", "Sub", "..", "File.TXT")))
+	goos = "linux"
+	assert.Equal(t, "Dir/File.TXT", normalizePath(filepath.Join("Dir", "Sub", "..", "File.TXT")))
+}
+
+func TestResolvePathAbsoluteError(t *testing.T) {
+	old := absPath
+	t.Cleanup(func() { absPath = old })
+	absPath = func(string) (string, error) { return "", os.ErrPermission }
+	_, err := ResolvePath("file.txt", t.TempDir())
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.ErrorContains(t, err, "resolving absolute path")
+}
+
+func TestResolvePathWithNoExistingAncestorFails(t *testing.T) {
+	workspace := t.TempDir()
+	link := filepath.Join(workspace, "link")
+	symlinkErr := os.Symlink(filepath.Join(workspace, "target"), link)
+
+	old := lstatAncestor
+	t.Cleanup(func() { lstatAncestor = old })
+	lstatAncestor = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+
+	missing := filepath.Join(workspace, "missing")
+	_, err := ResolvePath(missing, "")
+	require.ErrorContains(t, err, "no existing ancestor for path "+missing)
+
+	if symlinkErr != nil {
+		t.Skipf("symlink setup unavailable: %v", symlinkErr)
+	}
+	// The link itself is found, but its parent directory cannot be resolved.
+	_, err = ResolveLinkPath(link, "")
+	require.ErrorContains(t, err, "no existing ancestor for path "+workspace)
+}
+
+func TestNegatedRuleFoldsCase(t *testing.T) {
+	workspace, err := ResolvePath(t.TempDir(), "")
+	require.NoError(t, err)
+	policy, err := NewPolicy([]string{"!Secret/**"}, workspace)
+	require.NoError(t, err)
+	require.Len(t, policy.rules, 1)
+	rule := policy.rules[0]
+	require.NotNil(t, rule.folded)
+	upper := normalizePath(filepath.Join(workspace, "SECRET", "x"))
+	assert.True(t, rule.folded.MatchString(upper), "the folded matcher ignores case")
+	assert.Equal(t, goos == "windows", rule.matcher.MatchString(upper), "the plain matcher keeps case except where paths are lowercased")
+}

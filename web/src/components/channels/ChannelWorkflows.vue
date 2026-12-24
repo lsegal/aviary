@@ -27,7 +27,7 @@
 						</div>
 						<p class="truncate text-xs text-gray-500 dark:text-gray-400">{{ describe(w) }}</p>
 					</div>
-					<CompiledStatusChip :task="w" />
+					<CompiledStatusChip :task="w" :attempts="attemptsOf(w)" />
 					<button type="button" data-testid="workflow-edit" :class="SMALL_BTN" @click="startEdit(w)">Edit</button>
 					<button type="button" data-testid="workflow-delete" class="danger-btn" @click="deleting = w.name">Delete</button>
 				</li>
@@ -167,8 +167,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useListCompileAttempts } from "../../composables/useListCompileAttempts";
 import { useMCP } from "../../composables/useMCP";
 import { useTaskPause } from "../../composables/useTaskPause";
 import { useToasts } from "../../composables/useToasts";
@@ -242,6 +243,7 @@ const workflows = computed(() =>
 		.slice()
 		.sort((a, b) => a.name.localeCompare(b.name)),
 );
+const { attemptsOf } = useListCompileAttempts(toRef(props, "agent"), workflows);
 
 function describe(w: AgentTask): string {
 	const what =

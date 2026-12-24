@@ -1133,15 +1133,14 @@ func looksLikeRulesPath(rules string) bool {
 // text instead, and ("", true) when the path is outside the agent directory.
 func (r *AgentRunner) loadRulesFile(rules string) (string, bool) {
 	agentDir := store.AgentDir(r.agent.ID)
-	resolved, err := filepath.Abs(rules)
-	if err != nil {
-		slog.Warn("agent: could not resolve rules file path; treating as inline", "agent", r.agent.Name, "file", rules)
-		return "", false
-	}
-	resolvedAgent, err := filepath.Abs(agentDir)
+	// filepath.Abs only fails when the working directory cannot be read; a
+	// path that cannot be resolved is then treated as outside the agent
+	// directory.
+	resolved, rulesErr := filepath.Abs(rules)
+	resolvedAgent, agentErr := filepath.Abs(agentDir)
 	resolvedSlash := strings.ToLower(filepath.ToSlash(resolved))
 	agentSlash := strings.ToLower(filepath.ToSlash(resolvedAgent)) + "/"
-	if err != nil || !strings.HasPrefix(resolvedSlash, agentSlash) {
+	if rulesErr != nil || agentErr != nil || !strings.HasPrefix(resolvedSlash, agentSlash) {
 		slog.Warn("agent: rules file path is outside the agent directory; ignoring", "agent", r.agent.Name, "file", rules, "agentDir", agentDir)
 		return "", true
 	}
