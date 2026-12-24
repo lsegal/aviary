@@ -22,7 +22,7 @@ import (
 // few milliseconds, so a test can see the process stop while it is paused.
 const checkpointHelperEnv = "AVIARY_CHECKPOINT_HELPER"
 
-func TestCheckpointHelperProcess(t *testing.T) {
+func TestCheckpointHelperProcess(_ *testing.T) {
 	mode := os.Getenv(checkpointHelperEnv)
 	if mode == "" {
 		return
