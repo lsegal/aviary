@@ -19,6 +19,7 @@ const (
 	afFieldRespondToMentions
 	afFieldMentionGroupOnly
 	afFieldRestrictTools
+	afFieldAllowedTools
 	afFieldModel
 	afFieldFallbacks
 	afFieldSave
@@ -28,7 +29,7 @@ const (
 func allowFromFieldLabels() []string {
 	return []string{
 		"Enabled", "From", "Allowed groups", "Mention prefixes", "Exclude prefixes",
-		"Respond mentions", "Group chats only", "Restrict tools", "Model", "Fallbacks",
+		"Respond mentions", "Group chats only", "Restrict tools", "Allowed tools", "Model", "Fallbacks",
 		"Save", "Back",
 	}
 }
@@ -66,7 +67,8 @@ func (m agentMgrModel) updateAllowFrom(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.allowIdx++
 		}
 	case "n":
-		m.allowEntry = config.AllowFromEntry{}
+		// New entries respond to @mentions, like the web UI's Add button.
+		m.allowEntry = config.AllowFromEntry{RespondToMentions: true}
 		m.allowIdx = len(entries)
 		m.fieldCursor = 0
 		m.mode = agentModeAllowFromEdit
@@ -124,7 +126,13 @@ func (m agentMgrModel) activateAllowFromField() (tea.Model, tea.Cmd) {
 	case afFieldMentionGroupOnly:
 		m.allowEntry.MentionPrefixGroupOnly = toggleDefaultTrue(e.MentionPrefixGroupOnly)
 	case afFieldRestrictTools:
-		return m.openTextEditor(afTextRestrictTools, strings.Join(e.RestrictTools, ", "), "tool_a, tool_b")
+		if e.RestrictTools == nil {
+			m.allowEntry.RestrictTools = config.ToolRestriction{}
+		} else {
+			m.allowEntry.RestrictTools = nil
+		}
+	case afFieldAllowedTools:
+		return m.openTextEditor(afTextRestrictTools, strings.Join(e.RestrictTools, ", "), "tool_a, tool_b (empty for no tools)")
 	case afFieldModel:
 		return m.openTextEditor(afTextModel, e.Model, "provider/model")
 	case afFieldFallbacks:
@@ -161,7 +169,7 @@ func (m *agentMgrModel) applyAllowFromTextEdit(value string) bool {
 	case afTextExcludePrefixes:
 		m.allowEntry.ExcludePrefixes = splitCSV(value)
 	case afTextRestrictTools:
-		m.allowEntry.RestrictTools = splitCSV(value)
+		m.allowEntry.RestrictTools = restrictToolsFromText(m.allowEntry.RestrictTools, value)
 	case afTextModel:
 		m.allowEntry.Model = value
 	case afTextFallbacks:
@@ -201,7 +209,8 @@ func (m agentMgrModel) viewAllowFromEditor() string {
 		strings.Join(e.ExcludePrefixes, ", "),
 		boolLabel(e.RespondToMentions),
 		boolLabel(config.BoolOr(e.MentionPrefixGroupOnly, true)),
-		strings.Join(e.RestrictTools, ", "),
+		boolLabel(e.RestrictTools != nil),
+		restrictToolsLabel(e.RestrictTools),
 		e.Model,
 		strings.Join(e.Fallbacks, ", "),
 		"save",
@@ -237,10 +246,42 @@ func allowFromSummary(entry config.AllowFromEntry) string {
 	if entry.Model != "" {
 		parts = append(parts, "model: "+entry.Model)
 	}
-	if len(entry.RestrictTools) > 0 {
+	switch {
+	case entry.RestrictTools == nil:
+	case len(entry.RestrictTools) == 0:
+		parts = append(parts, "No tools")
+	default:
 		parts = append(parts, fmt.Sprintf("%d tools", len(entry.RestrictTools)))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// restrictToolsFromText parses the allowed tools text for an entry whose
+// current restriction is current. An empty list keeps a restricted entry
+// restricted to no tools and an unrestricted entry unrestricted, so opening
+// and confirming the field never changes the restriction; naming tools
+// restricts the entry to them.
+func restrictToolsFromText(current config.ToolRestriction, value string) config.ToolRestriction {
+	tools := splitCSV(value)
+	if tools == nil {
+		if current == nil {
+			return nil
+		}
+		return config.ToolRestriction{}
+	}
+	return config.ToolRestriction(tools)
+}
+
+// restrictToolsLabel describes an allow-from entry's tool restriction. An
+// empty restriction reads "No tools", matching the web UI's warning.
+func restrictToolsLabel(r config.ToolRestriction) string {
+	switch {
+	case r == nil:
+		return "all tools"
+	case len(r) == 0:
+		return "No tools"
+	}
+	return strings.Join(r, ", ")
 }
 
 // allowFromChannelSummary describes a channel's allow-from list for the

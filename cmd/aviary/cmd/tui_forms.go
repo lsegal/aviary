@@ -287,6 +287,21 @@ func newConfigError(before, after []config.Issue) string {
 	return ""
 }
 
+// newConfigWarning returns the first WARN finding in after that is not in
+// before, as "Warning: field: message", or "" when there is none.
+func newConfigWarning(before, after []config.Issue) string {
+	existing := make(map[config.Issue]bool, len(before))
+	for _, issue := range before {
+		existing[issue] = true
+	}
+	for _, issue := range after {
+		if issue.Level == config.LevelWarning && !existing[issue] {
+			return "Warning: " + issue.Field + ": " + issue.Message
+		}
+	}
+	return ""
+}
+
 // detachConfigPath replaces each non-nil pointer along the struct path
 // (yaml field names) with a copy of what it points to, so setting a field
 // below it on a shallow config copy does not write through to the original.
