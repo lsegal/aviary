@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -387,4 +388,51 @@ func TestAdvanceModelCursorUnreadableStateStartsAtZeroWithoutSaving(t *testing.T
 	data, err := os.ReadFile(StatePath())
 	assert.NoError(t, err)
 	assert.Equal(t, "{not json", string(data))
+}
+
+func TestInstanceIDFailsWhenRandomBytesFail(t *testing.T) {
+	setupStoreDir(t)
+	orig := randRead
+	randRead = func([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+	t.Cleanup(func() { randRead = orig })
+
+	id, err := InstanceID()
+	assert.Empty(t, id)
+	assert.ErrorContains(t, err, "create instance id: entropy unavailable")
+	_, statErr := os.Stat(StatePath())
+	assert.True(t, os.IsNotExist(statErr), "state file should not be created")
+}
+
+func TestInstanceIDFailsWhenGeneratedIDCannotBeSaved(t *testing.T) {
+	setupStoreDir(t)
+	orig := marshalAppState
+	marshalAppState = func(*AppState) ([]byte, error) { return nil, errors.New("encode failed") }
+	t.Cleanup(func() { marshalAppState = orig })
+
+	id, err := InstanceID()
+	assert.Empty(t, id)
+	assert.ErrorContains(t, err, "marshaling app state: encode failed")
+	_, statErr := os.Stat(StatePath())
+	assert.True(t, os.IsNotExist(statErr), "state file should not be created")
+
+	marshalAppState = orig
+	id, err = InstanceID()
+	assert.NoError(t, err)
+	assert.Len(t, id, 8)
+}
+
+func TestWriteAppStateMarshalFailureKeepsExistingFile(t *testing.T) {
+	setupStoreDir(t)
+	assert.NoError(t, WriteAppState(&AppState{InstanceID: "AABBCCDD"}))
+	orig := marshalAppState
+	marshalAppState = func(*AppState) ([]byte, error) { return nil, errors.New("encode failed") }
+	t.Cleanup(func() { marshalAppState = orig })
+
+	err := WriteAppState(&AppState{InstanceID: "11223344"})
+	assert.ErrorContains(t, err, "marshaling app state: encode failed")
+
+	marshalAppState = orig
+	state, readErr := ReadAppState()
+	assert.NoError(t, readErr)
+	assert.Equal(t, "AABBCCDD", state.InstanceID)
 }
