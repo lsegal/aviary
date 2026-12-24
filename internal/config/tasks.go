@@ -199,19 +199,19 @@ func writeMarkdownTask(dir string, task TaskConfig, replaceSame bool) (string, e
 }
 
 // holdsTask reports whether the task file at path exists and defines a task
-// named name. A file that cannot be parsed holds no task.
+// named name. A file that cannot be parsed holds no task; one that cannot be
+// read, such as a directory in the way, is an error rather than a guess.
 func holdsTask(path, name string) (bool, error) {
-	existing, err := LoadMarkdownTask(path)
-	switch {
-	case err == nil:
-		return existing.Name == name, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	case errors.Is(err, fs.ErrPermission):
-		return false, err
-	default:
+	data, err := sharedfile.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
+	if err != nil {
+		return false, fmt.Errorf("reading task file %s: %w", path, err)
+	}
+	stem := strings.TrimSuffix(filepath.Base(path), ".md")
+	existing, err := ParseMarkdownTask(stem, data)
+	return err == nil && existing.Name == name, nil
 }
 
 // createTaskFile writes data to a new file at path. It reports false, without

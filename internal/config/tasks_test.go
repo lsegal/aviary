@@ -212,12 +212,13 @@ func TestSaveMarkdownTaskErrors(t *testing.T) {
 		assert.ErrorContains(t, err, "creating tasks dir")
 	})
 
-	t.Run("a directory in the way is skipped", func(t *testing.T) {
+	t.Run("task file cannot be read", func(t *testing.T) {
+		// A directory occupying the target filename cannot be read, so the
+		// save stops rather than guess what the file holds.
 		dir := t.TempDir()
 		require.NoError(t, os.Mkdir(filepath.Join(dir, "x.md"), 0o750))
-		path, err := SaveMarkdownTask(dir, TaskConfig{Name: "x", Prompt: "p"})
-		require.NoError(t, err)
-		assert.Equal(t, filepath.Join(dir, "x-2.md"), path)
+		_, err := SaveMarkdownTask(dir, TaskConfig{Name: "x", Prompt: "p"})
+		assert.ErrorContains(t, err, "reading task file")
 	})
 
 	t.Run("task file cannot be replaced", func(t *testing.T) {
@@ -228,6 +229,7 @@ func TestSaveMarkdownTaskErrors(t *testing.T) {
 		dir := t.TempDir()
 		path := writeTaskFile(t, dir, "x.md", "p")
 		require.NoError(t, os.Chmod(path, 0o400))
+		t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
 		_, err := SaveMarkdownTask(dir, TaskConfig{Name: "x", Prompt: "p"})
 		assert.ErrorContains(t, err, "writing task file")
 	})
