@@ -260,9 +260,7 @@ func TestProviderMgrRemoveNothingCancelAndErrors(t *testing.T) {
 	// A failed config save leaves the in-memory config untouched.
 	st.deleteErr = nil
 	m.cfg.Models.Providers = map[string]config.ProviderConfig{"meta": {Auth: "auth:meta:default"}}
-	blocker := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
-	m.cfgPath = filepath.Join(blocker, "aviary.yaml")
+	blockConfigPath(t, &m)
 	m, _ = pressKeys(t, m, "d", "enter")
 	assert.Contains(t, m.err, "creating config dir")
 	assert.Contains(t, m.cfg.Models.Providers, "meta")
@@ -308,5 +306,88 @@ func TestProviderMgrAddSecretRejectsProviderKeysAnyCase(t *testing.T) {
 	m.secretValueInput.SetValue("v")
 	m, _ = pressKeys(t, m, "enter")
 	assert.Contains(t, m.err, "provider credential")
+	assert.Empty(t, st.data)
+}
+
+// blockConfigPath points m at a config path whose parent is a file, so every
+// config save fails.
+func blockConfigPath(t *testing.T, m *providerMgrModel) {
+	t.Helper()
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	m.cfgPath = filepath.Join(blocker, "aviary.yaml")
+}
+
+func TestProviderMgrEndpointRemoveTokenDeleteFails(t *testing.T) {
+	m, st, cfgPath := newTestProviderMgr(t)
+	st.data["vllm:default"] = "tok"
+	m.cfg.Models.Providers = map[string]config.ProviderConfig{
+		"vllm": {Auth: "auth:vllm:default", BaseURI: "http://gpu:8000"},
+	}
+	st.deleteErr = errors.New("delete failed")
+
+	removed, err := m.saveEndpoint(tuiProviders[providerIndex(t, "vllm")], "http://gpu:8000", "", true)
+	require.EqualError(t, err, "delete failed")
+	assert.False(t, removed)
+	assert.Equal(t, "tok", st.data["vllm:default"])
+	// The config was saved without the auth reference before the delete.
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, config.ProviderConfig{BaseURI: "http://gpu:8000"}, loaded.Models.Providers["vllm"])
+}
+
+func TestProviderMgrRemoveEndpointConnectionSaveFails(t *testing.T) {
+	m, st, _ := newTestProviderMgr(t)
+	st.data["vllm:default"] = "tok"
+	m.cfg.Models.Providers = map[string]config.ProviderConfig{
+		"vllm": {Auth: "auth:vllm:default", BaseURI: "http://gpu:8000"},
+	}
+	m.cursor = providerIndex(t, "vllm")
+	blockConfigPath(t, &m)
+
+	m, _ = pressKeys(t, m, "d", "enter")
+	assert.Equal(t, "", m.mode)
+	assert.Equal(t, "", m.message)
+	assert.Contains(t, m.err, "creating config dir")
+	assert.Contains(t, m.cfg.Models.Providers, "vllm")
+	assert.Equal(t, "tok", st.data["vllm:default"])
+}
+
+func TestProviderMgrDeleteCredentialMissing(t *testing.T) {
+	m, st, _ := newTestProviderMgr(t)
+	// With nothing stored, Delete is never called, so its error is unseen.
+	st.deleteErr = errors.New("delete failed")
+	require.NoError(t, m.deleteCredential("vllm:default"))
+	require.NoError(t, m.deleteCredential(""))
+
+	// A credential that vanishes before Delete reports not found.
+	st.data["vllm:default"] = "tok"
+	st.deleteErr = &authpkg.ErrNotFound{Key: "vllm:default"}
+	require.NoError(t, m.deleteCredential("vllm:default"))
+
+	st.deleteErr = errors.New("delete failed")
+	require.EqualError(t, m.deleteCredential("vllm:default"), "delete failed")
+}
+
+func TestProviderMgrRemovePickerMovesUp(t *testing.T) {
+	m, st, _ := newTestProviderMgr(t)
+	st.data["vllm:default"] = "tok"
+	m.cfg.Models.Providers = map[string]config.ProviderConfig{
+		"vllm": {Auth: "auth:vllm:default", BaseURI: "http://gpu:8000"},
+	}
+	m.cursor = providerIndex(t, "vllm")
+
+	m, _ = pressKeys(t, m, "d", "up")
+	assert.Equal(t, 0, m.removeIndex, "up stops at the first option")
+	m, _ = pressKeys(t, m, "j", "j")
+	assert.Equal(t, 1, m.removeIndex, "down stops at the last option")
+	m, _ = pressKeys(t, m, "k")
+	assert.Equal(t, 0, m.removeIndex)
+	m, _ = pressKeys(t, m, "down", "up")
+	assert.Equal(t, 0, m.removeIndex)
+	assert.Equal(t, "providerremove", m.mode)
+
+	m, _ = pressKeys(t, m, "enter")
+	assert.Equal(t, "vLLM endpoint connection removed.", m.message)
 	assert.Empty(t, st.data)
 }
