@@ -446,8 +446,7 @@ func runProviderMgr(st authpkg.Store) error {
 		d := config.Default()
 		cfg = &d
 	}
-	_, err = tea.NewProgram(newProviderMgrModel(cfg, cfgFile, st), tea.WithAltScreen()).Run()
-	return err
+	return runFormProgram(newProviderMgrModel(cfg, cfgFile, st))
 }
 
 func (m providerMgrModel) currentBaseURI(provider string) string {

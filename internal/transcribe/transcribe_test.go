@@ -461,6 +461,13 @@ func TestNew_Disabled(t *testing.T) {
 	assert.ErrorIs(t, err, ErrDisabled)
 }
 
+func TestNew_UnknownEngine(t *testing.T) {
+	engine, s, err := New(config.TranscriptionConfig{Engine: " other ", Model: "small", Language: "EN"})
+	assert.Nil(t, engine)
+	assert.EqualError(t, err, `unknown transcription engine "other"`)
+	assert.Equal(t, Settings{Enabled: true, Engine: "other", Model: "small", Language: "en"}, s)
+}
+
 func TestNew_UsesConfiguredModel(t *testing.T) {
 	useTempDataDir(t)
 	engine, s, err := New(config.TranscriptionConfig{Model: "small.en", Language: "en"})

@@ -3,13 +3,16 @@ package cliagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,12 +42,21 @@ func fakeGeneric() {
 		fmt.Fprintln(os.Stderr, "Error: no previous sessions found")
 		os.Exit(1)
 	}
+	prompt := value("-p")
+	if prompt == "-" {
+		data, _ := io.ReadAll(os.Stdin)
+		prompt = "stdin:" + string(data)
+	}
+	if prompt == "hang" {
+		time.Sleep(30 * time.Second)
+		return
+	}
 	if session == "" {
 		session = "captured-1"
 		fmt.Fprintln(os.Stderr, "session id: "+session)
 	}
 	out := json.NewEncoder(os.Stdout)
-	reply := fmt.Sprintf("%s session=%s model=%s mode=%s prompt=%s", how, session, value("--model"), value("--mode"), value("-p"))
+	reply := fmt.Sprintf("%s session=%s model=%s mode=%s prompt=%s", how, session, value("--model"), value("--mode"), prompt)
 	_ = out.Encode(map[string]any{"type": "message", "role": "assistant", "content": reply[:4], "delta": true})
 	_ = out.Encode(map[string]any{"type": "message", "role": "assistant", "content": reply[4:], "delta": true})
 	_ = out.Encode(map[string]any{"type": "result", "stats": map[string]any{"input_tokens": 7, "output_tokens": 2}})
@@ -54,13 +66,20 @@ func fakeGeneric() {
 // CLI, assigning or capturing its session as assign says.
 func useGenericDefinition(t *testing.T, assign string) Options {
 	t.Helper()
+	return useGenericDefinitionWith(t, assign, func(*clidefs.Definition) {})
+}
+
+// useGenericDefinitionWith is useGenericDefinition with the definition
+// adjusted by edit before it is registered.
+func useGenericDefinitionWith(t *testing.T, assign string, edit func(*clidefs.Definition)) Options {
+	t.Helper()
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	session := clidefs.Session{Assign: assign}
 	if assign == clidefs.AssignCapture {
 		session.Capture = `session id: (\S+)`
 	}
-	registry, err := clidefs.NewRegistry(clidefs.Definition{
+	definition := clidefs.Definition{
 		Name:     "fakecli",
 		Binary:   exe,
 		Session:  session,
@@ -79,7 +98,9 @@ func useGenericDefinition(t *testing.T, assign string) Options {
 				{Args: []string{"-p", "{prompt}"}},
 			},
 		},
-	})
+	}
+	edit(&definition)
+	registry, err := clidefs.NewRegistry(definition)
 	require.NoError(t, err)
 	llm.SetCLIProviderRegistry(registry)
 	t.Cleanup(func() { llm.SetCLIProviderRegistry(nil) })
@@ -377,10 +398,13 @@ func TestDefinitionSession_TurnError(t *testing.T) {
 }
 
 func TestDefinitionSession_MissingSessionPatterns(t *testing.T) {
-	s := &definitionSession{definition: clidefs.Definition{MissingSession: []string{"", "Thread Expired"}}}
+	s := &definitionSession{definition: clidefs.Definition{MissingSession: []string{"", " \n", "Thread Expired"}}}
 	assert.True(t, s.missingSession("error: THREAD EXPIRED"), "custom phrases match case-insensitively")
 	assert.True(t, s.missingSession("no session found"), "default phrases still apply")
 	assert.False(t, s.missingSession("all good"), "an empty phrase matches nothing")
+	assert.False(t, s.missingSession(" \n"), "a blank phrase matches nothing")
+	assert.NoError(t, s.turnError("cli", clidefs.ModeResume, nil, 0, " \n", ""),
+		"a resume that printed only blank stderr did not lose its session")
 }
 
 func TestDefinitionSession_SendErrors(t *testing.T) {
@@ -422,4 +446,75 @@ func TestDefinitionMapper_SkipsBlankAndNonMessageEvents(t *testing.T) {
 	assert.Equal(t, 2, m.messages, "a blank message is not counted")
 	assert.Equal(t, "second", m.lastMessage)
 	assert.Equal(t, []Event{{Type: EventText, Text: "first"}, {Type: EventText, Text: "\n\n"}, {Type: EventText, Text: "second"}}, events)
+}
+
+func TestDefinitionSession_WiringFailuresFailTheTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name, prefix, want string
+		mcp, system        bool
+	}{
+		{"mcp allow file", "aviary-mcp-allow-", "writing the MCP allow file: ", true, true},
+		{"mcp settings file", "aviary-mcp-*.json", "writing the MCP settings file: ", true, true},
+		{"system prompt file", "aviary-system-prompt-", "writing the system prompt file: ", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := useWiredDefinition(t)
+			if tc.mcp {
+				opts.MCPURL = "http://127.0.0.1:1/mcp/scoped"
+			}
+			if tc.system {
+				opts.SystemPrompt = "be brief"
+			}
+			tmp := t.TempDir()
+			orig := createTemp
+			t.Cleanup(func() { createTemp = orig })
+			// Every temp file the turn writes lands in tmp, so the test can
+			// see that a failed turn leaves none behind.
+			createTemp = func(_, pattern string) (*os.File, error) {
+				if strings.HasPrefix(pattern, tc.prefix) {
+					return nil, os.ErrPermission
+				}
+				return orig(tmp, pattern)
+			}
+			s, err := NewSession(opts)
+			require.NoError(t, err)
+
+			_, err = s.Send(context.Background(), Turn{Text: "hello"}, nil)
+			require.ErrorIs(t, err, os.ErrPermission)
+			assert.ErrorContains(t, err, tc.want)
+			left, err := os.ReadDir(tmp)
+			require.NoError(t, err)
+			assert.Empty(t, left, "files written before the failure are removed")
+		})
+	}
+}
+
+func TestDefinitionSession_PromptOnStdin(t *testing.T) {
+	opts := useGenericDefinitionWith(t, clidefs.AssignEngine, func(d *clidefs.Definition) {
+		d.PromptStdin = &[]string{"-"}
+	})
+	opts.NewSessionID = "s1"
+	s, err := NewSession(opts)
+	require.NoError(t, err)
+	r, err := s.Send(context.Background(), Turn{Text: "from stdin"}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "new session=s1 model=m1 mode=ro prompt=stdin:from stdin", r.Text,
+		"the prompt is written to the CLI's stdin in place of its argument")
+}
+
+func TestDefinitionSession_CanceledTurn(t *testing.T) {
+	opts := useGenericDefinition(t, clidefs.AssignEngine)
+	s, err := NewSession(opts)
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = s.Send(ctx, Turn{Text: "hang"}, nil)
+	assert.True(t, errors.Is(err, context.DeadlineExceeded), "a canceled turn reports the context's error: %v", err)
+	assert.Less(t, time.Since(start), 20*time.Second, "the turn stops when its context ends")
+
+	var events []Event
+	r, err := s.Send(context.Background(), Turn{Text: "again"}, collect(&events))
+	require.NoError(t, err)
+	assert.Contains(t, r.Text, "prompt=again", "the session stays usable after a canceled turn")
 }
