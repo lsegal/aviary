@@ -3,10 +3,11 @@ package cliagent
 import (
 	"testing"
 
-	"github.com/lsegal/aviary/internal/clidefs"
-	"github.com/lsegal/aviary/internal/llm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/clidefs"
+	"github.com/lsegal/aviary/internal/llm"
 )
 
 // useBackendRegistry installs a registry with one definition that declares an
