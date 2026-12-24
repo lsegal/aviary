@@ -706,8 +706,8 @@ func TestRunUnblockReportsWhyTheCallCannotStart(t *testing.T) {
 	registry := unblockCLIRegistry(t)
 	for _, tc := range []struct {
 		name, agent, prompt, want string
-		definitions              *clidefs.Registry
-		failPromptFile           bool
+		definitions               *clidefs.Registry
+		failPromptFile            bool
 	}{
 		{name: "no run arguments", agent: "noargsagent", prompt: "x", want: "agent noargsagent declares no run arguments", definitions: registry},
 		{name: "missing binary", agent: "missingagent", prompt: "x", want: "missing-agent failed", definitions: registry},
