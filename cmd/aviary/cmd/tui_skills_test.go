@@ -83,18 +83,6 @@ func newSkillMgrTestModel(t *testing.T, disk map[string]string) (skillMgrModel, 
 	return newSkillMgrModel(&cfg, cfgPath), cfgPath
 }
 
-func skillMgrKey(t *testing.T, m skillMgrModel, key tea.KeyMsg) (skillMgrModel, tea.Cmd) {
-	t.Helper()
-	next, cmd := m.Update(key)
-	got, ok := next.(skillMgrModel)
-	require.True(t, ok)
-	return got, cmd
-}
-
-func skillMgrRunes(s string) tea.KeyMsg {
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
-}
-
 func skillMgrIndex(t *testing.T, m skillMgrModel, name string) int {
 	t.Helper()
 	for i, sk := range m.installed {
@@ -133,26 +121,26 @@ func TestSkillMgrListNavigation(t *testing.T) {
 	last := len(m.installed) - 1
 
 	// Up at the top stays put.
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyUp}, skillMgrRunes("k"), {Type: tea.KeyShiftTab}} {
+	for _, key := range []string{"up", "k", "shift+tab"} {
 		var cmd tea.Cmd
-		m, cmd = skillMgrKey(t, m, key)
+		m, cmd = pressKeys(t, m, key)
 		assert.Nil(t, cmd)
 		assert.Equal(t, 0, m.cursor)
 	}
 
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = pressKeys(t, m, "down")
 	assert.Equal(t, 1, m.cursor)
-	m, _ = skillMgrKey(t, m, skillMgrRunes("k"))
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, 0, m.cursor)
-	m, _ = skillMgrKey(t, m, skillMgrRunes("j"))
+	m, _ = pressKeys(t, m, "j")
 	assert.Equal(t, 1, m.cursor)
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyShiftTab})
+	m, _ = pressKeys(t, m, "shift+tab")
 	assert.Equal(t, 0, m.cursor)
 
 	// Down moves past the skills onto the coding skill toggles, and stays
 	// put at the last toggle.
 	for range last + len(codingSkillToggles) + 2 {
-		m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyTab})
+		m, _ = pressKeys(t, m, "tab")
 	}
 	assert.Equal(t, last+len(codingSkillToggles), m.cursor)
 	assert.Equal(t, skillModeList, m.mode)
@@ -160,8 +148,8 @@ func TestSkillMgrListNavigation(t *testing.T) {
 
 func TestSkillMgrListQuitKeys(t *testing.T) {
 	m, _ := newSkillMgrTestModel(t, nil)
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyCtrlC}, skillMgrRunes("q"), {Type: tea.KeyEsc}} {
-		_, cmd := skillMgrKey(t, m, key)
+	for _, key := range []string{"ctrl+c", "q", "esc"} {
+		_, cmd := pressKeys(t, m, key)
 		assertSkillMgrQuit(t, cmd)
 	}
 }
@@ -171,16 +159,16 @@ func TestSkillMgrListEnterOpensEdit(t *testing.T) {
 
 	// With no skills loaded, the first row is a coding skill toggle, so
 	// Enter toggles it instead of opening the editor.
-	got, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	got, cmd := pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, skillModeList, got.mode)
 	assert.False(t, config.EffectiveCodingSkillsAutoUpdate(got.cfg))
 
 	m.refreshInstalled()
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeySpace}} {
+	for _, key := range []string{"enter", " "} {
 		m.mode = skillModeList
 		m.editCursor = 1
-		got, cmd := skillMgrKey(t, m, key)
+		got, cmd := pressKeys(t, m, key)
 		assert.Nil(t, cmd)
 		assert.Equal(t, skillModeEdit, got.mode)
 		assert.Equal(t, 0, got.editCursor)
@@ -192,35 +180,35 @@ func TestSkillMgrEditNavigationAndBack(t *testing.T) {
 	m, _ := newSkillMgrTestModel(t, map[string]string{"alpha": "Body\n"})
 	m.refreshInstalled()
 	m.cursor = skillMgrIndex(t, m, "alpha")
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "enter")
 	assert.Empty(t, m.fields)
 	require.Equal(t, skillModeEdit, m.mode)
 
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = pressKeys(t, m, "up")
 	assert.Equal(t, 0, m.editCursor)
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = pressKeys(t, m, "tab")
 	assert.Equal(t, 1, m.editCursor)
-	m, _ = skillMgrKey(t, m, skillMgrRunes("j"))
+	m, _ = pressKeys(t, m, "j")
 	assert.Equal(t, 1, m.editCursor)
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = pressKeys(t, m, "down")
 	assert.Equal(t, 1, m.editCursor)
-	m, _ = skillMgrKey(t, m, skillMgrRunes("k"))
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, 0, m.editCursor)
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyShiftTab})
+	m, _ = pressKeys(t, m, "shift+tab")
 	assert.Equal(t, 0, m.editCursor)
 
 	// Unbound keys are ignored.
-	got, cmd := skillMgrKey(t, m, skillMgrRunes("x"))
+	got, cmd := pressKeys(t, m, "x")
 	assert.Nil(t, cmd)
 	assert.Equal(t, m, got)
 
 	// Escape returns to the list without quitting.
-	m, cmd = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	m, cmd = pressKeys(t, m, "esc")
 	assert.Nil(t, cmd)
 	assert.Equal(t, skillModeList, m.mode)
 
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
-	_, cmd = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlC})
+	m, _ = pressKeys(t, m, "enter")
+	_, cmd = pressKeys(t, m, "ctrl+c")
 	assertSkillMgrQuit(t, cmd)
 }
 
@@ -231,10 +219,10 @@ func TestSkillMgrEditToggleAndSavePersist(t *testing.T) {
 	m.cfg.Skills = nil
 	m.refreshInstalled()
 	m.cursor = skillMgrIndex(t, m, "alpha")
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "enter")
 
 	// Enter on the Enabled row toggles and saves.
-	m, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.True(t, m.cfg.Skills["alpha"].Enabled)
 	assert.Equal(t, "Saved alpha.", m.message)
@@ -245,7 +233,7 @@ func TestSkillMgrEditToggleAndSavePersist(t *testing.T) {
 	assert.True(t, loaded.Skills["alpha"].Enabled)
 
 	// Space toggles it back off.
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeySpace})
+	m, _ = pressKeys(t, m, " ")
 	assert.False(t, m.cfg.Skills["alpha"].Enabled)
 	loaded, err = config.Load(cfgPath)
 	require.NoError(t, err)
@@ -253,8 +241,8 @@ func TestSkillMgrEditToggleAndSavePersist(t *testing.T) {
 
 	// Enter on the Save row saves without toggling.
 	m.message = ""
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, cmd = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "down")
+	m, cmd = pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, "Saved alpha.", m.message)
 	assert.False(t, m.cfg.Skills["alpha"].Enabled)
@@ -476,7 +464,7 @@ func TestSkillMgrCodingSkillTogglesPersist(t *testing.T) {
 
 	// Enter on the first toggle turns auto-update off and saves it.
 	m.cursor = autoRow
-	m, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, skillModeList, m.mode)
 	assert.Equal(t, "Saved Keep them current: off.", m.message)
@@ -488,16 +476,16 @@ func TestSkillMgrCodingSkillTogglesPersist(t *testing.T) {
 	assert.True(t, config.EffectiveCodingSkillsInstallNewCLIs(loaded))
 
 	// Space on the second toggle turns installing for new CLIs off.
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = pressKeys(t, m, "down")
 	require.Equal(t, installRow, m.cursor)
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeySpace})
+	m, _ = pressKeys(t, m, " ")
 	loaded, err = config.Load(cfgPath)
 	require.NoError(t, err)
 	assert.False(t, config.EffectiveCodingSkillsInstallNewCLIs(loaded))
 
 	// Toggling again turns auto-update back on.
 	m.cursor = autoRow
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "Saved Keep them current: on.", m.message)
 	loaded, err = config.Load(cfgPath)
 	require.NoError(t, err)
@@ -510,7 +498,7 @@ func TestSkillMgrCodingSkillToggleSaveError(t *testing.T) {
 	m.cfgPath = filepath.Join(t.TempDir(), "missing", "\x00", "aviary.yaml")
 	m.message = "stale"
 	m.cursor = len(m.installed)
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "enter")
 	assert.NotEmpty(t, m.err)
 	assert.Empty(t, m.message)
 }
@@ -521,7 +509,7 @@ func openHimalayaSettings(t *testing.T, m skillMgrModel) skillMgrModel {
 	t.Helper()
 	m.refreshInstalled()
 	m.cursor = skillMgrIndex(t, m, "himalaya")
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, skillModeEdit, m.mode)
 	return m
 }
@@ -553,10 +541,10 @@ func TestSkillMgrSettingsEditorOpensForSchemaSkill(t *testing.T) {
 
 	// The cursor walks Enabled, both fields, then Save, and stops there.
 	for want := 1; want <= 3; want++ {
-		m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = pressKeys(t, m, "down")
 		assert.Equal(t, want, m.editCursor)
 	}
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = pressKeys(t, m, "tab")
 	assert.Equal(t, 3, m.editCursor)
 	assert.Contains(t, m.View(), "> Save")
 }
@@ -578,22 +566,22 @@ func TestSkillMgrSettingsStringAndArrayRoundTrip(t *testing.T) {
 	assert.Equal(t, "/opt/himalaya", m.fields[1].input.Value())
 
 	// Extend the list; j, k, and space are typed, not used as keys.
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, skillMgrRunes(", folder,,"))
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}})
-	m, _ = skillMgrKey(t, m, skillMgrRunes("j"))
-	m, _ = skillMgrKey(t, m, skillMgrRunes("k ,"))
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, ", folder,,")
+	m, _ = pressKeys(t, m, " ")
+	m, _ = pressKeys(t, m, "j")
+	m, _ = pressKeys(t, m, "k ,")
 	assert.Equal(t, 1, m.editCursor)
 	assert.Equal(t, "account, folder,, jk ,", m.fields[0].input.Value())
 
 	// Enter on a field moves to the next one; replace the binary.
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, 2, m.editCursor)
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
-	m, _ = skillMgrKey(t, m, skillMgrRunes("  /usr/bin/himalaya "))
+	m, _ = pressKeys(t, m, "ctrl+u")
+	m, _ = pressKeys(t, m, "  /usr/bin/himalaya ")
 
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "down")
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, "Saved himalaya.", m.message)
 	assert.Empty(t, m.err)
@@ -609,7 +597,7 @@ func TestSkillMgrSettingsStringAndArrayRoundTrip(t *testing.T) {
 	}, got.Settings)
 
 	// Reopening shows the saved values the way the web tab does.
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = pressKeys(t, m, "esc")
 	m.cfg = loaded
 	m = openHimalayaSettings(t, m)
 	assert.Equal(t, "account, folder, jk", m.fields[0].input.Value())
@@ -624,11 +612,11 @@ func TestSkillMgrSettingsClearKeys(t *testing.T) {
 	m = openHimalayaSettings(t, m)
 
 	// Clearing the binary removes only that key.
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "ctrl+u")
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "enter")
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
 	assert.False(t, loaded.Skills["himalaya"].Enabled)
@@ -637,13 +625,13 @@ func TestSkillMgrSettingsClearKeys(t *testing.T) {
 	// A list of only separators counts as empty. With the other key gone
 	// too, settings is omitted entirely.
 	delete(m.cfg.Skills["himalaya"].Settings, "extra")
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
-	m, _ = skillMgrKey(t, m, skillMgrRunes(" , ,"))
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "up")
+	m, _ = pressKeys(t, m, "up")
+	m, _ = pressKeys(t, m, "ctrl+u")
+	m, _ = pressKeys(t, m, " , ,")
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Nil(t, m.cfg.Skills["himalaya"].Settings)
 	raw, err := os.ReadFile(cfgPath)
 	require.NoError(t, err)
@@ -657,10 +645,10 @@ func TestSkillMgrSettingsToggleKeepsSettingsAndPendingEdits(t *testing.T) {
 	m = openHimalayaSettings(t, m)
 
 	// Type an edit, then toggle Enabled: only enabled is saved.
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, skillMgrRunes("account"))
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeySpace})
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "account")
+	m, _ = pressKeys(t, m, "up")
+	m, _ = pressKeys(t, m, " ")
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
 	assert.True(t, loaded.Skills["himalaya"].Enabled)
@@ -674,21 +662,21 @@ func TestSkillMgrSettingsBackDiscardsEdits(t *testing.T) {
 	m = openHimalayaSettings(t, m)
 	before := m
 
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
-	m, _ = skillMgrKey(t, m, skillMgrRunes("other"))
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "ctrl+u")
+	m, _ = pressKeys(t, m, "other")
 	// Edits copy the fields, so the earlier model is untouched.
 	assert.Equal(t, "/opt/himalaya", before.fields[1].input.Value())
 
-	m, cmd := skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	m, cmd := pressKeys(t, m, "esc")
 	assert.Nil(t, cmd)
 	assert.Equal(t, skillModeList, m.mode)
 	assert.Nil(t, m.fields)
 	assert.Equal(t, map[string]any{"binary": "/opt/himalaya"}, m.cfg.Skills["himalaya"].Settings)
 	assert.NoFileExists(t, cfgPath)
 
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "/opt/himalaya", m.fields[1].input.Value())
 }
 
@@ -696,7 +684,7 @@ func TestSkillMgrSkillWithoutSchemaHasNoEditor(t *testing.T) {
 	m, _ := newSkillMgrTestModel(t, map[string]string{"alpha": "Body\n"})
 	m.refreshInstalled()
 	m.cursor = skillMgrIndex(t, m, "alpha")
-	m, _ = skillMgrKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = pressKeys(t, m, "enter")
 	assert.Empty(t, m.fields)
 	assert.Equal(t, 1, m.saveRow())
 	view := m.View()

@@ -16,7 +16,7 @@ func openAgentProjects(t *testing.T, cfg *config.Config, index int) agentMgrMode
 	m := newAgentMgrModel(cfg, filepath.Join(t.TempDir(), "aviary.yaml"))
 	m.beginEdit(index, false)
 	m.editCursor = editItemProjects
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, agentModeProjects, m.mode)
 	return m
 }
@@ -30,7 +30,7 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 	assert.Contains(t, m.View(), "No projects configured.")
 
 	// Add a project with every field set.
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	require.Equal(t, agentModeProjectEdit, m.mode)
 	for _, f := range []struct {
 		cursor int
@@ -46,19 +46,19 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 		{projFieldIdxReportsEvents, "Merged, failed"},
 	} {
 		m.fieldCursor = f.cursor
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		m = typeAgentText(t, m, f.value)
 		require.Equal(t, agentModeProjectEdit, m.mode)
 	}
 	m.fieldCursor = projFieldIdxMode
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "watch", m.project.Mode)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "manual", m.project.Mode)
 	assert.Contains(t, m.View(), "channel:ops, session:main")
 
 	m.fieldCursor = projFieldIdxSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, "", m.err)
 	require.Equal(t, agentModeProjects, m.mode)
 	want := config.ProjectConfig{
@@ -71,27 +71,27 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 
 	// Edit it: cycling the mode back to the shared one and listing every
 	// event clears both overrides. Edits never reach the stored reports.
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.fieldCursor = projFieldIdxMode
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "", m.project.Mode)
 	assert.Contains(t, m.View(), "shared mode")
 	m.fieldCursor = projFieldIdxReportsEvents
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, "waiting, merged, failed")
 	assert.Equal(t, []string{"merged", "failed"}, m.draft.Projects[0].Reports.Events)
 	m.fieldCursor = projFieldIdxSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, "", m.err)
 	assert.Equal(t, "", m.draft.Projects[0].Mode)
 	assert.Nil(t, m.draft.Projects[0].Reports.Events)
 
 	// Save the agent; the project lands under agents[].projects.
-	m, _ = pressAgent(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	require.Equal(t, agentModeEditMenu, m.mode)
 	assert.Contains(t, m.View(), "1 configured")
 	m.editCursor = editItemSave
-	m, cmd := pressAgent(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
 	loaded, err := config.Load(m.cfgPath)
@@ -103,7 +103,7 @@ func TestAgentProjectsAddEditRemoveAndSave(t *testing.T) {
 	// Remove it.
 	m.beginEdit(0, false)
 	m.editCursor = editItemProjects
-	m, _ = pressAgent(t, m, "enter", "d")
+	m, _ = pressKeys(t, m, "enter", "d")
 	assert.Empty(t, m.draft.Projects)
 	assert.Len(t, cfg.Agents[0].Projects, 1, "removing edits only the draft")
 }
@@ -129,10 +129,10 @@ func TestAgentProjectsSaveErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := openAgentProjects(t, cfg, 0)
-			m, _ = pressAgent(t, m, "n")
+			m, _ = pressKeys(t, m, "n")
 			m.project = tc.project
 			m.fieldCursor = projFieldIdxSave
-			m, _ = pressAgent(t, m, "enter")
+			m, _ = pressKeys(t, m, "enter")
 			assert.Equal(t, agentModeProjectEdit, m.mode)
 			assert.Contains(t, m.err, tc.wantErr)
 			assert.Len(t, m.draft.Projects, 1)
@@ -143,33 +143,33 @@ func TestAgentProjectsSaveErrors(t *testing.T) {
 func TestAgentProjectsReportsThroughNewAgent(t *testing.T) {
 	// A new agent's reports can go through its own channels before it is saved.
 	m := newAgentMgrModel(&config.Config{}, filepath.Join(t.TempDir(), "aviary.yaml"))
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	m.draft = config.AgentConfig{Name: "fresh", Model: config.Models("p/m"), Channels: []config.ChannelConfig{{Type: "slack", Name: "dev"}}}
 	m.editCursor = editItemProjects
-	m, _ = pressAgent(t, m, "enter", "n")
+	m, _ = pressKeys(t, m, "enter", "n")
 	m.project = config.ProjectConfig{Target: "o/r", Reports: &config.ProjectReportsConfig{Agent: "fresh", Targets: []string{"channel:dev"}}}
 	m.fieldCursor = projFieldIdxSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "", m.err)
 	assert.Len(t, m.draft.Projects, 1)
 
 	// Empty reports are dropped; Back discards an unsaved project.
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.project.Reports = &config.ProjectReportsConfig{}
 	m.fieldCursor = projFieldIdxSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Nil(t, m.draft.Projects[0].Reports)
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	m.project.Target = "o/discard"
 	m.fieldCursor = projFieldIdxBack
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, agentModeProjects, m.mode)
 	assert.Len(t, m.draft.Projects, 1)
 
 	// Navigation stays in range; Esc in the text editor returns to the project.
-	m, _ = pressAgent(t, m, "down", "down", "up", "up")
+	m, _ = pressKeys(t, m, "down", "down", "up", "up")
 	assert.Equal(t, 0, m.projectIdx)
-	m, _ = pressAgent(t, m, "enter", "enter", "esc")
+	m, _ = pressKeys(t, m, "enter", "enter", "esc")
 	assert.Equal(t, agentModeProjectEdit, m.mode)
 	assert.Contains(t, m.View(), "Enter edit/cycle")
 }
@@ -213,28 +213,28 @@ func TestAgentProjectsListKeys(t *testing.T) {
 	}}}
 	m := openAgentProjects(t, cfg, 0)
 
-	_, cmd := pressAgent(t, m, "ctrl+c")
+	_, cmd := pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuitCmd(cmd), "ctrl+c quits from the projects list")
 
-	m, cmd = pressAgent(t, m, "j")
+	m, cmd = pressKeys(t, m, "j")
 	assert.Nil(t, cmd)
 	assert.Equal(t, 1, m.projectIdx)
-	m, _ = pressAgent(t, m, "down")
+	m, _ = pressKeys(t, m, "down")
 	assert.Equal(t, 1, m.projectIdx, "down stops at the last project")
 
 	// Deleting the last project steps the cursor back onto the one before it.
-	m, cmd = pressAgent(t, m, "d")
+	m, cmd = pressKeys(t, m, "d")
 	assert.Nil(t, cmd)
 	assert.Equal(t, 0, m.projectIdx)
 	assert.Equal(t, config.AgentProjectsConfig{{Target: "o/one"}}, m.draft.Projects)
-	m, _ = pressAgent(t, m, "delete")
+	m, _ = pressKeys(t, m, "delete")
 	assert.Empty(t, m.draft.Projects)
 	assert.Equal(t, 0, m.projectIdx)
 	assert.Len(t, cfg.Agents[0].Projects, 2, "removing edits only the draft")
 
 	// With no projects, delete and open do nothing.
 	for _, key := range []string{"d", "enter", " "} {
-		next, cmd := pressAgent(t, m, key)
+		next, cmd := pressKeys(t, m, key)
 		assert.Nil(t, cmd, key)
 		assert.Equal(t, agentModeProjects, next.mode, key)
 		assert.Empty(t, next.draft.Projects, key)
@@ -256,11 +256,11 @@ func TestAgentProjectFieldValuesReportsAllEvents(t *testing.T) {
 func TestAgentProjectEditRejectsBadLimits(t *testing.T) {
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m")}}}
 	m := openAgentProjects(t, cfg, 0)
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	m.project.Concurrency = new(2)
 
 	m.fieldCursor = projFieldIdxConcurrency
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, "many")
 	assert.Contains(t, m.err, `max running jobs must be a whole number of at least 1, got "many"`)
 	require.NotNil(t, m.project.Concurrency)
@@ -268,7 +268,7 @@ func TestAgentProjectEditRejectsBadLimits(t *testing.T) {
 
 	m.err = ""
 	m.fieldCursor = projFieldIdxReserve
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, "lots")
 	assert.Contains(t, m.err, `reserved slots must be a whole number of at least 1, got "lots"`)
 	assert.Nil(t, m.project.Reserve, "a rejected reserve keeps the previous one")
@@ -277,10 +277,10 @@ func TestAgentProjectEditRejectsBadLimits(t *testing.T) {
 func TestAgentProjectSaveRejectsBadMode(t *testing.T) {
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m")}}}
 	m := openAgentProjects(t, cfg, 0)
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	m.project = config.ProjectConfig{Target: "o/r", Mode: "sometimes"}
 	m.fieldCursor = projFieldIdxSave
-	m, cmd := pressAgent(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, agentModeProjectEdit, m.mode)
 	assert.NotEmpty(t, m.err)

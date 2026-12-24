@@ -26,7 +26,7 @@ func taskFieldIndex(t *testing.T, m agentMgrModel, label string) int {
 func setTaskField(t *testing.T, m agentMgrModel, label, value string) agentMgrModel {
 	t.Helper()
 	m.fieldCursor = taskFieldIndex(t, m, label)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, value)
 	require.Equal(t, agentModeTaskEdit, m.mode)
 	return m
@@ -36,7 +36,7 @@ func setTaskField(t *testing.T, m agentMgrModel, label, value string) agentMgrMo
 func pressTaskField(t *testing.T, m agentMgrModel, label string) agentMgrModel {
 	t.Helper()
 	m.fieldCursor = taskFieldIndex(t, m, label)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	return m
 }
 
@@ -46,7 +46,7 @@ func newTaskEditorModel(t *testing.T) agentMgrModel {
 	m.isNew = true
 	m.draft = config.AgentConfig{Name: "a", Model: config.Models("anthropic/claude-sonnet-5-5")}
 	m.mode = agentModeTasks
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	require.Equal(t, agentModeTaskEdit, m.mode)
 	return m
 }
@@ -57,15 +57,15 @@ func TestAgentMgrTaskEditing(t *testing.T) {
 	m.isNew = true
 	m.draft = config.AgentConfig{Name: "a", Model: config.Models("anthropic/claude-sonnet-5-5")}
 	m.editCursor = editItemTasks
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, agentModeTasks, m.mode)
 	assert.Equal(t, 0, m.taskIdx)
 	assert.Contains(t, m.View(), "No tasks configured.")
 
-	m, _ = pressAgent(t, m, "d", "enter")
+	m, _ = pressKeys(t, m, "d", "enter")
 	assert.Equal(t, agentModeTasks, m.mode)
 
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	require.Equal(t, agentModeTaskEdit, m.mode)
 	assert.Equal(t, "prompt", m.task.Type)
 	assert.Contains(t, m.View(), "Prompt")
@@ -85,7 +85,7 @@ func TestAgentMgrTaskEditing(t *testing.T) {
 	assert.Equal(t, "1 configured", m.editMenuItems()[editItemTasks][1])
 
 	// A script task uses the Script editor and is summarized by its content.
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	assert.Equal(t, 1, m.taskIdx)
 	m = setTaskField(t, m, "Name", "lua")
 	m = setTaskField(t, m, "Type", "script")
@@ -97,7 +97,7 @@ func TestAgentMgrTaskEditing(t *testing.T) {
 	assert.Contains(t, m.View(), "print(1)")
 
 	// Any unknown type falls back to prompt.
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = setTaskField(t, m, "Type", "other")
 	assert.Equal(t, "prompt", m.task.Type)
 
@@ -108,12 +108,12 @@ func TestAgentMgrTaskEditing(t *testing.T) {
 	assert.Equal(t, "lua", m.draft.Tasks[1].Name)
 
 	// Navigation clamps, then deleting the last task moves the cursor up.
-	m, _ = pressAgent(t, m, "j", "down", "down")
+	m, _ = pressKeys(t, m, "j", "down", "down")
 	assert.Equal(t, 1, m.taskIdx)
-	m, _ = pressAgent(t, m, "delete")
+	m, _ = pressKeys(t, m, "delete")
 	require.Len(t, m.draft.Tasks, 1)
 	assert.Equal(t, 0, m.taskIdx)
-	m, _ = pressAgent(t, m, "k", "d")
+	m, _ = pressKeys(t, m, "k", "d")
 	assert.Empty(t, m.draft.Tasks)
 }
 
@@ -121,15 +121,15 @@ func TestAgentMgrTaskEditorNavigation(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.mode = agentModeTaskEdit
 	last := len(m.taskFieldLabels()) - 1
-	m, _ = pressAgent(t, m, "up", "shift+tab")
+	m, _ = pressKeys(t, m, "up", "shift+tab")
 	assert.Equal(t, 0, m.fieldCursor)
 	for range last + 5 {
-		m, _ = pressAgent(t, m, "tab")
+		m, _ = pressKeys(t, m, "tab")
 	}
 	assert.Equal(t, last, m.fieldCursor)
-	m, _ = pressAgent(t, m, "k")
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, last-1, m.fieldCursor)
-	m, _ = pressAgent(t, m, "j", "down")
+	m, _ = pressKeys(t, m, "j", "down")
 	assert.Equal(t, last, m.fieldCursor)
 }
 
@@ -264,7 +264,7 @@ func TestAgentMgrTaskSaveAcceptsWorkflow(t *testing.T) {
 		Channels: []config.ChannelConfig{{Type: "slack", Name: "team", ID: "bot"}},
 	}
 	m.mode = agentModeTasks
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	m = setTaskField(t, m, "Name", "deploy")
 	m = setTaskField(t, m, "Trigger", "message")
 	m = setTaskField(t, m, "Channel", "team")
@@ -327,7 +327,7 @@ func newExistingAgentTasksModel(t *testing.T) agentMgrModel {
 	m := newAgentMgrModel(cfg, "")
 	m.beginEdit(1, false)
 	m.editCursor = editItemTasks
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, agentModeTasks, m.mode)
 	return m
 }
@@ -335,21 +335,21 @@ func newExistingAgentTasksModel(t *testing.T) agentMgrModel {
 func TestAgentMgrTaskListCursorMoves(t *testing.T) {
 	m := newExistingAgentTasksModel(t)
 	assert.Equal(t, 0, m.taskIdx)
-	m, _ = pressAgent(t, m, "j")
+	m, _ = pressKeys(t, m, "j")
 	assert.Equal(t, 1, m.taskIdx)
-	m, _ = pressAgent(t, m, "k")
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, 0, m.taskIdx)
-	m, _ = pressAgent(t, m, "down")
+	m, _ = pressKeys(t, m, "down")
 	assert.Equal(t, 1, m.taskIdx)
-	m, _ = pressAgent(t, m, "up")
+	m, _ = pressKeys(t, m, "up")
 	assert.Equal(t, 0, m.taskIdx)
-	m, _ = pressAgent(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	assert.Equal(t, agentModeEditMenu, m.mode)
 }
 
 func TestAgentMgrTaskEditExistingSavesInPlace(t *testing.T) {
 	m := newExistingAgentTasksModel(t)
-	m, _ = pressAgent(t, m, "j", "enter")
+	m, _ = pressKeys(t, m, "j", "enter")
 	require.Equal(t, agentModeTaskEdit, m.mode)
 	assert.Equal(t, "second", m.task.Name)
 	m = setTaskField(t, m, "Model balance", "Random")
@@ -365,7 +365,7 @@ func TestAgentMgrTaskEditExistingSavesInPlace(t *testing.T) {
 
 func TestAgentMgrTaskSaveExistingValidates(t *testing.T) {
 	m := newExistingAgentTasksModel(t)
-	m, _ = pressAgent(t, m, "j", "enter")
+	m, _ = pressKeys(t, m, "j", "enter")
 
 	// A duplicate name is checked against the agent's saved tasks.
 	m = setTaskField(t, m, "Name", "first")

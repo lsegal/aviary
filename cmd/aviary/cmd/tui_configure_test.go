@@ -193,16 +193,6 @@ func newTestConfigureMenu(t *testing.T) configureMenuModel {
 	return newConfigureMenuModel(&cfg, st)
 }
 
-func configureMenuKey(t *testing.T, m configureMenuModel, key tea.KeyMsg) (configureMenuModel, tea.Cmd) {
-	t.Helper()
-	next, cmd := m.Update(key)
-	fm, ok := next.(configureMenuModel)
-	require.True(t, ok)
-	return fm, cmd
-}
-
-func runeKey(r rune) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}} }
-
 func TestNewConfigureMenuModel(t *testing.T) {
 	m := newTestConfigureMenu(t)
 	assert.Nil(t, m.Init())
@@ -231,31 +221,31 @@ func TestConfigureMenuNavigation(t *testing.T) {
 	m := newTestConfigureMenu(t)
 
 	// Moving up at the top stays put.
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyUp}, runeKey('k'), {Type: tea.KeyShiftTab}} {
+	for _, key := range []string{"up", "k", "shift+tab"} {
 		var cmd tea.Cmd
-		m, cmd = configureMenuKey(t, m, key)
+		m, cmd = pressKeys(t, m, key)
 		assert.Nil(t, cmd)
 		assert.Equal(t, 0, m.cursor)
 	}
 
-	m, _ = configureMenuKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = pressKeys(t, m, "down")
 	assert.Equal(t, 1, m.cursor)
-	m, _ = configureMenuKey(t, m, runeKey('j'))
+	m, _ = pressKeys(t, m, "j")
 	assert.Equal(t, 2, m.cursor)
-	m, _ = configureMenuKey(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = pressKeys(t, m, "tab")
 	assert.Equal(t, 3, m.cursor)
-	m, _ = configureMenuKey(t, m, runeKey('k'))
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, 2, m.cursor)
 
 	// Moving down at the bottom stays put.
 	for range len(m.items) + 2 {
-		m, _ = configureMenuKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = pressKeys(t, m, "down")
 	}
 	assert.Equal(t, len(m.items)-1, m.cursor)
 
 	// Unhandled keys and messages change nothing.
 	before := m
-	m, cmd := configureMenuKey(t, m, runeKey('x'))
+	m, cmd := pressKeys(t, m, "x")
 	assert.Nil(t, cmd)
 	assert.Equal(t, before, m)
 	next, cmd := m.Update("not a key")
@@ -264,12 +254,12 @@ func TestConfigureMenuNavigation(t *testing.T) {
 }
 
 func TestConfigureMenuSelect(t *testing.T) {
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeySpace, Runes: []rune{' '}}} {
-		t.Run(key.String(), func(t *testing.T) {
+	for _, key := range []string{"enter", " "} {
+		t.Run(key, func(t *testing.T) {
 			m := newTestConfigureMenu(t)
-			m, _ = configureMenuKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-			m, _ = configureMenuKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
-			m, cmd := configureMenuKey(t, m, key)
+			m, _ = pressKeys(t, m, "down")
+			m, _ = pressKeys(t, m, "down")
+			m, cmd := pressKeys(t, m, key)
 			require.NotNil(t, cmd)
 			assert.IsType(t, tea.QuitMsg{}, cmd())
 			assert.Equal(t, configureMenuAgents, m.selection)
@@ -278,11 +268,11 @@ func TestConfigureMenuSelect(t *testing.T) {
 }
 
 func TestConfigureMenuQuitKeys(t *testing.T) {
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyCtrlC}, runeKey('q'), {Type: tea.KeyEsc}} {
-		t.Run(key.String(), func(t *testing.T) {
+	for _, key := range []string{"ctrl+c", "q", "esc"} {
+		t.Run(key, func(t *testing.T) {
 			m := newTestConfigureMenu(t)
 			m.selection = configureMenuAgents
-			m, cmd := configureMenuKey(t, m, key)
+			m, cmd := pressKeys(t, m, key)
 			require.NotNil(t, cmd)
 			assert.IsType(t, tea.QuitMsg{}, cmd())
 			assert.Equal(t, configureMenuQuit, m.selection)
@@ -312,7 +302,7 @@ func TestConfigureMenuView(t *testing.T) {
 	m = next.(configureMenuModel)
 	assert.Equal(t, 30, m.width)
 	assert.Equal(t, 20, m.height)
-	m, _ = configureMenuKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = pressKeys(t, m, "down")
 	view = m.View()
 	assert.Contains(t, view, m.items[1].detail)
 	assert.NotContains(t, view, m.items[0].detail)

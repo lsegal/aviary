@@ -16,56 +16,16 @@ import (
 	"github.com/lsegal/aviary/support/templates"
 )
 
-// agentKey converts a key name into the tea.KeyMsg bubbletea would deliver.
-func agentKey(s string) tea.KeyMsg {
-	switch s {
-	case "enter":
-		return tea.KeyMsg{Type: tea.KeyEnter}
-	case "esc":
-		return tea.KeyMsg{Type: tea.KeyEsc}
-	case "up":
-		return tea.KeyMsg{Type: tea.KeyUp}
-	case "down":
-		return tea.KeyMsg{Type: tea.KeyDown}
-	case "tab":
-		return tea.KeyMsg{Type: tea.KeyTab}
-	case "shift+tab":
-		return tea.KeyMsg{Type: tea.KeyShiftTab}
-	case "delete":
-		return tea.KeyMsg{Type: tea.KeyDelete}
-	case "ctrl+c":
-		return tea.KeyMsg{Type: tea.KeyCtrlC}
-	case "ctrl+u":
-		return tea.KeyMsg{Type: tea.KeyCtrlU}
-	case " ":
-		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
-	}
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
-}
-
-// pressAgent sends keys in order and returns the resulting model and the
-// command produced by the last key.
-func pressAgent(t *testing.T, m agentMgrModel, keys ...string) (agentMgrModel, tea.Cmd) {
-	t.Helper()
-	var cmd tea.Cmd
-	for _, k := range keys {
-		var next tea.Model
-		next, cmd = m.Update(agentKey(k))
-		m = next.(agentMgrModel)
-	}
-	return m, cmd
-}
-
 // typeAgentText replaces the text input contents with value and submits it.
 func typeAgentText(t *testing.T, m agentMgrModel, value string) agentMgrModel {
 	t.Helper()
 	require.Equal(t, agentModeTextEdit, m.mode)
-	m, _ = pressAgent(t, m, "ctrl+u")
+	m, _ = pressKeys(t, m, "ctrl+u")
 	if value != "" {
 		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(value)})
 		m = next.(agentMgrModel)
 	}
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	return m
 }
 
@@ -133,7 +93,7 @@ func TestAgentMgrQuitKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newAgentMgrModel(&config.Config{}, "")
 			m.mode = tc.mode
-			_, cmd := pressAgent(t, m, tc.key)
+			_, cmd := pressKeys(t, m, tc.key)
 			assert.Equal(t, tc.quits, isQuitCmd(cmd))
 		})
 	}
@@ -155,7 +115,7 @@ func TestAgentMgrEscNavigatesBack(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newAgentMgrModel(&config.Config{}, "")
 			m.mode = tc.mode
-			m, cmd := pressAgent(t, m, "esc")
+			m, cmd := pressKeys(t, m, "esc")
 			assert.Nil(t, cmd)
 			assert.Equal(t, tc.want, m.mode)
 		})
@@ -168,7 +128,7 @@ func TestAgentMgrListNavigationAndView(t *testing.T) {
 	assert.Contains(t, m.View(), "Agent Manager")
 
 	// Enter and delete on an empty list do nothing.
-	m, cmd := pressAgent(t, m, "enter", "d")
+	m, cmd := pressKeys(t, m, "enter", "d")
 	assert.Nil(t, cmd)
 	assert.Equal(t, agentModeList, m.mode)
 
@@ -176,11 +136,11 @@ func TestAgentMgrListNavigationAndView(t *testing.T) {
 		{Name: "alpha", Model: config.Models("p/a")},
 		{Name: "beta", Model: config.Models("p/b")},
 	}
-	m, _ = pressAgent(t, m, "up")
+	m, _ = pressKeys(t, m, "up")
 	assert.Equal(t, 0, m.cursor)
-	m, _ = pressAgent(t, m, "down", "j")
+	m, _ = pressKeys(t, m, "down", "j")
 	assert.Equal(t, 1, m.cursor, "cursor clamps at last agent")
-	m, _ = pressAgent(t, m, "k")
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, 0, m.cursor)
 
 	view := m.View()
@@ -188,7 +148,7 @@ func TestAgentMgrListNavigationAndView(t *testing.T) {
 	assert.Contains(t, view, "p/b")
 	assert.Contains(t, view, "Enter edit · n new · d delete")
 
-	m, _ = pressAgent(t, m, "down", " ")
+	m, _ = pressKeys(t, m, "down", " ")
 	assert.Equal(t, agentModeEditMenu, m.mode)
 	assert.False(t, m.isNew)
 	assert.Equal(t, 1, m.editIdx)
@@ -200,7 +160,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	cfgPath, _ := agentMgrTestPaths(t)
 	m := newAgentMgrModel(&config.Config{}, cfgPath)
 
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	require.Equal(t, agentModeEditMenu, m.mode)
 	assert.True(t, m.isNew)
 	assert.Contains(t, m.View(), "Editing <new agent>")
@@ -221,7 +181,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	for _, f := range fields {
 		m.editCursor = f.cursor
 		var cmd tea.Cmd
-		m, cmd = pressAgent(t, m, "enter")
+		m, cmd = pressKeys(t, m, "enter")
 		assert.NotNil(t, cmd, "opening the editor starts the cursor blink")
 		assert.Contains(t, m.View(), "Enter save · Esc back")
 		m = typeAgentText(t, m, f.value)
@@ -229,7 +189,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	}
 	assert.Equal(t, [2]string{"Verbose", "off"}, m.editMenuItems()[editItemVerbose])
 	m.editCursor = editItemVerbose
-	m, verboseCmd := pressAgent(t, m, "enter")
+	m, verboseCmd := pressKeys(t, m, "enter")
 	assert.Nil(t, verboseCmd)
 	assert.Equal(t, agentModeEditMenu, m.mode)
 	assert.Equal(t, [2]string{"Verbose", "on"}, m.editMenuItems()[editItemVerbose])
@@ -251,7 +211,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	assert.Contains(t, view, "1200")
 
 	m.editCursor = editItemSave
-	m, cmd := pressAgent(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, agentModeList, m.mode)
 	assert.Equal(t, 0, m.cursor)
@@ -286,16 +246,16 @@ func TestAgentMgrEditExistingAgentSaves(t *testing.T) {
 		{Name: "beta", Model: config.Models("p/b")},
 	}}
 	m := newAgentMgrModel(cfg, cfgPath)
-	m, _ = pressAgent(t, m, "down", "enter")
+	m, _ = pressKeys(t, m, "down", "enter")
 
 	// The editor opens pre-filled with the current model.
 	m.editCursor = editItemModel
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "p/b", m.textInput.Value())
 	m = typeAgentText(t, m, "p/new")
 
 	m.editCursor = editItemSave
-	m, cmd := pressAgent(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "", m.err)
 	assert.Equal(t, 1, m.cursor)
@@ -334,7 +294,7 @@ func TestAgentMgrSaveValidation(t *testing.T) {
 			m.editIdx = tc.editIdx
 			m.draft = tc.draft
 			m.editCursor = editItemSave
-			m, cmd := pressAgent(t, m, "enter")
+			m, cmd := pressKeys(t, m, "enter")
 			assert.Nil(t, cmd)
 			assert.Equal(t, agentModeEditMenu, m.mode)
 			assert.Equal(t, tc.wantErr, m.err)
@@ -364,7 +324,7 @@ func TestAgentMgrDeleteAgent(t *testing.T) {
 			}}
 			m := newAgentMgrModel(cfg, cfgPath)
 			m.cursor = tc.cursor
-			m, cmd := pressAgent(t, m, tc.key)
+			m, cmd := pressKeys(t, m, tc.key)
 			require.NotNil(t, cmd)
 			assert.Equal(t, tc.wantCursor, m.cursor)
 			assert.Equal(t, savedMsg{}, cmd())
@@ -388,7 +348,7 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 	t.Run("config path under a file", func(t *testing.T) {
 		m := newAgentMgrModel(&config.Config{Agents: []config.AgentConfig{{Name: "a", Model: config.Models("p/a")}}},
 			filepath.Join(blocker, "aviary.yaml"))
-		_, cmd := pressAgent(t, m, "d")
+		_, cmd := pressKeys(t, m, "d")
 		require.NotNil(t, cmd)
 		msg, ok := cmd().(errMsg)
 		require.True(t, ok)
@@ -403,7 +363,7 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 		m.isNew = true
 		m.draft = config.AgentConfig{Name: "n", Model: config.Models("p/n")}
 		m.editCursor = editItemSave
-		_, cmd := pressAgent(t, m, "enter")
+		_, cmd := pressKeys(t, m, "enter")
 		require.NotNil(t, cmd)
 		_, ok := cmd().(errMsg)
 		assert.True(t, ok)
@@ -415,20 +375,20 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 
 func TestAgentMgrEditMenuNavigation(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
-	m, _ = pressAgent(t, m, "n", "up", "shift+tab")
+	m, _ = pressKeys(t, m, "n", "up", "shift+tab")
 	assert.Equal(t, 0, m.editCursor)
 	for range 30 {
-		m, _ = pressAgent(t, m, "tab")
+		m, _ = pressKeys(t, m, "tab")
 	}
 	assert.Equal(t, editItemBack, m.editCursor, "cursor clamps at the Back item")
-	m, _ = pressAgent(t, m, "k", "shift+tab")
+	m, _ = pressKeys(t, m, "k", "shift+tab")
 	assert.Equal(t, editItemProjects, m.editCursor)
-	m, _ = pressAgent(t, m, "j", "down")
+	m, _ = pressKeys(t, m, "j", "down")
 	assert.Equal(t, editItemBack, m.editCursor)
 
 	// Back discards the draft and returns to the list.
 	m.draft.Name = "discard-me"
-	m, _ = pressAgent(t, m, " ")
+	m, _ = pressKeys(t, m, " ")
 	assert.Equal(t, agentModeList, m.mode)
 	assert.Empty(t, m.cfg.Agents)
 }
@@ -451,7 +411,7 @@ func TestAgentMgrTextEditEscDiscardsValue(t *testing.T) {
 			next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("-typed")})
 			m = next.(agentMgrModel)
 			assert.Equal(t, "orig-typed", m.textInput.Value())
-			m, _ = pressAgent(t, m, "esc")
+			m, _ = pressKeys(t, m, "esc")
 			assert.Equal(t, tc.parent, m.mode)
 			assert.False(t, m.textInput.Focused())
 			assert.Equal(t, config.AgentConfig{}, m.draft)
@@ -494,7 +454,7 @@ func TestAgentMgrPermissionFields(t *testing.T) {
 			m.mode = agentModeEditMenu
 			m.draft = config.AgentConfig{Name: "a", Permissions: tc.start}
 			m.editCursor = tc.cursor
-			m, _ = pressAgent(t, m, "enter")
+			m, _ = pressKeys(t, m, "enter")
 			require.Equal(t, agentModeTextEdit, m.mode)
 			assert.Equal(t, tc.wantInitial, m.textInput.Value())
 			m = typeAgentText(t, m, tc.input)
@@ -513,14 +473,14 @@ func TestAgentMgrExecInterpolateToggle(t *testing.T) {
 	m.editCursor = editItemExecInterpolate
 	assert.Equal(t, [2]string{"Exec interpolate", "off"}, m.editMenuItems()[editItemExecInterpolate])
 
-	m, cmd := pressAgent(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, agentModeEditMenu, m.mode)
 	require.NotNil(t, m.draft.Permissions)
 	assert.Equal(t, &config.ExecPermissionsConfig{ShellInterpolate: true}, m.draft.Permissions.Exec)
 	assert.Equal(t, [2]string{"Exec interpolate", "on"}, m.editMenuItems()[editItemExecInterpolate])
 
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Nil(t, m.draft.Permissions, "turning interpolation back off compacts empty permissions away")
 }
 
@@ -529,16 +489,16 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 	m.mode = agentModeEditMenu
 	m.draft = config.AgentConfig{Name: "a", Model: config.Models("p/a")}
 	m.editCursor = editItemChannels
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, agentModeChannels, m.mode)
 	assert.Equal(t, 0, m.channelIdx)
 	assert.Contains(t, m.View(), "No channels configured.")
 
 	// Delete and enter do nothing without channels.
-	m, _ = pressAgent(t, m, "d", "enter")
+	m, _ = pressKeys(t, m, "d", "enter")
 	assert.Equal(t, agentModeChannels, m.mode)
 
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	require.Equal(t, agentModeChannelEdit, m.mode)
 	assert.Equal(t, "signal", m.channel.Type)
 	assert.Equal(t, "*", joinAllowFrom(m.channel.AllowFrom))
@@ -566,7 +526,7 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 	}
 	for _, tx := range texts {
 		m.fieldCursor = tx.cursor
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		require.Equal(t, agentModeTextEdit, m.mode)
 		assert.Equal(t, tx.initial, m.textInput.Value())
 		m = typeAgentText(t, m, tx.input)
@@ -577,7 +537,7 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 		chItemEnabled, chItemShowTyping, chItemReactEmoji, chItemReplyReplies, chItemReadReceipts, chItemSeparateSessions,
 	} {
 		m.fieldCursor = cursor
-		m, _ = pressAgent(t, m, " ")
+		m, _ = pressKeys(t, m, " ")
 	}
 	off, on := false, true
 	assert.Equal(t, config.ChannelConfig{
@@ -604,7 +564,7 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 
 	// Save appends the new channel.
 	m.fieldCursor = chItemSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, agentModeChannels, m.mode)
 	require.Len(t, m.draft.Channels, 1)
 	assert.Equal(t, 0, m.channelIdx)
@@ -612,48 +572,48 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 	assert.Equal(t, "1 configured", m.editMenuItems()[editItemChannels][1])
 
 	// Add a second channel with no ID; its URL is shown instead.
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	assert.Equal(t, 1, m.channelIdx)
 	m.fieldCursor = chItemURL
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, "10.0.0.1:2")
 	m.fieldCursor = chItemSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Len(t, m.draft.Channels, 2)
 	assert.Equal(t, 1, m.channelIdx)
 	assert.Contains(t, m.View(), "10.0.0.1:2")
 
 	// Editing an existing channel replaces it in place.
-	m, _ = pressAgent(t, m, "up", "up")
+	m, _ = pressKeys(t, m, "up", "up")
 	assert.Equal(t, 0, m.channelIdx)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, agentModeChannelEdit, m.mode)
 	assert.Equal(t, "bot-1", m.channel.ID)
 	m.fieldCursor = chItemID
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, "bot-2")
 	m.fieldCursor = chItemSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Len(t, m.draft.Channels, 2)
 	assert.Equal(t, "bot-2", m.draft.Channels[0].ID)
 
 	// Back discards changes.
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.fieldCursor = chItemID
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, "discarded")
 	m.fieldCursor = chItemBack
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, agentModeChannels, m.mode)
 	assert.Equal(t, "bot-2", m.draft.Channels[0].ID)
 
 	// Navigation clamps, then deleting the last channel moves the cursor up.
-	m, _ = pressAgent(t, m, "j", "down", "down")
+	m, _ = pressKeys(t, m, "j", "down", "down")
 	assert.Equal(t, 1, m.channelIdx)
-	m, _ = pressAgent(t, m, "delete")
+	m, _ = pressKeys(t, m, "delete")
 	require.Len(t, m.draft.Channels, 1)
 	assert.Equal(t, 0, m.channelIdx)
-	m, _ = pressAgent(t, m, "k", "d")
+	m, _ = pressKeys(t, m, "k", "d")
 	assert.Empty(t, m.draft.Channels)
 	assert.Equal(t, 0, m.channelIdx)
 }
@@ -661,15 +621,15 @@ func TestAgentMgrChannelEditing(t *testing.T) {
 func TestAgentMgrChannelEditorNavigation(t *testing.T) {
 	m := newAgentMgrModel(&config.Config{}, "")
 	m.mode = agentModeChannelEdit
-	m, _ = pressAgent(t, m, "up", "shift+tab")
+	m, _ = pressKeys(t, m, "up", "shift+tab")
 	assert.Equal(t, 0, m.fieldCursor)
 	for range 30 {
-		m, _ = pressAgent(t, m, "tab")
+		m, _ = pressKeys(t, m, "tab")
 	}
 	assert.Equal(t, chItemBack, m.fieldCursor)
-	m, _ = pressAgent(t, m, "k")
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, chItemSave, m.fieldCursor)
-	m, _ = pressAgent(t, m, "j", "down")
+	m, _ = pressKeys(t, m, "j", "down")
 	assert.Equal(t, chItemBack, m.fieldCursor)
 }
 
@@ -693,9 +653,9 @@ func TestAgentMgrChannelSettingsSaveUnderWebUIKeys(t *testing.T) {
 	cfgPath, _ := agentMgrTestPaths(t)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "a", Model: config.Models("p/a")}}}
 	m := newAgentMgrModel(cfg, cfgPath)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.editCursor = editItemChannels
-	m, _ = pressAgent(t, m, "enter", "n")
+	m, _ = pressKeys(t, m, "enter", "n")
 
 	for _, tx := range []struct {
 		cursor int
@@ -708,17 +668,17 @@ func TestAgentMgrChannelSettingsSaveUnderWebUIKeys(t *testing.T) {
 		{chItemGroupChatHistory, "20"},
 	} {
 		m.fieldCursor = tx.cursor
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		m = typeAgentText(t, m, tx.input)
 	}
 	assert.Contains(t, m.View(), "Group history       20")
 	for _, cursor := range []int{chItemEnabled, chItemSeparateSessions, chItemSave} {
 		m.fieldCursor = cursor
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 	}
-	m, _ = pressAgent(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	m.editCursor = editItemSave
-	m, cmd := pressAgent(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
 

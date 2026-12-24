@@ -23,14 +23,6 @@ func useNotificationsDataDir(t *testing.T) {
 	t.Cleanup(func() { store.SetDataDir(prev) })
 }
 
-func sendNotifications(t *testing.T, m notificationsFormModel, msg tea.Msg) (notificationsFormModel, tea.Cmd) {
-	t.Helper()
-	next, cmd := m.Update(msg)
-	got, ok := next.(notificationsFormModel)
-	require.True(t, ok, "Update returned %T", next)
-	return got, cmd
-}
-
 // notificationFieldAt moves the cursor to the field labeled label, after the
 // heading when one is given.
 func notificationFieldAt(t *testing.T, m notificationsFormModel, heading, label string) notificationsFormModel {
@@ -42,10 +34,10 @@ func notificationFieldAt(t *testing.T, m notificationsFormModel, heading, label 
 		}
 		if inHeading && f.label == label {
 			for m.cursor < i {
-				m, _ = sendNotifications(t, m, formKey("down"))
+				m, _ = pressKeys(t, m, "down")
 			}
 			for m.cursor > i {
-				m, _ = sendNotifications(t, m, formKey("up"))
+				m, _ = pressKeys(t, m, "up")
 			}
 			return m
 		}
@@ -56,19 +48,19 @@ func notificationFieldAt(t *testing.T, m notificationsFormModel, heading, label 
 
 func typeNotificationText(t *testing.T, m notificationsFormModel, text string) notificationsFormModel {
 	t.Helper()
-	m, _ = sendNotifications(t, m, formKey("ctrl+u"))
+	m, _ = pressKeys(t, m, "ctrl+u")
 	for _, r := range text {
-		m, _ = sendNotifications(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = sendMsg(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
 	return m
 }
 
 func saveNotifications(t *testing.T, m notificationsFormModel) (notificationsFormModel, tea.Msg) {
 	t.Helper()
-	m, cmd := sendNotifications(t, m, formKey("ctrl+s"))
+	m, cmd := pressKeys(t, m, "ctrl+s")
 	require.NotNil(t, cmd)
 	msg := cmd()
-	m, _ = sendNotifications(t, m, msg)
+	m, _ = sendMsg(t, m, msg)
 	return m, msg
 }
 
@@ -107,22 +99,22 @@ func TestNotificationsFormSavesEditsForTheWebUI(t *testing.T) {
 	assert.NotNil(t, m.Init())
 
 	m = notificationFieldAt(t, m, "", "macOS Notification Center when no browser is open")
-	m, _ = sendNotifications(t, m, formKey(" "))
+	m, _ = pressKeys(t, m, " ")
 	m = notificationFieldAt(t, m, "Events: Code Loop", "Code Loop job failed")
-	m, _ = sendNotifications(t, m, formKey(" "))
-	m, _ = sendNotifications(t, m, formKey("down")) // Style: Banner
-	m, _ = sendNotifications(t, m, tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = sendNotifications(t, m, formKey("down")) // Sound: Default sound
-	m, _ = sendNotifications(t, m, tea.KeyMsg{Type: tea.KeyLeft})
+	m, _ = pressKeys(t, m, " ")
+	m, _ = pressKeys(t, m, "down") // Style: Banner
+	m, _ = pressKeys(t, m, "right")
+	m, _ = pressKeys(t, m, "down") // Sound: Default sound
+	m, _ = pressKeys(t, m, "left")
 	m = notificationFieldAt(t, m, "Repeated failures", "  Suppress repeats for (minutes)")
 	m = typeNotificationText(t, m, "45")
 	m = notificationFieldAt(t, m, "Sound", "Sound")
-	m, _ = sendNotifications(t, m, formKey(" "))
-	m, _ = sendNotifications(t, m, formKey("down"))
-	m, _ = sendNotifications(t, m, runeKey('l'))
+	m, _ = pressKeys(t, m, " ")
+	m, _ = pressKeys(t, m, "down")
+	m, _ = pressKeys(t, m, "l")
 	m = notificationFieldAt(t, m, "Quiet hours", "Quiet hours")
-	m, _ = sendNotifications(t, m, formKey(" "))
-	m, _ = sendNotifications(t, m, formKey("down"))
+	m, _ = pressKeys(t, m, " ")
+	m, _ = pressKeys(t, m, "down")
 	m = typeNotificationText(t, m, "23:15")
 
 	m, msg := saveNotifications(t, m)
@@ -156,7 +148,7 @@ func TestNotificationsFormKeepsOtherPreferences(t *testing.T) {
 	require.NoError(t, err)
 
 	m := newNotificationsFormModel(notify.DefaultSettings())
-	m, _ = sendNotifications(t, m, formKey(" ")) // master switch off
+	m, _ = pressKeys(t, m, " ") // master switch off
 	_, msg := saveNotifications(t, m)
 	require.IsType(t, savedMsg{}, msg)
 
@@ -208,39 +200,39 @@ func TestNotificationsFormWriteAndReadErrors(t *testing.T) {
 
 func TestNotificationsFormNavigationAndKeys(t *testing.T) {
 	m := newNotificationsFormModel(notify.DefaultSettings())
-	m, _ = sendNotifications(t, m, formKey("up"))
+	m, _ = pressKeys(t, m, "up")
 	assert.Equal(t, 0, m.cursor, "stays at the top")
-	m, _ = sendNotifications(t, m, runeKey('j'))
+	m, _ = pressKeys(t, m, "j")
 	assert.Equal(t, 1, m.cursor)
-	m, _ = sendNotifications(t, m, runeKey('k'))
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, 0, m.cursor)
 	for range len(m.fields) + 2 {
-		m, _ = sendNotifications(t, m, formKey("tab"))
+		m, _ = pressKeys(t, m, "tab")
 	}
 	assert.Equal(t, len(m.fields)-1, m.cursor, "stays at the bottom")
 
 	// On a text field, j, k, and q are typed rather than handled.
 	m = typeNotificationText(t, m, "")
 	for _, r := range "jkq" {
-		m, _ = sendNotifications(t, m, runeKey(r))
+		m, _ = sendMsg(t, m, teaKey(string(r)))
 	}
 	assert.Equal(t, "jkq", m.fields[m.cursor].input.Value())
 	assert.Equal(t, len(m.fields)-1, m.cursor)
 
-	for _, key := range []tea.KeyMsg{formKey("esc"), formKey("ctrl+c")} {
-		_, cmd := sendNotifications(t, m, key)
+	for _, key := range []string{"esc", "ctrl+c"} {
+		_, cmd := pressKeys(t, m, key)
 		require.NotNil(t, cmd)
 		assert.IsType(t, tea.QuitMsg{}, cmd())
 	}
 	m.cursor = 0
-	_, cmd := sendNotifications(t, m, runeKey('q'))
+	_, cmd := pressKeys(t, m, "q")
 	require.NotNil(t, cmd)
 	assert.IsType(t, tea.QuitMsg{}, cmd())
 }
 
 func TestNotificationsFormScrollsToCursor(t *testing.T) {
 	m := newNotificationsFormModel(notify.DefaultSettings())
-	m, _ = sendNotifications(t, m, tea.WindowSizeMsg{Width: 80, Height: 20})
+	m, _ = sendMsg(t, m, tea.WindowSizeMsg{Width: 80, Height: 20})
 	assert.Contains(t, m.View(), "Notifications")
 	assert.NotContains(t, m.View(), "Quiet hours")
 	assert.LessOrEqual(t, strings.Count(m.View(), "\n")+1, 20)

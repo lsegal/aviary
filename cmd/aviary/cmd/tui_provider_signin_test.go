@@ -48,7 +48,7 @@ func TestProviderMgrHandleSignInStartedIgnoresStaleMessages(t *testing.T) {
 	stubSignIn(t)
 	m, _, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "openai")
-	m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
+	m, _ = pressKeys(t, m, "enter", "down", "enter")
 	require.Equal(t, "signin", m.mode)
 	defer m.cancelSignIn()
 
@@ -69,7 +69,7 @@ func TestProviderMgrHandleSignInStartedWithoutWaitStep(t *testing.T) {
 	stubSignIn(t)
 	m, _, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "anthropic")
-	m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
+	m, _ = pressKeys(t, m, "enter", "down", "enter")
 	require.Equal(t, "signin", m.mode)
 	defer m.cancelSignIn()
 
@@ -85,7 +85,7 @@ func TestProviderMgrSignInIgnoresKeysWithoutCodePrompt(t *testing.T) {
 	stubSignIn(t)
 	m, _, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "openai")
-	m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
+	m, _ = pressKeys(t, m, "enter", "down", "enter")
 	require.Equal(t, "signin", m.mode)
 	defer m.cancelSignIn()
 
@@ -98,10 +98,10 @@ func TestProviderMgrSignInIgnoresKeysWithoutCodePrompt(t *testing.T) {
 
 	ant, _, _ := newTestProviderMgr(t)
 	ant.cursor = providerIndex(t, "anthropic")
-	ant, _ = sendProviderKeys(t, ant, "enter", "down", "enter")
+	ant, _ = pressKeys(t, ant, "enter", "down", "enter")
 	defer ant.cancelSignIn()
 	ant = typeProviderText(t, ant, "code")
-	ant, cmd = sendProviderKeys(t, ant, "enter")
+	ant, cmd = pressKeys(t, ant, "enter")
 	require.NotNil(t, cmd)
 	require.True(t, ant.signIn.exchanging)
 	next, cmd = ant.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
@@ -119,7 +119,7 @@ func TestProviderMgrSignInViewWhenBrowserDidNotOpen(t *testing.T) {
 	}
 	m, _, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "openai")
-	m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+	m, cmd := pressKeys(t, m, "enter", "down", "enter")
 	m, _ = runProviderCmd(t, m, cmd)
 	defer m.cancelSignIn()
 
