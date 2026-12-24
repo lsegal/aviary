@@ -73,7 +73,8 @@ export function useListCompileAttempts(
 		const next: Record<string, TaskCompileAttempt[]> = {};
 		for (const r of Array.isArray(records) ? records : []) {
 			const name = (r.task_name ?? "").toLowerCase();
-			if (name) (next[name] ??= []).push(r);
+			if (!name) continue;
+			next[name] = [...(next[name] ?? []), r];
 		}
 		for (const list of Object.values(next))
 			list.sort((x, y) => y.created_at.localeCompare(x.created_at));
