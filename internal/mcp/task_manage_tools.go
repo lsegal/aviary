@@ -102,6 +102,16 @@ type taskPreviewResult struct {
 	RunsPer30Days int `json:"runs_per_30_days,omitempty"`
 }
 
+// Test seams for the session, task file and config operations task_session,
+// task_update and task_delete depend on; task_delete also removes the file
+// through removeTaskFile.
+var (
+	ensureTaskSession    = agent.EnsureTaskSession
+	findMarkdownTaskFile = config.FindMarkdownTask
+	releaseTaskData      = sessiontarget.ReleaseTask
+	reloadSavedTaskConf  = reloadTaskConfig
+)
+
 func registerTaskManageTools(s *sdkmcp.Server) {
 	registerTaskUpcomingTool(s)
 	addTool(s, &sdkmcp.Tool{
@@ -122,7 +132,7 @@ func registerTaskManageTools(s *sdkmcp.Server) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		sess, err := agent.EnsureTaskSession(agentCfg.Name, task.Name)
+		sess, err := ensureTaskSession(agentCfg.Name, task.Name)
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -404,7 +414,7 @@ func updateTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskUpdateArg
 	if oldPath != "" && oldPath != newPath {
 		_ = os.Remove(oldPath)
 	}
-	if err := reloadTaskConfig(); err != nil {
+	if err := reloadSavedTaskConf(); err != nil {
 		return nil, struct{}{}, err
 	}
 	if EffectiveTaskPrecompile(task) {
@@ -473,23 +483,23 @@ func deleteTask(_ context.Context, _ *sdkmcp.CallToolRequest, args taskDeleteArg
 	if !task.FromFile {
 		return nil, struct{}{}, fmt.Errorf("task %q is defined in aviary.yaml; remove it from agents[%s].tasks there", task.Name, agentCfg.Name)
 	}
-	path, err := config.FindMarkdownTask(config.AgentTasksDir(agentCfg), task.Name)
+	path, err := findMarkdownTaskFile(config.AgentTasksDir(agentCfg), task.Name)
 	if err != nil {
 		return nil, struct{}{}, err
 	}
 	taskSaveMu.Lock()
-	err = os.Remove(path)
+	err = removeTaskFile(path)
 	taskSaveMu.Unlock()
 	if err != nil {
 		return nil, struct{}{}, fmt.Errorf("deleting task file: %w", err)
 	}
-	if err := reloadTaskConfig(); err != nil {
+	if err := reloadSavedTaskConf(); err != nil {
 		return nil, struct{}{}, err
 	}
 	if d := GetDeps(); d != nil && d.Scheduler != nil {
 		d.Scheduler.Forget(agentCfg.Name + "/" + task.Name)
 	}
-	if err := sessiontarget.ReleaseTask(agentCfg.Name, task.Name, args.DeleteData); err != nil {
+	if err := releaseTaskData(agentCfg.Name, task.Name, args.DeleteData); err != nil {
 		return nil, struct{}{}, fmt.Errorf("task %q deleted, but its data was not released: %w", task.Name, err)
 	}
 	if args.DeleteData {
