@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -667,5 +668,186 @@ func TestWatchdogRunsAProjectsOwnUnblockModel(t *testing.T) {
 	}
 	if spec, _ := w.unblockSpecFor("o/blank"); spec.String() != "codex/gpt-5.5" {
 		t.Errorf("a blank per-project model should inherit the shared one, got %s", spec)
+	}
+}
+
+// unblockCLIRegistry registers stand-in agents for runUnblock's CLI paths:
+// one whose stream-json output goes through a decoder, one that renders no
+// run arguments for a one-shot call, and one whose binary does not exist.
+func unblockCLIRegistry(t *testing.T) *clidefs.Registry {
+	t.Helper()
+	binary := filepath.ToSlash(os.Args[0])
+	missing := filepath.ToSlash(filepath.Join(t.TempDir(), "missing-agent"))
+	config := fmt.Sprintf(`{"agents":[
+		{"name":"decodeagent","binary":%[1]q,"session":{"assign":"none"},"output":{"format":"stream-json"},"env":{%[3]q:"1"},"promptStdin":[],"args":{"run":[{"args":["-test.run=^TestOneShotPromptHelperProcess$","--","{prompt}"]}]}},
+		{"name":"noargsagent","binary":%[1]q,"session":{"assign":"none"},"output":{"format":"plain"},"args":{"run":[{"when":"!oneShot","args":["{prompt}"]}]}},
+		{"name":"missingagent","binary":%[2]q,"session":{"assign":"none"},"output":{"format":"plain"},"args":{"run":[{"args":["{prompt}"]}]}}
+	]}`, binary, missing, oneShotHelperEnv)
+	return loadDefinitions(t, config)
+}
+
+// TestRunUnblockDecodesTheAgentsOutput checks an agent whose definition names
+// an output decoder has its stdout decoded and flushed into the returned text.
+func TestRunUnblockDecodesTheAgentsOutput(t *testing.T) {
+	registry := unblockCLIRegistry(t)
+	runner := CommandRunner{Agent: "decodeagent", Definitions: registry}
+	output, err := runner.runUnblock(context.Background(), agentSpec{Name: "decodeagent"}, "unblock o/r#1")
+	if err != nil {
+		t.Fatalf("runUnblock: %v (output %q)", err, output)
+	}
+	if got := strings.TrimSpace(output); got != "arguments=0 stdin=13 file=0" {
+		t.Fatalf("decoded agent output = %q", got)
+	}
+}
+
+// TestRunUnblockReportsWhyTheCallCannotStart checks each way the one-shot CLI
+// call fails before the agent runs is returned as an error with no output.
+func TestRunUnblockReportsWhyTheCallCannotStart(t *testing.T) {
+	registry := unblockCLIRegistry(t)
+	for _, tc := range []struct {
+		name, agent, prompt, want string
+		definitions              *clidefs.Registry
+		failPromptFile           bool
+	}{
+		{name: "no run arguments", agent: "noargsagent", prompt: "x", want: "agent noargsagent declares no run arguments", definitions: registry},
+		{name: "missing binary", agent: "missingagent", prompt: "x", want: "missing-agent failed", definitions: registry},
+		{name: "prompt file", agent: "argvagent", prompt: strings.Repeat("p", oneShotArgvPromptLimit+1), want: "write the prompt file: disk full", definitions: oneShotRegistry(t), failPromptFile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.failPromptFile {
+				original := writePromptText
+				t.Cleanup(func() { writePromptText = original })
+				writePromptText = func(*os.File, string) error { return errors.New("disk full") }
+			}
+			runner := CommandRunner{Agent: tc.agent, Definitions: tc.definitions}
+			output, err := runner.runUnblock(context.Background(), agentSpec{Name: tc.agent}, tc.prompt)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("runUnblock error = %v, want %q", err, tc.want)
+			}
+			if output != "" {
+				t.Fatalf("runUnblock output = %q, want none for a call that never ran", output)
+			}
+		})
+	}
+}
+
+// TestUnblockOverridesRejectAMalformedModelList checks a model list that does
+// not parse is refused both when the override is validated and when a call
+// resolves it.
+func TestUnblockOverridesRejectAMalformedModelList(t *testing.T) {
+	registry := acmeRegistry(t)
+	config := unblockConfig{Agent: "acme", Model: "acme-1*0"}
+	if err := validateUnblockAgent(registry, config); err == nil || !strings.Contains(err.Error(), "weight must be a positive whole number") {
+		t.Fatalf("validateUnblockAgent = %v, want the model list's parse error", err)
+	}
+	w := &Engine{Registry: registry}
+	if spec, err := w.oneShotSpec(config); err == nil || !strings.Contains(err.Error(), "weight must be a positive whole number") {
+		t.Fatalf("oneShotSpec = %+v, %v; want the model list's parse error", spec, err)
+	}
+}
+
+// TestUnblockCallsLogHowABalancedModelWasChosen checks a shared or
+// per-project unblock model list is balanced per call and the log says which
+// model was picked and why.
+func TestUnblockCallsLogHowABalancedModelWasChosen(t *testing.T) {
+	logs := &syncBuffer{}
+	w := watchdogEngine(newUnblockCalls(), logs)
+	w.SetUnblockAgent(unblockConfig{Agent: "claude", Model: "opus,haiku", Balance: "round_robin"})
+	spec, err := w.unblockSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Name != "claude" || (spec.Model != "opus" && spec.Model != "haiku") {
+		t.Fatalf("balanced shared spec = %+v", spec)
+	}
+	waitForLog(t, logs, "watchdog: unblock call assigned "+spec.Model+" (round_robin ")
+
+	models, err := config.ParseModelList("claude/opus,claude/haiku")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.SetUnblockTargets(map[string]config.ModelChoice{"o/own": config.NewModelChoice(models, "round_robin", nil)})
+	own, err := w.unblockSpecFor("o/own")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own.String() != "claude/opus" && own.String() != "claude/haiku" {
+		t.Fatalf("balanced per-project spec = %s", own)
+	}
+	waitForLog(t, logs, "watchdog: unblock call for o/own assigned "+own.String()+" (round_robin ")
+}
+
+// TestWatchdogStopsItsTimerForARequestedRound checks a round requested from
+// the prompt area while the timed watchdog is on runs at once, without
+// waiting out the interval.
+func TestWatchdogStopsItsTimerForARequestedRound(t *testing.T) {
+	calls := newUnblockCalls("UNBLOCK o/r#5 none: fine")
+	logs := &syncBuffer{}
+	w := watchdogEngine(calls, logs)
+	w.SetUnblockInterval(time.Hour)
+	list := &jobList{}
+	list.set(JobSnapshot{Target: "o/r", Number: 5, Status: "active", Log: "working"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.watchStuckJobs(ctx, list.get)
+	waitForLog(t, logs, "checking for stuck jobs every 1h")
+	if err := w.TriggerUnblock("o/r#5"); err != nil {
+		t.Fatal(err)
+	}
+	calls.await(t, 1)
+	if !strings.Contains(calls.prompt(0), "key: o/r#5") {
+		t.Fatalf("requested round prompt:\n%s", calls.prompt(0))
+	}
+	waitForLog(t, logs, "o/r#5 needed no action: fine")
+}
+
+// TestUnblockRoundStopsWhenCanceled checks a canceled watchdog makes no
+// unblock call, and a call that returns after the watchdog was canceled
+// records nothing.
+func TestUnblockRoundStopsWhenCanceled(t *testing.T) {
+	stuck := []stuckJob{{Key: "o/r#1", Job: JobSnapshot{Target: "o/r", Number: 1, Status: "paused"}, Why: "paused"}}
+
+	calls := newUnblockCalls()
+	w := watchdogEngine(calls, &syncBuffer{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	history := map[string][]string{}
+	w.runUnblockRound(ctx, stuck, history, time.Minute)
+	if calls.count() != 0 || len(history) != 0 {
+		t.Fatalf("canceled round made %d call(s), history %v", calls.count(), history)
+	}
+
+	logs := &syncBuffer{}
+	w = watchdogEngine(newUnblockCalls(), logs)
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	ran := false
+	w.unblockRun = func(context.Context, agentSpec, string) (string, error) {
+		ran = true
+		cancel()
+		return "UNBLOCK o/r#1 none: fine", nil
+	}
+	w.runUnblockRound(ctx, stuck, history, time.Minute)
+	if !ran {
+		t.Fatal("the unblock call never ran")
+	}
+	if len(history) != 0 || strings.Contains(logs.String(), "needed no action") {
+		t.Fatalf("a call canceled mid-run recorded history %v, log %q", history, logs.String())
+	}
+}
+
+// TestUnblockPromptNamesTheDashboardAndCheckout checks the prompt offers the
+// dashboard's job action API when aviary has a web UI, and names a job's
+// checkout so a local task can fix it.
+func TestUnblockPromptNamesTheDashboardAndCheckout(t *testing.T) {
+	stuck := []stuckJob{{Key: "o/r#1", Job: JobSnapshot{Target: "o/r", Number: 1, Status: "paused", CheckoutDirectory: "/tmp/aviary-o-r-1"}, Why: "paused"}}
+	prompt := unblockPrompt("ABCD1234", "", "http://localhost:16677/", stuck, time.Minute)
+	for _, want := range []string{"POST http://localhost:16677/api/jobs/action", "checkout: /tmp/aviary-o-r-1"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt is missing %q:\n%s", want, prompt)
+		}
+	}
+	if prompt := unblockPrompt("ABCD1234", "", "", stuck[:0], time.Minute); strings.Contains(prompt, "/api/jobs/action") {
+		t.Errorf("prompt without a web UI offers the dashboard API:\n%s", prompt)
 	}
 }
