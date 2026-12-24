@@ -80,34 +80,33 @@ func TestWorkflowLifecycleThroughTaskTools(t *testing.T) {
 }
 
 func TestWorkflowSharingAFilenameKeepsOtherTasks(t *testing.T) {
-	setupDispatcherWithScheduler(t)
+	d, _ := setupDispatcherWithScheduler(t)
 	addTeamChannel(t)
-	d := useInProcessDispatch(t, GetDeps())
 	ctx := context.Background()
 
 	_, err := d.CallTool(ctx, "task_schedule", map[string]any{
-		"agent": "bot", "name": "report-x", "schedule": "0 4 * * *", "content": "sched first",
+		"agent": "bot", "name": "report-x", "schedule": "0 4 * * *", "content": "sched first", "precompile": false,
 	})
 	require.NoError(t, err)
 	out, err := d.CallTool(ctx, "task_schedule", map[string]any{
-		"agent": "bot", "name": "Report X", "trigger": "message", "channel": "Team", "content": "wf",
+		"agent": "bot", "name": "Report X", "trigger": "message", "channel": "Team", "content": "wf", "precompile": false,
 	})
 	require.NoError(t, err)
 	assert.Contains(t, out, `Workflow "Report X" created`)
 	// Updating the workflow writes its own file, not the scheduled task's.
 	out, err = d.CallTool(ctx, "task_schedule", map[string]any{
-		"agent": "bot", "name": "Report X", "trigger": "message", "channel": "Team", "content": "wf updated",
+		"agent": "bot", "name": "Report X", "trigger": "message", "channel": "Team", "content": "wf updated", "precompile": false,
 	})
 	require.NoError(t, err)
 	assert.Contains(t, out, `Workflow "Report X" updated`)
 
 	// Renaming a workflow to a case variant of another keeps both.
 	_, err = d.CallTool(ctx, "task_schedule", map[string]any{
-		"agent": "bot", "name": "triage", "trigger": "message", "channel": "Team", "content": "triage",
+		"agent": "bot", "name": "triage", "trigger": "message", "channel": "Team", "content": "triage", "precompile": false,
 	})
 	require.NoError(t, err)
 	_, err = d.CallTool(ctx, "task_schedule", map[string]any{
-		"agent": "bot", "name": "spaced name", "trigger": "message", "channel": "Team", "content": "spaced",
+		"agent": "bot", "name": "spaced name", "trigger": "message", "channel": "Team", "content": "spaced", "precompile": false,
 	})
 	require.NoError(t, err)
 	_, err = d.CallTool(ctx, "config_task_rename", map[string]any{"agent": "bot", "task": "spaced name", "new_name": "TRIAGE"})
