@@ -1,10 +1,16 @@
 // @vitest-environment happy-dom
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, type PropType } from "vue";
+import { defineComponent, h, nextTick, type PropType } from "vue";
 import type { WorkflowStatus } from "../../composables/useWorkflowStatus";
+import type { TaskCompileAttempt } from "../../lib/compiledStatus";
 import type { AgentTask } from "../../stores/settings";
 import WorkflowStrip from "./WorkflowStrip.vue";
+
+const callTool = vi.fn(async (_name: string, _args: unknown) => "[]");
+vi.mock("../../composables/useMCP", () => ({
+	useMCP: () => ({ callTool }),
+}));
 
 // Each card renders as an element naming its workflow, so the tests read the
 // strip's order, filtering and compact mode from the DOM.
@@ -15,6 +21,7 @@ const WorkflowCardStub = defineComponent({
 		workflow: { type: Object as PropType<AgentTask>, required: true },
 		status: { type: Object as PropType<WorkflowStatus>, required: true },
 		compact: { type: Boolean, default: false },
+		attempts: { type: Array as PropType<TaskCompileAttempt[]> },
 	},
 	setup(props) {
 		return () =>
@@ -25,6 +32,7 @@ const WorkflowCardStub = defineComponent({
 					"data-agent": props.agent,
 					"data-compact": String(props.compact),
 					"data-activity": props.status.activity,
+					"data-attempts": props.attempts?.map((a) => a.status).join(","),
 				},
 				props.workflow.name,
 			);
@@ -61,6 +69,7 @@ const sample: AgentTask[] = [
 
 beforeEach(() => {
 	localStorage.clear();
+	callTool.mockClear();
 });
 
 afterEach(() => {
@@ -190,5 +199,31 @@ describe("WorkflowStrip", () => {
 		const workflows = [...sample];
 		mountStrip(workflows);
 		expect(workflows.map((w) => w.name)).toEqual(sample.map((w) => w.name));
+	});
+
+	it("gives a compiling workflow's card its compile attempts (#3307)", async () => {
+		callTool.mockResolvedValueOnce(
+			JSON.stringify([
+				{
+					id: "c1",
+					task_name: "alpha",
+					status: "failed",
+					prompt: "go",
+					created_at: "2026-12-24T10:00:00Z",
+				},
+			]),
+		);
+		const { wrapper } = mountStrip([
+			{ name: "alpha", prompt: "go", precompile: true },
+			{ name: "beta" },
+		]);
+		for (let i = 0; i < 5; i++) await Promise.resolve();
+		await nextTick();
+		expect(callTool).toHaveBeenCalledWith("task_compile_query", {
+			agent: "bot",
+		});
+		const cards = wrapper.findAll('[data-testid="workflow-card"]');
+		expect(cards[0].attributes("data-attempts")).toBe("failed");
+		expect(cards[1].attributes("data-attempts")).toBeUndefined();
 	});
 });

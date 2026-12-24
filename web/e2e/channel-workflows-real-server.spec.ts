@@ -282,7 +282,6 @@ test("Compile failed shows in the row and the channel card", async ({
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#3307");
 	await openWorkflows(page, aviary, "Team");
 	await startNew(page, "compiles", "Reply with the word ok.");
 	// bot's model, vllm/test, has no server, so the compile fails.
