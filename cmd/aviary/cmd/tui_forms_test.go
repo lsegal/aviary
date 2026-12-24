@@ -16,44 +16,6 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 )
 
-func formKey(s string) tea.KeyMsg {
-	switch s {
-	case "up":
-		return tea.KeyMsg{Type: tea.KeyUp}
-	case "down":
-		return tea.KeyMsg{Type: tea.KeyDown}
-	case "tab":
-		return tea.KeyMsg{Type: tea.KeyTab}
-	case "shift+tab":
-		return tea.KeyMsg{Type: tea.KeyShiftTab}
-	case "enter":
-		return tea.KeyMsg{Type: tea.KeyEnter}
-	case "esc":
-		return tea.KeyMsg{Type: tea.KeyEsc}
-	case "ctrl+c":
-		return tea.KeyMsg{Type: tea.KeyCtrlC}
-	case "ctrl+s":
-		return tea.KeyMsg{Type: tea.KeyCtrlS}
-	case "ctrl+u":
-		return tea.KeyMsg{Type: tea.KeyCtrlU}
-	case " ":
-		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
-	case "left":
-		return tea.KeyMsg{Type: tea.KeyLeft}
-	case "right":
-		return tea.KeyMsg{Type: tea.KeyRight}
-	}
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
-}
-
-func sendForm(t *testing.T, m sectionFormModel, msg tea.Msg) (sectionFormModel, tea.Cmd) {
-	t.Helper()
-	next, cmd := m.Update(msg)
-	got, ok := next.(sectionFormModel)
-	require.True(t, ok, "Update returned %T", next)
-	return got, cmd
-}
-
 func formFieldIndex(t *testing.T, m sectionFormModel, path string) int {
 	t.Helper()
 	for i, f := range m.fields {
@@ -68,10 +30,10 @@ func formFieldIndex(t *testing.T, m sectionFormModel, path string) int {
 func moveFormCursor(t *testing.T, m sectionFormModel, to int) sectionFormModel {
 	t.Helper()
 	for m.cursor < to {
-		m, _ = sendForm(t, m, formKey("down"))
+		m, _ = pressKeys(t, m, "down")
 	}
 	for m.cursor > to {
-		m, _ = sendForm(t, m, formKey("up"))
+		m, _ = pressKeys(t, m, "up")
 	}
 	return m
 }
@@ -180,23 +142,23 @@ func TestSectionFormNavigation(t *testing.T) {
 	require.Greater(t, last, 1)
 
 	// Moving up from the first field stays put.
-	m, _ = sendForm(t, m, formKey("up"))
+	m, _ = pressKeys(t, m, "up")
 	assert.Equal(t, 0, m.cursor)
 	assert.True(t, m.fields[0].input.Focused())
 
 	for i, key := range []string{"down", "j", "tab"} {
-		m, _ = sendForm(t, m, formKey(key))
+		m, _ = sendMsg(t, m, teaKey(key))
 		assert.Equal(t, i+1, m.cursor, "after %q", key)
 	}
 	assert.False(t, m.fields[0].input.Focused(), "leaving a text field blurs it")
 
 	m = moveFormCursor(t, m, last)
-	m, _ = sendForm(t, m, formKey("down"))
+	m, _ = pressKeys(t, m, "down")
 	assert.Equal(t, last, m.cursor, "moving down from the last field stays put")
 
 	for _, key := range []string{"up", "k", "shift+tab"} {
 		before := m.cursor
-		m, _ = sendForm(t, m, formKey(key))
+		m, _ = sendMsg(t, m, teaKey(key))
 		assert.Equal(t, before-1, m.cursor, "after %q", key)
 	}
 
@@ -216,16 +178,16 @@ func TestSectionFormSpaceTogglesBoolOnly(t *testing.T) {
 
 	m = moveFormCursor(t, m, headless)
 	require.False(t, m.fields[headless].value)
-	m, cmd := sendForm(t, m, formKey(" "))
+	m, cmd := pressKeys(t, m, " ")
 	assert.Nil(t, cmd)
 	assert.True(t, m.fields[headless].value)
-	m, _ = sendForm(t, m, formKey(" "))
+	m, _ = pressKeys(t, m, " ")
 	assert.False(t, m.fields[headless].value)
 
 	// Space on a text field is typed into the input instead.
 	m = moveFormCursor(t, m, 0)
 	before := m.fields[0].input.Value()
-	m, _ = sendForm(t, m, formKey(" "))
+	m, _ = pressKeys(t, m, " ")
 	assert.Equal(t, before+" ", m.fields[0].input.Value())
 }
 
@@ -233,7 +195,7 @@ func TestSectionFormQuitKeys(t *testing.T) {
 	cfg := config.Default()
 	for _, key := range []string{"ctrl+c", "q", "esc"} {
 		m := newSectionFormModel("Browser Settings", "browser", &cfg, "")
-		_, cmd := sendForm(t, m, formKey(key))
+		_, cmd := sendMsg(t, m, teaKey(key))
 		require.NotNil(t, cmd, key)
 		assert.IsType(t, tea.QuitMsg{}, cmd(), key)
 	}
@@ -252,24 +214,24 @@ func TestSectionFormEditAndSaveWritesConfig(t *testing.T) {
 
 	m = moveFormCursor(t, m, cdp)
 	assert.True(t, m.fields[cdp].input.Focused())
-	m, _ = sendForm(t, m, formKey("ctrl+u"))
+	m, _ = pressKeys(t, m, "ctrl+u")
 	assert.Empty(t, m.fields[cdp].input.Value())
-	m, _ = sendForm(t, m, formKey("9333"))
+	m, _ = pressKeys(t, m, "9333")
 	assert.Equal(t, "9333", m.fields[cdp].input.Value())
 
 	// Enter on a text field that is not the last one does not save.
-	m, cmd := sendForm(t, m, formKey("enter"))
+	m, cmd := pressKeys(t, m, "enter")
 	if cmd != nil {
 		assert.NotEqual(t, savedMsg{}, cmd())
 	}
 
 	m = moveFormCursor(t, m, headless)
-	m, _ = sendForm(t, m, formKey(" "))
+	m, _ = pressKeys(t, m, " ")
 	m = moveFormCursor(t, m, reuse)
-	m, _ = sendForm(t, m, formKey(" "))
+	m, _ = pressKeys(t, m, " ")
 
 	// Values are snapshotted when the command is built, not when it runs.
-	m, cmd = sendForm(t, m, formKey("ctrl+s"))
+	m, cmd = pressKeys(t, m, "ctrl+s")
 	require.NotNil(t, cmd)
 	m.fields[cdp].input.SetValue("1")
 
@@ -277,7 +239,7 @@ func TestSectionFormEditAndSaveWritesConfig(t *testing.T) {
 	assert.Equal(t, savedMsg{}, msg)
 	assert.Equal(t, 9333, cfg.Browser.CDPPort)
 
-	m, cmd = sendForm(t, m, msg)
+	m, cmd = sendMsg(t, m, msg)
 	assert.Nil(t, cmd)
 	assert.True(t, m.saved)
 	assert.Contains(t, m.View(), "Saved.")
@@ -296,12 +258,12 @@ func TestSectionFormEnterOnLastTextFieldSaves(t *testing.T) {
 	require.Len(t, m.fields, 2)
 	require.True(t, m.fields[0].input.Focused())
 
-	m, cmd := sendForm(t, m, formKey("enter"))
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Nil(t, cmd, "enter saves only on the last field")
 	m = moveFormCursor(t, m, formFieldIndex(t, m, "models.defaults.fallbacks"))
 	require.Equal(t, len(m.fields)-1, m.cursor)
-	m, _ = sendForm(t, m, formKey("anthropic/claude-sonnet-5-5, openai/gpt-5"))
-	_, cmd = sendForm(t, m, formKey("enter"))
+	m, _ = pressKeys(t, m, "anthropic/claude-sonnet-5-5, openai/gpt-5")
+	_, cmd = pressKeys(t, m, "enter")
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
 
@@ -317,9 +279,9 @@ func TestSectionFormSaveInvalidFieldReportsError(t *testing.T) {
 	port := formFieldIndex(t, m, "server.port")
 
 	m = moveFormCursor(t, m, port)
-	m, _ = sendForm(t, m, formKey("ctrl+u"))
-	m, _ = sendForm(t, m, formKey("abc"))
-	m, cmd := sendForm(t, m, formKey("ctrl+s"))
+	m, _ = pressKeys(t, m, "ctrl+u")
+	m, _ = pressKeys(t, m, "abc")
+	m, cmd := pressKeys(t, m, "ctrl+s")
 	require.NotNil(t, cmd)
 
 	msg := cmd()
@@ -329,7 +291,7 @@ func TestSectionFormSaveInvalidFieldReportsError(t *testing.T) {
 	_, err := os.Stat(cfgPath)
 	assert.True(t, errors.Is(err, os.ErrNotExist), "config must not be written after a field error")
 
-	m, cmd = sendForm(t, m, msg)
+	m, cmd = sendMsg(t, m, msg)
 	assert.Nil(t, cmd)
 	assert.Equal(t, string(errText), m.err)
 	assert.False(t, m.saved)
@@ -354,7 +316,7 @@ func TestSectionFormWindowResizeClampsTextInputs(t *testing.T) {
 	cfg := config.Default()
 	m := newSectionFormModel("Browser Settings", "browser", &cfg, "")
 
-	m, cmd := sendForm(t, m, tea.WindowSizeMsg{Width: 50, Height: 20})
+	m, cmd := sendMsg(t, m, tea.WindowSizeMsg{Width: 50, Height: 20})
 	assert.Nil(t, cmd)
 	assert.Equal(t, 50, m.width)
 	for _, f := range m.fields {
@@ -363,7 +325,7 @@ func TestSectionFormWindowResizeClampsTextInputs(t *testing.T) {
 		}
 	}
 
-	m, _ = sendForm(t, m, tea.WindowSizeMsg{Width: 5})
+	m, _ = sendMsg(t, m, tea.WindowSizeMsg{Width: 5})
 	assert.Equal(t, 16, m.fields[0].input.Width)
 }
 
@@ -372,17 +334,17 @@ func TestSectionFormForwardsOtherMessagesToFocusedInput(t *testing.T) {
 	m := newSectionFormModel("Browser Settings", "browser", &cfg, "")
 
 	// Paste arrives as a non-key message the focused input consumes.
-	m, _ = sendForm(t, m, textinput.Blink())
+	m, _ = sendMsg(t, m, textinput.Blink())
 	before := m.fields[0].input.Value()
-	m, _ = sendForm(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("z"), Paste: true})
+	m, _ = sendMsg(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("z"), Paste: true})
 	assert.Equal(t, before+"z", m.fields[0].input.Value())
 
 	// With a bool field selected, unrelated messages are ignored.
 	m = moveFormCursor(t, m, formFieldIndex(t, m, "browser.headless"))
-	got, cmd := sendForm(t, m, struct{}{})
+	got, cmd := sendMsg(t, m, struct{}{})
 	assert.Nil(t, cmd)
 	assert.Equal(t, m.cursor, got.cursor)
-	_, cmd = sendForm(t, m, formKey("x"))
+	_, cmd = pressKeys(t, m, "x")
 	assert.Nil(t, cmd)
 }
 
@@ -479,20 +441,20 @@ func TestSectionFormChoiceCyclesAndSaves(t *testing.T) {
 	require.Len(t, m.fields, 2)
 	assert.False(t, m.fields[0].input.Focused(), "a choice field takes no text focus")
 
-	m, _ = sendForm(t, m, formKey("left"))
+	m, _ = pressKeys(t, m, "left")
 	assert.Equal(t, "full", m.fields[0].choices[m.fields[0].choice].Value, "left wraps to the last choice")
-	m, _ = sendForm(t, m, formKey("right"))
-	m, _ = sendForm(t, m, formKey(" "))
+	m, _ = pressKeys(t, m, "right")
+	m, _ = pressKeys(t, m, " ")
 	assert.Equal(t, "read-only", m.fields[0].choices[m.fields[0].choice].Value)
 
 	m = moveFormCursor(t, m, 1)
-	m, _ = sendForm(t, m, formKey("l"))
-	m, _ = sendForm(t, m, formKey("l"))
-	m, _ = sendForm(t, m, formKey("h"))
+	m, _ = pressKeys(t, m, "l")
+	m, _ = pressKeys(t, m, "l")
+	m, _ = pressKeys(t, m, "h")
 	assert.Equal(t, "read-only", m.fields[1].choices[m.fields[1].choice].Value)
-	m, _ = sendForm(t, m, formKey("enter"))
+	m, _ = pressKeys(t, m, "enter")
 
-	_, cmd := sendForm(t, m, formKey("ctrl+s"))
+	_, cmd := pressKeys(t, m, "ctrl+s")
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
 	loaded, err := config.Load(cfgPath)
@@ -514,9 +476,9 @@ func TestSectionFormKeepsUnofferedChoice(t *testing.T) {
 func setFormField(t *testing.T, m sectionFormModel, path, value string) sectionFormModel {
 	t.Helper()
 	m = moveFormCursor(t, m, formFieldIndex(t, m, path))
-	m, _ = sendForm(t, m, formKey("ctrl+u"))
+	m, _ = pressKeys(t, m, "ctrl+u")
 	if value != "" {
-		m, _ = sendForm(t, m, formKey(value))
+		m, _ = sendMsg(t, m, teaKey(value))
 	}
 	return m
 }
@@ -546,14 +508,14 @@ func TestSectionFormRejectsValuesConfigValidationRejects(t *testing.T) {
 				m = setFormField(t, m, "server.tls.cert", "other.pem")
 			}
 			m = setFormField(t, m, tc.path, tc.value)
-			m, cmd := sendForm(t, m, formKey("ctrl+s"))
+			m, cmd := pressKeys(t, m, "ctrl+s")
 			require.NotNil(t, cmd)
 			msg := cmd()
 			errText, ok := msg.(errMsg)
 			require.True(t, ok, "got %T", msg)
 			assert.Contains(t, string(errText), tc.want)
 
-			m, _ = sendForm(t, m, msg)
+			m, _ = sendMsg(t, m, msg)
 			assert.False(t, m.saved)
 			assert.Contains(t, m.View(), tc.want)
 			assert.Equal(t, tc.value, m.fields[formFieldIndex(t, m, tc.path)].input.Value(), "typed value is kept")
@@ -573,7 +535,7 @@ func TestSectionFormPreexistingErrorDoesNotBlockSave(t *testing.T) {
 	cfg.Browser.CDPPort = 99999
 	m := newSectionFormModel("Chat Settings", "chat", &cfg, cfgPath)
 	m = setFormField(t, m, "chat.ack_emoji", "🎉")
-	_, cmd := sendForm(t, m, formKey("ctrl+s"))
+	_, cmd := pressKeys(t, m, "ctrl+s")
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
 	assert.Equal(t, "🎉", cfg.Chat.AckEmoji)
@@ -588,15 +550,15 @@ func TestSectionFormSavedClearsEarlierError(t *testing.T) {
 	cfg := config.Default()
 	m := newSectionFormModel("Server Settings", "server", &cfg, cfgPath)
 	m = setFormField(t, m, "server.port", "70000")
-	m, cmd := sendForm(t, m, formKey("ctrl+s"))
-	m, _ = sendForm(t, m, cmd())
+	m, cmd := pressKeys(t, m, "ctrl+s")
+	m, _ = sendMsg(t, m, cmd())
 	require.NotEmpty(t, m.err)
 
 	m = setFormField(t, m, "server.port", "17000")
-	m, cmd = sendForm(t, m, formKey("ctrl+s"))
+	m, cmd = pressKeys(t, m, "ctrl+s")
 	msg := cmd()
 	require.Equal(t, savedMsg{}, msg)
-	m, _ = sendForm(t, m, msg)
+	m, _ = sendMsg(t, m, msg)
 	assert.Empty(t, m.err)
 	assert.True(t, m.saved)
 	assert.Equal(t, 17000, cfg.Server.Port)

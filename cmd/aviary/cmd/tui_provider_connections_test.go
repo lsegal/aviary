@@ -35,9 +35,9 @@ func TestProviderMgrEndpointRejectsInvalidBaseURI(t *testing.T) {
 	for _, bad := range []string{"not a url", "ftp://host:99999", "http://host:99999"} {
 		m, st, cfgPath := newTestProviderMgr(t)
 		m.cursor = providerIndex(t, "ollama")
-		m, _ = sendProviderKeys(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		m = typeProviderText(t, m, bad)
-		m, _ = sendProviderKeys(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 
 		assert.Equal(t, "endpoint", m.mode, bad)
 		assert.Equal(t, config.ValidateBaseURI(bad).Error(), m.err, bad)
@@ -52,9 +52,9 @@ func TestProviderMgrEndpointRejectsInvalidBaseURI(t *testing.T) {
 func TestProviderMgrEndpointBlankURIWithTokenIsDefaultEndpoint(t *testing.T) {
 	m, st, cfgPath := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "vllm")
-	m, _ = sendProviderKeys(t, m, "enter", "tab")
+	m, _ = pressKeys(t, m, "enter", "tab")
 	m = typeProviderText(t, m, "tok")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 
 	assert.Equal(t, "vLLM endpoint saved.", m.message)
 	assert.Equal(t, "tok", st.data["vllm:default"])
@@ -72,10 +72,10 @@ func TestProviderMgrEndpointKeepsStoredTokenReference(t *testing.T) {
 		"ollama": {Auth: "auth:ollama:default", BaseURI: "http://old:11434"},
 	}
 	m.cursor = providerIndex(t, "ollama")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Contains(t, m.View(), "[ ] Remove token")
 	m.baseInput.SetValue("http://new:11434")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 
 	assert.Equal(t, "Ollama endpoint saved.", m.message)
 	assert.Equal(t, "tok", st.data["ollama:default"])
@@ -92,16 +92,16 @@ func TestProviderMgrEndpointRemoveTokenCheckbox(t *testing.T) {
 		"vllm": {Auth: "auth:vllm:default", BaseURI: "http://gpu:8000"},
 	}
 	m.cursor = providerIndex(t, "vllm")
-	m, _ = sendProviderKeys(t, m, "enter", "tab", "tab")
+	m, _ = pressKeys(t, m, "enter", "tab", "tab")
 	assert.Equal(t, 2, m.endpointFocus)
 	assert.False(t, m.baseInput.Focused())
 	assert.False(t, m.keyInput.Focused())
-	m, _ = sendProviderKeys(t, m, " ")
+	m, _ = pressKeys(t, m, " ")
 	assert.True(t, m.removeToken)
 	assert.Contains(t, m.View(), "[x] Remove token")
-	m, _ = sendProviderKeys(t, m, "tab")
+	m, _ = pressKeys(t, m, "tab")
 	assert.Equal(t, 0, m.endpointFocus, "tab wraps to the Base URI")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 
 	assert.Equal(t, "vLLM endpoint saved.", m.message)
 	assert.NotContains(t, st.data, "vllm:default")
@@ -116,9 +116,9 @@ func TestProviderMgrEndpointNothingSetRemovesBlock(t *testing.T) {
 	m, st, cfgPath := newTestProviderMgr(t)
 	m.cfg.Models.Providers = map[string]config.ProviderConfig{"ollama": {BaseURI: "http://o:11434"}}
 	m.cursor = providerIndex(t, "ollama")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.baseInput.SetValue("")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 
 	assert.Equal(t, "Ollama endpoint removed.", m.message)
 	loaded, err := config.Load(cfgPath)
@@ -171,7 +171,7 @@ func TestProviderMgrRemoveAPIKeyClearsAuthReferences(t *testing.T) {
 	st.data["gemini:default"] = "g"
 	m.cursor = providerIndex(t, "openai")
 
-	m, _ = sendProviderKeys(t, m, "d")
+	m, _ = pressKeys(t, m, "d")
 	require.Equal(t, "providerremove", m.mode)
 	assert.Equal(t, []providerRemoval{
 		{label: "OAuth token", credential: "openai:oauth"},
@@ -179,7 +179,7 @@ func TestProviderMgrRemoveAPIKeyClearsAuthReferences(t *testing.T) {
 	}, m.removeOptions)
 	view := m.View()
 	assert.Contains(t, view, "Remove from OpenAI")
-	m, _ = sendProviderKeys(t, m, "down", "enter")
+	m, _ = pressKeys(t, m, "down", "enter")
 
 	assert.Equal(t, "", m.mode)
 	assert.Equal(t, "OpenAI api key removed.", m.message)
@@ -198,7 +198,7 @@ func TestProviderMgrRemoveOAuthToken(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	st.data["anthropic:oauth"] = "tok"
 	m.cursor = providerIndex(t, "anthropic")
-	m, _ = sendProviderKeys(t, m, "d", "y")
+	m, _ = pressKeys(t, m, "d", "y")
 	assert.Equal(t, "Anthropic oauth token removed.", m.message)
 	assert.Empty(t, st.data)
 	assert.Regexp(t, `Anthropic\s+not connected`, m.View())
@@ -213,12 +213,12 @@ func TestProviderMgrRemoveEndpointConnectionAndToken(t *testing.T) {
 	m.cursor = providerIndex(t, "vllm")
 
 	// The bearer token alone.
-	m, _ = sendProviderKeys(t, m, "d")
+	m, _ = pressKeys(t, m, "d")
 	assert.Equal(t, []providerRemoval{
 		{label: "Endpoint connection"},
 		{label: "Bearer token only", credential: "vllm:default"},
 	}, m.removeOptions)
-	m, _ = sendProviderKeys(t, m, "down", "enter")
+	m, _ = pressKeys(t, m, "down", "enter")
 	assert.Equal(t, "vLLM bearer token only removed.", m.message)
 	assert.Empty(t, st.data)
 	loaded, err := config.Load(cfgPath)
@@ -228,7 +228,7 @@ func TestProviderMgrRemoveEndpointConnectionAndToken(t *testing.T) {
 
 	// Then the connection.
 	st.data["vllm:default"] = "tok2"
-	m, _ = sendProviderKeys(t, m, "d", "enter")
+	m, _ = pressKeys(t, m, "d", "enter")
 	assert.Equal(t, "vLLM endpoint connection removed.", m.message)
 	assert.Empty(t, st.data)
 	loaded, err = config.Load(cfgPath)
@@ -240,21 +240,21 @@ func TestProviderMgrRemoveEndpointConnectionAndToken(t *testing.T) {
 func TestProviderMgrRemoveNothingCancelAndErrors(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "meta")
-	m, _ = sendProviderKeys(t, m, "d")
+	m, _ = pressKeys(t, m, "d")
 	assert.Equal(t, "", m.mode)
 	assert.Equal(t, "Meta (Muse) has nothing to remove.", m.err)
 
 	st.data["meta:default"] = "k"
-	m, _ = sendProviderKeys(t, m, "d", "esc")
+	m, _ = pressKeys(t, m, "d", "esc")
 	assert.Equal(t, "", m.mode)
 	assert.Equal(t, "k", st.data["meta:default"])
 
-	m, _ = sendProviderKeys(t, m, "d")
-	_, cmd := sendProviderKeys(t, m, "ctrl+c")
+	m, _ = pressKeys(t, m, "d")
+	_, cmd := pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuit(cmd))
 
 	st.deleteErr = errors.New("delete failed")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "delete failed", m.err)
 
 	// A failed config save leaves the in-memory config untouched.
@@ -263,7 +263,7 @@ func TestProviderMgrRemoveNothingCancelAndErrors(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	m.cfgPath = filepath.Join(blocker, "aviary.yaml")
-	m, _ = sendProviderKeys(t, m, "d", "enter")
+	m, _ = pressKeys(t, m, "d", "enter")
 	assert.Contains(t, m.err, "creating config dir")
 	assert.Contains(t, m.cfg.Models.Providers, "meta")
 	assert.Equal(t, "k", st.data["meta:default"])
@@ -274,39 +274,39 @@ func TestProviderMgrAddSecretOverwriteConfirm(t *testing.T) {
 	st.data["brave"] = "old"
 	m.refreshSecrets()
 	m.cursor = m.rowCount() - 1
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.secretNameInput.SetValue("auth:brave")
 	m.secretValueInput.SetValue("new")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, "secretoverwrite", m.mode)
 	assert.Contains(t, m.View(), "Overwrite secret brave?")
 	assert.Equal(t, "old", st.data["brave"])
 
-	m, _ = sendProviderKeys(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	assert.Equal(t, "secretadd", m.mode)
 	assert.Equal(t, "old", st.data["brave"])
 
-	m, _ = sendProviderKeys(t, m, "enter", "y")
+	m, _ = pressKeys(t, m, "enter", "y")
 	assert.Equal(t, "", m.mode)
 	assert.Equal(t, "new", st.data["brave"])
 	assert.Equal(t, "Secret stored: brave", m.message)
 
 	m.cursor = m.rowCount() - 1
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.secretNameInput.SetValue("brave")
 	m.secretValueInput.SetValue("x")
-	m, _ = sendProviderKeys(t, m, "enter")
-	_, cmd := sendProviderKeys(t, m, "ctrl+c")
+	m, _ = pressKeys(t, m, "enter")
+	_, cmd := pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuit(cmd))
 }
 
 func TestProviderMgrAddSecretRejectsProviderKeysAnyCase(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	m.cursor = m.rowCount() - 1
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.secretNameInput.SetValue("Anthropic:OAuth")
 	m.secretValueInput.SetValue("v")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Contains(t, m.err, "provider credential")
 	assert.Empty(t, st.data)
 }

@@ -63,39 +63,6 @@ func (s *providerTestStore) List() ([]string, error) {
 	return keys, nil
 }
 
-func providerKey(s string) tea.KeyMsg {
-	switch s {
-	case "enter":
-		return tea.KeyMsg{Type: tea.KeyEnter}
-	case "esc":
-		return tea.KeyMsg{Type: tea.KeyEsc}
-	case "up":
-		return tea.KeyMsg{Type: tea.KeyUp}
-	case "down":
-		return tea.KeyMsg{Type: tea.KeyDown}
-	case "tab":
-		return tea.KeyMsg{Type: tea.KeyTab}
-	case "shift+tab":
-		return tea.KeyMsg{Type: tea.KeyShiftTab}
-	case "ctrl+c":
-		return tea.KeyMsg{Type: tea.KeyCtrlC}
-	case " ":
-		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
-	}
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
-}
-
-func sendProviderKeys(t *testing.T, m providerMgrModel, keys ...string) (providerMgrModel, tea.Cmd) {
-	t.Helper()
-	var cmd tea.Cmd
-	for _, k := range keys {
-		var next tea.Model
-		next, cmd = m.Update(providerKey(k))
-		m = next.(providerMgrModel)
-	}
-	return m, cmd
-}
-
 func typeProviderText(t *testing.T, m providerMgrModel, text string) providerMgrModel {
 	t.Helper()
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text)})
@@ -140,22 +107,22 @@ func TestProviderMgrInitAndNonKeyMsg(t *testing.T) {
 func TestProviderMgrListNavigationAndQuit(t *testing.T) {
 	m, _, _ := newTestProviderMgr(t)
 
-	m, _ = sendProviderKeys(t, m, "up")
+	m, _ = pressKeys(t, m, "up")
 	assert.Equal(t, 0, m.cursor, "cursor clamps at top")
 
-	m, _ = sendProviderKeys(t, m, "down", "j")
+	m, _ = pressKeys(t, m, "down", "j")
 	assert.Equal(t, 2, m.cursor)
-	m, _ = sendProviderKeys(t, m, "k")
+	m, _ = pressKeys(t, m, "k")
 	assert.Equal(t, 1, m.cursor)
 
 	for range tuiProviders {
-		m, _ = sendProviderKeys(t, m, "down")
+		m, _ = pressKeys(t, m, "down")
 	}
 	assert.Equal(t, len(tuiProviders), m.cursor, "cursor clamps at the add-secret row")
 	assert.True(t, m.addSecretSelected())
 
 	for _, k := range []string{"q", "esc", "ctrl+c"} {
-		_, cmd := sendProviderKeys(t, m, k)
+		_, cmd := pressKeys(t, m, k)
 		assert.True(t, isQuit(cmd), "key %q should quit", k)
 	}
 }
@@ -163,25 +130,25 @@ func TestProviderMgrListNavigationAndQuit(t *testing.T) {
 func TestProviderMgrAPIKeyFlow(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "method", m.mode)
 	assert.Equal(t, 0, m.method)
 	assert.Contains(t, m.View(), "Connect Anthropic")
 	assert.Contains(t, m.View(), "OAuth")
 
-	m, cmd := sendProviderKeys(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Equal(t, "apikey", m.mode)
 	assert.NotNil(t, cmd)
 	assert.True(t, m.keyInput.Focused())
 	assert.Contains(t, m.View(), "Anthropic API key")
 
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "apikey", m.mode)
 	assert.Equal(t, "API key cannot be empty", m.err)
 	assert.Contains(t, m.View(), "API key cannot be empty")
 
 	m = typeProviderText(t, m, "  sk-test  ")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "", m.mode)
 	assert.Equal(t, "", m.err)
 	assert.Equal(t, "Anthropic API key saved.", m.message)
@@ -197,19 +164,19 @@ func TestProviderMgrAPIKeyStoreErrorAndEsc(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	st.setErr = errors.New("keychain locked")
 
-	m, _ = sendProviderKeys(t, m, "enter", "enter")
+	m, _ = pressKeys(t, m, "enter", "enter")
 	m = typeProviderText(t, m, "sk-test")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "apikey", m.mode)
 	assert.Equal(t, "keychain locked", m.err)
 	assert.Empty(t, st.data)
 
-	m, _ = sendProviderKeys(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	assert.Equal(t, "method", m.mode)
 	assert.False(t, m.keyInput.Focused())
 
-	m, _ = sendProviderKeys(t, m, "enter")
-	_, cmd := sendProviderKeys(t, m, "ctrl+c")
+	m, _ = pressKeys(t, m, "enter")
+	_, cmd := pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuit(cmd))
 }
 
@@ -275,15 +242,15 @@ func TestProviderMgrBrowserSignIn(t *testing.T) {
 			m, st, _ := newTestProviderMgr(t)
 			m.cursor = providerIndex(t, tc.id)
 
-			m, _ = sendProviderKeys(t, m, " ")
+			m, _ = pressKeys(t, m, " ")
 			assert.Equal(t, "method", m.mode)
 			assert.Contains(t, m.View(), "OAuth sign-in")
-			m, _ = sendProviderKeys(t, m, "down", "j")
+			m, _ = pressKeys(t, m, "down", "j")
 			assert.Equal(t, 1, m.method, "method clamps at OAuth")
-			m, _ = sendProviderKeys(t, m, "up", "k")
+			m, _ = pressKeys(t, m, "up", "k")
 			assert.Equal(t, 0, m.method, "method clamps at API key")
 
-			m, cmd := sendProviderKeys(t, m, "down", "enter")
+			m, cmd := pressKeys(t, m, "down", "enter")
 			assert.Equal(t, "signin", m.mode)
 			view := m.View()
 			assert.Contains(t, view, "Sign in to "+tc.name)
@@ -319,7 +286,7 @@ func TestProviderMgrAnthropicSignIn(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "anthropic")
 
-	m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
+	m, _ = pressKeys(t, m, "enter", "down", "enter")
 	assert.Equal(t, "signin", m.mode)
 	assert.True(t, m.codeInput.Focused())
 	assert.Contains(t, opened, "code_challenge=challenge")
@@ -327,12 +294,12 @@ func TestProviderMgrAnthropicSignIn(t *testing.T) {
 	assert.Contains(t, view, opened)
 	assert.Contains(t, view, "Paste the authorization code")
 
-	m, cmd := sendProviderKeys(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, "Authorization code cannot be empty", m.err)
 
 	m = typeProviderText(t, m, "the-code")
-	m, cmd = sendProviderKeys(t, m, "enter")
+	m, cmd = pressKeys(t, m, "enter")
 	assert.Equal(t, "", m.err)
 	assert.Contains(t, m.View(), "Exchanging code for tokens")
 	m, _ = runProviderCmd(t, m, cmd)
@@ -350,21 +317,21 @@ func TestProviderMgrCopilotConnections(t *testing.T) {
 	assert.Regexp(t, `GitHub Copilot\s+not connected`, m.View())
 
 	// Personal Access Token.
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	view := m.View()
 	assert.Contains(t, view, "Personal Access Token")
 	assert.Contains(t, view, "GitHub sign-in (device flow)")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "apikey", m.mode)
 	assert.Contains(t, m.View(), "GitHub Copilot Personal Access Token")
 	m = typeProviderText(t, m, "ghp_token")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "GitHub Copilot Personal Access Token saved.", m.message)
 	assert.Equal(t, "ghp_token", st.data["github-copilot:default"])
 	assert.Regexp(t, `GitHub Copilot\s+personal access token`, m.View())
 
 	// Device flow.
-	m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+	m, cmd := pressKeys(t, m, "enter", "down", "enter")
 	assert.Equal(t, "signin", m.mode)
 	m, cmd = runProviderCmd(t, m, cmd)
 	view = m.View()
@@ -384,7 +351,7 @@ func TestProviderMgrSignInErrors(t *testing.T) {
 		startOpenAILogin = func() (*authpkg.BrowserLoginStart, error) { return nil, errors.New("port in use") }
 		m, _, _ := newTestProviderMgr(t)
 		m.cursor = providerIndex(t, "openai")
-		m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+		m, cmd := pressKeys(t, m, "enter", "down", "enter")
 		m, _ = runProviderCmd(t, m, cmd)
 		assert.Equal(t, "method", m.mode)
 		assert.Equal(t, "Sign-in failed: port in use", m.err)
@@ -394,7 +361,7 @@ func TestProviderMgrSignInErrors(t *testing.T) {
 		copilotDeviceCode = func(context.Context) (*authpkg.CopilotDeviceState, error) { return nil, errors.New("offline") }
 		m, _, _ := newTestProviderMgr(t)
 		m.cursor = providerIndex(t, "github-copilot")
-		m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+		m, cmd := pressKeys(t, m, "enter", "down", "enter")
 		m, _ = runProviderCmd(t, m, cmd)
 		assert.Equal(t, "Sign-in failed: offline", m.err)
 	})
@@ -403,7 +370,7 @@ func TestProviderMgrSignInErrors(t *testing.T) {
 		generatePKCE = func() (authpkg.PKCEParams, error) { return authpkg.PKCEParams{}, errors.New("no entropy") }
 		m, _, _ := newTestProviderMgr(t)
 		m.cursor = providerIndex(t, "anthropic")
-		m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
+		m, _ = pressKeys(t, m, "enter", "down", "enter")
 		assert.Equal(t, "method", m.mode)
 		assert.Equal(t, "Sign-in failed: no entropy", m.err)
 	})
@@ -412,7 +379,7 @@ func TestProviderMgrSignInErrors(t *testing.T) {
 		stubSignIn(t)
 		m, st, _ := newTestProviderMgr(t)
 		m.cursor = providerIndex(t, "gemini")
-		m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+		m, cmd := pressKeys(t, m, "enter", "down", "enter")
 		m, _ = runProviderCmd(t, m, cmd)
 		next, _ := m.Update(signInDoneMsg{gen: m.signIn.gen, err: errors.New("denied")})
 		assert.Equal(t, "Sign-in failed: denied", next.(providerMgrModel).err)
@@ -434,12 +401,12 @@ func TestProviderMgrSignInErrors(t *testing.T) {
 		}
 		m, st, _ := newTestProviderMgr(t)
 		m.cursor = providerIndex(t, "gemini")
-		m, cmd := sendProviderKeys(t, m, "enter", "down", "enter")
+		m, cmd := pressKeys(t, m, "enter", "down", "enter")
 		m, wait := runProviderCmd(t, m, cmd)
 		done := make(chan tea.Msg, 1)
 		go func() { done <- wait() }()
 		gen := m.signIn.gen
-		m, _ = sendProviderKeys(t, m, "esc")
+		m, _ = pressKeys(t, m, "esc")
 		assert.Equal(t, "method", m.mode)
 		late := <-done
 		require.Error(t, waitCtx.Err(), "esc cancels the wait")
@@ -455,8 +422,8 @@ func TestProviderMgrSignInErrors(t *testing.T) {
 		stubSignIn(t)
 		m, _, _ := newTestProviderMgr(t)
 		m.cursor = providerIndex(t, "anthropic")
-		m, _ = sendProviderKeys(t, m, "enter", "down", "enter")
-		_, cmd := sendProviderKeys(t, m, "ctrl+c")
+		m, _ = pressKeys(t, m, "enter", "down", "enter")
+		_, cmd := pressKeys(t, m, "ctrl+c")
 		assert.True(t, isQuit(cmd))
 	})
 }
@@ -465,13 +432,13 @@ func TestProviderMgrMethodWithoutOAuth(t *testing.T) {
 	m, _, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "meta")
 
-	m, _ = sendProviderKeys(t, m, "enter", "down")
+	m, _ = pressKeys(t, m, "enter", "down")
 	assert.Equal(t, 0, m.method, "providers without OAuth only offer API key")
 	view := m.View()
 	assert.Contains(t, view, "Connect Meta (Muse)")
 	assert.NotContains(t, view, "OAuth")
 
-	_, cmd := sendProviderKeys(t, m, "ctrl+c")
+	_, cmd := pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuit(cmd))
 }
 
@@ -483,7 +450,7 @@ func TestProviderMgrEndpointFlow(t *testing.T) {
 	m.cursor = providerIndex(t, "vllm")
 	m.keyInput.SetValue("stale")
 
-	m, cmd := sendProviderKeys(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	assert.Equal(t, "endpoint", m.mode)
 	assert.NotNil(t, cmd)
 	assert.Equal(t, "http://old:8000/v1", m.baseInput.Value())
@@ -497,18 +464,18 @@ func TestProviderMgrEndpointFlow(t *testing.T) {
 	m = typeProviderText(t, m, "http://gpu:8000/v1")
 	assert.Equal(t, "http://gpu:8000/v1", m.baseInput.Value())
 
-	m, _ = sendProviderKeys(t, m, "tab")
+	m, _ = pressKeys(t, m, "tab")
 	assert.False(t, m.baseInput.Focused())
 	assert.True(t, m.keyInput.Focused())
 	m = typeProviderText(t, m, "vllm-key")
 	assert.Equal(t, "vllm-key", m.keyInput.Value())
 	assert.Equal(t, "http://gpu:8000/v1", m.baseInput.Value())
 
-	m, _ = sendProviderKeys(t, m, "tab")
+	m, _ = pressKeys(t, m, "tab")
 	assert.True(t, m.baseInput.Focused())
 	assert.False(t, m.keyInput.Focused())
 
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "", m.mode)
 	assert.Equal(t, "", m.err)
 	assert.Equal(t, "vLLM endpoint saved.", m.message)
@@ -527,20 +494,20 @@ func TestProviderMgrEndpointWithoutKeyEscAndQuit(t *testing.T) {
 	m.cfg.Models.Providers = nil
 	m.cursor = providerIndex(t, "ollama")
 
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "", m.baseInput.Value())
 
-	_, cmd := sendProviderKeys(t, m, "ctrl+c")
+	_, cmd := pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuit(cmd))
 
-	m, _ = sendProviderKeys(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	assert.Equal(t, "", m.mode)
 	assert.False(t, m.baseInput.Focused())
 	assert.False(t, m.keyInput.Focused())
 
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeProviderText(t, m, "http://localhost:11434")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "Ollama endpoint saved.", m.message)
 	assert.Empty(t, st.data, "blank API key is not stored")
 
@@ -555,10 +522,10 @@ func TestProviderMgrEndpointErrors(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "vllm")
 
-	m, _ = sendProviderKeys(t, m, "enter", "tab")
+	m, _ = pressKeys(t, m, "enter", "tab")
 	m = typeProviderText(t, m, "key")
 	st.setErr = errors.New("store failed")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "endpoint", m.mode)
 	assert.Equal(t, "store failed", m.err)
 
@@ -566,7 +533,7 @@ func TestProviderMgrEndpointErrors(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	m.cfgPath = filepath.Join(blocker, "aviary.yaml")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "endpoint", m.mode)
 	assert.Contains(t, m.err, "creating config dir")
 }
@@ -616,21 +583,21 @@ func TestProviderMgrAddSecretFlow(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	m.cursor = m.rowCount() - 1
 
-	m, cmd := sendProviderKeys(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	require.NotNil(t, cmd)
 	require.Equal(t, "secretadd", m.mode)
 	assert.Contains(t, m.View(), "Add Secret")
 
 	// Both fields are required.
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "Secret name cannot be empty", m.err)
-	m, _ = sendProviderKeys(t, m, "a", "u", "t", "h", ":", "b", "r", "a", "v", "e", "enter")
+	m, _ = pressKeys(t, m, "a", "u", "t", "h", ":", "b", "r", "a", "v", "e", "enter")
 	assert.Equal(t, "Secret value cannot be empty", m.err)
 
-	m, _ = sendProviderKeys(t, m, "tab", "B", "S", "A", "1")
+	m, _ = pressKeys(t, m, "tab", "B", "S", "A", "1")
 	assert.Equal(t, "BSA1", m.secretValueInput.Value())
 	assert.NotContains(t, m.View(), "BSA1", "value is masked while typing")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 
 	assert.Equal(t, "", m.mode)
 	assert.Empty(t, m.err)
@@ -643,26 +610,26 @@ func TestProviderMgrAddSecretFlow(t *testing.T) {
 func TestProviderMgrAddSecretRejectsProviderKeysAndStoreErrors(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	m.cursor = m.rowCount() - 1
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.secretNameInput.SetValue("openai:default")
 	m.secretValueInput.SetValue("sk-1")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Contains(t, m.err, "provider credential")
 	assert.Equal(t, "secretadd", m.mode)
 	assert.Empty(t, st.data)
 
 	st.setErr = errors.New("store failed")
 	m.secretNameInput.SetValue("brave")
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "store failed", m.err)
 	assert.Equal(t, "secretadd", m.mode)
 
-	m, cmd := sendProviderKeys(t, m, "esc")
+	m, cmd := pressKeys(t, m, "esc")
 	assert.Nil(t, cmd)
 	assert.Equal(t, "", m.mode)
 
-	m, _ = sendProviderKeys(t, m, "enter")
-	_, cmd = sendProviderKeys(t, m, "ctrl+c")
+	m, _ = pressKeys(t, m, "enter")
+	_, cmd = pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuit(cmd))
 }
 
@@ -676,28 +643,28 @@ func TestProviderMgrRemoveSecretFlow(t *testing.T) {
 
 	// Escape and n cancel the confirmation.
 	for _, k := range []string{"esc", "n"} {
-		m, _ = sendProviderKeys(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		require.Equal(t, "secretdelete", m.mode)
 		assert.Contains(t, m.View(), "Remove secret alpha?")
-		m, _ = sendProviderKeys(t, m, k)
+		m, _ = pressKeys(t, m, k)
 		assert.Equal(t, "", m.mode)
 	}
 	assert.Contains(t, st.data, "alpha")
 
-	m, _ = sendProviderKeys(t, m, "enter", "enter")
+	m, _ = pressKeys(t, m, "enter", "enter")
 	assert.NotContains(t, st.data, "alpha")
 	assert.Equal(t, "Secret removed: alpha", m.message)
 	assert.Equal(t, []string{"beta"}, m.secrets)
 
 	// d opens the confirmation on a secret row, and y confirms.
-	m, _ = sendProviderKeys(t, m, "d", "y")
+	m, _ = pressKeys(t, m, "d", "y")
 	assert.Empty(t, st.data)
 	assert.Empty(t, m.secrets)
 	assert.True(t, m.addSecretSelected(), "cursor clamps after the last secret is removed")
 
 	// d does nothing off a secret row.
 	m.cursor = 0
-	m, _ = sendProviderKeys(t, m, "d")
+	m, _ = pressKeys(t, m, "d")
 	assert.Equal(t, "", m.mode)
 }
 
@@ -709,12 +676,12 @@ func TestProviderMgrRemoveSecretErrors(t *testing.T) {
 	m.cursor = len(tuiProviders)
 
 	st.deleteErr = errors.New("delete failed")
-	m, _ = sendProviderKeys(t, m, "enter", "enter")
+	m, _ = pressKeys(t, m, "enter", "enter")
 	assert.Equal(t, "delete failed", m.err)
 	assert.Contains(t, st.data, "alpha")
 
-	m, _ = sendProviderKeys(t, m, "enter")
-	_, cmd := sendProviderKeys(t, m, "ctrl+c")
+	m, _ = pressKeys(t, m, "enter")
+	_, cmd := pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuit(cmd))
 
 	st.listErr = errors.New("list failed")
@@ -749,10 +716,10 @@ func TestProviderMgrMethodEscReturnsToList(t *testing.T) {
 	m, _, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "meta")
 
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "method", m.mode)
 
-	m, cmd := sendProviderKeys(t, m, "esc")
+	m, cmd := pressKeys(t, m, "esc")
 	assert.Equal(t, "", m.mode)
 	assert.False(t, isQuit(cmd))
 	assert.NotContains(t, m.View(), "Connect Meta (Muse)")
@@ -762,21 +729,21 @@ func TestProviderMgrEndpointShiftTabCyclesBackward(t *testing.T) {
 	m, st, _ := newTestProviderMgr(t)
 	m.cursor = providerIndex(t, "vllm")
 
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.True(t, m.baseInput.Focused())
 
-	m, _ = sendProviderKeys(t, m, "shift+tab")
+	m, _ = pressKeys(t, m, "shift+tab")
 	assert.False(t, m.baseInput.Focused())
 	assert.True(t, m.keyInput.Focused(), "shift+tab wraps from the first field to the last")
 
-	m, _ = sendProviderKeys(t, m, "shift+tab")
+	m, _ = pressKeys(t, m, "shift+tab")
 	assert.True(t, m.baseInput.Focused())
 	assert.False(t, m.keyInput.Focused())
 
 	// With a stored token the form gains a third field, so shift+tab from
 	// the first field wraps to it instead of the key field.
 	st.data["vllm:default"] = "tok"
-	m, _ = sendProviderKeys(t, m, "shift+tab")
+	m, _ = pressKeys(t, m, "shift+tab")
 	assert.Equal(t, 2, m.endpointFocus)
 	assert.False(t, m.baseInput.Focused())
 	assert.False(t, m.keyInput.Focused())

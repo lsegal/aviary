@@ -12,16 +12,6 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 )
 
-func pressProjects(t *testing.T, m projectsFormModel, keys ...string) (projectsFormModel, tea.Cmd) {
-	t.Helper()
-	var cmd tea.Cmd
-	for _, k := range keys {
-		next, c := m.Update(agentKey(k))
-		m, cmd = next.(projectsFormModel), c
-	}
-	return m, cmd
-}
-
 // projectsFieldIndex returns the index of the form field with key.
 func projectsFieldIndex(t *testing.T, m projectsFormModel, key string) int {
 	t.Helper()
@@ -177,29 +167,29 @@ func TestProjectsFormKeysAndSave(t *testing.T) {
 	m = next.(projectsFormModel)
 
 	// Letters type into text fields instead of navigating or quitting.
-	m, cmd := pressProjects(t, m, "q")
+	m, cmd := pressKeys(t, m, "q")
 	assert.False(t, isQuitCmd(cmd))
 	assert.Equal(t, 0, m.cursor)
 	m = setProjectsText(t, m, projKeyConcurrency, "4")
 
 	// Choices cycle both ways and toggles flip.
-	m, _ = pressProjects(t, m, "tab")
+	m, _ = pressKeys(t, m, "tab")
 	assert.Equal(t, projKeyDelivery, m.fields[m.cursor].path)
-	m, _ = pressProjects(t, m, "right", " ", "left")
+	m, _ = pressKeys(t, m, "right", " ", "left")
 	assert.Equal(t, "poll", m.fields[m.cursor].choices[m.fields[m.cursor].choice].Value)
-	m, _ = pressProjects(t, m, "left", "left")
+	m, _ = pressKeys(t, m, "left", "left")
 	assert.Equal(t, "webhook", m.fields[m.cursor].choices[m.fields[m.cursor].choice].Value, "choices wrap around")
-	m, _ = pressProjects(t, m, "j")
+	m, _ = pressKeys(t, m, "j")
 	assert.Equal(t, projKeyMode, m.fields[m.cursor].path, "j navigates outside text fields")
-	m, _ = pressProjects(t, m, " ")
+	m, _ = pressKeys(t, m, " ")
 	m.cursor = projectsFieldIndex(t, m, projKeyMerge)
-	m, _ = pressProjects(t, m, " ", "k")
+	m, _ = pressKeys(t, m, " ", "k")
 	assert.Equal(t, projKeyBrowserVisible, m.fields[m.cursor].path)
 	view := m.View()
 	assert.Contains(t, view, "Code Loop Settings")
 	assert.Contains(t, view, "‹ manual ›")
 
-	m, cmd = pressProjects(t, m, "ctrl+s")
+	m, cmd = pressKeys(t, m, "ctrl+s")
 	require.NotNil(t, cmd)
 	next, _ = m.Update(cmd())
 	m = next.(projectsFormModel)
@@ -216,7 +206,7 @@ func TestProjectsFormKeysAndSave(t *testing.T) {
 	// Enter on the last field saves; an invalid value shows the error.
 	m = setProjectsText(t, m, projKeyInterval, "nope")
 	m.cursor = len(m.fields) - 1
-	m, cmd = pressProjects(t, m, "enter")
+	m, cmd = pressKeys(t, m, "enter")
 	require.NotNil(t, cmd)
 	next, _ = m.Update(cmd())
 	m = next.(projectsFormModel)
@@ -225,10 +215,10 @@ func TestProjectsFormKeysAndSave(t *testing.T) {
 
 	// Enter elsewhere moves on; Esc quits.
 	m.cursor = 0
-	m, cmd = pressProjects(t, m, "enter")
+	m, cmd = pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, 1, m.cursor)
-	_, cmd = pressProjects(t, m, "esc")
+	_, cmd = pressKeys(t, m, "esc")
 	assert.True(t, isQuitCmd(cmd))
 }
 

@@ -40,7 +40,7 @@ func projectModelRowIdx(t *testing.T, label string) int {
 func setProjectModelRow(t *testing.T, m agentMgrModel, label, value string) agentMgrModel {
 	t.Helper()
 	m.fieldCursor = projectModelRowIdx(t, label)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, value)
 	require.Equal(t, agentModeProjectEdit, m.mode)
 	return m
@@ -49,12 +49,12 @@ func setProjectModelRow(t *testing.T, m agentMgrModel, label, value string) agen
 func saveProjectAndAgent(t *testing.T, m agentMgrModel) *config.Config {
 	t.Helper()
 	m.fieldCursor = projFieldIdxSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, "", m.err)
 	require.Equal(t, agentModeProjects, m.mode)
-	m, _ = pressAgent(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	m.editCursor = editItemSave
-	m, cmd := pressAgent(t, m, "enter")
+	m, cmd := pressKeys(t, m, "enter")
 	require.NotNil(t, cmd)
 	require.Equal(t, savedMsg{}, cmd())
 	loaded, err := config.Load(m.cfgPath)
@@ -66,7 +66,7 @@ func TestAgentProjectJobModelsRoundTrip(t *testing.T) {
 	fakeClaudeOnPath(t)
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
 	m := openAgentProjects(t, cfg, 0)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, agentModeProjectEdit, m.mode)
 
 	// Empty rows name what they inherit.
@@ -107,7 +107,7 @@ func TestAgentProjectJobModelsClearToInherit(t *testing.T) {
 		}}}},
 	}
 	m := openAgentProjects(t, cfg, 0)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 
 	// Clearing a model clears its fallbacks too.
 	m = setProjectModelRow(t, m, "Job model", "")
@@ -133,11 +133,11 @@ func TestAgentProjectJobModelsCancelKeepsDraft(t *testing.T) {
 		Target: "o/r", Model: config.Models("claude/opus"), Fallbacks: []string{"claude/haiku"}, MergeModel: config.Models("claude/opus"), MergeFallbacks: []string{"claude/sonnet"},
 	}}}}}
 	m := openAgentProjects(t, cfg, 0)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.project.Fallbacks[0] = "changed"
 	m.project.MergeFallbacks[0] = "changed"
 	m.fieldCursor = projFieldIdxBack
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, agentModeProjects, m.mode)
 	assert.Equal(t, []string{"claude/haiku"}, m.draft.Projects[0].Fallbacks)
 	assert.Equal(t, []string{"claude/sonnet"}, m.draft.Projects[0].MergeFallbacks)
@@ -160,10 +160,10 @@ func TestAgentProjectJobModelsSaveErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
 			m := openAgentProjects(t, cfg, 0)
-			m, _ = pressAgent(t, m, "enter")
+			m, _ = pressKeys(t, m, "enter")
 			m.project = tc.project
 			m.fieldCursor = projFieldIdxSave
-			m, _ = pressAgent(t, m, "enter")
+			m, _ = pressKeys(t, m, "enter")
 			assert.Equal(t, agentModeProjectEdit, m.mode)
 			assert.Contains(t, m.err, tc.wantErr)
 			assert.Equal(t, config.ProjectConfig{Target: "o/r"}, m.draft.Projects[0], "nothing is saved")
@@ -174,7 +174,7 @@ func TestAgentProjectJobModelsSaveErrors(t *testing.T) {
 func setProjectModelBalance(t *testing.T, m agentMgrModel, value string) agentMgrModel {
 	t.Helper()
 	m.fieldCursor = projFieldIdxModelBalance
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = typeAgentText(t, m, value)
 	require.Equal(t, agentModeProjectEdit, m.mode)
 	return m
@@ -183,7 +183,7 @@ func setProjectModelBalance(t *testing.T, m agentMgrModel, value string) agentMg
 func TestAgentProjectModelBalanceRoundTrip(t *testing.T) {
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
 	m := openAgentProjects(t, cfg, 0)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Contains(t, m.View(), "Model balance")
 	assert.Equal(t, config.ModelBalanceRoundRobin, m.projectFieldValues()[projFieldIdxModelBalance], "round_robin is shown as the default")
 
@@ -203,7 +203,7 @@ func TestAgentProjectModelBalanceRoundRobinRemovesKey(t *testing.T) {
 		Target: "o/r", ModelBalance: config.ModelBalanceRandom,
 	}}}}}
 	m := openAgentProjects(t, cfg, 0)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, config.ModelBalanceRandom, m.projectFieldValues()[projFieldIdxModelBalance])
 
 	m = setProjectModelBalance(t, m, "round_robin")
@@ -217,10 +217,10 @@ func TestAgentProjectModelBalanceRoundRobinRemovesKey(t *testing.T) {
 func TestAgentProjectModelBalanceInvalidRefused(t *testing.T) {
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
 	m := openAgentProjects(t, cfg, 0)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m = setProjectModelBalance(t, m, "weighted")
 	m.fieldCursor = projFieldIdxSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, agentModeProjectEdit, m.mode)
 	assert.Contains(t, m.err, `model_balance "weighted" must be one of round_robin, random`)
 	assert.Equal(t, config.ProjectConfig{Target: "o/r"}, m.draft.Projects[0], "nothing is saved")

@@ -40,21 +40,21 @@ func TestProviderMgrRefreshSecretsClampsCursorWhenListShrinks(t *testing.T) {
 func TestProviderMgrAddSecretTabCyclesFocus(t *testing.T) {
 	m, _ := newSecretsProviderMgr(t)
 	m.cursor = m.rowCount() - 1
-	m, _ = sendProviderKeys(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, "secretadd", m.mode)
 	require.True(t, m.secretNameInput.Focused())
 
-	m, cmd := sendProviderKeys(t, m, "tab")
+	m, cmd := pressKeys(t, m, "tab")
 	assert.Nil(t, cmd)
 	assert.False(t, m.secretNameInput.Focused())
 	assert.True(t, m.secretValueInput.Focused())
 
-	m, cmd = sendProviderKeys(t, m, "tab")
+	m, cmd = pressKeys(t, m, "tab")
 	assert.Nil(t, cmd)
 	assert.True(t, m.secretNameInput.Focused(), "second Tab returns to the name field")
 	assert.False(t, m.secretValueInput.Focused())
 
-	m, _ = sendProviderKeys(t, m, "x")
+	m, _ = pressKeys(t, m, "x")
 	assert.Equal(t, "x", m.secretNameInput.Value(), "typing goes to the name field again")
 	assert.Empty(t, m.secretValueInput.Value())
 }
@@ -64,7 +64,7 @@ func TestProviderMgrSecretDeleteWithoutSelectedSecret(t *testing.T) {
 	m.cursor = m.rowCount() - 1 // "+ Add secret", not a secret
 	m.mode = "secretdelete"
 
-	m, cmd := sendProviderKeys(t, m, "y")
+	m, cmd := pressKeys(t, m, "y")
 	assert.Nil(t, cmd)
 	assert.Equal(t, "", m.mode)
 	assert.Empty(t, m.err)

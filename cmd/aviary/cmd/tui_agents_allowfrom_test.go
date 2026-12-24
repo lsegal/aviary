@@ -35,12 +35,12 @@ func fullAllowFromEntries() []config.AllowFromEntry {
 // first channel and opens its AllowFrom list.
 func openAllowFromForChannel(t *testing.T, m agentMgrModel) agentMgrModel {
 	t.Helper()
-	m, _ = pressAgent(t, m, "enter") // edit first agent
+	m, _ = pressKeys(t, m, "enter") // edit first agent
 	m.editCursor = editItemChannels
-	m, _ = pressAgent(t, m, "enter") // channels
-	m, _ = pressAgent(t, m, "enter") // first channel
+	m, _ = pressKeys(t, m, "enter") // channels
+	m, _ = pressKeys(t, m, "enter") // first channel
 	m.fieldCursor = chItemAllowFrom
-	m, _ = pressAgent(t, m, "enter") // AllowFrom
+	m, _ = pressKeys(t, m, "enter") // AllowFrom
 	require.Equal(t, agentModeAllowFrom, m.mode)
 	return m
 }
@@ -68,20 +68,20 @@ func TestAgentMgrAllowFromRoundTripIsByteIdentical(t *testing.T) {
 	// Open each entry and save it unchanged, then leave the list.
 	for i := range 2 {
 		m.allowIdx = i
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		require.Equal(t, agentModeAllowFromEdit, m.mode)
 		m.fieldCursor = afFieldSave
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		require.Equal(t, agentModeAllowFrom, m.mode)
 	}
-	m, _ = pressAgent(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	require.Equal(t, agentModeChannelEdit, m.mode)
 	assert.Contains(t, m.View(), "2 entries: +15551234567, +15557654321, U123")
 	m.fieldCursor = chItemSave
-	m, _ = pressAgent(t, m, "enter") // save channel
-	m, _ = pressAgent(t, m, "esc")   // back to agent menu
+	m, _ = pressKeys(t, m, "enter") // save channel
+	m, _ = pressKeys(t, m, "esc")   // back to agent menu
 	m.editCursor = editItemSave
-	_, cmd := pressAgent(t, m, "enter") // save agent
+	_, cmd := pressKeys(t, m, "enter") // save agent
 	require.NotNil(t, cmd)
 	assert.Equal(t, savedMsg{}, cmd())
 
@@ -98,7 +98,7 @@ func TestAgentMgrAllowFromEditsEveryField(t *testing.T) {
 	}}}
 	m := openAllowFromForChannel(t, newAgentMgrModel(cfg, ""))
 
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, agentModeAllowFromEdit, m.mode)
 	assert.Contains(t, m.View(), "Allow-from entry")
 	texts := []struct {
@@ -116,7 +116,7 @@ func TestAgentMgrAllowFromEditsEveryField(t *testing.T) {
 	}
 	for _, tx := range texts {
 		m.fieldCursor = tx.cursor
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		require.Equal(t, agentModeTextEdit, m.mode)
 		assert.Equal(t, tx.initial, m.textInput.Value())
 		m = typeAgentText(t, m, tx.input)
@@ -124,7 +124,7 @@ func TestAgentMgrAllowFromEditsEveryField(t *testing.T) {
 	}
 	for _, cursor := range []int{afFieldEnabled, afFieldRespondToMentions, afFieldMentionGroupOnly} {
 		m.fieldCursor = cursor
-		m, _ = pressAgent(t, m, " ")
+		m, _ = pressKeys(t, m, " ")
 	}
 	want := config.AllowFromEntry{
 		Enabled:                boolPtr(false),
@@ -142,23 +142,23 @@ func TestAgentMgrAllowFromEditsEveryField(t *testing.T) {
 
 	// Back discards the entry edits.
 	m.fieldCursor = afFieldBack
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, []config.AllowFromEntry{{From: "*"}}, m.channel.AllowFrom)
 
 	// Edit again and save.
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.allowEntry = cloneAllowFromEntry(want)
 	m.fieldCursor = afFieldSave
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, []config.AllowFromEntry{want}, m.channel.AllowFrom)
 	assert.Equal(t, []config.AllowFromEntry{{From: "*"}}, cfg.Agents[0].Channels[0].AllowFrom, "the stored config is untouched until the channel is saved")
 
 	// Toggling the default-true flags back on removes them from the entry.
-	m, _ = pressAgent(t, m, "e")
+	m, _ = pressKeys(t, m, "e")
 	assert.Nil(t, m.channel.AllowFrom[0].Enabled)
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	m.fieldCursor = afFieldMentionGroupOnly
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Nil(t, m.allowEntry.MentionPrefixGroupOnly)
 	assert.Equal(t, boolPtr(false), m.channel.AllowFrom[0].MentionPrefixGroupOnly, "unsaved edits do not alias the channel")
 }
@@ -168,55 +168,55 @@ func TestAgentMgrAllowFromListAddDeleteNavigate(t *testing.T) {
 	m.mode = agentModeChannelEdit
 	m.channel = config.ChannelConfig{Type: "signal"}
 	m.fieldCursor = chItemAllowFrom
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	require.Equal(t, agentModeAllowFrom, m.mode)
 	assert.Contains(t, m.View(), "No allow-from entries")
 
 	// Edit, delete and toggle do nothing without entries.
-	m, _ = pressAgent(t, m, "enter", "d", "e")
+	m, _ = pressKeys(t, m, "enter", "d", "e")
 	assert.Equal(t, agentModeAllowFrom, m.mode)
 	assert.Nil(t, m.channel.AllowFrom)
 
 	// Adding then backing out keeps the list empty.
-	m, _ = pressAgent(t, m, "n")
+	m, _ = pressKeys(t, m, "n")
 	require.Equal(t, agentModeAllowFromEdit, m.mode)
 	m.fieldCursor = afFieldBack
-	m, _ = pressAgent(t, m, "enter")
+	m, _ = pressKeys(t, m, "enter")
 	assert.Nil(t, m.channel.AllowFrom)
 	assert.Equal(t, 0, m.allowIdx)
 
 	for _, from := range []string{"A", "B"} {
-		m, _ = pressAgent(t, m, "n")
+		m, _ = pressKeys(t, m, "n")
 		m.fieldCursor = afFieldFrom
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 		m = typeAgentText(t, m, from)
 		m.fieldCursor = afFieldSave
-		m, _ = pressAgent(t, m, "enter")
+		m, _ = pressKeys(t, m, "enter")
 	}
 	require.Equal(t, []config.AllowFromEntry{{From: "A"}, {From: "B"}}, m.channel.AllowFrom)
 	assert.Equal(t, 1, m.allowIdx)
 	assert.Contains(t, m.View(), "DMs only")
 
-	m, _ = pressAgent(t, m, "down", "j")
+	m, _ = pressKeys(t, m, "down", "j")
 	assert.Equal(t, 1, m.allowIdx)
-	m, _ = pressAgent(t, m, "up", "k")
+	m, _ = pressKeys(t, m, "up", "k")
 	assert.Equal(t, 0, m.allowIdx)
 
-	m, _ = pressAgent(t, m, "down", "delete")
+	m, _ = pressKeys(t, m, "down", "delete")
 	assert.Equal(t, []config.AllowFromEntry{{From: "A"}}, m.channel.AllowFrom)
 	assert.Equal(t, 0, m.allowIdx)
-	m, _ = pressAgent(t, m, "d")
+	m, _ = pressKeys(t, m, "d")
 	assert.Nil(t, m.channel.AllowFrom)
 
-	m, _ = pressAgent(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	assert.Equal(t, agentModeChannelEdit, m.mode)
 	assert.Contains(t, m.View(), "none")
 
 	m.mode = agentModeAllowFrom
-	_, cmd := pressAgent(t, m, "ctrl+c")
+	_, cmd := pressKeys(t, m, "ctrl+c")
 	assert.True(t, isQuitCmd(cmd))
 	m.mode = agentModeAllowFromEdit
-	m, _ = pressAgent(t, m, "esc")
+	m, _ = pressKeys(t, m, "esc")
 	assert.Equal(t, agentModeAllowFrom, m.mode)
 }
 
