@@ -24,6 +24,9 @@ func stubProjectModelProviders(t *testing.T, names []string, auth map[string]str
 		require.NoError(t, os.WriteFile(filepath.Join(bin, exeName(name)), []byte("#!/bin/sh\n"), 0o755))
 	}
 	t.Setenv("PATH", bin)
+	// The skills check reads Claude's skills from CLAUDE_CONFIG_DIR when set,
+	// so clear it to keep the check inside the temporary home.
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	home := t.TempDir()
 	oldAuth, oldHome := projectProviderAuth, projectHomeDir
 	t.Cleanup(func() { projectProviderAuth, projectHomeDir = oldAuth, oldHome })
@@ -236,7 +239,13 @@ func TestValidateProjectModelOverrideSkipsProvidersWithoutASkillsCLI(t *testing.
 	oldCLIs := projectCLIProviders
 	t.Cleanup(func() { projectCLIProviders = oldCLIs })
 	projectCLIProviders = func() []codingskills.CLI {
-		return []codingskills.CLI{{ID: "claude", Name: "Claude Code", Target: "claude-code", Binary: "claude"}}
+		var clis []codingskills.CLI
+		for _, cli := range oldCLIs() {
+			if cli.ID != "codex" {
+				clis = append(clis, cli)
+			}
+		}
+		return clis
 	}
 	warnings, err := validateProjectModelOverride(context.Background(), &config.Config{}, "", "codex/gpt-5", []string{"claude/opus"})
 	require.NoError(t, err)
