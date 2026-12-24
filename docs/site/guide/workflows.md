@@ -34,7 +34,7 @@ The form is the task form, with a trigger in place of the schedule:
   - another **channel** — deliver into that channel's own session.
 - **While a run is active** picks what a new match does while an earlier run is still queued or running: queue another run (default) or skip it.
 
-Choosing **session** or **Code Loop job** under Send Via without picking one saves the workflow as **silent**, so it delivers nothing ([#3306](https://github.com/lsegal/aviary/issues/3306)). Check the target before saving.
+Choosing **session** or **Code Loop job** under Send Via needs a pick: until you choose a session or job, the form shows **Pick a session** or **Pick a Code Loop job** under the picker and **Save** is disabled. To deliver nothing, choose **silent**.
 
 You can also create and change workflows from chat or another MCP client with [`task_schedule`](/reference/mcp/tasks-and-jobs#task-schedule) and [`task_update`](/reference/mcp/tasks-and-jobs#task-update) using `trigger=message`, or in YAML (see [Configuration](#configuration)). Both tools check the workflow with the same config validation `aviary serve` and `aviary doctor` run before saving, and refuse to save one that fails it, such as a `target` naming a channel the agent doesn't have (`target: agent "bot" has no channel named "Nope"`), an invalid `model`, or an `overlap` other than `queue` or `skip`. The saved workflows are left unchanged. Errors in other tasks or settings don't block the save.
 
@@ -49,6 +49,8 @@ A workflow's name is its task name:
 - It names the task file the workflow is saved to in the agent's `tasks/` directory: lowercased, with spaces and other characters outside `a-z`, `0-9`, `-`, `_` and `.` turned into `-`. `Triage Crashes` is saved as `tasks/triage-crashes.md`.
 
 **Add workflow** saves with [`task_schedule`](/reference/mcp/tasks-and-jobs#task-schedule), so adding a workflow with the name of an existing task or workflow replaces it, as described above, even when the existing workflow watches another channel: it moves to the channel you are adding to ([#3305](https://github.com/lsegal/aviary/issues/3305)). Pick a name the agent doesn't use yet. To change an existing workflow, use its **Edit** instead.
+
+Changing the name in a workflow's **Edit** form renames it first ([`config_task_rename`](/reference/mcp/server-and-config#config-task-rename)) and then saves the other fields with `task_update`. If that update is refused, the rename has already been saved: the form says `Renamed <old> to <new>, but saving the other changes failed: <error>`, its heading changes to **Edit `<new>`**, and fixing the problem and saving again updates the renamed workflow.
 
 ### Deleting a workflow
 
