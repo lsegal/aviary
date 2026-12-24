@@ -212,10 +212,22 @@ func TestSaveMarkdownTaskErrors(t *testing.T) {
 		assert.ErrorContains(t, err, "creating tasks dir")
 	})
 
-	t.Run("task file cannot be written", func(t *testing.T) {
-		// A directory occupying the target filename makes WriteFile fail.
+	t.Run("a directory in the way is skipped", func(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.Mkdir(filepath.Join(dir, "x.md"), 0o750))
+		path, err := SaveMarkdownTask(dir, TaskConfig{Name: "x", Prompt: "p"})
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(dir, "x-2.md"), path)
+	})
+
+	t.Run("task file cannot be replaced", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores file permissions")
+		}
+		// A read-only file that already holds the task makes WriteFile fail.
+		dir := t.TempDir()
+		path := writeTaskFile(t, dir, "x.md", "p")
+		require.NoError(t, os.Chmod(path, 0o400))
 		_, err := SaveMarkdownTask(dir, TaskConfig{Name: "x", Prompt: "p"})
 		assert.ErrorContains(t, err, "writing task file")
 	})
@@ -247,6 +259,45 @@ func TestCreateMarkdownTaskNeverOverwrites(t *testing.T) {
 		assert.Equal(t, want.Name, got.Name, path)
 		assert.Equal(t, want.Prompt, got.Prompt, path)
 	}
+}
+
+func TestSaveMarkdownTaskNeverReplacesAnotherTask(t *testing.T) {
+	dir := t.TempDir()
+	sched, err := SaveMarkdownTask(dir, TaskConfig{Name: "report-x", Schedule: "0 4 * * *", Prompt: "sched first"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "report-x.md"), sched)
+
+	// Another name with the same filename gets its own file (issue #3304).
+	wf, err := SaveMarkdownTask(dir, TaskConfig{Name: "Report X", Trigger: TriggerMessage, Channel: "Team", Prompt: "wf"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "report-x-2.md"), wf)
+
+	// Saving a task again replaces its own file, even when it is not the
+	// base filename.
+	wf2, err := SaveMarkdownTask(dir, TaskConfig{Name: "Report X", Trigger: TriggerMessage, Channel: "Team", Prompt: "wf updated"})
+	require.NoError(t, err)
+	assert.Equal(t, wf, wf2)
+	sched2, err := SaveMarkdownTask(dir, TaskConfig{Name: "report-x", Schedule: "0 5 * * *", Prompt: "sched updated"})
+	require.NoError(t, err)
+	assert.Equal(t, sched, sched2)
+
+	// A file that cannot be parsed is not replaced either.
+	broken := writeTaskFile(t, dir, "broken.md", "---\nname: [\n---\nbody\n")
+	got, err := SaveMarkdownTask(dir, TaskConfig{Name: "Broken", Prompt: "new"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "broken-2.md"), got)
+	data, err := os.ReadFile(broken)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "name: [")
+
+	for path, want := range map[string]string{sched: "report-x", wf: "Report X"} {
+		task, err := LoadMarkdownTask(path)
+		require.NoError(t, err)
+		assert.Equal(t, want, task.Name, path)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.md"))
+	require.NoError(t, err)
+	assert.Len(t, files, 4)
 }
 
 func TestCreateMarkdownTaskErrors(t *testing.T) {

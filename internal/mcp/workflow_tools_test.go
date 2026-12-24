@@ -79,6 +79,54 @@ func TestWorkflowLifecycleThroughTaskTools(t *testing.T) {
 	assert.Empty(t, s.MatchWorkflows("bot", cc, "C1", "crash"))
 }
 
+func TestWorkflowSharingAFilenameKeepsOtherTasks(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	d := useInProcessDispatch(t, GetDeps())
+	ctx := context.Background()
+
+	_, err := d.CallTool(ctx, "task_schedule", map[string]any{
+		"agent": "bot", "name": "report-x", "schedule": "0 4 * * *", "content": "sched first",
+	})
+	require.NoError(t, err)
+	out, err := d.CallTool(ctx, "task_schedule", map[string]any{
+		"agent": "bot", "name": "Report X", "trigger": "message", "channel": "Team", "content": "wf",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, out, `Workflow "Report X" created`)
+	// Updating the workflow writes its own file, not the scheduled task's.
+	out, err = d.CallTool(ctx, "task_schedule", map[string]any{
+		"agent": "bot", "name": "Report X", "trigger": "message", "channel": "Team", "content": "wf updated",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, out, `Workflow "Report X" updated`)
+
+	// Renaming a workflow to a case variant of another keeps both.
+	_, err = d.CallTool(ctx, "task_schedule", map[string]any{
+		"agent": "bot", "name": "triage", "trigger": "message", "channel": "Team", "content": "triage",
+	})
+	require.NoError(t, err)
+	_, err = d.CallTool(ctx, "task_schedule", map[string]any{
+		"agent": "bot", "name": "spaced name", "trigger": "message", "channel": "Team", "content": "spaced",
+	})
+	require.NoError(t, err)
+	_, err = d.CallTool(ctx, "config_task_rename", map[string]any{"agent": "bot", "task": "spaced name", "new_name": "TRIAGE"})
+	require.NoError(t, err)
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	prompts := map[string]string{}
+	for _, task := range cfg.Agents[0].Tasks {
+		prompts[task.Name] = task.Prompt
+	}
+	assert.Equal(t, map[string]string{
+		"report-x": "sched first",
+		"Report X": "wf updated",
+		"triage":   "triage",
+		"TRIAGE":   "spaced",
+	}, prompts)
+}
+
 func TestWorkflowToolValidation(t *testing.T) {
 	d, _ := setupDispatcherWithScheduler(t)
 	addTeamChannel(t)
