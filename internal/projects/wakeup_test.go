@@ -451,3 +451,59 @@ func TestEngineWaitsAndResumesAConfiguredCLIsWakeup(t *testing.T) {
 		t.Fatalf("invocations = %q, want the second to resume session %s with the agent's prompt", invocations, first.ID)
 	}
 }
+
+func TestWakeupDetectorEmptyEventKindMatchesEveryEvent(t *testing.T) {
+	detector := claudeWakeupDetector(t)
+	event := map[string]any{"type": "assistant"}
+	if !detector.isEvent(event, "") {
+		t.Fatal("isEvent with an empty kind = false, want it to match every event")
+	}
+	if !detector.isEvent(event, "assistant") {
+		t.Fatal(`isEvent(type "assistant", "assistant") = false, want true`)
+	}
+	if detector.isEvent(event, "result") {
+		t.Fatal(`isEvent(type "assistant", "result") = true, want false`)
+	}
+}
+
+func TestParseScheduledWakeupIgnoresNonObjectInput(t *testing.T) {
+	config := claudeWakeupDetector(t).config
+	for _, input := range []any{nil, "delaySeconds", 60.0, []any{map[string]any{"delaySeconds": 60.0}}} {
+		if got := parseScheduledWakeup(config, input); got != nil {
+			t.Fatalf("parseScheduledWakeup(%#v) = %+v, want nil", input, got)
+		}
+	}
+}
+
+func TestWakeupPromptDefaultsAnEmptyReason(t *testing.T) {
+	got := wakeupPrompt(Issue{Number: 9}, scheduledWakeup{})
+	want := "The wakeup you scheduled while working on issue #9 is due (no reason given). Continue the work from where you left it."
+	if got != want {
+		t.Fatalf("wakeupPrompt() = %q, want %q", got, want)
+	}
+}
+
+func TestWakeupDelayUsesTheScheduledDelayWithoutAnOverride(t *testing.T) {
+	wakeup := scheduledWakeup{Delay: 4 * time.Minute}
+	if got := (&Engine{}).wakeupDelay(wakeup); got != 4*time.Minute {
+		t.Fatalf("wakeupDelay() without an override = %s, want 4m0s", got)
+	}
+	if got := (&Engine{wakeupDelayOverride: time.Millisecond}).wakeupDelay(wakeup); got != time.Millisecond {
+		t.Fatalf("wakeupDelay() with an override = %s, want 1ms", got)
+	}
+}
+
+func TestJobWaitLabelNamesAPausedJob(t *testing.T) {
+	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		job  JobSnapshot
+		want string
+	}{
+		{JobSnapshot{Status: "paused"}, "paused"},
+		{JobSnapshot{Status: "paused", WaitReason: "waiting on #12", WakeAt: now.Add(90 * time.Second)}, "paused: waiting on #12, resumes in 2m"},
+	} {
+		if got := jobWaitLabel(tc.job, now); got != tc.want {
+			t.Fatalf("jobWaitLabel(%+v) = %q, want %q", tc.job, got, tc.want)
+		}
+	}
+}
