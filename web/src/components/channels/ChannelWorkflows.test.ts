@@ -730,7 +730,8 @@ describe("ChannelWorkflows edit form", () => {
 		settings.config = config([existing()]);
 		let fail = true;
 		tools.task_update = () => {
-			if (fail) throw new Error('target: agent "bot" has no channel named "Ops"');
+			if (fail)
+				throw new Error('target: agent "bot" has no channel named "Ops"');
 			return "";
 		};
 		const w = await mountWorkflows();
