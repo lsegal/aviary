@@ -235,7 +235,6 @@ test("Save works again after a rename whose update failed", async ({
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#3306");
 	await seedWorkflow(aviary, "sess-none", "Team", "Rename me.");
 	await openWorkflows(page, aviary, "Team");
 	await startEdit(page, "sess-none");
@@ -255,8 +254,6 @@ test("Save works again after a rename whose update failed", async ({
 });
 
 test.describe("Send Via needs a pick", () => {
-	test.fail(true, "#3306");
-
 	for (const via of ["a session", "a Code Loop job"]) {
 		test(`for ${via}`, async ({ page, aviary }) => {
 			await openWorkflows(page, aviary, "Team");
