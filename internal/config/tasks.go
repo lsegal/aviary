@@ -139,23 +139,14 @@ func LoadMarkdownTask(filename string) (TaskConfig, error) {
 	return ParseMarkdownTask(stem, data)
 }
 
-// SaveMarkdownTask writes task as a markdown file inside dir.  The filename is
-// derived from task.Name, and an existing file of that name is replaced.
-// Returns the full path of the written file.
+// SaveMarkdownTask writes task as a markdown file inside dir and returns the
+// full path of the written file. The filename is derived from task.Name. A
+// file that already holds a task of the same name is replaced; a file holding
+// any other task (another name that produces the same filename) is never
+// touched, and the task goes to the first "<stem>-N.md", N >= 2, that is free
+// or already holds it, as CreateMarkdownTask does (issue #3304).
 func SaveMarkdownTask(dir string, task TaskConfig) (string, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", fmt.Errorf("creating tasks dir: %w", err)
-	}
-	stem := taskNameToFilename(task.Name)
-	data, err := renderMarkdownTask(task, stem)
-	if err != nil {
-		return "", err
-	}
-	fullPath := filepath.Join(dir, stem+".md")
-	if err := os.WriteFile(fullPath, data, 0o640); err != nil {
-		return "", fmt.Errorf("writing task file %s: %w", fullPath, err)
-	}
-	return fullPath, nil
+	return writeMarkdownTask(dir, task, true)
 }
 
 // CreateMarkdownTask writes task as a new markdown file inside dir without
@@ -164,6 +155,13 @@ func SaveMarkdownTask(dir string, task TaskConfig) (string, error) {
 // filename), it picks the first free "<stem>-N.md", N >= 2, and records the
 // task's name in the frontmatter. Returns the full path of the written file.
 func CreateMarkdownTask(dir string, task TaskConfig) (string, error) {
+	return writeMarkdownTask(dir, task, false)
+}
+
+// writeMarkdownTask writes task to the first "<stem>.md" or "<stem>-N.md" in
+// dir that does not exist yet or, when replaceSame is set, already holds a
+// task named task.Name.
+func writeMarkdownTask(dir string, task TaskConfig, replaceSame bool) (string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", fmt.Errorf("creating tasks dir: %w", err)
 	}
@@ -178,23 +176,63 @@ func CreateMarkdownTask(dir string, task TaskConfig) (string, error) {
 			return "", err
 		}
 		fullPath := filepath.Join(dir, stem+".md")
-		f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
-		if errors.Is(err, fs.ErrExist) {
-			continue
+		if replaceSame {
+			same, err := holdsTask(fullPath, task.Name)
+			if err != nil {
+				return "", err
+			}
+			if same {
+				if err := os.WriteFile(fullPath, data, 0o640); err != nil {
+					return "", fmt.Errorf("writing task file %s: %w", fullPath, err)
+				}
+				return fullPath, nil
+			}
 		}
+		created, err := createTaskFile(fullPath, data)
 		if err != nil {
-			return "", fmt.Errorf("creating task file %s: %w", fullPath, err)
+			return "", err
 		}
-		_, werr := f.Write(data)
-		if cerr := f.Close(); werr == nil {
-			werr = cerr
+		if created {
+			return fullPath, nil
 		}
-		if werr != nil {
-			_ = os.Remove(fullPath)
-			return "", fmt.Errorf("writing task file %s: %w", fullPath, werr)
-		}
-		return fullPath, nil
 	}
+}
+
+// holdsTask reports whether the task file at path exists and defines a task
+// named name. A file that cannot be parsed holds no task.
+func holdsTask(path, name string) (bool, error) {
+	existing, err := LoadMarkdownTask(path)
+	switch {
+	case err == nil:
+		return existing.Name == name, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case errors.Is(err, fs.ErrPermission):
+		return false, err
+	default:
+		return false, nil
+	}
+}
+
+// createTaskFile writes data to a new file at path. It reports false, without
+// an error, when path already exists.
+func createTaskFile(path string, data []byte) (bool, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	if errors.Is(err, fs.ErrExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("creating task file %s: %w", path, err)
+	}
+	_, werr := f.Write(data)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(path)
+		return false, fmt.Errorf("writing task file %s: %w", path, werr)
+	}
+	return true, nil
 }
 
 // renderMarkdownTask returns the markdown file content for task stored as
