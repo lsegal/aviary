@@ -56,7 +56,7 @@
 						</template>
 					</EmptyStateCard>
 					<div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-						<WorkflowCard v-for="w in sortedWorkflows" :key="w.name" :agent="agent" :workflow="w" :status="statusOf(w.name)" wide />
+						<WorkflowCard v-for="w in sortedWorkflows" :key="w.name" :agent="agent" :workflow="w" :status="statusOf(w.name)" :attempts="attemptsOf(w)" wide />
 					</div>
 				</section>
 
@@ -85,8 +85,9 @@ import BoltIcon from "@heroicons/vue/24/outline/BoltIcon";
 import ChatBubbleLeftRightIcon from "@heroicons/vue/24/outline/ChatBubbleLeftRightIcon";
 import MagnifyingGlassIcon from "@heroicons/vue/24/outline/MagnifyingGlassIcon";
 import PlusIcon from "@heroicons/vue/24/outline/PlusIcon";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, toRef, watch } from "vue";
 import { useChannelDialogs } from "../../composables/useChannelDialogs";
+import { useListCompileAttempts } from "../../composables/useListCompileAttempts";
 import { useMCP } from "../../composables/useMCP";
 import type { WorkflowStatus } from "../../composables/useWorkflowStatus";
 import { channelName, channelWorkflows } from "../../lib/channels";
@@ -114,6 +115,10 @@ const props = defineProps<{
 
 const { callTool } = useMCP();
 const { open } = useChannelDialogs();
+const { attemptsOf } = useListCompileAttempts(
+	toRef(props, "agent"),
+	toRef(props, "workflows"),
+);
 
 function openCreate() {
 	open({ mode: "create", agent: props.agent });

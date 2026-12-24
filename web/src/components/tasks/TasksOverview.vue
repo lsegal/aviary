@@ -107,7 +107,7 @@
 					</div>
 					<div class="flex min-w-0 items-center gap-2">
 						<PausedChip v-if="!r.enabled" />
-						<CompiledStatusChip :task="r.task" />
+						<CompiledStatusChip :task="r.task" :attempts="attemptsOf(r.task)" />
 						<p class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400" data-testid="task-owner">{{ r.owner }}</p>
 					</div>
 					<p v-if="r.summary" class="truncate text-xs text-gray-500 dark:text-gray-400" data-testid="task-summary" :title="r.summary">{{ r.summary }}</p>
@@ -148,7 +148,7 @@
 									<span v-if="r.running" data-testid="task-running" title="Running now" class="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500" />
 									<router-link :to="taskSessionPath(agent, r.task.name)" class="hover:underline" @click.stop>{{ r.task.name }}</router-link>
 									<PausedChip v-if="!r.enabled" />
-									<CompiledStatusChip :task="r.task" />
+									<CompiledStatusChip :task="r.task" :attempts="attemptsOf(r.task)" />
 								</span>
 								<p v-if="r.summary" class="max-w-md truncate text-gray-500 dark:text-gray-400" data-testid="task-summary" :title="r.summary">{{ r.summary }}</p>
 							</td>
@@ -179,9 +179,10 @@ import ChevronRightIcon from "@heroicons/vue/24/outline/ChevronRightIcon";
 import ListBulletIcon from "@heroicons/vue/24/outline/ListBulletIcon";
 import MagnifyingGlassIcon from "@heroicons/vue/24/outline/MagnifyingGlassIcon";
 import Squares2X2Icon from "@heroicons/vue/24/outline/Squares2X2Icon";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, toRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAgentItemDialogs } from "../../composables/useAgentItemDialogs";
+import { useListCompileAttempts } from "../../composables/useListCompileAttempts";
 import { useMCP } from "../../composables/useMCP";
 import { useSidebarOrder } from "../../composables/useSidebarOrder";
 import { useTaskPause } from "../../composables/useTaskPause";
@@ -248,6 +249,7 @@ const tasks = computed((): AgentTask[] =>
 		(t) => t.name,
 	),
 );
+const { attemptsOf } = useListCompileAttempts(toRef(props, "agent"), tasks);
 
 // ── Upcoming fires, as the scheduler predicts them ──────────────────────────
 
