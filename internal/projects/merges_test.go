@@ -103,3 +103,37 @@ func TestRecentMergesRestoreOnlyTheLastDay(t *testing.T) {
 		t.Fatalf("restored merges = %d, want 1", got)
 	}
 }
+
+func TestNilRecentMergesRecordsNothingAndCountsZero(t *testing.T) {
+	var merges *recentMerges
+	merges.record("o/r", 1, OriginatingWorkState{IssueState: "closed", PullRequests: []PullRequestWorkState{
+		{Number: 8, State: "closed", Merged: true, MergedAt: time.Now()},
+	}})
+	if got := merges.count(time.Now()); got != 0 {
+		t.Fatalf("nil merges count = %d, want 0", got)
+	}
+}
+
+func TestRecentMergesLogsFailedSave(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(blocker, "state.merges.json")
+	logs := captureWarnings(t)
+	now := time.Now()
+	merges := newRecentMerges(path, now)
+	merges.record("o/r", 1, OriginatingWorkState{IssueState: "closed", PullRequests: []PullRequestWorkState{
+		{Number: 8, State: "closed", Merged: true, MergedAt: now.Add(-time.Hour)},
+	}})
+	if got := merges.count(now); got != 1 {
+		t.Fatalf("merges after failed save = %d, want 1 kept in memory", got)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("merges file was written inside a regular file")
+	}
+	records := loggedRecords(t, logs)
+	if len(records) != 1 || records[0]["msg"] != "projects: saving recent merges failed" || records[0]["path"] != path || records[0]["err"] == "" {
+		t.Fatalf("logged records = %v, want one failed-save warning for %s", records, path)
+	}
+}
