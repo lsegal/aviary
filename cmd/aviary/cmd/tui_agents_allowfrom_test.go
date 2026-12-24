@@ -110,7 +110,7 @@ func TestAgentMgrAllowFromEditsEveryField(t *testing.T) {
 		{afFieldAllowedGroups, "", "C1"},
 		{afFieldMentionPrefixes, "", "@bot, !a"},
 		{afFieldExcludePrefixes, "", "/"},
-		{afFieldRestrictTools, "", "tool_a, tool_b"},
+		{afFieldAllowedTools, "", "tool_a, tool_b"},
 		{afFieldModel, "", "p/m"},
 		{afFieldFallbacks, "", "p/f"},
 	}
@@ -193,7 +193,7 @@ func TestAgentMgrAllowFromListAddDeleteNavigate(t *testing.T) {
 		m.fieldCursor = afFieldSave
 		m, _ = pressKeys(t, m, "enter")
 	}
-	require.Equal(t, []config.AllowFromEntry{{From: "A"}, {From: "B"}}, m.channel.AllowFrom)
+	require.Equal(t, []config.AllowFromEntry{{From: "A", RespondToMentions: true}, {From: "B", RespondToMentions: true}}, m.channel.AllowFrom)
 	assert.Equal(t, 1, m.allowIdx)
 	assert.Contains(t, m.View(), "DMs only")
 
@@ -203,7 +203,7 @@ func TestAgentMgrAllowFromListAddDeleteNavigate(t *testing.T) {
 	assert.Equal(t, 0, m.allowIdx)
 
 	m, _ = pressKeys(t, m, "down", "delete")
-	assert.Equal(t, []config.AllowFromEntry{{From: "A"}}, m.channel.AllowFrom)
+	assert.Equal(t, []config.AllowFromEntry{{From: "A", RespondToMentions: true}}, m.channel.AllowFrom)
 	assert.Equal(t, 0, m.allowIdx)
 	m, _ = pressKeys(t, m, "d")
 	assert.Nil(t, m.channel.AllowFrom)

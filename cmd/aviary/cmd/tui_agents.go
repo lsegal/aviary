@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -257,6 +258,11 @@ func (m *agentMgrModel) beginEdit(index int, isNew bool) {
 		m.draft = config.AgentConfig{}
 	} else {
 		m.draft = m.cfg.Agents[index]
+		// Copy the lists the editors change in place, so edits stay in the
+		// draft until the agent is saved and validated.
+		m.draft.Channels = slices.Clone(m.draft.Channels)
+		m.draft.Tasks = slices.Clone(m.draft.Tasks)
+		m.draft.Projects = slices.Clone(m.draft.Projects)
 	}
 	m.mode = agentModeEditMenu
 }

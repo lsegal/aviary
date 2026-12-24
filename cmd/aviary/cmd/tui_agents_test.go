@@ -252,7 +252,7 @@ func TestAgentMgrEditExistingAgentSaves(t *testing.T) {
 	m.editCursor = editItemModel
 	m, _ = pressKeys(t, m, "enter")
 	assert.Equal(t, "p/b", m.textInput.Value())
-	m = typeAgentText(t, m, "p/new")
+	m = typeAgentText(t, m, "anthropic/new")
 
 	m.editCursor = editItemSave
 	m, cmd := pressKeys(t, m, "enter")
@@ -260,13 +260,13 @@ func TestAgentMgrEditExistingAgentSaves(t *testing.T) {
 	assert.Equal(t, "", m.err)
 	assert.Equal(t, 1, m.cursor)
 	assert.Equal(t, "", m.pendingInit)
-	assert.Equal(t, "p/new", m.cfg.Agents[1].Model.String())
+	assert.Equal(t, "anthropic/new", m.cfg.Agents[1].Model.String())
 	assert.Equal(t, savedMsg{}, cmd())
 
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
 	require.Len(t, loaded.Agents, 2)
-	assert.Equal(t, "p/new", loaded.Agents[1].Model.String())
+	assert.Equal(t, "anthropic/new", loaded.Agents[1].Model.String())
 	_, statErr := os.Stat(store.AgentDir("beta"))
 	assert.True(t, os.IsNotExist(statErr), "editing an existing agent does not scaffold its directory")
 }
@@ -361,7 +361,7 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 		m := newAgentMgrModel(&config.Config{}, filepath.Join(tmp, "aviary.yaml"))
 		m.mode = agentModeEditMenu
 		m.isNew = true
-		m.draft = config.AgentConfig{Name: "n", Model: config.Models("p/n")}
+		m.draft = config.AgentConfig{Name: "n", Model: config.Models("anthropic/n")}
 		m.editCursor = editItemSave
 		_, cmd := pressKeys(t, m, "enter")
 		require.NotNil(t, cmd)
@@ -662,6 +662,7 @@ func TestAgentMgrChannelSettingsSaveUnderWebUIKeys(t *testing.T) {
 		input  string
 	}{
 		{chItemType, "slack"},
+		{chItemID, "workspace-bot"},
 		{chItemDeliverTo, "C123"},
 		{chItemPrimary, "U9"},
 		{chItemDisabledTools, "browser_open"},

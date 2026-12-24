@@ -280,3 +280,20 @@ func TestValidate_SignalChannelFields(t *testing.T) {
 	}
 	assert.Equal(t, []IssueLevel{LevelWarning}, levels(signal("+1555", "", ""), f+".id"), "too short for E.164")
 }
+
+func TestValidate_GroupChatHistory(t *testing.T) {
+	for v, wantErr := range map[int]bool{-7: true, -2: true, -1: false, 0: false, 100: false} {
+		cfg := &Config{Agents: []AgentConfig{{
+			Name:     "bot",
+			Model:    Models("ollama/llama"),
+			Channels: []ChannelConfig{{Type: "discord", ID: "d1", GroupChatHistory: v, AllowFrom: []AllowFromEntry{{From: "*"}}}},
+		}}}
+		msgs := issueMessages(Validate(cfg, nil), "agents[0].channels[0].group_chat_history")
+		if wantErr {
+			assert.Len(t, msgs, 1, "value %d", v)
+			assert.Contains(t, msgs[0], "whole number of at least -1")
+		} else {
+			assert.Empty(t, msgs, "value %d", v)
+		}
+	}
+}
