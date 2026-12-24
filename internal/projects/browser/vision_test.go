@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -355,6 +356,7 @@ func TestParseVisionNumbers(t *testing.T) {
 		{name: "empty array", output: "[]", want: nil},
 		{name: "trailing narration is tolerated", output: "Looking at the page.\n[12, 7]\n", want: []int{12, 7}},
 		{name: "prose only", output: "I see issues 12 and 7.", wantErr: true},
+		{name: "blank output", output: " \n\t\n\n", wantErr: true},
 		{name: "object", output: `{"issues":[12]}`, wantErr: true},
 		{name: "strings", output: `["12"]`, wantErr: true},
 		{name: "zero is not an issue", output: "[0]", wantErr: true},
@@ -568,5 +570,70 @@ func TestVisionRunsInProcessAgentsWithTheScreenshotAsMedia(t *testing.T) {
 	runner = &visionRunner{spec: AgentSpec{Name: "codex", Binary: "codex"}}
 	if _, err := (visionAgent{Runner: runner}).Ask(context.Background(), []byte{1}, "https://github.com/o/r/issues", false); err != nil || runner.binary != "codex" || runner.mediaURL != "" {
 		t.Fatalf("codex vision: binary = %q, media = %q, err = %v", runner.binary, runner.mediaURL, err)
+	}
+}
+
+// A nil fallback is the default and a missing screenshot source cannot be
+// recovered from, so neither spends budget, logs, or asks the agent.
+func TestVisionRecoverIsOffWithoutAFallbackOrScreenshot(t *testing.T) {
+	var off *Vision
+	if refs := off.Recover(context.Background(), "owner/repo", "https://github.com/owner/repo/issues", "empty", func() ([]byte, error) {
+		t.Fatal("a nil fallback took a screenshot")
+		return nil, nil
+	}, false); refs != nil {
+		t.Fatalf("nil fallback recovered %+v", refs)
+	}
+	vision, asks, logs := testVision(t, 3, time.Minute, &visionClock{now: time.Unix(0, 0), step: time.Second}, []int{1})
+	if refs := vision.Recover(context.Background(), "owner/repo", "https://github.com/owner/repo/issues", "empty", nil, false); refs != nil {
+		t.Fatalf("recovered %+v without a screenshot", refs)
+	}
+	if *asks != 0 || len(*logs) != 0 || vision.calls != 0 {
+		t.Fatalf("asks = %d, logs = %v, calls = %d; want nothing spent", *asks, *logs, vision.calls)
+	}
+}
+
+// failingVisionRunner is an agent that cannot be run.
+type failingVisionRunner struct{ calls int }
+
+func (r *failingVisionRunner) VisionAgent() AgentSpec {
+	return AgentSpec{Name: "codex", Binary: "codex"}
+}
+
+func (r *failingVisionRunner) RunAgent(context.Context, string, []string) (string, error) {
+	r.calls++
+	return "[1]", errors.New("exit status 1")
+}
+
+func (r *failingVisionRunner) RunInProcess(context.Context, AgentSpec, string, string) (string, error) {
+	r.calls++
+	return "", errors.New("unexpected in-process run")
+}
+
+// An agent that fails is reported as such, and its output is not parsed.
+func TestVisionAskReportsAnAgentFailure(t *testing.T) {
+	runner := &failingVisionRunner{}
+	refs, err := visionAgent{Runner: runner}.Ask(context.Background(), []byte("png"), "https://github.com/o/r/issues", false)
+	if err == nil || !strings.Contains(err.Error(), "agent failed: exit status 1") || refs != nil {
+		t.Fatalf("refs = %+v, err = %v; want the agent failure", refs, err)
+	}
+	if runner.calls != 1 {
+		t.Fatalf("agent ran %d times, want once", runner.calls)
+	}
+}
+
+// A screenshot that cannot be written where the agent reads it is reported
+// before the agent is run.
+func TestVisionAskReportsAnUnwritableScreenshot(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, missing)
+	}
+	runner := &failingVisionRunner{}
+	refs, err := visionAgent{Runner: runner}.Ask(context.Background(), []byte("png"), "https://github.com/o/r/issues", false)
+	if err == nil || !strings.Contains(err.Error(), "write screenshot") || refs != nil {
+		t.Fatalf("refs = %+v, err = %v; want a write failure", refs, err)
+	}
+	if runner.calls != 0 {
+		t.Fatalf("agent ran %d times without a screenshot", runner.calls)
 	}
 }
