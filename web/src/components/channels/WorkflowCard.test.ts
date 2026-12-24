@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { defineComponent } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { WorkflowStatus } from "../../composables/useWorkflowStatus";
+import type { TaskCompileAttempt } from "../../lib/compiledStatus";
 import type { AgentTask } from "../../stores/settings";
 import WorkflowCard from "./WorkflowCard.vue";
 
@@ -20,7 +21,12 @@ afterEach(() => {
 async function mountCard(
 	workflow: AgentTask,
 	status: WorkflowStatus = { activity: "idle" },
-	extra: { compact?: boolean; wide?: boolean; agent?: string } = {},
+	extra: {
+		compact?: boolean;
+		wide?: boolean;
+		agent?: string;
+		attempts?: TaskCompileAttempt[];
+	} = {},
 ) {
 	const router = createRouter({
 		history: createMemoryHistory(),
@@ -197,5 +203,32 @@ describe("WorkflowCard", () => {
 			wide: true,
 		});
 		expect(card(wrapper).classes()).toContain("w-full");
+	});
+
+	it("shows a failed compile from its attempts instead of Compiling… (#3307)", async () => {
+		const workflow = {
+			name: "triage",
+			prompt: "do it",
+			precompile: true,
+		} as AgentTask;
+		const { wrapper: compiling } = await mountCard(workflow);
+		expect(compiling.get('[data-testid="compiled-status-chip"]').text()).toBe(
+			"Compiling…",
+		);
+		compiling.unmount();
+		const { wrapper } = await mountCard(workflow, undefined, {
+			attempts: [
+				{
+					id: "c1",
+					status: "failed",
+					reason: "connection refused",
+					created_at: "2026-12-24T10:00:00Z",
+				},
+			],
+		});
+		const chip = wrapper.get('[data-testid="compiled-status-chip"]');
+		expect(chip.attributes("data-state")).toBe("failed");
+		expect(chip.text()).toBe("Compile failed");
+		expect(chip.attributes("title")).toBe("connection refused");
 	});
 });

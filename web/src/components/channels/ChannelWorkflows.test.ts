@@ -150,8 +150,14 @@ const TaskPromptSection = defineComponent({
 			),
 });
 const CompiledStatusChip = defineComponent({
-	props: ["task"],
-	setup: () => () => h("span", { "data-testid": "compiled-chip" }),
+	props: ["task", "attempts"],
+	setup: (p) => () =>
+		h("span", {
+			"data-testid": "compiled-chip",
+			"data-attempts": (p.attempts as { id: string }[] | undefined)
+				?.map((a) => a.id)
+				.join(","),
+		}),
 });
 const PausedChip = defineComponent({
 	setup: () => () => h("span", { "data-testid": "paused-chip" }),
@@ -274,6 +280,27 @@ afterEach(() => {
 });
 
 describe("ChannelWorkflows list", () => {
+	it("passes a compiling workflow's attempts to its chip, so a failed compile shows (#3307)", async () => {
+		tools.task_compile_query = () => [
+			{
+				id: "c1",
+				task_name: "alpha",
+				status: "failed",
+				prompt: "do it",
+				created_at: "2026-12-24T10:00:00Z",
+			},
+		];
+		settings.config = config([
+			task({ name: "alpha", precompile: true }),
+			task({ name: "beta" }),
+		]);
+		const w = await mountWorkflows();
+		expect(lastCall("task_compile_query")).toEqual({ agent: "bot" });
+		const chips = w.findAll('[data-testid="compiled-chip"]');
+		expect(chips[0].attributes("data-attempts")).toBe("c1");
+		expect(chips[1].attributes("data-attempts")).toBeUndefined();
+	});
+
 	it("shows the empty state without a config", async () => {
 		const w = await mountWorkflows();
 		expect(w.find('[data-testid="workflows-empty"]').exists()).toBe(true);

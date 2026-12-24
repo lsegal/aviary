@@ -89,6 +89,11 @@ export function useListCompileAttempts(
 			poll = setTimeout(() => void load(gen), COMPILE_POLL_MS);
 	}
 
+	// Another agent's attempts never describe this one's tasks.
+	watch(agent, () => {
+		byTask.value = {};
+	});
+
 	watch(
 		key,
 		(k) => {
