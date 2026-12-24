@@ -214,7 +214,8 @@ func inferSessionType(name string) domain.SessionType {
 	return domain.SessionTypeUser
 }
 
-// List returns all sessions for agentID, sorted by creation time with "main" first.
+// List returns all sessions for agentID with "main" first, then by creation
+// time, breaking ties by name.
 func (m *SessionManager) List(agentID string) ([]*domain.Session, error) {
 	sessDir := filepath.Join(store.AgentDir(agentID), "sessions")
 	entries, err := os.ReadDir(sessDir)
@@ -245,7 +246,10 @@ func (m *SessionManager) List(agentID string) ([]*domain.Session, error) {
 		if sessions[j].Name == "main" {
 			return false
 		}
-		return sessions[i].CreatedAt.Before(sessions[j].CreatedAt)
+		if !sessions[i].CreatedAt.Equal(sessions[j].CreatedAt) {
+			return sessions[i].CreatedAt.Before(sessions[j].CreatedAt)
+		}
+		return sessions[i].Name < sessions[j].Name
 	})
 	return sessions, nil
 }
