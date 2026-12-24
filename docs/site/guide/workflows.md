@@ -29,14 +29,26 @@ The form is the task form, with a trigger in place of the schedule:
 - **Send Via** is the output target:
   - **silent** — deliver nothing; the run history still records the output.
   - **reply to the source conversation** — answer in the conversation that triggered the run, in its thread when it came from one. The reply also shows in that conversation's chat.
-  - a **session** — deliver into another session, such as a private summary session.
-  - a [**Code Loop job**](./scheduled-tasks.md#sending-output-to-a-code-loop-job) — hand the output to a job like an allowed commenter's comment.
+  - a **session** — deliver into another session, such as a private summary session. Pick the session in the picker that appears.
+  - a [**Code Loop job**](./scheduled-tasks.md#sending-output-to-a-code-loop-job) — hand the output to a job like an allowed commenter's comment. Pick the job in the picker that appears.
   - another **channel** — deliver into that channel's own session.
 - **While a run is active** picks what a new match does while an earlier run is still queued or running: queue another run (default) or skip it.
+
+Choosing **session** or **Code Loop job** under Send Via without picking one saves the workflow as **silent**, so it delivers nothing ([#3306](https://github.com/lsegal/aviary/issues/3306)). Check the target before saving.
 
 You can also create and change workflows from chat or another MCP client with [`task_schedule`](/reference/mcp/tasks-and-jobs#task-schedule) and [`task_update`](/reference/mcp/tasks-and-jobs#task-update) using `trigger=message`, or in YAML (see [Configuration](#configuration)). Both tools check the workflow with the same config validation `aviary serve` and `aviary doctor` run before saving, and refuse to save one that fails it, such as a `target` naming a channel the agent doesn't have (`target: agent "bot" has no channel named "Nope"`), an invalid `model`, or an `overlap` other than `queue` or `skip`. The saved workflows are left unchanged. Errors in other tasks or settings don't block the save.
 
 `task_schedule` with the name of an existing workflow replaces that workflow with the arguments given: a paused workflow comes back active, and a setting left out, such as `model`, goes back to its default. Use `task_update` to change some fields and keep the rest.
+
+### Names
+
+A workflow's name is its task name:
+
+- It must be unique among all of the agent's tasks and workflows, whichever channel they watch.
+- It can't contain `/`, which separates the agent from the task in task IDs (`<agent>/<task>`). Saving such a name fails with `task name "a/b" cannot contain "/", which separates the agent from the task in task IDs`.
+- It names the task file the workflow is saved to in the agent's `tasks/` directory: lowercased, with spaces and other characters outside `a-z`, `0-9`, `-`, `_` and `.` turned into `-`. `Triage Crashes` is saved as `tasks/triage-crashes.md`.
+
+**Add workflow** saves with [`task_schedule`](/reference/mcp/tasks-and-jobs#task-schedule), so adding a workflow with the name of an existing task or workflow replaces it, as described above, even when the existing workflow watches another channel: it moves to the channel you are adding to ([#3305](https://github.com/lsegal/aviary/issues/3305)). Pick a name the agent doesn't use yet. To change an existing workflow, use its **Edit** instead.
 
 ### Deleting a workflow
 
@@ -95,7 +107,16 @@ A prompt workflow can be precompiled like a [project task](./scheduled-tasks.md#
 1. Runs the compiled script, which reads the message from the Lua global `trigger` (`trigger.message.text`, `.sender`, `trigger.before`, `trigger.channel`, `trigger.entry`). What the script prints is the workflow's reply; a script that decides not to reply calls `tool.task_no_reply({reason = "..."})` instead (see [Not replying](#not-replying)).
 2. Falls back to a normal model run on the prompt if the script or the compile fails. The run shows **Succeeded via fallback**, the script's error is in the run's logs, and the workflow's card says its last run fell back to the model.
 
-A failing script never turns precompile off: each failed run falls back to the model, and the workflow shows **Script failing** with the last error and **Recompile**, exactly as for [project tasks](/guide/scheduled-tasks#precompiled-project-tasks). Workflow cards, the Workflows tab and the workflow's page show a badge with the compiled state (**Compiled**, **Compiling…**, **Script failing**, **Not precompiled** or **Runs on model**), and the page also counts compile attempts, fallback runs and script failures.
+A failing script never turns precompile off: each failed run falls back to the model, and the workflow shows **Script failing** with the last error and **Recompile**, exactly as for [project tasks](/guide/scheduled-tasks#precompiled-project-tasks). Workflow cards, the Workflows tab and the workflow's page show a badge with the compiled state, and the page also counts compile attempts, fallback runs and script failures. Hover a badge for its details:
+
+- **Compiled** — runs execute the compiled script with no model calls, falling back to the model if it fails.
+- **Compiled (stale: prompt changed)** — the prompt changed since its script was compiled; saving compiles it again.
+- **Script failing** — the compiled script failed its last runs, which fell back to the model; hover for the last error, and use **Recompile** to compile a fresh script.
+- **Compiling…** — the script is compiled in the background; runs until then compile first.
+- **Compile failed** — the last compile attempt failed; hover for the compile error. Runs use the model.
+- **Not compiled** — the prompt is not deterministic enough to compile, so runs use the model; hover for the analyzer's reason.
+
+A workflow that doesn't precompile, because **Try to precompile** is off or its type is a Lua script, shows no badge.
 
 ## Examples
 
