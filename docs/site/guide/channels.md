@@ -16,7 +16,7 @@ Each agent's **Channels** section lists its channels:
 
 - **+** on the **Channels** row adds a channel: give it a name and a type. It starts disabled, its settings open next, and its own chat session is created right away.
 - Clicking a channel opens its conversation in the normal chat UI: the channel's own session first, plus any conversations the channel received from other chats. The gear in the header opens the channel's settings, the only place a channel is edited.
-- A channel's **…** menu offers **Edit** (its settings), **Rename** and **Remove**. Renaming keeps its session and history, and tasks and reports that deliver to it follow the new name. Changing the **Integration ID** or **Channel ID** in its settings also keeps them: the channel's session and history move to the new ID. Changing its **Type** does not move them: the channel starts a new, empty session, and the old type's session file stays on disk but no longer appears under the channel. Removing offers **Delete session data and files**, checked by default, which deletes its sessions with their messages and media; unchecked keeps them with their history as regular chats under **Chats**.
+- A channel's **…** menu offers **Edit** (its settings), **Rename** and **Remove**. Renaming keeps its session and history, and tasks and reports that deliver to it follow the new name. Changing the **Integration ID** or **Channel ID** in its settings also keeps them: the channel's session and history move to the new ID. Changing its **Type** keeps them the same way: the channel's own session and history move to the new type's key. Conversations the channel received from the old service are archived as regular chats under **Chats**. In the settings form, changing **Type** clears the type-specific connection fields, such as tokens and the Signal daemon address, so one service's secret never lands in another's field; switching back to the previous type restores them. Removing offers **Delete session data and files**, checked by default, which deletes its sessions with their messages and media; unchecked keeps them with their history as regular chats under **Chats**.
 
 Channel sessions live under their channel, not under **Chats**.
 
@@ -63,6 +63,18 @@ Shared channel behavior:
 - `show_typing` applies to Signal typing notifications and the Slack "is working" agent session indicator. Discord does not support it.
 - `send_read_receipts` applies to Signal only. Slack and Discord ignore it, so the settings form shows **Send read receipts** only for Signal channels.
 - An `allow_from` entry's `restrict_tools` narrows the agent's tools for matching messages. An empty list (`restrict_tools: []`) gives matching senders no tools; leaving the field out keeps the agent's tools.
+- An `allow_from` entry without `respond_to_mentions` keeps it `false` when the settings form saves; saving never turns it on for you. Entries added with **+ Add Entry** start with **Respond to @mentions** checked. See the [Configuration Reference](/reference/config#agents-channels) for what it does.
+
+### Settings Form Checks
+
+The channel settings form checks these fields before it saves:
+
+- **From** is required on every **Allow From** entry. Enter `*`, a user ID or a phone number, or remove the entry.
+- **Group chat history** must be a whole number of at least `-1`. Leave it empty to use the default.
+
+Either problem shows an inline error next to the field, and **Save Changes** is blocked with a message naming the agent, channel and entry, such as `Settings not saved. lobby / Team Slack, Allow From entry 2: From is required. …`. Entries are never dropped silently.
+
+Signal channels have their own checks; see [Signal](#signal).
 
 ### Attachments
 
@@ -290,6 +302,13 @@ Signal-specific notes:
 - Reactions pass through `allow_from` the same as messages: a reaction from a sender or group the rules don't allow is dropped. Aviary no longer copies a user's reaction back onto the agent's message.
 - The agent's answer to a message is sent as a native reply that quotes it.
 - By default, group mention filtering applies only to group messages. Set `mention_prefix_group_only: false` if you also want direct messages to require a prefix match.
+
+Signal settings are checked both inline in the settings form and by `aviary config` validation:
+
+- **Error:** a Slack token (`xapp-…` or `xox…-`) in the daemon address (`url`). This usually means the channel was switched from Slack and still holds its token.
+- **Warning:** an `id` that is not an E.164 phone number, such as `+15551234567`.
+- **Warning:** a daemon address that is not `host:port`, such as `127.0.0.1:7583`.
+- **Warning:** a `token` set on a Signal channel. Signal does not use one, so remove it.
 
 A plain string in `allow_from` is shorthand for `{ from: "<string>" }`:
 
