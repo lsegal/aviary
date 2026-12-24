@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page, type Route } from "@playwright/test";
 
 // A real `aviary serve` with its own config home, for specs that check what
 // the app does to files on disk. Everything else mocks the server (mockMCP).
@@ -91,15 +91,28 @@ const refusedNotice = (page: Page) => page.getByText(/^Settings not saved\./);
 
 /** Clicks a Settings page's Save Changes and expects the server to save the config. */
 export async function saveSucceeds(page: Page) {
-	const saved = page.waitForResponse(
-		(res) =>
-			res.url().endsWith("/mcp") &&
-			isConfigSave(res.request().postData() ?? ""),
-	);
-	await page.getByRole("button", { name: "Save Changes" }).click();
-	const res = await saved;
-	expect(res.ok()).toBe(true);
-	expect(await res.text()).toContain("config saved");
+	// The response body, read through a route: the browser may discard it
+	// before waitForResponse could read it.
+	let saved: (r: { status: number; body: string }) => void = () => {};
+	const result = new Promise<{ status: number; body: string }>((resolve) => {
+		saved = resolve;
+	});
+	const handler = async (route: Route) => {
+		if (!isConfigSave(route.request().postData() ?? ""))
+			return route.fallback();
+		const res = await route.fetch();
+		saved({ status: res.status(), body: await res.text() });
+		await route.fulfill({ response: res });
+	};
+	await page.route("**/mcp", handler);
+	try {
+		await page.getByRole("button", { name: "Save Changes" }).click();
+		const res = await result;
+		expect(res.status).toBe(200);
+		expect(res.body).toContain("config saved");
+	} finally {
+		await page.unroute("**/mcp", handler);
+	}
 	await expect(savedNotice(page)).toBeVisible();
 	await expect(refusedNotice(page)).toHaveCount(0);
 }
@@ -122,12 +135,32 @@ export async function saveRefused(page: Page, aviary: AviaryServer) {
 
 /**
  * Clicks a Settings page's Save Changes for a change that may be either
- * saved or refused, and returns which one the page reported.
+ * saved or refused, by the page or by config_save, and returns which.
  */
 export async function saveSettles(page: Page): Promise<"saved" | "refused"> {
+	const never = () => new Promise<never>(() => {});
+	const outcome = Promise.race([
+		page
+			.waitForResponse(
+				(res) =>
+					res.url().endsWith("/mcp") &&
+					isConfigSave(res.request().postData() ?? ""),
+			)
+			.then(async (res) =>
+				res.ok() && (await res.text()).includes("config saved")
+					? ("saved" as const)
+					: ("refused" as const),
+			)
+			.catch(never),
+		refusedNotice(page)
+			.waitFor()
+			.then(() => "refused" as const)
+			.catch(never),
+	]);
 	await page.getByRole("button", { name: "Save Changes" }).click();
-	await expect(refusedNotice(page).or(savedNotice(page))).toBeVisible();
-	return (await refusedNotice(page).isVisible()) ? "refused" : "saved";
+	const result = await outcome;
+	if (result === "saved") await expect(savedNotice(page)).toBeVisible();
+	return result;
 }
 
 /** Options a spec sets with test.use. */

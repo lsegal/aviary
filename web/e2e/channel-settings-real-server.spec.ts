@@ -497,8 +497,9 @@ test.describe("Group chat history", () => {
 test.describe("Browse Channels", () => {
 	test.use({
 		aviaryYaml: channelYaml([
-			slackChannel("Team", "T0TEAM"),
+			// First, for the channel-secret-bot-0-token field.
 			"{type: slack, id: ws, name: ws, enabled: false, token: 'auth:slack-a'}",
+			slackChannel("Team", "T0TEAM"),
 		]),
 	});
 
