@@ -62,7 +62,7 @@ func TestTaskUpdate_ModelBalanceAndNotifyValidation(t *testing.T) {
 	// Valid values are saved; updateTask trims them and lowercases
 	// notify_on_finish.
 	out, err := d.CallTool(context.Background(), "task_update", map[string]any{
-		"name": "triage", "model": "claude/opus, codex/gpt-5*2", "model_balance": "random",
+		"name": "triage", "model": "anthropic/claude-sonnet-5-5, openai/gpt-5*2", "model_balance": "random",
 	})
 	require.NoError(t, err)
 	assert.Contains(t, out, `Task "triage" updated for agent "bot".`)
