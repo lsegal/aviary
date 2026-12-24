@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,23 +83,48 @@ func TestList_FailsWhenSessionsDirIsAFile(t *testing.T) {
 	assert.ErrorContains(t, err, "listing sessions")
 }
 
-func TestList_PutsMainFirstWhenItSortsAfterAnother(t *testing.T) {
-	setTestDataDir(t)
-	sm := NewSessionManager()
-	_, err := sm.GetOrCreateNamed("bot", "zeta")
-	require.NoError(t, err)
-	_, err = sm.GetOrCreate("bot")
-	require.NoError(t, err)
-	_, err = sm.GetOrCreateNamed("bot", "alpha")
-	require.NoError(t, err)
+// writeSessionAt writes agentID's session id, named name, with the given
+// creation time, so ordering tests do not depend on the clock's resolution.
+func writeSessionAt(t *testing.T, agentID, id, name string, at time.Time) {
+	t.Helper()
+	require.NoError(t, store.AppendJSONL(store.SessionPath(agentID, id), sessionRecord{
+		ID: id, Name: name, Type: inferSessionType(name), CreatedAt: at, UpdatedAt: at,
+	}))
+}
 
-	sessions, err := sm.List("bot")
+func listedNames(t *testing.T, agentID string) []string {
+	t.Helper()
+	sessions, err := NewSessionManager().List(agentID)
 	require.NoError(t, err)
 	names := make([]string, 0, len(sessions))
 	for _, s := range sessions {
 		names = append(names, s.Name)
 	}
-	assert.Equal(t, []string{"main", "zeta", "alpha"}, names)
+	return names
+}
+
+func TestList_PutsMainFirstWhenItSortsAfterAnother(t *testing.T) {
+	setTestDataDir(t)
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	writeSessionAt(t, "bot", "zeta", "zeta", base)
+	writeSessionAt(t, "bot", "main", "main", base.Add(time.Second))
+	writeSessionAt(t, "bot", "alpha", "alpha", base.Add(2*time.Second))
+
+	assert.Equal(t, []string{"main", "zeta", "alpha"}, listedNames(t, "bot"))
+}
+
+func TestList_BreaksCreationTimeTiesByName(t *testing.T) {
+	setTestDataDir(t)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	// File IDs sort opposite to the names, so directory order cannot
+	// produce the expected order by accident.
+	writeSessionAt(t, "bot", "s1", "zeta", at)
+	writeSessionAt(t, "bot", "s2", "main", at)
+	writeSessionAt(t, "bot", "s3", "beta", at)
+	writeSessionAt(t, "bot", "s4", "alpha", at)
+	writeSessionAt(t, "bot", "s5", "early", at.Add(-time.Second))
+
+	assert.Equal(t, []string{"main", "early", "alpha", "beta", "zeta"}, listedNames(t, "bot"))
 }
 
 func TestDelete_FailsWhenSessionFileIsUnreadable(t *testing.T) {
