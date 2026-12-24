@@ -96,10 +96,8 @@ func InstalledDirs() []string {
 	out := make([]string, 0, len(dirs))
 	seen := make(map[string]struct{}, len(dirs))
 	for _, dir := range dirs {
+		// filepath.Clean never returns "", so a blank entry becomes ".".
 		dir = filepath.Clean(strings.TrimSpace(dir))
-		if dir == "" {
-			continue
-		}
 		if _, ok := seen[dir]; ok {
 			continue
 		}
