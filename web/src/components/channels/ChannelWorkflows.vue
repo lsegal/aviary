@@ -365,6 +365,24 @@ function target(): string {
 	return form.via;
 }
 
+/** Why newName can't be used for a new workflow: task_schedule replaces
+ * a workflow of the same name, even one on another channel this list
+ * doesn't show, so the form refuses it instead. */
+function takenBy(newName: string): string {
+	if (!newName) return "";
+	const existing = settings.config?.agents
+		.find((a) => a.name === props.agent)
+		?.tasks.find((t) => t.name === newName && isWorkflow(t));
+	if (!existing) return "";
+	const other = existing.channel?.trim();
+	const where = ofChannel(existing)
+		? " on this channel"
+		: other
+			? ` on channel ${other}`
+			: "";
+	return `a workflow named "${newName}" already exists${where}`;
+}
+
 async function save() {
 	busy.value = true;
 	error.value = "";
@@ -392,6 +410,8 @@ async function save() {
 					: {}),
 			});
 		} else {
+			const taken = takenBy(newName);
+			if (taken) throw new Error(taken);
 			await callTool("task_schedule", {
 				agent: props.agent,
 				name: newName,

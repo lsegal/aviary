@@ -573,6 +573,49 @@ describe("ChannelWorkflows new workflow form", () => {
 		expect(w.findAll(".entry-option")).toHaveLength(0);
 	});
 
+	it("refuses a name an existing workflow already uses (#3305)", async () => {
+		settings.config = config([
+			task({ name: "triage", channel: "Ops", match: "*crash*" }),
+			task({ name: "local" }),
+			task({ name: "loose", channel: "" }),
+			task({
+				name: "nightly",
+				trigger: "schedule",
+				channel: "",
+			} as Partial<AgentTask>),
+		]);
+		tools.task_schedule = () => "ok";
+		const w = await mountWorkflows();
+		await w.find('[data-testid="workflow-add"]').trigger("click");
+		await w.find('[data-testid="workflow-content"]').setValue("new prompt");
+		const submit = async (n: string) => {
+			await w.find('[data-testid="workflow-name"]').setValue(n);
+			await w.find('[data-testid="workflow-form"]').trigger("submit");
+			await flushPromises();
+		};
+
+		await submit(" triage ");
+		expect(w.find('[role="alert"]').text()).toBe(
+			'a workflow named "triage" already exists on channel Ops',
+		);
+		expect(w.find('[data-testid="workflow-form"]').exists()).toBe(true);
+		await submit("local");
+		expect(w.find('[role="alert"]').text()).toBe(
+			'a workflow named "local" already exists on this channel',
+		);
+		await submit("loose");
+		expect(w.find('[role="alert"]').text()).toBe(
+			'a workflow named "loose" already exists',
+		);
+		expect(callTool.mock.calls.some(([n]) => n === "task_schedule")).toBe(
+			false,
+		);
+
+		// A scheduled task's name is left to task_schedule to refuse.
+		await submit("nightly");
+		expect(lastCall("task_schedule")?.name).toBe("nightly");
+	});
+
 	it("shows a save error and stays open", async () => {
 		settings.config = config([]);
 		tools.task_schedule = () => {
