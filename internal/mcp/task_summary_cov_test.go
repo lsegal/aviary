@@ -208,3 +208,69 @@ func TestSummarizeTask_SaveFailure(t *testing.T) {
 	require.ErrorContains(t, err, "saving the summary")
 	assert.Empty(t, loadTask(t, "p").Summary)
 }
+
+func TestSummarizeTask_TaskDeletedWhileGenerating(t *testing.T) {
+	setupSummaryTest(t, summaryBotConfig("test/x", summaryTask()), func(context.Context, string, string) (string, error) {
+		// The task is deleted while the model is still answering.
+		require.NoError(t, config.Save("", summaryBotConfig("test/x")))
+		return "Says hi.", nil
+	})
+	task := loadTask(t, "p")
+
+	err := summarizeTask("bot", "p", task.Prompt, config.TaskSummaryKey(task))
+	require.EqualError(t, err, `task "p" not found; use task_list to see tasks`)
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Agents[0].Tasks, "the deleted task is not written back")
+}
+
+func TestSummarizeTask_SummarySavedByConcurrentGeneration(t *testing.T) {
+	var before []byte
+	setupSummaryTest(t, summaryBotConfig("test/x", summaryTask()), func(context.Context, string, string) (string, error) {
+		// Another generation saves the same summary while this one runs.
+		_, agentCfg, current, err := findConfiguredTask("bot", "p")
+		require.NoError(t, err)
+		require.NoError(t, config.SetTaskSummary("", agentCfg.Name, current.Name, "Says hi.", config.TaskSummaryKey(current)))
+		before, err = os.ReadFile(config.DefaultPath())
+		require.NoError(t, err)
+		// Any write would now fail, so success proves nothing was saved again.
+		blockConfigSaves(t)
+		return "Says hi.", nil
+	})
+	task := loadTask(t, "p")
+
+	require.NoError(t, summarizeTask("bot", "p", task.Prompt, config.TaskSummaryKey(task)))
+	after, err := os.ReadFile(config.DefaultPath())
+	require.NoError(t, err)
+	assert.Equal(t, string(before), string(after))
+	saved := loadTask(t, "p")
+	assert.Equal(t, "Says hi.", saved.Summary)
+	assert.Equal(t, config.TaskSummaryKey(task), saved.SummaryKey)
+}
+
+func TestSummarizeTask_SavesFileBackedTaskSummaryToItsFile(t *testing.T) {
+	setupSummaryTest(t, summaryBotConfig("test/x"), func(context.Context, string, string) (string, error) {
+		return "Summary: Says hi.", nil
+	})
+	tasksDir := config.AgentTasksDir(config.AgentConfig{Name: "bot"})
+	path, err := config.SaveMarkdownTask(tasksDir, summaryTask())
+	require.NoError(t, err)
+	configBefore, err := os.ReadFile(config.DefaultPath())
+	require.NoError(t, err)
+	task := loadTask(t, "p")
+	require.True(t, task.FromFile)
+	key := config.TaskSummaryKey(task)
+
+	require.NoError(t, summarizeTask("bot", "p", task.Prompt, key))
+	saved := loadTask(t, "p")
+	assert.True(t, saved.FromFile)
+	assert.Equal(t, "Says hi.", saved.Summary)
+	assert.Equal(t, key, saved.SummaryKey)
+	assert.True(t, config.TaskSummaryCurrent(saved))
+	file, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(file), "Says hi.", "the summary is written to the task's markdown file")
+	configAfter, err := os.ReadFile(config.DefaultPath())
+	require.NoError(t, err)
+	assert.Equal(t, string(configBefore), string(configAfter), "aviary.yaml is not rewritten for a file-backed task")
+}
