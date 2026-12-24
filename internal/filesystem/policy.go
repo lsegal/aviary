@@ -13,6 +13,15 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 )
 
+// Platform hooks, replaceable in tests so the Windows-only and error paths run
+// on every CI host.
+var (
+	absPath       = filepath.Abs
+	volumeName    = filepath.VolumeName
+	goos          = runtime.GOOS
+	lstatAncestor = os.Lstat
+)
+
 type compiledRule struct {
 	raw     string
 	negated bool
@@ -234,7 +243,7 @@ func absolutePath(raw, baseDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	abs, err := filepath.Abs(expanded)
+	abs, err := absPath(expanded)
 	if err != nil {
 		return "", fmt.Errorf("resolving absolute path: %w", err)
 	}
@@ -278,10 +287,8 @@ func compileRule(raw, baseDir string) (compiledRule, error) {
 		matcher: re,
 	}
 	if negated {
-		rule.folded, err = regexp.Compile("(?i)" + re.String())
-		if err != nil {
-			return compiledRule{}, fmt.Errorf("compiling allowlist rule %q: %w", raw, err)
-		}
+		// Prefixing a valid expression with a flag group keeps it valid.
+		rule.folded = regexp.MustCompile("(?i)" + re.String())
 	}
 	return rule, nil
 }
@@ -293,7 +300,7 @@ func expandPath(raw string, isPattern bool, baseDir string) (string, error) {
 	if raw == "" {
 		return "", fmt.Errorf("path is required")
 	}
-	if vol := filepath.VolumeName(raw); vol != "" && !filepath.IsAbs(raw) {
+	if vol := volumeName(raw); vol != "" && !filepath.IsAbs(raw) {
 		return "", fmt.Errorf("drive-relative paths are not allowed: %s", raw)
 	}
 
@@ -324,13 +331,8 @@ func expandPath(raw string, isPattern bool, baseDir string) (string, error) {
 }
 
 func canonicalizePattern(expanded string) (string, error) {
-	cleaned := filepath.Clean(expanded)
-	parts := splitPathParts(cleaned)
-	if len(parts) == 0 {
-		return normalizePath(cleaned), nil
-	}
-
-	prefix, globs := splitLiteralPrefix(parts)
+	// filepath.Clean never returns "", so there is always at least one part.
+	prefix, globs := splitLiteralPrefix(splitPathParts(filepath.Clean(expanded)))
 	resolved, err := resolveExistingAncestor(prefix)
 	if err != nil {
 		return "", err
@@ -339,7 +341,7 @@ func canonicalizePattern(expanded string) (string, error) {
 }
 
 func splitPathParts(path string) []string {
-	volume := filepath.VolumeName(path)
+	volume := volumeName(path)
 	remainder := strings.TrimPrefix(path, volume)
 	if len(remainder) == 0 {
 		if volume == "" {
@@ -390,7 +392,7 @@ func resolveExistingAncestor(cleanPath string) (string, error) {
 	missing := make([]string, 0, 4)
 	current := cleanPath
 	for {
-		if _, err := os.Lstat(current); err == nil {
+		if _, err := lstatAncestor(current); err == nil {
 			resolved, err := filepath.EvalSymlinks(current)
 			if err != nil {
 				return "", fmt.Errorf("resolving symlinks for %s: %w", current, err)
@@ -412,7 +414,7 @@ func resolveExistingAncestor(cleanPath string) (string, error) {
 
 func normalizePath(p string) string {
 	norm := filepath.ToSlash(filepath.Clean(p))
-	if runtime.GOOS == "windows" {
+	if goos == "windows" {
 		norm = strings.ToLower(norm)
 	}
 	return norm
