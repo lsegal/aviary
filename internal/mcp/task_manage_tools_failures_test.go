@@ -27,20 +27,31 @@ func setupManagedTasks(t *testing.T) *Dispatcher {
 func TestTaskUpdate_ModelBalanceAndNotifyValidation(t *testing.T) {
 	d := setupManagedTasks(t)
 
-	cases := []struct {
+	// Bad model lists fail through the tool.
+	for _, tc := range []struct{ model, want string }{
+		{"*2", "missing model name"},
+		{"test/x*0", "weight must be a positive whole number"},
+	} {
+		assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "task_update", map[string]any{"name": "triage", "model": tc.model})), tc.want)
+	}
+
+	// The tool schema's enums refuse unknown model_balance and
+	// notify_on_finish values, but project_task_update saves through
+	// updateTask without them, so updateTask checks them itself.
+	str := func(v string) *string { return &v }
+	for _, tc := range []struct {
 		name string
-		args map[string]any
+		args taskUpdateArgs
 		want string
 	}{
-		{"model without a name", map[string]any{"name": "triage", "model": "*2"}, "missing model name"},
-		{"model with a bad weight", map[string]any{"name": "triage", "model": "test/x*0"}, "weight must be a positive whole number"},
-		{"unknown model_balance", map[string]any{"name": "triage", "model_balance": "fastest"}, `model_balance "fastest" must be one of`},
-		{"unknown notify_on_finish", map[string]any{"name": "triage", "notify_on_finish": "sometimes"}, "notify_on_finish must be empty"},
-		{"notify_on_finish on prompt task", map[string]any{"name": "hourly", "notify_on_finish": "always"}, "only applies to project tasks"},
-	}
-	for _, tc := range cases {
+		{"unknown model_balance", taskUpdateArgs{Name: "triage", ModelBalance: str("fastest")}, `model_balance "fastest" must be one of`},
+		{"unknown notify_on_finish", taskUpdateArgs{Name: "triage", NotifyOnFinish: str("sometimes")}, "notify_on_finish must be empty"},
+		{"notify_on_finish on prompt task", taskUpdateArgs{Name: "hourly", NotifyOnFinish: str("always")}, "only applies to project tasks"},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "task_update", tc.args)), tc.want)
+			_, _, err := updateTask(context.Background(), nil, tc.args)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
 		})
 	}
 	triage := loadBotTask(t, "triage")
@@ -48,12 +59,15 @@ func TestTaskUpdate_ModelBalanceAndNotifyValidation(t *testing.T) {
 	assert.Empty(t, triage.ModelBalance)
 	assert.Empty(t, triage.NotifyOnFinish)
 
-	// Valid values are saved trimmed, and notify_on_finish lowercased.
+	// Valid values are saved; updateTask trims them and lowercases
+	// notify_on_finish.
 	out, err := d.CallTool(context.Background(), "task_update", map[string]any{
-		"name": "triage", "model": "test/x, test/y*2", "model_balance": " random ", "notify_on_finish": " Never ",
+		"name": "triage", "model": "claude/opus, codex/gpt-5*2", "model_balance": "random",
 	})
 	require.NoError(t, err)
 	assert.Contains(t, out, `Task "triage" updated for agent "bot".`)
+	_, _, err = updateTask(context.Background(), nil, taskUpdateArgs{Name: "triage", ModelBalance: str(" random "), NotifyOnFinish: str(" Never ")})
+	require.NoError(t, err)
 	triage = loadBotTask(t, "triage")
 	assert.Len(t, triage.Model, 2)
 	assert.Equal(t, "random", triage.ModelBalance)
