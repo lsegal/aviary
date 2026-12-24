@@ -66,11 +66,11 @@ func fakeGeneric() {
 // CLI, assigning or capturing its session as assign says.
 func useGenericDefinition(t *testing.T, assign string) Options {
 	t.Helper()
-	return useGenericDefinitionWith(t, assign, func(*clidefs.Definition) {})
+	return useGenericDefinitionWith(t, assign, nil)
 }
 
 // useGenericDefinitionWith is useGenericDefinition with the definition
-// adjusted by edit before it is registered.
+// adjusted by edit before it is registered. A nil edit leaves it unchanged.
 func useGenericDefinitionWith(t *testing.T, assign string, edit func(*clidefs.Definition)) Options {
 	t.Helper()
 	exe, err := os.Executable()
@@ -99,7 +99,9 @@ func useGenericDefinitionWith(t *testing.T, assign string, edit func(*clidefs.De
 			},
 		},
 	}
-	edit(&definition)
+	if edit != nil {
+		edit(&definition)
+	}
 	registry, err := clidefs.NewRegistry(definition)
 	require.NoError(t, err)
 	llm.SetCLIProviderRegistry(registry)
