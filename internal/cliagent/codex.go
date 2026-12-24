@@ -147,8 +147,8 @@ func writeCodexProfile(opts Options) (string, func(), error) {
 	return strings.TrimSuffix(filepath.Base(path), codexProfileSuffix), cleanup, nil
 }
 
-// createTemp creates the codex profile and image temp files. Tests replace it
-// to make writing them fail.
+// createTemp creates the codex profile, image, and other temp files. Tests
+// replace it to make creating or writing them fail.
 var createTemp = os.CreateTemp
 
 // codexProfileSuffix ends the name of the file codex reads `--profile NAME`
