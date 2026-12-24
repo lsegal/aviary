@@ -164,8 +164,6 @@ async function saveFails(page: Page, text: string | RegExp) {
 const sendVia = (page: Page) => form(page).getByLabel("Send Via");
 
 test.describe("name collisions never overwrite another task's file", () => {
-	test.fail(true, "#3304");
-
 	test("creating Report X keeps scheduled task report-x", async ({
 		page,
 		aviary,
@@ -179,7 +177,7 @@ test.describe("name collisions never overwrite another task's file", () => {
 		});
 		await openWorkflows(page, aviary, "Team");
 		await startNew(page, "Report X", "Workflow report.");
-		await saveSucceeds(page).catch(() => {});
+		await saveSucceeds(page);
 
 		await expectTask(aviary, "report-x", "Scheduled report.");
 		await expectTask(aviary, "Report X", "Workflow report.");
@@ -194,7 +192,7 @@ test.describe("name collisions never overwrite another task's file", () => {
 		await openWorkflows(page, aviary, "Team");
 		await startEdit(page, "spaced name");
 		await page.getByTestId("workflow-name").fill("TRIAGE");
-		await saveSucceeds(page).catch(() => {});
+		await saveSucceeds(page);
 
 		await expectTask(aviary, "triage", "Triage prompt.");
 		await expectTask(aviary, "TRIAGE", "Spaced prompt.");
@@ -208,7 +206,7 @@ test.describe("name collisions never overwrite another task's file", () => {
 		await seedWorkflow(aviary, "deploy-staging", "Team", "First deploy.");
 		await openWorkflows(page, aviary, "Team");
 		await startNew(page, "deploy staging", "Second deploy.");
-		await saveSucceeds(page).catch(() => {});
+		await saveSucceeds(page);
 
 		await expectTask(aviary, "deploy-staging", "First deploy.");
 		await expectTask(aviary, "deploy staging", "Second deploy.");
