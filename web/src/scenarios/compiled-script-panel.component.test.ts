@@ -8,6 +8,7 @@ import { boundingBoxOf } from "./helpers/box";
 
 // The pages this file renders (see component-test/routes.ts).
 declarePages(
+	() => import("../views/ChannelView.vue"),
 	() => import("../views/SettingsView.vue"),
 	() => import("../views/TaskView.vue"),
 );
