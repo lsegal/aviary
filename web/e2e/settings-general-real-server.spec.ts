@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import {
 	type AviaryServer,
 	readAviaryYaml,
+	saveSucceeds,
 	test,
 } from "./helpers/aviaryServer";
 
@@ -38,17 +39,6 @@ const headless = (page: Page) =>
 
 async function save(page: Page) {
 	await page.getByRole("button", { name: "Save Changes" }).click();
-}
-
-async function saveSucceeds(page: Page) {
-	const saved = page.waitForResponse(
-		(res) =>
-			res.url().endsWith("/mcp") &&
-			(res.request().postData() ?? "").includes('"config_save"'),
-	);
-	await save(page);
-	const body = await (await saved).text();
-	expect(body).toContain("config saved");
 }
 
 /** Expects input's inline error, and the input marked invalid. */

@@ -4,14 +4,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test as base } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 
 // A real `aviary serve` with its own config home, for specs that check what
 // the app does to files on disk. Everything else mocks the server (mockMCP).
 //
 // Specs talk to the server through the helpers here rather than their own
 // copies: api and apiJSON for REST calls, authHeaders for page.request,
-// readAviaryYaml for the config on disk, and helpers/mcpClient.ts for MCP.
+// readAviaryYaml for the config on disk, saveSucceeds and saveRefused for a
+// Settings page's Save Changes, and helpers/mcpClient.ts for MCP.
 
 /** The binary CI builds before the specs, with the web UI embedded. */
 const BINARY = path.resolve("aviary");
@@ -80,6 +81,53 @@ export async function apiJSON<T = unknown>(
 /** The server's aviary.yaml as it is on disk. */
 export function readAviaryYaml(aviary: AviaryServer): Promise<string> {
 	return readFile(path.join(aviary.dataDir, "aviary.yaml"), "utf8");
+}
+
+const isConfigSave = (body: string) => body.includes('"config_save"');
+
+const savedNotice = (page: Page) =>
+	page.getByText("Settings saved", { exact: true });
+const refusedNotice = (page: Page) => page.getByText(/^Settings not saved\./);
+
+/** Clicks a Settings page's Save Changes and expects the server to save the config. */
+export async function saveSucceeds(page: Page) {
+	const saved = page.waitForResponse(
+		(res) =>
+			res.url().endsWith("/mcp") &&
+			isConfigSave(res.request().postData() ?? ""),
+	);
+	await page.getByRole("button", { name: "Save Changes" }).click();
+	const res = await saved;
+	expect(res.ok()).toBe(true);
+	expect(await res.text()).toContain("config saved");
+	await expect(savedNotice(page)).toBeVisible();
+	await expect(refusedNotice(page)).toHaveCount(0);
+}
+
+/**
+ * Clicks a Settings page's Save Changes and expects it refused before
+ * reaching the server, leaving aviary.yaml unchanged.
+ */
+export async function saveRefused(page: Page, aviary: AviaryServer) {
+	const before = await readAviaryYaml(aviary);
+	const sent: string[] = [];
+	page.on("request", (req) => {
+		if (isConfigSave(req.postData() ?? "")) sent.push(req.url());
+	});
+	await page.getByRole("button", { name: "Save Changes" }).click();
+	await expect(refusedNotice(page)).toBeVisible();
+	expect(sent).toEqual([]);
+	expect(await readAviaryYaml(aviary)).toBe(before);
+}
+
+/**
+ * Clicks a Settings page's Save Changes for a change that may be either
+ * saved or refused, and returns which one the page reported.
+ */
+export async function saveSettles(page: Page): Promise<"saved" | "refused"> {
+	await page.getByRole("button", { name: "Save Changes" }).click();
+	await expect(refusedNotice(page).or(savedNotice(page))).toBeVisible();
+	return (await refusedNotice(page).isVisible()) ? "refused" : "saved";
 }
 
 /** Options a spec sets with test.use. */

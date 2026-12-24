@@ -6,6 +6,14 @@ import {
 	readAviaryYaml,
 	test,
 } from "./helpers/aviaryServer";
+import {
+	type Channel,
+	channelSessions,
+	channelURL,
+	channelYaml,
+	openSettings,
+	savedChannels,
+} from "./helpers/channels";
 import { MCPClient } from "./helpers/mcpClient";
 
 // The Channels page against a real server (#3055): adding channels whose
@@ -17,45 +25,10 @@ import { MCPClient } from "./helpers/mcpClient";
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-interface Channel {
-	type: string;
-	id: string;
-	name?: string;
-	enabled?: boolean;
-}
-
-interface ChannelSession {
-	id: string;
-	name?: string;
-	own: boolean;
-}
-
-/** bot's channels as aviary.yaml holds them, through config_get. */
-async function savedChannels(aviary: AviaryServer): Promise<Channel[]> {
-	const cfg = JSON.parse(
-		await new MCPClient(aviary).callTool("config_get"),
-	) as {
-		agents?: { name: string; channels?: Channel[] }[];
-	};
-	return cfg.agents?.find((a) => a.name === "bot")?.channels ?? [];
-}
-
 const nameOf = (ch: Channel) => ch.name || ch.id || ch.type;
 
 const savedNames = async (aviary: AviaryServer) =>
 	(await savedChannels(aviary)).map(nameOf).sort();
-
-async function channelSessions(
-	aviary: AviaryServer,
-	channel: string,
-): Promise<ChannelSession[]> {
-	return JSON.parse(
-		await new MCPClient(aviary).callTool("channel_sessions", {
-			agent: "bot",
-			channel,
-		}),
-	) as ChannelSession[];
-}
 
 /**
  * The configured channel ID each of bot's channel sessions delivers through,
@@ -77,9 +50,6 @@ async function sessionChannelIDs(aviary: AviaryServer): Promise<string[]> {
 	return ids.sort();
 }
 
-const channelYaml = (channels: string[]) =>
-	`    channels:\n${channels.map((c) => `      - ${c}\n`).join("")}`;
-
 async function openOverview(page: Page, aviary: AviaryServer) {
 	await page.goto(`${aviary.url}/agents/bot/channels`);
 	await expect(page.getByTestId("channels-overview")).toBeVisible();
@@ -93,9 +63,7 @@ async function addChannel(page: Page, aviary: AviaryServer, name: string) {
 	await dialog.getByLabel("Channel name").fill(name);
 	await dialog.getByRole("button", { name: "Create" }).click();
 	await expect(dialog).toHaveCount(0);
-	await expect(page).toHaveURL(
-		`${aviary.url}/agents/bot/channels/${encodeURIComponent(name)}/settings`,
-	);
+	await expect(page).toHaveURL(`${channelURL(aviary, name)}/settings`);
 }
 
 const card = (page: Page, name: string) =>
@@ -246,7 +214,7 @@ test("a channel named with URL characters opens from the sidebar, chat and setti
 	aviary,
 }) => {
 	const name = "a/b #1?";
-	const chatURL = `${aviary.url}/agents/bot/channels/${encodeURIComponent(name)}`;
+	const chatURL = channelURL(aviary, name);
 	await addChannel(page, aviary, name);
 	await expectChannelSettings(page, chatURL);
 
@@ -262,7 +230,7 @@ test("a channel named with URL characters opens from the sidebar, chat and setti
 	// Both routes open the channel when loaded directly.
 	await page.goto(chatURL);
 	await expectChannelChat(page, chatURL, name);
-	await page.goto(`${chatURL}/settings`);
+	await openSettings(page, aviary, name);
 	await expectChannelSettings(page, chatURL);
 });
 
