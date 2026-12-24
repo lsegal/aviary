@@ -587,6 +587,9 @@ func (v *validator) checkChannel(field string, ch ChannelConfig) {
 	if strings.TrimSpace(ch.ID) == "" {
 		v.errorf(field+".id", "channel id is required; use a stable unique identifier per agent and channel type")
 	}
+	if ch.GroupChatHistory < -1 {
+		v.errorf(field+".group_chat_history", "group_chat_history must be a whole number of at least -1 (-1 disables, 0 uses the default), not %d", ch.GroupChatHistory)
+	}
 
 	if !BoolOr(ch.Enabled, true) {
 		return

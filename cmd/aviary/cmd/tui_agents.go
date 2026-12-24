@@ -151,6 +151,9 @@ type agentMgrModel struct {
 	project     config.ProjectConfig
 	taskKey     string
 	allowEntry  config.AllowFromEntry
+	// typeStash keeps each channel type's connection fields while the
+	// channel is edited, so switching Type back restores them.
+	typeStash   map[string]channelTypeFields
 	textInput   textinput.Model
 	width       int
 	message     string
@@ -177,6 +180,9 @@ func (m agentMgrModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.textInput.Width = clampInputWidth(m.width)
+		return m, nil
+	case errMsg:
+		m.err = string(msg)
 		return m, nil
 	case tea.KeyMsg:
 		switch m.mode {
@@ -431,6 +437,18 @@ func (m agentMgrModel) parentModeForTextTarget() agentMgrMode {
 
 func (m agentMgrModel) applyTextEdit() (tea.Model, tea.Cmd) {
 	value := strings.TrimSpace(m.textInput.Value())
+	if m.textTarget == chFieldGroupChatHistory {
+		n, err := parseGroupChatHistory(value)
+		if err != nil {
+			m.err = err.Error()
+			return m, nil
+		}
+		m.err = ""
+		m.channel.GroupChatHistory = n
+		m.textInput.Blur()
+		m.mode = m.parentModeForTextTarget()
+		return m, nil
+	}
 	m.applyFirstTextEdit(value)
 	m.textInput.Blur()
 	m.mode = m.parentModeForTextTarget()
@@ -564,7 +582,7 @@ func (m *agentMgrModel) applyExecShell(value string) {
 func (m *agentMgrModel) applyChannelTextEdit(value string) bool {
 	switch m.textTarget {
 	case chFieldType:
-		m.channel.Type = value
+		m.setChannelType(value)
 	case chFieldToken:
 		m.channel.Token = value
 	case chFieldID:
@@ -581,8 +599,6 @@ func (m *agentMgrModel) applyChannelTextEdit(value string) bool {
 		m.channel.Primary = value
 	case chFieldDisabledTools:
 		m.channel.DisabledTools = splitCSV(value)
-	case chFieldGroupChatHistory:
-		m.channel.GroupChatHistory = parseInt(value)
 	default:
 		return false
 	}
@@ -606,12 +622,20 @@ func (m agentMgrModel) saveEditedAgent() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	agents := append([]config.AgentConfig(nil), m.cfg.Agents...)
 	if m.isNew {
-		m.cfg.Agents = append(m.cfg.Agents, m.draft)
+		agents = append(agents, m.draft)
+	} else {
+		agents[m.editIdx] = m.draft
+	}
+	if !m.validateAgents(agents) {
+		return m, nil
+	}
+	m.cfg.Agents = agents
+	if m.isNew {
 		m.cursor = len(m.cfg.Agents) - 1
 		m.pendingInit = name
 	} else {
-		m.cfg.Agents[m.editIdx] = m.draft
 		m.cursor = m.editIdx
 		m.pendingInit = ""
 	}
@@ -635,6 +659,7 @@ func (m agentMgrModel) updateChannels(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "n":
 		m.channel = config.ChannelConfig{Type: "signal", AllowFrom: []config.AllowFromEntry{{From: "*"}}}
+		m.typeStash = nil
 		m.fieldCursor = 0
 		m.channelIdx = len(m.draft.Channels)
 		m.mode = agentModeChannelEdit
@@ -651,6 +676,7 @@ func (m agentMgrModel) updateChannels(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.channel = m.draft.Channels[m.channelIdx]
+		m.typeStash = nil
 		m.fieldCursor = 0
 		m.mode = agentModeChannelEdit
 	}
@@ -748,6 +774,48 @@ func (m *agentMgrModel) saveChannelDraft() {
 	}
 	m.mode = agentModeChannels
 }
+
+// channelTypeFields holds a channel's type-specific connection fields.
+type channelTypeFields struct {
+	ID, URL, Token string
+}
+
+// setChannelType changes the channel draft's type. Like the web UI's
+// setChannelType, it clears the type-specific connection fields (id, url,
+// token) and restores the values the new type had earlier in this edit, so a
+// Slack token never becomes a Signal daemon address.
+func (m *agentMgrModel) setChannelType(value string) {
+	if value == m.channel.Type {
+		return
+	}
+	if m.typeStash == nil {
+		m.typeStash = map[string]channelTypeFields{}
+	}
+	m.typeStash[m.channel.Type] = channelTypeFields{ID: m.channel.ID, URL: m.channel.URL, Token: m.channel.Token}
+	restored := m.typeStash[value]
+	m.channel.ID, m.channel.URL, m.channel.Token = restored.ID, restored.URL, restored.Token
+	m.channel.Type = value
+}
+
+// validateAgents runs config.Validate on the config with agents in place of
+// the current agents. An error the change introduces blocks the save and is
+// shown in m.err; a new warning is shown in m.message without blocking.
+// Findings already present before the change are ignored, as in the schema
+// forms.
+func (m *agentMgrModel) validateAgents(agents []config.AgentConfig) bool {
+	next := *m.cfg
+	next.Agents = agents
+	before := config.Validate(m.cfg, nil)
+	after := config.Validate(&next, nil)
+	if msg := newConfigError(before, after); msg != "" {
+		m.err = "Not saved: " + msg
+		return false
+	}
+	m.err = ""
+	m.message = newConfigWarning(before, after)
+	return true
+}
+
 func (m agentMgrModel) saveConfig(_ string) tea.Cmd {
 	cfg := m.cfg
 	cfgPath := m.cfgPath
@@ -1024,6 +1092,20 @@ func splitCSV(value string) []string {
 		return nil
 	}
 	return out
+}
+
+// parseGroupChatHistory parses a Group chat history value: empty means the
+// default (0), otherwise a whole number of at least -1, as in the web UI.
+func parseGroupChatHistory(value string) (int, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n < -1 {
+		return 0, fmt.Errorf("group chat history must be a whole number of at least -1, not %s", value)
+	}
+	return n, nil
 }
 
 func parseInt(value string) int {
