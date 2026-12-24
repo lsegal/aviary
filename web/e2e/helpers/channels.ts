@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import type { AviaryServer } from "./aviaryServer";
 import { MCPClient } from "./mcpClient";
@@ -89,4 +91,43 @@ export async function openSettings(
 	await expect(
 		page.getByRole("button", { name: "Save Changes" }),
 	).toBeEnabled();
+}
+
+/**
+ * Writes the conversation entry Team received: texts from user U1, oldest
+ * first.
+ */
+export async function seedConversation(
+	aviary: AviaryServer,
+	entry: string,
+	texts: string[],
+) {
+	const dir = path.join(aviary.agentDir, "sessions");
+	await mkdir(dir, { recursive: true });
+	const name = `slack:${entry}`;
+	const start = Date.now() - texts.length * 1000;
+	const at = (i: number) => new Date(start + i * 1000).toISOString();
+	const lines = [
+		{ id: name, name, type: "channel", created_at: at(0), updated_at: at(0) },
+		...texts.map((content, i) => ({
+			id: `msg-${i}`,
+			role: "user",
+			sender: { id: "U1", name: "Alice", participant: true },
+			content,
+			timestamp: at(i),
+		})),
+	];
+	await writeFile(
+		path.join(dir, `slack_${entry}.jsonl`),
+		`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`,
+	);
+	// bot has several Slack channels, so the session names the one it is on.
+	await writeFile(
+		path.join(dir, `slack_${entry}.channels.json`),
+		JSON.stringify({
+			session_id: name,
+			agent_id: "bot",
+			channels: [{ type: "slack", configured_id: "T0TEAM", id: entry }],
+		}),
+	);
 }
