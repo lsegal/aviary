@@ -312,3 +312,85 @@ func taskYAML(t *testing.T, task config.TaskConfig) map[string]any {
 	require.NoError(t, yaml.Unmarshal(data, &out))
 	return out
 }
+
+// newExistingAgentTasksModel opens the task list of an agent already in the
+// config, with two scheduled tasks.
+func newExistingAgentTasksModel(t *testing.T) agentMgrModel {
+	t.Helper()
+	cfg := &config.Config{Agents: []config.AgentConfig{
+		{Name: "other", Model: config.Models("anthropic/claude-sonnet-5-5")},
+		{Name: "a", Model: config.Models("anthropic/claude-sonnet-5-5"), Tasks: []config.TaskConfig{
+			{Name: "first", Every: "1h", Prompt: "one"},
+			{Name: "second", Every: "2h", Prompt: "two"},
+		}},
+	}}
+	m := newAgentMgrModel(cfg, "")
+	m.beginEdit(1, false)
+	m.editCursor = editItemTasks
+	m, _ = pressAgent(t, m, "enter")
+	require.Equal(t, agentModeTasks, m.mode)
+	return m
+}
+
+func TestAgentMgrTaskListCursorMoves(t *testing.T) {
+	m := newExistingAgentTasksModel(t)
+	assert.Equal(t, 0, m.taskIdx)
+	m, _ = pressAgent(t, m, "j")
+	assert.Equal(t, 1, m.taskIdx)
+	m, _ = pressAgent(t, m, "k")
+	assert.Equal(t, 0, m.taskIdx)
+	m, _ = pressAgent(t, m, "down")
+	assert.Equal(t, 1, m.taskIdx)
+	m, _ = pressAgent(t, m, "up")
+	assert.Equal(t, 0, m.taskIdx)
+	m, _ = pressAgent(t, m, "esc")
+	assert.Equal(t, agentModeEditMenu, m.mode)
+}
+
+func TestAgentMgrTaskEditExistingSavesInPlace(t *testing.T) {
+	m := newExistingAgentTasksModel(t)
+	m, _ = pressAgent(t, m, "j", "enter")
+	require.Equal(t, agentModeTaskEdit, m.mode)
+	assert.Equal(t, "second", m.task.Name)
+	m = setTaskField(t, m, "Model balance", "Random")
+	assert.Equal(t, "random", taskYAML(t, m.task)["model_balance"])
+	m = pressTaskField(t, m, "Save")
+	require.Empty(t, m.err)
+	assert.Equal(t, agentModeTasks, m.mode)
+	require.Len(t, m.draft.Tasks, 2, "editing replaces the task instead of appending")
+	assert.Equal(t, 1, m.taskIdx)
+	assert.Equal(t, "random", m.draft.Tasks[1].ModelBalance)
+	assert.Equal(t, "first", m.draft.Tasks[0].Name)
+}
+
+func TestAgentMgrTaskSaveExistingValidates(t *testing.T) {
+	m := newExistingAgentTasksModel(t)
+	m, _ = pressAgent(t, m, "j", "enter")
+
+	// A duplicate name is checked against the agent's saved tasks.
+	m = setTaskField(t, m, "Name", "first")
+	m = pressTaskField(t, m, "Save")
+	assert.Equal(t, agentModeTaskEdit, m.mode)
+	assert.Contains(t, m.err, "name: duplicate task name")
+
+	// A task-level issue is reported without a field prefix.
+	m = setTaskField(t, m, "Name", "second")
+	m = setTaskField(t, m, "Channel", "team")
+	m = pressTaskField(t, m, "Save")
+	assert.Equal(t, agentModeTaskEdit, m.mode)
+	assert.Equal(t, "channel, entry and match are only supported for workflows (trigger: message)", m.err)
+	assert.Equal(t, "second", m.draft.Tasks[1].Name)
+	assert.Empty(t, m.draft.Tasks[1].Channel, "an invalid edit leaves the saved task unchanged")
+}
+
+func TestAgentMgrActivateTaskFieldOutOfRange(t *testing.T) {
+	m := newTaskEditorModel(t)
+	for _, cursor := range []int{-1, len(m.taskFields())} {
+		m.fieldCursor = cursor
+		next, cmd := m.activateTaskField()
+		assert.Nil(t, cmd)
+		got := next.(agentMgrModel)
+		assert.Equal(t, agentModeTaskEdit, got.mode)
+		assert.Equal(t, m.task, got.task)
+	}
+}
