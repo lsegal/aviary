@@ -254,7 +254,6 @@ test("Save works again after a rename whose update failed", async ({
 });
 
 test.describe("Send Via needs a pick", () => {
-
 	for (const via of ["a session", "a Code Loop job"]) {
 		test(`for ${via}`, async ({ page, aviary }) => {
 			await openWorkflows(page, aviary, "Team");
