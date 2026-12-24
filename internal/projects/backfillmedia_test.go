@@ -225,3 +225,48 @@ func TestManagerBackfillIssueMediaDryRun(t *testing.T) {
 		t.Errorf("dry run uploaded %q", *uploads)
 	}
 }
+
+// Media GitHub would not take, a comment client that cannot list comments or
+// upload attachments, and failing comment reads and posts are each reported
+// as failures, with the reason and no comment posted.
+func TestBackfillIssueMediaReportsFailures(t *testing.T) {
+	dir := t.TempDir()
+	shot := llm.FileURL(writeAttachment(t, dir, "shot.png", 10))
+	huge := llm.FileURL(writeAttachment(t, dir, "huge.png", maxImageAttachmentBytes+1))
+	fakeWith := func(listErr, postErr error) *fakeCommentClient {
+		fake := newFakeCommentClient()
+		fake.listErr, fake.postErr = listErr, postErr
+		return fake
+	}
+	for name, tc := range map[string]struct {
+		media    string
+		fake     *fakeCommentClient
+		noAttach bool
+		reason   string
+	}{
+		"too large":             {media: huge, fake: fakeWith(nil, nil), reason: "too large"},
+		"no attachment support": {media: shot, fake: fakeWith(nil, nil), noAttach: true, reason: "cannot list comments and upload attachments"},
+		"list fails":            {media: shot, fake: fakeWith(errors.New("list boom"), nil), reason: "list boom"},
+		"post fails":            {media: shot, fake: fakeWith(nil, errors.New("post boom")), reason: "post boom"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var uploads [][]string
+			plain := updateCommentClient{fakeCommentClient: tc.fake, author: "octo"}
+			var comments CommentClient = attachmentCommentClient{updateCommentClient: plain, files: &uploads}
+			if tc.noAttach {
+				comments = plain
+			}
+			w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &syncBuffer{}}
+			result := w.backfillIssueMedia(context.Background(), "o/r", 7, filingTurn("https://github.com/o/r/issues/7", 1, tc.media), false)
+			if result.Status != BackfillFailed || !strings.Contains(result.Reason, tc.reason) || result.URL != "" {
+				t.Errorf("result = %+v, want failure containing %q", result, tc.reason)
+			}
+			if len(tc.fake.comments) != 0 {
+				t.Errorf("posted %+v", tc.fake.comments)
+			}
+			if tc.fake.postErr == nil && len(uploads) != 0 {
+				t.Errorf("uploaded %q", uploads)
+			}
+		})
+	}
+}
