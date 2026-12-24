@@ -291,6 +291,30 @@ func TestRunModelsUpdate_FailureReportsReasonAndKeepsCatalog(t *testing.T) {
 	assert.Equal(t, embedded, models.List())
 }
 
+// Without a catalog URL, as in a Go test that sets none, the update fails
+// before any request and leaves the catalog and its cache alone.
+func TestRunModelsUpdate_NoCatalogURL(t *testing.T) {
+	useModelsConfig(t, "")
+	prev := catalogURL
+	catalogURL = ""
+	t.Cleanup(func() { catalogURL = prev })
+	embedded := models.List()
+
+	var out bytes.Buffer
+	err := runModelsUpdate(context.Background(), &out)
+	require.EqualError(t, err, "model catalog update failed: no catalog URL is configured")
+	assert.Empty(t, out.String())
+	assert.NoFileExists(t, catalogCachePath())
+	assert.Equal(t, embedded, models.List())
+}
+
+// A failure writing the listing to the output is returned from Flush.
+func TestRunModelsList_OutputWriteError(t *testing.T) {
+	w := &failingWriter{}
+	require.ErrorIs(t, runModelsList(w, "openai"), errToolWrite)
+	assert.Equal(t, 1, w.writes, "the listing is written once, at Flush")
+}
+
 func TestRefreshCatalogInBackground_SkipsWithoutURL(t *testing.T) {
 	useModelsConfig(t, "")
 	prev := catalogURL
