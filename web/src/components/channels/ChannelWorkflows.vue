@@ -112,12 +112,14 @@
 				<div>
 					<label class="field-label">Session</label>
 					<SessionSelect v-model="form.session" :agent="agent" aria-label="Session" />
+					<p v-if="missingTarget" data-testid="workflow-target-missing" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ missingTarget }}</p>
 				</div>
 			</div>
 			<div v-if="form.via === 'codeloop'" class="grid gap-3 lg:grid-cols-2">
 				<div>
 					<label class="field-label">Code Loop job</label>
 					<CodeLoopJobSelect v-model="form.job" aria-label="Code Loop job" />
+					<p v-if="missingTarget" data-testid="workflow-target-missing" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ missingTarget }}</p>
 				</div>
 			</div>
 			<div class="grid gap-3 lg:grid-cols-2">
@@ -140,7 +142,7 @@
 			<p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
 			<div class="flex justify-end gap-3">
 				<button type="button" :disabled="busy" :class="SMALL_BTN" @click="editing = false">Cancel</button>
-				<button type="submit" data-testid="workflow-save" :disabled="busy || !form.name.trim() || !form.content.trim()"
+				<button type="submit" data-testid="workflow-save" :disabled="busy || !form.name.trim() || !form.content.trim() || !!missingTarget"
 					class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
 					Save
 				</button>
@@ -365,14 +367,31 @@ function target(): string {
 	return form.via;
 }
 
+/** Why Send Via has no target yet: a session or Code Loop job left unpicked,
+ * which would otherwise save the workflow as silent. */
+const missingTarget = computed(() => {
+	if (form.via === "session" && !form.session) return "Pick a session";
+	if (form.via === "codeloop" && !form.job) return "Pick a Code Loop job";
+	return "";
+});
+
 async function save() {
+	if (missingTarget.value) {
+		error.value = missingTarget.value;
+		return;
+	}
 	busy.value = true;
 	error.value = "";
 	const newName = form.name.trim();
 	const precompiled = saved.value?.precompile === true;
+	// What already went through, so a later failure leaves the form tracking
+	// the saved workflow and a retry updates it instead of failing.
+	let renamedFrom = "";
 	try {
 		if (original.value && original.value !== newName) {
 			await settings.renameTask(props.agent, original.value, newName);
+			renamedFrom = original.value;
+			original.value = newName;
 		}
 		if (original.value) {
 			await callTool("task_update", {
@@ -407,6 +426,7 @@ async function save() {
 				overlap: form.overlap,
 				...(form.type === "prompt" ? { precompile: form.precompile } : {}),
 			});
+			original.value = newName;
 			if (!form.enabled)
 				await callTool("task_update", {
 					name: `${props.agent}/${newName}`,
@@ -416,7 +436,10 @@ async function save() {
 		await settings.fetchConfig();
 		editing.value = false;
 	} catch (e) {
-		error.value = e instanceof Error ? e.message : String(e);
+		const message = e instanceof Error ? e.message : String(e);
+		error.value = renamedFrom
+			? `Renamed ${renamedFrom} to ${newName}, but saving the other changes failed: ${message}`
+			: message;
 	} finally {
 		busy.value = false;
 	}

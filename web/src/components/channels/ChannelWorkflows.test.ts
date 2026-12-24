@@ -497,6 +497,68 @@ describe("ChannelWorkflows new workflow form", () => {
 		expect(section().attributes("data-target")).toBe("channel:Ops");
 	});
 
+	it("requires a session or Code Loop job before saving", async () => {
+		settings.config = config([]);
+		const w = await mountWorkflows();
+		await w.find('[data-testid="workflow-add"]').trigger("click");
+		await w.find('[data-testid="workflow-name"]').setValue("sess-none");
+		await w.find('[data-testid="workflow-content"]').setValue("y");
+		const saveBtn = () => w.find('[data-testid="workflow-save"]');
+		const hint = () => w.find('[data-testid="workflow-target-missing"]');
+		expect(saveBtn().attributes("disabled")).toBeUndefined();
+
+		await select(w, "Send Via").setValue("session");
+		expect(hint().text()).toBe("Pick a session");
+		expect(saveBtn().attributes("disabled")).toBeDefined();
+		await w.find('[data-testid="workflow-form"]').trigger("submit");
+		await flushPromises();
+		expect(lastCall("task_schedule")).toBeUndefined();
+		expect(w.find('[role="alert"]').text()).toBe("Pick a session");
+
+		await select(w, "Send Via").setValue("codeloop");
+		expect(hint().text()).toBe("Pick a Code Loop job");
+		expect(saveBtn().attributes("disabled")).toBeDefined();
+		await w.find('[data-testid="job-select"]').setValue("codeloop:o/r#3");
+		expect(hint().exists()).toBe(false);
+		expect(saveBtn().attributes("disabled")).toBeUndefined();
+		await w.find('[data-testid="workflow-form"]').trigger("submit");
+		await flushPromises();
+		expect(lastCall("task_schedule")).toMatchObject({
+			name: "sess-none",
+			target: "codeloop:o/r#3",
+		});
+	});
+
+	it("updates a created workflow on retry when disabling it failed", async () => {
+		settings.config = config([]);
+		let fail = true;
+		tools.task_update = () => {
+			if (fail) throw new Error("boom");
+			return "";
+		};
+		const w = await mountWorkflows();
+		await w.find('[data-testid="workflow-add"]').trigger("click");
+		await w.find('[data-testid="switch-workflow"]').trigger("click");
+		await w.find('[data-testid="workflow-name"]').setValue("x");
+		await w.find('[data-testid="workflow-content"]').setValue("y");
+		await w.find('[data-testid="workflow-form"]').trigger("submit");
+		await flushPromises();
+		expect(w.find('[role="alert"]').text()).toBe("boom");
+		expect(w.find("h4").text()).toBe("Edit x");
+
+		fail = false;
+		await w.find('[data-testid="workflow-form"]').trigger("submit");
+		await flushPromises();
+		expect(
+			callTool.mock.calls.filter(([n]) => n === "task_schedule"),
+		).toHaveLength(1);
+		expect(lastCall("task_update")).toMatchObject({
+			name: "bot/x",
+			enabled: false,
+		});
+		expect(w.find('[data-testid="workflow-form"]').exists()).toBe(false);
+	});
+
 	it("shows the takeover hint only for match-everything patterns", async () => {
 		settings.config = config([]);
 		const w = await mountWorkflows();
@@ -662,6 +724,31 @@ describe("ChannelWorkflows edit form", () => {
 			name: "bot/beta",
 			precompile: false,
 		});
+	});
+
+	it("tracks the new name when the update fails after a rename", async () => {
+		settings.config = config([existing()]);
+		let fail = true;
+		tools.task_update = () => {
+			if (fail) throw new Error('target: agent "bot" has no channel named "Ops"');
+			return "";
+		};
+		const w = await mountWorkflows();
+		await w.find('[data-testid="workflow-edit"]').trigger("click");
+		await w.find('[data-testid="workflow-name"]').setValue("renamed");
+		await w.find('[data-testid="workflow-form"]').trigger("submit");
+		await flushPromises();
+		expect(w.find('[role="alert"]').text()).toBe(
+			'Renamed alpha to renamed, but saving the other changes failed: target: agent "bot" has no channel named "Ops"',
+		);
+		expect(w.find("h4").text()).toBe("Edit renamed");
+
+		fail = false;
+		await w.find('[data-testid="workflow-form"]').trigger("submit");
+		await flushPromises();
+		expect(settings.renameTask).toHaveBeenCalledTimes(1);
+		expect(lastCall("task_update")).toMatchObject({ name: "bot/renamed" });
+		expect(w.find('[data-testid="workflow-form"]').exists()).toBe(false);
 	});
 
 	it("describes a failing compiled script and a Code Loop target", async () => {
