@@ -67,7 +67,7 @@ func registerFileSearchTools(s *sdkmcp.Server) {
 		if strings.TrimSpace(args.Pattern) == "" {
 			return nil, struct{}{}, fmt.Errorf("pattern is required")
 		}
-		root, access, err := resolveSearchRoot(ctx, args.Path, "glob")
+		root, _, access, err := resolveSearchRoot(ctx, args.Path, "glob")
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -102,23 +102,25 @@ func registerFileSearchTools(s *sdkmcp.Server) {
 	})
 }
 
-// resolveSearchRoot resolves a search directory or file. The root itself only
-// has to resolve; each file found is checked against the access rules.
-func resolveSearchRoot(ctx context.Context, rawPath, operation string) (string, *agentPathAccess, error) {
+// resolveSearchRoot resolves a search directory or file and returns its file
+// info. The root itself only has to resolve; each file found is checked against
+// the access rules.
+func resolveSearchRoot(ctx context.Context, rawPath, operation string) (string, fs.FileInfo, *agentPathAccess, error) {
 	if strings.TrimSpace(rawPath) == "" {
 		rawPath = "."
 	}
 	root, access, err := resolveAgentPath(ctx, rawPath, operation)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	if !access.Allows(root) && !access.MayAllowWithin(root) {
-		return "", nil, fmt.Errorf("%s refused by Aviary: the agent's Filesystem Allowed Paths have no rule allowing anything within it: %s", operation, root)
+		return "", nil, nil, fmt.Errorf("%s refused by Aviary: the agent's Filesystem Allowed Paths have no rule allowing anything within it: %s", operation, root)
 	}
-	if _, err := os.Stat(root); err != nil {
-		return "", nil, fmt.Errorf("reading %s path: %w", operation, err)
+	info, err := os.Stat(root)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("reading %s path: %w", operation, err)
 	}
-	return root, access, nil
+	return root, info, access, nil
 }
 
 func runFileGrep(ctx context.Context, args fileGrepArgs) (*sdkmcp.CallToolResult, struct{}, error) {
@@ -146,7 +148,7 @@ func runFileGrep(ctx context.Context, args fileGrepArgs) (*sdkmcp.CallToolResult
 	if limit <= 0 || limit > maxGrepResults {
 		limit = maxGrepResults
 	}
-	root, access, err := resolveSearchRoot(ctx, args.Path, "grep")
+	root, info, access, err := resolveSearchRoot(ctx, args.Path, "grep")
 	if err != nil {
 		return nil, struct{}{}, err
 	}
@@ -192,10 +194,6 @@ func runFileGrep(ctx context.Context, args fileGrepArgs) (*sdkmcp.CallToolResult
 		return nil
 	}
 
-	info, err := os.Stat(root)
-	if err != nil {
-		return nil, struct{}{}, err
-	}
 	if info.IsDir() {
 		err = filesystem.WalkFiles(root, !args.IncludeIgnored, func(rel string, _ fs.DirEntry) error {
 			if args.Glob != "" && !filesystem.MatchGlob(args.Glob, rel) {
