@@ -326,8 +326,14 @@ Add, view, or remove agents interactively. The agent editor edits:
 
 - **Agent settings**: the agent's `working_dir` and `verbose`.
 - **Channels**: every channel setting, including enabled, `deliver_to`, primary, sessions, history and disabled tools, and the allow-from entries as a list, each with its groups, prefixes, `restrict_tools` and model.
+  - Each allow-from entry has a **Restrict tools** on/off toggle and a separate **Allowed tools** list (comma-separated). An unrestricted entry shows "all tools". A restricted entry with an empty list saves `restrict_tools: []` and shows as "No tools". Confirming an empty **Allowed tools** list leaves the entry's restriction as it was: an unrestricted entry stays unrestricted, and a restricted one is left with no tools.
+  - New allow-from entries start with `respond_to_mentions` on.
+  - Changing a channel's **Type** clears its `id`, `url` and `token`. Switching back to the earlier type during the same edit restores them, as the web form does.
+  - **Group chat history** must be empty (the default) or a whole number of at least -1 (`-1` disables it). Any other value shows an inline error and isn't applied.
 - **Tasks**: every task setting, including enabled, trigger kind, timezone, overlap and missed-run policies, model, project, precompile and notify.
 - **Projects**: adds, edits, and removes the projects the agent owns (`agents[].projects`): each project's target, issue filter, mode, how long finished jobs are kept, job reports through the agent's channels, and its job models: **Job model**, **Job fallbacks**, **Merge model**, **Merge fallbacks**, **Discuss model**, **Discuss fallbacks**, and **Unblock model** (the stuck-job watchdog), plus **Model balance** (`round_robin`, the default, or `random`: how a model list is balanced across new jobs), the same settings as the project's **Job models** card in the web UI and [`project_update`](/reference/mcp/projects#project-update). An empty row shows what it inherits from, such as "shared job model" or "agent's model". Fallbacks are comma-separated, and clearing a model also clears its fallbacks; **Unblock model** has no fallbacks. Saving checks the models the same way `project_update` does: an unknown or uninstalled provider, or fallbacks without their model, shows an error in the editor and nothing is saved, as does a **Model balance** other than `round_robin` or `random`. Saving `round_robin` removes the project's `model_balance` key.
+
+Saving an agent runs config validation on the result, the same way [`aviary config`](#aviary-config) does. A new error blocks the save: the editor shows `Not saved: <field>: <message>` and nothing is written. A new warning is shown as `Warning: <field>: <message>` but doesn't block the save. Problems already in the config before the edit are ignored.
 
 ```
 aviary configure agents
