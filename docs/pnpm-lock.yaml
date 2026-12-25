@@ -12,11 +12,11 @@ overrides:
 
 devDependencies:
   '@fontsource/ibm-plex-mono':
-    specifier: ^5.3.0
-    version: 5.3.0
+    specifier: ^5.3.2
+    version: 5.3.2
   '@fontsource/space-grotesk':
-    specifier: ^5.3.0
-    version: 5.3.0
+    specifier: ^5.3.1
+    version: 5.3.1
   '@heroicons/vue':
     specifier: ^2.2.0
     version: 2.2.0(vue@3.5.47)
@@ -30,8 +30,8 @@ devDependencies:
     specifier: ^0.64.3
     version: 0.64.3
   simple-icons:
-    specifier: ^16.39.0
-    version: 16.39.0
+    specifier: ^16.40.0
+    version: 16.40.0
   vitepress:
     specifier: ^1.6.4
     version: 1.6.4(@algolia/client-search@5.68.0)(postcss@8.5.35)(search-insights@2.17.3)(yaml@2.9.1)
@@ -553,12 +553,12 @@ packages:
     dev: true
     optional: true
 
-  /@fontsource/ibm-plex-mono@5.3.0:
-    resolution: {integrity: sha512-eTgnZjZEGk1QtD3ZstF+Vclo2HLAni8YMy34/DxllwZvyz1lR/1RF/xTiAquOBO7MvqBx8D2Ig2WCPMVfdZu7Q==}
+  /@fontsource/ibm-plex-mono@5.3.2:
+    resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
     dev: true
 
-  /@fontsource/space-grotesk@5.3.0:
-    resolution: {integrity: sha512-ksnGizDPXIDuvqcTYTSrmZ+evx9sDlS8rp7+42BQ7wU+spt3twEoXfbJz672C+5CLg6VeUQwRy5RXshWb67LcQ==}
+  /@fontsource/space-grotesk@5.3.1:
+    resolution: {integrity: sha512-z5zh+8Ik923J2wJy51NxiDVcGEV5PAkYCXKJ4PMle6m6A6p4nIYKdTcN+MWxxRvsQG25/8Cg3FzY7gn0V9Xsnw==}
     dev: true
 
   /@heroicons/vue@2.2.0(vue@3.5.47):
@@ -1705,8 +1705,8 @@ packages:
       '@types/hast': 3.0.4
     dev: true
 
-  /simple-icons@16.39.0:
-    resolution: {integrity: sha512-LHSABBcOUtTnBTclT0cNigYQkcYrJQONMD3E3FTIfkg3i2BOH7y8U8dYJapwxODMLgK5QRNlmKGzLZF1gLE6mQ==}
+  /simple-icons@16.40.0:
+    resolution: {integrity: sha512-mR75mzXiX1woDbERaCYfDOn9/AuneWb0c4N+fLjqi5foLEz7HT4nYJfXZD1p8qwbFRVYvMAGHkc7ME4TnDCQyA==}
     engines: {node: '>=0.12.18'}
     dev: true
 
