@@ -68,10 +68,10 @@ func TestAgentRunner_ResolveSessionIDFallsBackWhenSessionsCannotBeCreated(t *tes
 func TestAgentRunner_AppendSessionMessageSkipsAndReportsFailures(t *testing.T) {
 	setTestDataDir(t)
 	runner := NewAgentRunner(&domain.Agent{ID: "agent_append", Name: "append"}, &config.AgentConfig{Name: "append"}, nil, nil)
-	assert.Empty(t, runner.appendSessionMessage("", domain.MessageRoleUser, "hi", nil, ""), "no session, nothing stored")
+	assert.Empty(t, runner.appendSessionMessage(context.Background(), "", domain.MessageRoleUser, "hi", nil, ""), "no session, nothing stored")
 
 	breakAgentDir(t, "agent_append")
-	assert.Empty(t, runner.appendSessionMessage("sess", domain.MessageRoleUser, "hi", nil, ""), "a failed write returns no message ID")
+	assert.Empty(t, runner.appendSessionMessage(context.Background(), "sess", domain.MessageRoleUser, "hi", nil, ""), "a failed write returns no message ID")
 }
 
 func TestLoadMemoryContext_CommentOnlyNotesAreEmpty(t *testing.T) {

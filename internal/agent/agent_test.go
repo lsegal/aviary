@@ -472,8 +472,8 @@ func TestAgentRunner_HistoryOverride(t *testing.T) {
 
 			sess, err := NewSessionManager().GetOrCreateNamed(tt.agentID, "main")
 			assert.NoError(t, err)
-			runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "earlier question", nil, "")
-			runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "earlier answer", nil, "")
+			runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, "earlier question", nil, "")
+			runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleAssistant, "earlier answer", nil, "")
 
 			history := tt.history
 			promptAndWait(WithSessionID(context.Background(), sess.ID), t, runner, "new question", nil, RunOverrides{History: &history})
@@ -1338,7 +1338,7 @@ func TestAppendSessionMessage_SkipsEmptyContent(t *testing.T) {
 	)
 
 	// Empty content should not create a file.
-	runner.appendSessionMessage("sess1", domain.MessageRoleUser, "", nil, "")
+	runner.appendSessionMessage(context.Background(), "sess1", domain.MessageRoleUser, "", nil, "")
 	p := store.SessionPath("agent_msg", "sess1")
 	_, err := os.Stat(p)
 	assert.Error(t, err)
@@ -1426,14 +1426,14 @@ func TestAppendSessionMessage_RecordsLastMessageTime(t *testing.T) {
 	)
 
 	before := time.Now()
-	runner.appendSessionMessage("sess", domain.MessageRoleAssistant, "reply", nil, "m")
+	runner.appendSessionMessage(context.Background(), "sess", domain.MessageRoleAssistant, "reply", nil, "m")
 	meta, err := store.ReadSessionMeta(store.SessionMetaPath("agent_lastmsg", "sess"))
 	require.NoError(t, err)
 	require.NotNil(t, meta.LastMessageAt)
 	assert.False(t, meta.LastMessageAt.Before(before))
 
 	recorded := *meta.LastMessageAt
-	runner.appendSessionMessage("sess", domain.MessageRoleTool, "{}", nil, "")
+	runner.appendSessionMessage(context.Background(), "sess", domain.MessageRoleTool, "{}", nil, "")
 	meta, err = store.ReadSessionMeta(store.SessionMetaPath("agent_lastmsg", "sess"))
 	require.NoError(t, err)
 	assert.True(t, recorded.Equal(*meta.LastMessageAt), "tool records do not move the last message time")
@@ -1449,7 +1449,7 @@ func TestAppendSessionMessage_PersistsMessage(t *testing.T) {
 		nil,
 	)
 
-	runner.appendSessionMessage("sess2", domain.MessageRoleUser, "Hello, world!", nil, "")
+	runner.appendSessionMessage(context.Background(), "sess2", domain.MessageRoleUser, "Hello, world!", nil, "")
 
 	p := store.SessionPath("agent_persist", "sess2")
 	data, err := os.ReadFile(p)
@@ -1841,7 +1841,7 @@ func TestAppendSessionMessage_WithMediaURL(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Empty content but non-empty mediaURL should persist.
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "", []string{"http://example.com/img.png"}, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, "", []string{"http://example.com/img.png"}, "")
 
 	data, err := os.ReadFile(store.SessionPath(runner.agent.ID, sess.ID))
 	assert.NoError(t, err)
@@ -1864,7 +1864,7 @@ func TestAppendSessionMessage_UniqueIDsWithinSameTick(t *testing.T) {
 
 	seen := make(map[string]bool)
 	for i := range 200 {
-		id := runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, fmt.Sprintf("m%d", i), nil, "")
+		id := runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, fmt.Sprintf("m%d", i), nil, "")
 		require.NotEmpty(t, id)
 		require.False(t, seen[id], "duplicate message ID %q", id)
 		seen[id] = true
@@ -1881,9 +1881,9 @@ func TestLoadSessionConversation_ReplacesHistoricalMediaWithMarker(t *testing.T)
 	sess, err := NewSessionManager().Create(runner.agent.ID)
 	assert.NoError(t, err)
 
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "read this", []string{"data:image/png;base64,cG5n"}, "")
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "", []string{"data:image/png;base64,bW9yZQ=="}, "")
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "follow-up", nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, "read this", []string{"data:image/png;base64,cG5n"}, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleAssistant, "", []string{"data:image/png;base64,bW9yZQ=="}, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, "follow-up", nil, "")
 
 	history := runner.loadSessionConversation(sess.ID, 10)
 	assert.Len(t, history, 2)
@@ -1910,11 +1910,11 @@ func TestLoadSessionConversation_ReattachesLatestPriorUserImages(t *testing.T) {
 	for i := range maxReplayedImages + 2 {
 		img := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("img%d", i)))
 		images = append(images, img)
-		runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, fmt.Sprintf("screenshot %d", i), []string{img, "data:text/plain;name=log.txt;base64,bG9n"}, "")
-		runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "noted", nil, "")
+		runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, fmt.Sprintf("screenshot %d", i), []string{img, "data:text/plain;name=log.txt;base64,bG9n"}, "")
+		runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleAssistant, "noted", nil, "")
 	}
 	current := "data:image/png;base64,Y3VycmVudA=="
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "what did the screenshot show?", []string{current}, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, "what did the screenshot show?", []string{current}, "")
 
 	history := runner.loadSessionConversation(sess.ID, 24)
 	require.Len(t, history, 2)
@@ -1934,7 +1934,7 @@ func TestLoadSessionConversation_UsesSenderMetadata(t *testing.T) {
 	assert.NoError(t, err)
 
 	runner.appendSessionMessageWithSender(sess.ID, sessionMessage{role: domain.MessageRoleUser, content: "opening question", sender: domain.NewMessageSender("u1", "Alice", true)})
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "opening answer", nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleAssistant, "opening answer", nil, "")
 	runner.appendSessionMessageWithSender(sess.ID, sessionMessage{role: domain.MessageRoleUser, content: "side chatter", sender: domain.NewMessageSender("u2", "Bob", false)})
 	runner.appendSessionMessageWithSender(sess.ID, sessionMessage{role: domain.MessageRoleUser, content: "actual follow-up", sender: domain.NewMessageSender("u1", "Alice", true)})
 
@@ -1965,11 +1965,11 @@ func TestLoadSessionConversationWithinBudget_PrioritizesCurrentThenRecentHistory
 	sess, err := NewSessionManager().Create(runner.agent.ID)
 	assert.NoError(t, err)
 
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, strings.Repeat("old bulky context ", 80), nil, "")
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "old answer", nil, "")
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "recent useful context", nil, "")
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "recent answer", nil, "")
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, strings.Repeat("current quoted signal text ", 18), nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, strings.Repeat("old bulky context ", 80), nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleAssistant, "old answer", nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, "recent useful context", nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleAssistant, "recent answer", nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, strings.Repeat("current quoted signal text ", 18), nil, "")
 
 	history := runner.loadSessionConversationWithinBudget(sess.ID, 10, 220, "")
 	assert.Len(t, history, 2)
@@ -2150,4 +2150,37 @@ func TestIsAuthError(t *testing.T) {
 	assert.True(t, isAuthError(errors.New("unauthenticated")))
 	assert.False(t, isAuthError(errors.New("500 internal server error")))
 	assert.False(t, isAuthError(errors.New("context deadline exceeded")))
+}
+
+func TestAgentRunner_TagsSessionMessagesWithJobID(t *testing.T) {
+	setTestDataDir(t)
+	provider := &sequenceProvider{responses: [][]llm.Event{
+		{{Type: llm.EventTypeText, Text: "run reply"}, {Type: llm.EventTypeDone}},
+		{{Type: llm.EventTypeText, Text: "chat reply"}, {Type: llm.EventTypeDone}},
+	}}
+	runner := NewAgentRunner(
+		&domain.Agent{ID: "bot", Name: "bot", Model: "test/model"},
+		&config.AgentConfig{Name: "bot", Model: config.Models("test/model")},
+		provider,
+		nil,
+	)
+	sess, err := NewSessionManager().GetOrCreateNamed("bot", "task")
+	require.NoError(t, err)
+
+	ctx := WithSessionID(context.Background(), sess.ID)
+	promptAndWait(WithJobID(ctx, "job_a"), t, runner, "run prompt", nil, RunOverrides{})
+	promptAndWait(ctx, t, runner, "chat prompt", nil, RunOverrides{})
+
+	msgs, err := store.ReadJSONL[domain.Message](store.FindSessionPath("bot", sess.ID))
+	require.NoError(t, err)
+	jobs := map[string]string{}
+	for _, m := range msgs {
+		if m.Role != "" {
+			jobs[m.Content] = m.JobID
+		}
+	}
+	assert.Equal(t, map[string]string{
+		"run prompt": "job_a", "run reply": "job_a",
+		"chat prompt": "", "chat reply": "",
+	}, jobs)
 }

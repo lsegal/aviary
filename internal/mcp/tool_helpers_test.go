@@ -74,14 +74,14 @@ func TestJobSessionLogRendersMessages(t *testing.T) {
 	path := store.SessionPath("bot", "s1")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	for _, msg := range []domain.Message{
-		{Role: domain.MessageRoleUser, Content: "hi", Timestamp: ts},
+		{Role: domain.MessageRoleUser, Content: "hi", Timestamp: ts, JobID: "job_a"},
 		{Content: "marker"},
-		{Role: domain.MessageRoleTool, Content: `{"ok":true}`},
+		{Role: domain.MessageRoleTool, Content: `{"ok":true}`, JobID: "job_a"},
 	} {
 		require.NoError(t, store.AppendJSONL(path, msg))
 	}
 	assert.Equal(t, "[2026-01-02T03:04:05Z] <user>: hi\n[] <tool>: {\n  \"ok\": true\n}\n",
-		jobSessionLog(domain.Job{AgentID: "bot", SessionID: "s1"}))
+		jobSessionLog(domain.Job{ID: "job_a", AgentID: "bot", SessionID: "s1"}))
 }
 
 func TestSessionLogContent(t *testing.T) {
@@ -198,4 +198,25 @@ func TestProjectRunLogWaitsForActiveRunOutput(t *testing.T) {
 	log, ok := projectRunLog(domain.Job{ID: "job_busy", TaskID: "bot/qa", Status: domain.JobStatusInProgress}, m)
 	assert.False(t, ok)
 	assert.Empty(t, log)
+}
+
+func TestJobSessionLogShowsOnlyItsOwnRun(t *testing.T) {
+	useTempStore(t)
+	path := store.SessionPath("bot", "task")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	// Two overlapping runs of one task and a chat message share the session.
+	for _, msg := range []domain.Message{
+		{Role: domain.MessageRoleUser, Content: "prompt a", JobID: "job_a"},
+		{Role: domain.MessageRoleUser, Content: "prompt b", JobID: "job_b"},
+		{Role: domain.MessageRoleUser, Content: "typed in chat"},
+		{Role: domain.MessageRoleAssistant, Content: "reply b", JobID: "job_b"},
+		{Role: domain.MessageRoleAssistant, Content: "reply a", JobID: "job_a"},
+	} {
+		require.NoError(t, store.AppendJSONL(path, msg))
+	}
+	assert.Equal(t, "[] <user>: prompt a\n[] <assistant>: reply a\n",
+		jobSessionLog(domain.Job{ID: "job_a", AgentID: "bot", SessionID: "task"}))
+	assert.Equal(t, "[] <user>: prompt b\n[] <assistant>: reply b\n",
+		jobSessionLog(domain.Job{ID: "job_b", AgentID: "bot", SessionID: "task"}))
+	assert.Empty(t, jobSessionLog(domain.Job{ID: "job_c", AgentID: "bot", SessionID: "task"}))
 }

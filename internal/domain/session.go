@@ -101,6 +101,9 @@ type Message struct {
 	// ChannelMessageID is the message's ID on its channel (a Slack ts, a
 	// Discord message ID, a Signal timestamp), used to map native replies
 	// and reactions.
+	// JobID is the scheduled job whose run wrote the message, so a run's log
+	// is its own slice of a session that every run of its task shares.
+	JobID            string    `json:"job_id,omitempty"`
 	ChannelMessageID string    `json:"channel_message_id,omitempty"`
 	Timestamp        time.Time `json:"timestamp"`
 }
