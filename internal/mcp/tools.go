@@ -49,7 +49,7 @@ var (
 	renameMatchingAgentDirs = store.RenameMatchingAgentDirs
 	ensureNewAgentTemplates = store.EnsureNewAgentTemplates
 	rekeyChannelSessions    = sessiontarget.RekeyChannels
-	renameTaskSession       = agent.RenameTaskSession
+	renameTaskSession       = sessiontarget.RenameTask
 )
 
 // ── Provider connectivity ping cache ─────────────────────────────────────────
@@ -3315,6 +3315,7 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 		if err := renameTaskSession(args.Agent, args.Task, args.NewName); err != nil {
 			return nil, struct{}{}, fmt.Errorf("moving task session: %w", err)
 		}
+		renameTaskSchedule(args.Agent, args.Task, args.NewName)
 		newPath, serr := saveTaskFile(tasksDir, taskCfg)
 		if serr != nil {
 			return nil, struct{}{}, fmt.Errorf("writing renamed task file: %w", serr)
@@ -3345,6 +3346,7 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 	if err := renameTaskSession(args.Agent, args.Task, args.NewName); err != nil {
 		return nil, struct{}{}, fmt.Errorf("moving task session: %w", err)
 	}
+	renameTaskSchedule(args.Agent, args.Task, args.NewName)
 	cfg.Agents[agentIdx].Tasks[taskIdx].Name = args.NewName
 	// Save config and run the same follow-up actions as config_save
 	if err := saveConfig("", cfg); err != nil {
@@ -3354,6 +3356,17 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 		return nil, struct{}{}, err
 	}
 	return text(fmt.Sprintf("task %q renamed to %q", args.Task, args.NewName))
+}
+
+// renameTaskSchedule moves a renamed task's last fire and run history to its
+// new name, through the running scheduler when there is one.
+func renameTaskSchedule(agentName, from, to string) {
+	fromKey, toKey := agentName+"/"+from, agentName+"/"+to
+	if d := GetDeps(); d != nil && d.Scheduler != nil {
+		d.Scheduler.RenameTask(fromKey, toKey)
+		return
+	}
+	scheduler.RenameTaskState(fromKey, toKey)
 }
 
 // findTaskFile returns the markdown file in tasksDir that defines the task

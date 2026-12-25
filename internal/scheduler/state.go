@@ -92,6 +92,20 @@ func (s *stateStore) remove(key string) {
 	}
 }
 
+// rename moves from's state, with its run history and last fire, to to,
+// replacing any state to already had.
+func (s *stateStore) rename(from, to string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.tasks[from]
+	if !ok || from == to {
+		return
+	}
+	delete(s.tasks, from)
+	s.tasks[to] = st
+	s.saveLocked()
+}
+
 func (s *stateStore) saveLocked() {
 	if err := store.WriteJSON(s.path, s.tasks); err != nil {
 		slog.Warn("scheduler: saving schedule state", "path", s.path, "err", err)

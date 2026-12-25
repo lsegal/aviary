@@ -112,3 +112,22 @@ func TestFindOrphansSessionListError(t *testing.T) {
 	assert.Contains(t, err.Error(), `agent "bot"`)
 	assert.Nil(t, orphans)
 }
+
+func TestReleaseTaskKeepDataRunUpdateFails(t *testing.T) {
+	setupStore(t)
+	_, run := taskWithData(t, "be-nice")
+	readOnlyDir(t, filepath.Dir(run))
+
+	err := ReleaseTask("bot", "be-nice", false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "updating run "+run)
+}
+
+func TestReleaseTaskKeepDataArchiveFails(t *testing.T) {
+	setupStore(t)
+	_, run := taskWithData(t, "be-nice")
+	readOnlyDir(t, filepath.Dir(store.FindSessionPath("bot", "be-nice")))
+
+	require.Error(t, ReleaseTask("bot", "be-nice", false))
+	assert.Equal(t, []string{run}, taskRuns("bot", "be-nice"), "runs stay with the task when its session cannot move")
+}

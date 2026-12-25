@@ -68,6 +68,44 @@ func TestReleaseTaskKeepData(t *testing.T) {
 	assert.Equal(t, domain.SessionTypeUser, sessionTitles(t)["be-nice (archived)"], "kept as a regular chat")
 	assert.FileExists(t, media)
 	assert.FileExists(t, run)
+	assert.Zero(t, TaskData("bot", "be-nice").Runs, "a new task with this name inherits no runs")
+	job, err := store.ReadJSON[domain.Job](run)
+	require.NoError(t, err)
+	assert.Empty(t, job.TaskID)
+	other, err := store.ReadJSON[domain.Job](store.JobPath("bot", "job_other"))
+	require.NoError(t, err)
+	assert.Equal(t, "bot/other", other.TaskID, "other tasks' runs stay")
+}
+
+func TestRenameTaskMovesSessionAndRuns(t *testing.T) {
+	setupStore(t)
+	_, run := taskWithData(t, "hello")
+	job, err := store.ReadJSON[domain.Job](run)
+	require.NoError(t, err)
+	job.SessionID = "hello"
+	require.NoError(t, store.WriteJSON(run, job))
+
+	require.NoError(t, RenameTask("bot", "hello", "greet"))
+	assert.NotEmpty(t, store.FindSessionPath("bot", "greet"))
+	assert.Equal(t, DataCounts{}, TaskData("bot", "hello"))
+	assert.Equal(t, 1, TaskData("bot", "greet").Runs)
+	moved, err := store.ReadJSON[domain.Job](run)
+	require.NoError(t, err)
+	assert.Equal(t, "bot/greet", moved.TaskID)
+	assert.Equal(t, "greet", moved.SessionID)
+
+	require.NoError(t, RenameTask("bot", "greet", "greet"), "renaming to the same name is a no-op")
+	assert.Equal(t, 1, TaskData("bot", "greet").Runs)
+}
+
+func TestRenameTaskSessionClashFails(t *testing.T) {
+	setupStore(t)
+	taskWithData(t, "hello")
+	_, err := agent.EnsureTaskSession("bot", "greet")
+	require.NoError(t, err)
+
+	require.Error(t, RenameTask("bot", "hello", "greet"))
+	assert.Equal(t, 1, TaskData("bot", "hello").Runs, "runs stay when the session cannot move")
 }
 
 func TestReleaseTaskWithoutSession(t *testing.T) {
