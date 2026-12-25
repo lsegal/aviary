@@ -62,18 +62,19 @@ func CLIsFromRegistry(registry *clidefs.Registry) []CLI {
 		if display == "" {
 			display = strings.ToUpper(name[:1]) + name[1:]
 		}
-		binary := definition.Binary
-		if binary == "" {
-			binary = name
-		}
-		clis = append(clis, CLI{ID: name, Name: display, Target: target, Binary: binary})
+		// Validation requires every definition to name its binary.
+		clis = append(clis, CLI{ID: name, Name: display, Target: target, Binary: definition.Binary})
 	}
 	return clis
 }
 
+// builtinRegistry loads the built-in agent definitions; tests replace it to
+// simulate a set that fails to load.
+var builtinRegistry = clidefs.Builtin
+
 // builtinCLIs lists the CLI providers of the built-in agent definitions.
 func builtinCLIs() []CLI {
-	registry, err := clidefs.Builtin()
+	registry, err := builtinRegistry()
 	if err != nil {
 		slog.Warn("coding skills: could not load the built-in agent definitions", "err", err)
 		return nil
