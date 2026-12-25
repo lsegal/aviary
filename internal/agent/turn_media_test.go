@@ -165,3 +165,25 @@ func TestMediaFileWriteFails(t *testing.T) {
 	assert.Error(t, err)
 	assert.Empty(t, got)
 }
+
+// A nil loader leaves the context alone, so a turn without earlier chat
+// images reports none instead of panicking on first use.
+func TestWithChatMedia_NilLoader(t *testing.T) {
+	ctx := context.Background()
+	assert.Equal(t, ctx, WithChatMedia(ctx, nil))
+	assert.Nil(t, ChatMediaFromContext(WithChatMedia(ctx, nil)))
+	assert.Nil(t, ChatMediaFromContext(ctx))
+}
+
+// The loader runs once, and callers get their own copy of its result.
+func TestWithChatMedia_LoadsOnceAndCopies(t *testing.T) {
+	calls := 0
+	ctx := WithChatMedia(context.Background(), func() []string {
+		calls++
+		return []string{"a", "b"}
+	})
+	got := ChatMediaFromContext(ctx)
+	got[0] = "changed"
+	assert.Equal(t, []string{"a", "b"}, ChatMediaFromContext(ctx))
+	assert.Equal(t, 1, calls)
+}
