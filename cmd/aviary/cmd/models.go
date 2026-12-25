@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -69,12 +70,11 @@ func runModelsUpdate(ctx context.Context, w io.Writer) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	url := catalogURL
-	if url == "" {
-		url = models.CatalogURL
+	if catalogURL == "" {
+		return errors.New("model catalog update failed: no catalog URL is configured")
 	}
 	path := catalogCachePath()
-	result, err := models.UpdateCatalog(ctx, nil, url, path)
+	result, err := models.UpdateCatalog(ctx, nil, catalogURL, path)
 	if err != nil {
 		return fmt.Errorf("model catalog update failed: %w", err)
 	}
@@ -96,14 +96,12 @@ func runModelsList(w io.Writer, provider string) error {
 		return fmt.Errorf("unknown provider %q; supported providers: %s", provider, strings.Join(supported, ", "))
 	}
 
+	// tw buffers every tabbed row until Flush, so writing a row to it cannot
+	// fail; Flush returns any error writing to w.
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	if _, err := fmt.Fprintln(tw, "MODEL\tINPUT\tOUTPUT\tTYPE"); err != nil {
-		return err
-	}
+	_, _ = fmt.Fprintln(tw, "MODEL\tINPUT\tOUTPUT\tTYPE")
 	if !dynamic {
-		if err := writeCatalogModels(tw, provider); err != nil {
-			return err
-		}
+		_ = writeCatalogModels(tw, provider)
 	}
 	dynamicProviders := []string{}
 	switch {
@@ -156,6 +154,12 @@ func writeDynamicModels(w io.Writer, provider string, allowDefault bool) error {
 	return nil
 }
 
+// modelLister is a provider that lists the models its endpoint serves, as the
+// vLLM and Ollama providers do.
+type modelLister interface {
+	ListModels(ctx context.Context) ([]string, error)
+}
+
 func listDynamicModels(provider string, allowDefault bool) ([]string, error) {
 	if provider != "vllm" && provider != "ollama" {
 		return nil, nil
@@ -178,15 +182,11 @@ func listDynamicModels(provider string, allowDefault bool) ([]string, error) {
 	}
 	ctx, cancel := dynamicModelsContext()
 	defer cancel()
-	var names []string
-	switch p := providerInst.(type) {
-	case *llm.VLLMProvider:
-		names, err = p.ListModels(ctx)
-	case *llm.OllamaProvider:
-		names, err = p.ListModels(ctx)
-	default:
+	lister, ok := providerInst.(modelLister)
+	if !ok {
 		return nil, fmt.Errorf("unexpected provider type for %s", provider)
 	}
+	names, err := lister.ListModels(ctx)
 	if err != nil {
 		return nil, err
 	}
