@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -314,4 +315,15 @@ func TestParseMarkdownTaskUnclosedFrontmatterIsPrompt(t *testing.T) {
 	assert.Equal(t, "", task.Schedule)
 	assert.Equal(t, "---\nname: never-closed\nschedule: daily", task.Prompt)
 	assert.True(t, task.FromFile)
+}
+
+func TestCreateMarkdownTaskFileCannotBeCreated(t *testing.T) {
+	// A filename longer than any filesystem allows makes OpenFile fail with
+	// an error other than "exists", on every platform and even as root.
+	dir := t.TempDir()
+	_, err := CreateMarkdownTask(dir, TaskConfig{Name: strings.Repeat("a", 300), Prompt: "p"})
+	assert.ErrorContains(t, err, "creating task file")
+	entries, readErr := os.ReadDir(dir)
+	require.NoError(t, readErr)
+	assert.Empty(t, entries)
 }

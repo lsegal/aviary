@@ -171,10 +171,7 @@ func writeMarkdownTask(dir string, task TaskConfig, replaceSame bool) (string, e
 		if n > 1 {
 			stem = fmt.Sprintf("%s-%d", base, n)
 		}
-		data, err := renderMarkdownTask(task, stem)
-		if err != nil {
-			return "", err
-		}
+		data := renderMarkdownTask(task, stem)
 		fullPath := filepath.Join(dir, stem+".md")
 		if replaceSame {
 			same, err := holdsTask(fullPath, task.Name)
@@ -237,7 +234,7 @@ func createTaskFile(path string, data []byte) (bool, error) {
 
 // renderMarkdownTask returns the markdown file content for task stored as
 // <stem>.md.
-func renderMarkdownTask(task TaskConfig, stem string) ([]byte, error) {
+func renderMarkdownTask(task TaskConfig, stem string) []byte {
 	// Build frontmatter — only include fields that are set.
 	// Task content (prompt text or Lua script) always lives in the file body.
 	fm := taskFileFrontmatter{
@@ -278,10 +275,9 @@ func renderMarkdownTask(task TaskConfig, stem string) ([]byte, error) {
 		fm.Name = task.Name
 	}
 
-	fmData, err := yaml.Marshal(fm)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling task frontmatter: %w", err)
-	}
+	// Marshal cannot fail here: every frontmatter field is a plain value or
+	// a ModelList, whose MarshalYAML never returns an error.
+	fmData, _ := yaml.Marshal(fm)
 
 	var buf bytes.Buffer
 	buf.WriteString("---\n")
@@ -292,7 +288,7 @@ func renderMarkdownTask(task TaskConfig, stem string) ([]byte, error) {
 		buf.WriteString(body)
 		buf.WriteString("\n")
 	}
-	return buf.Bytes(), nil
+	return buf.Bytes()
 }
 
 // AgentTasksDir returns the tasks/ directory under the agent's Aviary data
