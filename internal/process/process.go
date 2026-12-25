@@ -150,6 +150,10 @@ func (s *processSpawner) start(cmd *exec.Cmd) error {
 	return <-result
 }
 
+// adoptOrphaned is adoptOrphanedProcess, replaceable so tests can make adoption
+// fail on Linux, where it never does.
+var adoptOrphaned = adoptOrphanedProcess
+
 // Start starts cmd as an owned subprocess: it runs in its own
 // process group so the processes it spawns are terminated with it, it is
 // tracked so aviary kills the whole tree before exiting, and the kernel is asked
@@ -166,7 +170,7 @@ func Start(cmd *exec.Cmd) error {
 		return err
 	}
 	childProcesses.track(cmd)
-	if err := adoptOrphanedProcess(cmd); err != nil {
+	if err := adoptOrphaned(cmd); err != nil {
 		_ = signalProcessTree(cmd, killSignal)
 		_ = Wait(cmd)
 		return err
@@ -309,6 +313,32 @@ func ExitAfterReaping(code int) {
 // down instead of leaving them behind.
 var shutdownSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
 
+// watchShutdown waits for the first shutdown signal, runs prepare, cancels the
+// context, and exits on a second signal. It returns without doing anything when
+// the context is canceled before any signal arrives.
+func watchShutdown(ctx context.Context, signals <-chan os.Signal, prepare func(), cancel context.CancelFunc) {
+	select {
+	case <-signals:
+	case <-ctx.Done():
+		return
+	}
+	if prepare != nil {
+		prepared := make(chan struct{})
+		go func() {
+			defer close(prepared)
+			prepare()
+		}()
+		select {
+		case <-prepared:
+		case <-signals:
+			ExitAfterReaping(1)
+		}
+	}
+	cancel()
+	<-signals
+	ExitAfterReaping(1)
+}
+
 // ShutdownContext returns a context that is canceled by the first shutdown
 // signal, giving aviary a chance to stop its subprocesses in order. The first
 // signal runs prepare, when given, before the context is canceled, so work
@@ -320,28 +350,7 @@ func ShutdownContext(prepare func()) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	signals := make(chan os.Signal, len(shutdownSignals))
 	signal.Notify(signals, shutdownSignals...)
-	go func() {
-		select {
-		case <-signals:
-		case <-ctx.Done():
-			return
-		}
-		if prepare != nil {
-			prepared := make(chan struct{})
-			go func() {
-				defer close(prepared)
-				prepare()
-			}()
-			select {
-			case <-prepared:
-			case <-signals:
-				ExitAfterReaping(1)
-			}
-		}
-		cancel()
-		<-signals
-		ExitAfterReaping(1)
-	}()
+	go watchShutdown(ctx, signals, prepare, cancel)
 	return ctx, func() {
 		signal.Stop(signals)
 		cancel()
