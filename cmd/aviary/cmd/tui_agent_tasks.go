@@ -59,7 +59,7 @@ func (m agentMgrModel) taskFields() []taskField {
 		text("Project", "project", t.Project, "watched Code Loop project"),
 		{label: "Precompile", value: boolLabel(config.BoolOr(t.Precompile, false)), toggle: toggleTaskPrecompile},
 		text("Notify on finish", "notify_on_finish", taskNotifyValue(t.NotifyOnFinish), "inherit, always or never"),
-		text("Target", "target", t.Target, "notify, channel:<name> or session:<name>"),
+		text("Target", "target", t.Target, config.TaskTargetFormsText()),
 		{label: "Save", value: "save", action: agentMgrModel.saveTaskDraft},
 		{label: "Back", value: "back", action: func(m agentMgrModel) (tea.Model, tea.Cmd) {
 			m.err = ""

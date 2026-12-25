@@ -58,3 +58,35 @@ func TestValidateCodeLoopTaskTarget(t *testing.T) {
 	assert.True(t, hasIssue(issues, `no agent has a Code Loop project "other/repo"`))
 	assert.True(t, hasIssue(issues, `codeloop target "codeloop:owner/repo" names no job`))
 }
+
+func TestTaskTargetFormsCoverEveryTarget(t *testing.T) {
+	// Every target ParseTaskTarget accepts, one per distinct parse result.
+	accepted := map[TaskTarget]bool{
+		{Kind: TargetSilent}:                                     false,
+		{Kind: TargetReply}:                                      false,
+		{Kind: TargetSession, Session: "main"}:                   false,
+		{Kind: TargetChannel, Channel: "ops"}:                    false,
+		{Kind: TargetCodeLoop, Project: "owner/repo", Number: 1}: false,
+		{Kind: TargetNotify}:                                     false,
+		{Kind: TargetNotify, FailuresOnly: true}:                 false,
+	}
+	for _, f := range TaskTargetForms {
+		parsed, err := ParseTaskTarget(f.Example)
+		require.NoError(t, err, "example %q of form %q", f.Example, f.Form)
+		assert.Equal(t, f.Kind, parsed.Kind, "form %q", f.Form)
+		_, known := accepted[parsed]
+		require.True(t, known, "form %q parses to an unlisted target %+v", f.Form, parsed)
+		accepted[parsed] = true
+	}
+	for target, listed := range accepted {
+		assert.True(t, listed, "no TaskTargetForms entry for %+v", target)
+	}
+
+	text := TaskTargetFormsText()
+	for _, want := range []string{"silent", "reply (workflows only)", "session:<name-or-id>", "channel:<name>", "codeloop:<owner/repo>#<number>", "notify", "notify?failures"} {
+		assert.Contains(t, text, want)
+	}
+	_, err := ParseTaskTarget("bogus")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), text, "the parse error lists the same forms")
+}

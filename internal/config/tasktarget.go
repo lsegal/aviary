@@ -40,6 +40,39 @@ const (
 	TargetNotify   = "notify"
 )
 
+// TaskTargetForm is one way to write a delivery target that ParseTaskTarget
+// accepts.
+type TaskTargetForm struct {
+	// Kind is the TaskTarget.Kind the form parses to.
+	Kind string
+	// Form is the target as users write it, with placeholders in angle
+	// brackets.
+	Form string
+	// Example is a concrete target written in this form.
+	Example string
+}
+
+// TaskTargetForms lists every delivery target form ParseTaskTarget accepts,
+// in the order hints and errors show them.
+var TaskTargetForms = []TaskTargetForm{
+	{Kind: TargetSilent, Form: "empty or silent", Example: TargetSilent},
+	{Kind: TargetReply, Form: "reply (workflows only)", Example: ReplyTarget},
+	{Kind: TargetSession, Form: "session:<name-or-id>", Example: "session:main"},
+	{Kind: TargetChannel, Form: ChannelTargetPrefix + "<name>", Example: ChannelTarget("ops")},
+	{Kind: TargetCodeLoop, Form: CodeLoopTargetPrefix + "<owner/repo>#<number>", Example: CodeLoopTarget("owner/repo", 1)},
+	{Kind: TargetNotify, Form: NotifyTarget, Example: NotifyTarget},
+	{Kind: TargetNotify, Form: NotifyTarget + "?" + NotifyFailures, Example: NotifyTarget + "?" + NotifyFailures},
+}
+
+// TaskTargetFormsText lists TaskTargetForms as text, for hints and errors.
+func TaskTargetFormsText() string {
+	forms := make([]string, len(TaskTargetForms))
+	for i, f := range TaskTargetForms {
+		forms[i] = f.Form
+	}
+	return strings.Join(forms[:len(forms)-1], ", ") + " or " + forms[len(forms)-1]
+}
+
 // TaskTarget is a parsed task or workflow delivery target. ParseTaskTarget is
 // the one resolver tasks, workflows, validation and delivery all use.
 type TaskTarget struct {
@@ -120,7 +153,7 @@ func ParseTaskTarget(target string) (TaskTarget, error) {
 	if name, ok := ChannelTargetName(target); ok && name != "" {
 		return TaskTarget{Kind: TargetChannel, Channel: name}, nil
 	}
-	return TaskTarget{}, fmt.Errorf("invalid target %q; must be empty, \"silent\", \"reply\" (workflows), session:<name-or-id>, channel:<channel name>, codeloop:<owner/repo>#<number>, \"notify\", or \"notify?failures\"", target)
+	return TaskTarget{}, fmt.Errorf("invalid target %q; must be %s", target, TaskTargetFormsText())
 }
 
 func parseCodeLoopTarget(target string) (TaskTarget, error) {
