@@ -335,10 +335,17 @@ var daemonReadyTimeout = 30 * time.Second
 // daemon's remaining output so its last line can go in the error.
 const daemonOutputDrain = time.Second
 
+// listenFreePort and openOutputPipe are net.Listen and os.Pipe; tests replace
+// them to exercise defaultLaunchDaemon's failure paths.
+var (
+	listenFreePort = net.Listen
+	openOutputPipe = os.Pipe
+)
+
 // defaultLaunchDaemon starts the `signal-cli` subprocess and waits for it to
 // accept TCP connections. It fails at once if the process exits first.
 func defaultLaunchDaemon(ctx context.Context, d *sharedDaemon) (string, *daemonProc, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := listenFreePort("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, fmt.Errorf("find free port: %w", err)
 	}
@@ -347,7 +354,7 @@ func defaultLaunchDaemon(ctx context.Context, d *sharedDaemon) (string, *daemonP
 
 	cmd := signalCLICommand(ctx, d.phone, addr)
 
-	pr, pw, pipeErr := os.Pipe()
+	pr, pw, pipeErr := openOutputPipe()
 	if pipeErr == nil {
 		cmd.Stdout = pw
 		cmd.Stderr = pw

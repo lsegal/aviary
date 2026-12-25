@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -95,4 +96,33 @@ func TestFindToolCallTurnsWithoutHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, turns, 1)
 	assert.Nil(t, turns[0].Prompt)
+}
+
+// A file beside the agent directories is not an agent, and its name does not
+// show up as one.
+func TestFindToolCallTurnsSkipsNonDirectoryEntries(t *testing.T) {
+	setTestDataDir(t)
+	writeSession(t, "Aviary", "signal_1", toolMessage(t, toolEventRecord{Name: "project_issue_create", Result: "{}"}, time.Now()))
+	require.NoError(t, os.WriteFile(filepath.Join(store.DataDir(), store.DirAgents, "notes.txt"), []byte("x"), 0o600))
+
+	turns, err := FindToolCallTurns("project_issue_create")
+	require.NoError(t, err)
+	require.Len(t, turns, 1)
+	assert.Equal(t, "Aviary", turns[0].AgentID)
+}
+
+// An agents path that exists but cannot be listed is an error, unlike one
+// that does not exist yet.
+func TestFindToolCallTurnsUnreadableAgentsDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports listing a regular file as a missing path")
+	}
+	setTestDataDir(t)
+	require.NoError(t, os.MkdirAll(store.DataDir(), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(store.DataDir(), store.DirAgents), []byte("x"), 0o600))
+
+	turns, err := FindToolCallTurns("project_issue_create")
+	require.Error(t, err)
+	assert.False(t, os.IsNotExist(err))
+	assert.Nil(t, turns)
 }

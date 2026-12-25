@@ -210,6 +210,9 @@ type shutdownCheckpointer struct {
 	git     checkpointGit
 	run     time.Duration
 	overall time.Duration
+	// rescindBudget bounds the rescind phase; it is rescindPhaseBudget
+	// outside tests.
+	rescindBudget time.Duration
 	// rescind posts "Stopping work on this issue" for one checkpointed run's
 	// issue (issue #420); nil skips that step.
 	rescindMu sync.Mutex
@@ -223,7 +226,7 @@ type shutdownCheckpointer struct {
 }
 
 func newShutdownCheckpointer(agents *activeAgents, logf func(string, ...interface{})) *shutdownCheckpointer {
-	return &shutdownCheckpointer{agents: agents, logf: logf, git: runCheckpointGit, run: checkpointRunBudget, overall: checkpointPhaseBudget}
+	return &shutdownCheckpointer{agents: agents, logf: logf, git: runCheckpointGit, run: checkpointRunBudget, overall: checkpointPhaseBudget, rescindBudget: rescindPhaseBudget}
 }
 
 // SetLog sends the checkpoint's outcomes to logf, such as the run's own log
@@ -292,7 +295,7 @@ func (s *shutdownCheckpointer) rescindAll(runs []checkpointRun, results []core.C
 	if rescind == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), rescindPhaseBudget)
+	ctx, cancel := context.WithTimeout(context.Background(), s.rescindBudget)
 	defer cancel()
 	var wg sync.WaitGroup
 	for i, run := range runs {
@@ -319,7 +322,7 @@ func (s *shutdownCheckpointer) rescindAll(runs []checkpointRun, results []core.C
 	select {
 	case <-finished:
 	case <-ctx.Done():
-		s.log("shutdown checkpoint: rescinding ownership still running after %s; stopping anyway", rescindPhaseBudget)
+		s.log("shutdown checkpoint: rescinding ownership still running after %s; stopping anyway", s.rescindBudget)
 	}
 }
 

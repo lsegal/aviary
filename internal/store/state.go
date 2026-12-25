@@ -56,6 +56,16 @@ type AppState struct {
 // callers in one process cannot mint different IDs.
 var instanceIDMu sync.Mutex
 
+// randRead fills the random bytes of a new instance ID; tests replace it to
+// exercise the failure path.
+var randRead = rand.Read
+
+// marshalAppState encodes the state file; tests replace it to exercise the
+// failure path.
+var marshalAppState = func(state *AppState) ([]byte, error) {
+	return json.MarshalIndent(state, "", "  ")
+}
+
 // InstanceID returns this Aviary instance's persisted ID, generating and
 // saving an 8-character uppercase hex ID on first run.
 func InstanceID() (string, error) {
@@ -69,7 +79,7 @@ func InstanceID() (string, error) {
 		return state.InstanceID, nil
 	}
 	b := make([]byte, 4)
-	if _, err := rand.Read(b); err != nil {
+	if _, err := randRead(b); err != nil {
 		return "", fmt.Errorf("create instance id: %w", err)
 	}
 	state.InstanceID = strings.ToUpper(hex.EncodeToString(b))
@@ -140,7 +150,7 @@ func WriteAppState(state *AppState) error {
 	if err := os.MkdirAll(DataDir(), 0o700); err != nil {
 		return fmt.Errorf("creating data dir: %w", err)
 	}
-	data, err := json.MarshalIndent(state, "", "  ")
+	data, err := marshalAppState(state)
 	if err != nil {
 		return fmt.Errorf("marshaling app state: %w", err)
 	}
@@ -156,12 +166,10 @@ func UpdateChannelMetadataState(prevCfg, nextCfg *config.Config, now time.Time) 
 		return nil
 	}
 
+	// ReadAppState always returns a non-nil Channels map.
 	state, err := ReadAppState()
 	if err != nil {
 		return err
-	}
-	if state.Channels == nil {
-		state.Channels = map[string]ChannelMetadata{}
 	}
 
 	channelKey := func(agentName string, ch config.ChannelConfig) string {

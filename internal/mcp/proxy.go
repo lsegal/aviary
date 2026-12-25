@@ -65,8 +65,15 @@ func NewRemoteClient(ctx context.Context, serverURL, token string) (*RemoteClien
 	}, nil
 }
 
+// Test seams: the base transport cloned for remote clients and the system
+// certificate pool lookup.
+var (
+	baseRemoteHTTPTransport = func() *http.Transport { return http.DefaultTransport.(*http.Transport).Clone() }
+	systemCertPool          = x509.SystemCertPool
+)
+
 func newRemoteHTTPTransport(serverURL string) (*http.Transport, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := baseRemoteHTTPTransport()
 	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(serverURL)), "https://") {
 		return transport, nil
 	}
@@ -85,7 +92,7 @@ func newRemoteHTTPTransport(serverURL string) (*http.Transport, error) {
 }
 
 func loadRemoteServerCAPool() (*x509.CertPool, error) {
-	rootCAs, err := x509.SystemCertPool()
+	rootCAs, err := systemCertPool()
 	if err != nil || rootCAs == nil {
 		rootCAs = x509.NewCertPool()
 	}
@@ -146,11 +153,9 @@ func (c *RemoteClient) ListTools(ctx context.Context) ([]ToolInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The SDK client already drops nil tool entries from tools/list.
 	out := make([]ToolInfo, 0, len(res.Tools))
 	for _, t := range res.Tools {
-		if t == nil {
-			continue
-		}
 		out = append(out, ToolInfo{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
 	}
 	return out, nil
