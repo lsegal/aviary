@@ -200,7 +200,7 @@ func TestSyncLogsTheCopiesItInstalled(t *testing.T) {
 	assert.Contains(t, logs.String(), "gh-fix/claude")
 
 	npx.err = errors.New("exit status 1: clone failed")
-	m.CLIs = func() []CLI { return append(testCLIs[:1:1], CLI{ID: "codex", Name: "Codex", Target: "codex", Binary: "codex"}) }
+	m.CLIs = func() []CLI { return testCLIs[:2] }
 	m.Env.LookPath = func(binary string) (string, error) { return "/usr/bin/" + binary, nil }
 	logs.Reset()
 	m.Sync(context.Background(), &config.Config{})
