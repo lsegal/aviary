@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/lsegal/aviary/internal/clidefs"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // visionPage is a tab that always answers with the same extraction result and
@@ -624,10 +624,7 @@ func TestVisionAskReportsAnAgentFailure(t *testing.T) {
 // A screenshot that cannot be written where the agent reads it is reported
 // before the agent is run.
 func TestVisionAskReportsAnUnwritableScreenshot(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "missing")
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(name, missing)
-	}
+	testenv.BreakTempDir(t)
 	runner := &failingVisionRunner{}
 	refs, err := visionAgent{Runner: runner}.Ask(context.Background(), []byte("png"), "https://github.com/o/r/issues", false)
 	if err == nil || !strings.Contains(err.Error(), "write screenshot") || refs != nil {

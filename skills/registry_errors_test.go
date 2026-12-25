@@ -1,9 +1,7 @@
 package skills
 
 import (
-	"bytes"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestListInstalledReturnsInstalledDirError(t *testing.T) {
@@ -47,12 +46,7 @@ func TestLoadDiskSkipsUnreadableSkillFile(t *testing.T) {
 	root := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "good"), "SKILL.md", "---\nname: good\ndescription: Good\n---\nBody\n")
 	unreadable := writeSkillFile(t, filepath.Join(root, "locked"), "SKILL.md", "---\nname: locked\n---\nBody\n")
-	require.NoError(t, os.Chmod(unreadable, 0))
-	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
-	if f, err := os.Open(unreadable); err == nil {
-		_ = f.Close()
-		t.Skip("file permissions are not enforced for this user")
-	}
+	testenv.Chmod(t, 0, unreadable)
 
 	list, err := loadDisk(root)
 	require.NoError(t, err)
@@ -103,10 +97,7 @@ func TestWalkFollowingSymlinksStopsOnEntryCallbackError(t *testing.T) {
 }
 
 func TestLogOnceLogsRepeatedMessageOnce(t *testing.T) {
-	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
+	buf := testenv.CaptureLogs(t, nil)
 	msg := "skills: log once test " + t.Name()
 
 	logOnce(msg, "skill", "a")
