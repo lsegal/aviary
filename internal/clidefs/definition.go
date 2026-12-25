@@ -184,10 +184,9 @@ func (a *AllowList) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &values); err != nil {
 		return err
 	}
+	// A non-null value that decodes cleanly is an array, so values is
+	// non-nil: [] decodes to an empty slice, keeping "admits nothing".
 	a.values = values
-	if a.values == nil {
-		a.values = []string{}
-	}
 	a.present = true
 	return nil
 }
