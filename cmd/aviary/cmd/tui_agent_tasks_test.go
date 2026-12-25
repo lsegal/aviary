@@ -394,3 +394,14 @@ func TestAgentMgrActivateTaskFieldOutOfRange(t *testing.T) {
 		assert.Equal(t, m.task, got.task)
 	}
 }
+
+func TestAgentMgrTaskTargetHintListsEveryTarget(t *testing.T) {
+	m := newTaskEditorModel(t)
+	hint := m.taskFields()[taskFieldIndex(t, m, "Target")].placeholder
+	for _, f := range config.TaskTargetForms {
+		assert.Contains(t, hint, f.Form)
+	}
+	for _, want := range []string{"silent", "reply", "codeloop:", "notify?failures"} {
+		assert.Contains(t, hint, want)
+	}
+}

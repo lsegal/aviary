@@ -2205,7 +2205,7 @@ func TestDeliverTaskOutput_LegacyChannelRoute(t *testing.T) {
 	resetSlogForTest()
 	srv := New(&config.Config{}, "tok")
 	err := srv.deliverTaskOutput("bot", "slack:alerts:C123", "text")
-	assert.ErrorContains(t, err, "channel:<channel name>")
+	assert.ErrorContains(t, err, "channel:<name>")
 }
 
 func TestDeliverTaskOutput_UnknownChannel(t *testing.T) {
