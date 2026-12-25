@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -236,5 +237,31 @@ func TestManagerQueueFixesRequestsOnManualProject(t *testing.T) {
 	reloaded := &fixRequests{path: w.fixRequests().path}
 	if got := reloaded.forTarget("o/r"); len(got) != 1 || got[0].Number != 7 {
 		t.Fatalf("reloaded requests = %+v", got)
+	}
+}
+
+// gh-fix on a manual project whose fix request cannot be saved reports the
+// save error for that issue, leaves it unqueued, and still answers the rest.
+func TestManagerQueueFixesReportsFailedRequestOnManualProject(t *testing.T) {
+	w := &Engine{Repo: "o/r", Targets: []string{"o/r"}, Manual: core.NewManualTargets([]string{"o/r"}), StatePath: fileBlockedPath(t, "state.json")}
+	m := newTestManager(t)
+	m.running = &engineRun{engine: w}
+	result, err := m.QueueJobs(context.Background(), "o/r", "", SkillFix, []int{7, 8}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcomes := result["results"].([]QueueOutcome)
+	if len(outcomes) != 2 {
+		t.Fatalf("outcomes = %+v", outcomes)
+	}
+	for i, number := range []int{7, 8} {
+		got := outcomes[i]
+		if got.Number != number || got.Queued || got.Key != "" || got.OwnedBy != "" || !strings.Contains(got.Reason, "fix-requests.json") {
+			t.Fatalf("outcome %d = %+v, want an unqueued save error for #%d", i, got, number)
+		}
+	}
+	if requests := w.fixRequests().forTarget("o/r"); len(requests) != 2 {
+		// The requests stay in memory even though they could not be saved.
+		t.Fatalf("requests = %+v", requests)
 	}
 }
