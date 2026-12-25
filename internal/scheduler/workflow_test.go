@@ -373,3 +373,36 @@ func TestDeliverForRecordsDeliveryOnRun(t *testing.T) {
 	assert.Equal(t, domain.DeliveryQueued, jobs[0].Delivery.Status)
 	assert.Equal(t, 3, jobs[0].Delivery.Number)
 }
+
+func TestFireWorkflowsHaltedFiresNothing(t *testing.T) {
+	setupSchedulerDataDir(t)
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s := newPolicyScheduler(t, &now)
+	cfg := workflowConfig(config.TaskConfig{Name: "log-all", Trigger: config.TriggerMessage, Channel: "Team Slack", Prompt: "Log it."})
+	s.Reconcile(cfg)
+	cc := cfg.Agents[0].Channels[0]
+	s.Halt()
+
+	fires := s.FireWorkflows("alpha", cc, domain.TriggerContext{Entry: "C1", Message: domain.TriggerMessage{Text: "hi", Timestamp: now}})
+	assert.Nil(t, fires, "a halted scheduler starts no workflow runs")
+	assert.Equal(t, 0, jobCount(t, s, "alpha/log-all"))
+}
+
+func TestWorkflowPrompt(t *testing.T) {
+	assert.Equal(t, "  Do it.  ", WorkflowPrompt("  Do it.  ", nil), "no trigger context leaves the content untouched")
+
+	ts := time.Date(2026, 11, 23, 12, 0, 0, 0, time.FixedZone("x", 3600))
+	got := WorkflowPrompt("Do it.\n", &domain.TriggerContext{
+		Message: domain.TriggerMessage{Text: " ack ", FromAgent: true, Sender: "Alpha Bot", Timestamp: ts},
+		Before:  []domain.TriggerMessage{{Text: "ping", Timestamp: ts}},
+	})
+	assert.Equal(t, "Do it.\n\n---\nThis workflow was triggered by a message.\n"+
+		"\nEarlier messages:\n[2026-11-23T11:00:00Z] unknown sender: ping\n"+
+		"\nTriggering message:\n[2026-11-23T11:00:00Z] you: ack\n", got)
+}
+
+func TestDisplayNameKeepsNamesWithOtherPunctuation(t *testing.T) {
+	assert.Equal(t, "bob@example.com", DisplayName("U1", "bob@example.com"))
+	assert.Equal(t, "R2_D2", DisplayName("U1", "R2_D2"), "an underscore is not raw-ID punctuation")
+	assert.False(t, looksLikeRawID("555#1234"))
+}
