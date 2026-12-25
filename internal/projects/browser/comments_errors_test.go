@@ -41,7 +41,7 @@ func TestNewCommentSourceFallsBackWhenNoTabOpens(t *testing.T) {
 	api := newFakeCommentClient()
 	api.comments["owner/repo#7"] = []core.Comment{{Body: "claim", Author: "bob", CreatedAt: time.Now()}}
 	var logged []string
-	source := NewCommentSource(&Browser{closed: true}, api, func(format string, args ...interface{}) {
+	source := NewCommentSource(&Browser{closed: true}, api, func(format string, _ ...interface{}) {
 		logged = append(logged, format)
 	})
 
