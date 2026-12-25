@@ -253,7 +253,7 @@ A Scheduled card moves to the top when its run starts and back among the idle ca
 
 ### Task pages and sessions
 
-Every run of a task shares one session, named and titled after the task. In the control panel it lives under the task in the sidebar's **Scheduled Tasks** section, not in **Chats**. Renaming the task moves its session, and its run history, to the new name. A deleted task's session stays in **Chats**.
+Every run of a task shares one session, named and titled after the task. In the control panel it lives under the task in the sidebar's **Scheduled Tasks** section, not in **Chats**. Renaming the task moves its session and its run history, including its run records and its last fire, to the new name, so the task page keeps its stats and runs and the schedule is not reset. A deleted task's session stays in **Chats**, and its kept run records are detached from the task's name, so a new task created under that name starts with an empty history.
 
 Clicking the task in the sidebar opens its page, a dashboard for that one task:
 

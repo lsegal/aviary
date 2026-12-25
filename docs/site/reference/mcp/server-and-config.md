@@ -181,7 +181,7 @@ An empty array means no issues were found. `level` is `"error"` for issues that 
 
 ## config_task_rename
 
-Rename a task for an agent. This tool handles both inline tasks defined in `aviary.yaml` and tasks backed by markdown files.
+Rename a task for an agent. This tool handles both inline tasks defined in `aviary.yaml` and tasks backed by markdown files. The task's session, its run records and its scheduling state (run history and last fire) move to the new name, so the renamed task keeps its runs and its schedule anchor.
 
 **Arguments:**
 
