@@ -71,8 +71,7 @@ func pumpTestSlackChannel(events chan socketmode.Event) (*SlackChannel, *LogSink
 	return ch, sink
 }
 
-func runPump(t *testing.T, ctx context.Context, ch *SlackChannel, work chan func()) <-chan struct{} {
-	t.Helper()
+func runPump(ctx context.Context, ch *SlackChannel, work chan func()) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		ch.pumpSocketEvents(ctx, work)
@@ -97,7 +96,7 @@ func TestSlackChannel_PumpSocketEvents_ReturnsWhenStreamCloses(t *testing.T) {
 
 	events <- socketmode.Event{Type: socketmode.EventTypeConnected}
 	close(events)
-	waitDone(t, runPump(t, context.Background(), ch, work), "pumpSocketEvents")
+	waitDone(t, runPump(context.Background(), ch, work), "pumpSocketEvents")
 
 	assert.Empty(t, work, "connection events queue no work")
 	history := sinkHistory(sink)
@@ -111,7 +110,7 @@ func TestSlackChannel_PumpSocketEvents_StopsWhenContextEndsWhileQueuing(t *testi
 	work := make(chan func()) // nobody reads, so queuing blocks
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	done := runPump(t, ctx, ch, work)
+	done := runPump(ctx, ch, work)
 
 	events <- socketmode.Event{
 		Type: socketmode.EventTypeEventsAPI,
