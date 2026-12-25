@@ -3078,7 +3078,11 @@ func TestEngineDispatchesProjectBoardChangeBeforeFallbackPoll(t *testing.T) {
 		if number != 9 {
 			t.Fatalf("dispatched issue #%d, want #9", number)
 		}
-	case <-time.After(2 * time.Second):
+	// Only the board probe can produce this dispatch: the seed probe reads
+	// "before", the next reads "after", and the fallback poll is an hour away.
+	// So the wait asserts ordering, not latency, and uses runLoopWait rather
+	// than a short deadline a loaded -race runner can outlast (#3443).
+	case <-time.After(runLoopWait):
 		t.Fatal("board-only project change was not dispatched before the fallback poll")
 	}
 	close(r.release)
@@ -3099,7 +3103,7 @@ func TestEngineSkipsPollWhileProjectBoardIsUnchanged(t *testing.T) {
 
 	stop := startEngine(t, w)
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(runLoopWait)
 	for time.Now().Before(deadline) && board.callCount() < 10 {
 		time.Sleep(time.Millisecond)
 	}
