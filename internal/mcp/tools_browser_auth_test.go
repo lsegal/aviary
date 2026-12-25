@@ -87,13 +87,18 @@ func baNewCDP(t *testing.T) *baCDP {
 	})
 	f.Handle("Runtime.callFunctionOn", func(r *cdptest.Request) (any, error) {
 		var p struct {
-			Arguments []struct {
+			FunctionDeclaration string `json:"functionDeclaration"`
+			Arguments           []struct {
 				Value json.RawMessage `json:"value"`
 			} `json:"arguments"`
 		}
 		_ = r.Decode(&p)
 		if len(p.Arguments) > 0 {
 			return map[string]any{"result": map[string]any{"type": "string", "value": p.Arguments[len(p.Arguments)-1].Value}}, nil
+		}
+		// chromedp's Clear runs its clear.js, which returns the emptied value.
+		if strings.HasPrefix(p.FunctionDeclaration, "function clear(") {
+			return map[string]any{"result": map[string]any{"type": "string", "value": ""}}, nil
 		}
 		return map[string]any{"result": map[string]any{"type": "boolean", "value": true}}, nil
 	})
