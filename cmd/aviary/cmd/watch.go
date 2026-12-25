@@ -357,7 +357,7 @@ var interruptSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP
 func runWatchSession(ctx context.Context, out io.Writer, session *watchSession, targets []string, tui, webUI bool) error {
 	// The session keeps its logs in memory: a log file would hold its
 	// directory open, and Windows cannot remove an open file.
-	if err := logging.InitMemory(); err != nil {
+	if err := watchInitLogging(); err != nil {
 		_, _ = fmt.Fprintf(out, "warning: failed to initialize logging: %v\n", err)
 	}
 	cfg, err := config.Load(session.ConfigPath)
@@ -504,9 +504,22 @@ func watchWebBase(port int) string {
 	return fmt.Sprintf("http://127.0.0.1:%d", port)
 }
 
+// watchInitLogging sets up the session's in-memory logs; tests replace it
+// to simulate a failure.
+var watchInitLogging = logging.InitMemory
+
+// watchServer is the part of *server.Server that serveWatch runs.
+type watchServer interface {
+	ListenAndServe(ctx context.Context) error
+}
+
+// newWatchServer builds the server serveWatch starts again after a
+// restart; tests replace it to watch the restart loop.
+var newWatchServer = func(cfg *config.Config, tok string) watchServer { return server.New(cfg, tok) }
+
 // serveWatch runs the session's server until ctx ends, starting it again
 // when a config change needs a restart.
-func serveWatch(ctx context.Context, srv *server.Server, tok, configPath string) error {
+func serveWatch(ctx context.Context, srv watchServer, tok, configPath string) error {
 	for {
 		err := srv.ListenAndServe(ctx)
 		if err == nil || ctx.Err() != nil {
@@ -522,7 +535,7 @@ func serveWatch(ctx context.Context, srv *server.Server, tok, configPath string)
 		if current, err := server.LoadToken(); err == nil {
 			tok = current // follow a token rotated since the last start
 		}
-		srv = server.New(cfg, tok)
+		srv = newWatchServer(cfg, tok)
 	}
 }
 
