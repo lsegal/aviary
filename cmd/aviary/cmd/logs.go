@@ -19,7 +19,17 @@ var (
 
 	// logsFollowInterval is how often followFile polls the log file.
 	logsFollowInterval = 350 * time.Millisecond
+
+	// openLogFile opens the followed log file; tests replace it to make
+	// Stat, Seek or Read fail on an open handle.
+	openLogFile = func(path string) (logFile, error) { return os.Open(path) }
 )
+
+// logFile is the part of *os.File that logTail.readNew uses.
+type logFile interface {
+	io.ReadSeekCloser
+	Stat() (os.FileInfo, error)
+}
 
 var logsCmd = &cobra.Command{
 	Use:   "logs",
@@ -142,7 +152,7 @@ func (t *logTail) poll() {
 // readNew reads the bytes past the offset, resetting the offset and the
 // partial line when the file was truncated or replaced by another file.
 func (t *logTail) readNew() []byte {
-	f, err := os.Open(t.path)
+	f, err := openLogFile(t.path)
 	if err != nil {
 		return nil
 	}
