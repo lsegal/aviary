@@ -16,17 +16,17 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 )
 
-// fakeWatchServer returns the next of its results from each ListenAndServe.
+// fakeWatchServer returns the next of the shared results from each
+// ListenAndServe, counting the calls.
 type fakeWatchServer struct {
-	tok     string
-	results []error
+	results *[]error
 	calls   *int
 }
 
 func (f *fakeWatchServer) ListenAndServe(context.Context) error {
 	*f.calls++
-	err := f.results[0]
-	f.results = f.results[1:]
+	err := (*f.results)[0]
+	*f.results = (*f.results)[1:]
 	return err
 }
 
@@ -41,7 +41,7 @@ func setNewWatchServer(t *testing.T, calls *int, toks *[]string, results ...erro
 			t.Error("restart built a server without a config")
 		}
 		*toks = append(*toks, tok)
-		return &fakeWatchServer{tok: tok, results: results, calls: calls}
+		return &fakeWatchServer{results: &results, calls: calls}
 	}
 }
 
@@ -93,7 +93,8 @@ func TestServeWatch(t *testing.T) {
 			calls := 0
 			var toks []string
 			setNewWatchServer(t, &calls, &toks, tt.restarted...)
-			first := &fakeWatchServer{tok: "start", results: []error{tt.first}, calls: &calls}
+			firstResults := []error{tt.first}
+			first := &fakeWatchServer{results: &firstResults, calls: &calls}
 			err := serveWatch(context.Background(), first, "start", writeServeWatchConfig(t, tt.config))
 			if tt.wantError == "" && err != nil || tt.wantError != "" && (err == nil || !strings.Contains(err.Error(), tt.wantError)) {
 				t.Fatalf("error = %v, want %q", err, tt.wantError)
@@ -114,7 +115,8 @@ func TestServeWatchStopsWhenContextEnds(t *testing.T) {
 	calls := 0
 	var toks []string
 	setNewWatchServer(t, &calls, &toks)
-	first := &fakeWatchServer{results: []error{server.ErrRestartRequired}, calls: &calls}
+	firstResults := []error{server.ErrRestartRequired}
+	first := &fakeWatchServer{results: &firstResults, calls: &calls}
 	if err := serveWatch(ctx, first, "start", writeServeWatchConfig(t, "{}\n")); err != nil {
 		t.Fatalf("error = %v, want nil after the context ends", err)
 	}
