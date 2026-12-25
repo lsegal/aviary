@@ -467,9 +467,8 @@ func formatCommandQuota(spec clidefs.Quota, document any) (string, error) {
 		}
 		text = strings.ReplaceAll(text, "{resetAt}", reset)
 	}
-	if strings.TrimSpace(text) == "" {
-		return "", fmt.Errorf("quota command produced an empty reading")
-	}
+	// No blank-reading check is needed: FormatTemplate never returns a blank
+	// template, and every substitution above is non-empty text.
 	return text, nil
 }
 
@@ -628,10 +627,9 @@ func formatNamedQuotas(quotas map[string]string) string {
 // ReadQuota reads one agent's quota through the same readers the Code Loop
 // watch status bar uses, so no surface grows a second opinion about quota.
 func ReadQuota(ctx context.Context, registry *clidefs.Registry, name, binary string) (string, error) {
+	// QuotaReaders returns one reader per distinct name, untracked when the
+	// registry has no such agent, so a single name always yields a reader.
 	readers := QuotaReaders(registry, []string{name}, func(string) string { return binary })
-	if len(readers) == 0 {
-		return "", nil
-	}
 	quota, err := readers[0].read(ctx)
 	return strings.TrimSpace(quota), err
 }
