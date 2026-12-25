@@ -183,11 +183,12 @@ func DisplayName(id, name string) string {
 	return name
 }
 
-// looksLikeRawID reports whether s looks like a phone number, a UUID or a
-// platform user ID rather than a person's name.
 // rawIDPunctuation lists the non-alphanumeric characters a raw ID such as a
 // formatted phone number may contain.
 const rawIDPunctuation = "+- ()."
+
+// looksLikeRawID reports whether s looks like a phone number, a UUID or a
+// platform user ID rather than a person's name.
 
 func looksLikeRawID(s string) bool {
 	digits, letters := 0, 0
