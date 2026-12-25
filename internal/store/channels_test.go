@@ -386,3 +386,27 @@ func TestFindAllSessionChannelsConfigs_SkipsUnrelatedEntries(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []*SessionChannelsConfig{want}, found)
 }
+
+// TestFindAllSessionChannelsConfigs_SkipsUnreadable verifies the scan skips a
+// .channels.json entry that cannot be read (a dangling symlink) and still
+// returns the readable configs.
+func TestFindAllSessionChannelsConfigs_SkipsUnreadable(t *testing.T) {
+	setupStoreDir(t)
+
+	want := &SessionChannelsConfig{
+		SessionID: "readable",
+		AgentID:   "agent_unreadable",
+		Channels:  []SessionChannel{{Type: "slack", ConfiguredID: "work", ID: "C1"}},
+	}
+	require.NoError(t, WriteSessionChannels(want))
+
+	sessDir := filepath.Join(AgentDir("agent_unreadable"), "sessions")
+	dangling := filepath.Join(sessDir, "dangling.channels.json")
+	if err := os.Symlink(filepath.Join(sessDir, "missing-target.json"), dangling); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	found, err := FindAllSessionChannelsConfigs()
+	require.NoError(t, err)
+	assert.Equal(t, []*SessionChannelsConfig{want}, found)
+}
