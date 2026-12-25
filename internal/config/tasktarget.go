@@ -128,7 +128,7 @@ func CodeLoopTarget(project string, number int) string {
 }
 
 // ParseTaskTarget resolves a delivery target: empty or "silent", "reply",
-// "session:<name-or-id>", "channel:<channel name>",
+// "session:<name-or-id>", "channel:<name>",
 // "codeloop:<project>#<number>[?resume,reopen]", or "notify[?failures]".
 func ParseTaskTarget(target string) (TaskTarget, error) {
 	target = strings.TrimSpace(target)
