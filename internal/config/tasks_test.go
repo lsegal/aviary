@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // writeTaskFile writes content to dir/name and returns the full path.
@@ -222,14 +224,10 @@ func TestSaveMarkdownTaskErrors(t *testing.T) {
 	})
 
 	t.Run("task file cannot be replaced", func(t *testing.T) {
-		if os.Geteuid() == 0 {
-			t.Skip("root ignores file permissions")
-		}
 		// A read-only file that already holds the task makes WriteFile fail.
 		dir := t.TempDir()
 		path := writeTaskFile(t, dir, "x.md", "p")
-		require.NoError(t, os.Chmod(path, 0o400))
-		t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+		testenv.Chmod(t, 0o400, path)
 		_, err := SaveMarkdownTask(dir, TaskConfig{Name: "x", Prompt: "p"})
 		assert.ErrorContains(t, err, "writing task file")
 	})
