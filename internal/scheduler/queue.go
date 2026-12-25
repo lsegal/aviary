@@ -21,6 +21,10 @@ const (
 	defaultRetries = 3
 )
 
+// writeJob saves a job file; tests replace it to simulate a failed write of
+// a job that is already on disk, which permissions cannot do portably.
+var writeJob = store.WriteJSON
+
 var (
 	lastIDMu   sync.Mutex
 	lastIDTime time.Time
@@ -115,7 +119,7 @@ func (q *JobQueue) EnqueueWithType(taskID, taskType, agentID, prompt, script, ou
 	defer q.mu.Unlock()
 
 	job := q.newJob(taskID, taskType, agentID, prompt, script, outputChannel, domain.JobStatusPending, maxRetries, nil, replyAgentID, replySessionID)
-	if err := store.WriteJSON(store.JobPath(agentID, job.ID), job); err != nil {
+	if err := writeJob(store.JobPath(agentID, job.ID), job); err != nil {
 		return nil, fmt.Errorf("enqueue job: %w", err)
 	}
 	slog.Info("job enqueued", "id", job.ID, "task", taskID)
@@ -134,7 +138,7 @@ func (q *JobQueue) StartImmediateWithType(taskID, taskType, agentID, prompt, scr
 	defer q.mu.Unlock()
 
 	job := q.newJob(taskID, taskType, agentID, prompt, script, outputChannel, domain.JobStatusInProgress, 1, nil, replyAgentID, replySessionID)
-	if err := store.WriteJSON(store.JobPath(agentID, job.ID), job); err != nil {
+	if err := writeJob(store.JobPath(agentID, job.ID), job); err != nil {
 		return nil, fmt.Errorf("start immediate job: %w", err)
 	}
 	slog.Info("job started immediately", "id", job.ID, "task", taskID)
@@ -164,7 +168,7 @@ func (q *JobQueue) ForceStart(id string) (*domain.Job, error) {
 	job.NextRetryAt = nil
 	job.ScheduledFor = nil
 	job.UpdatedAt = now
-	if err := store.WriteJSON(path, &job); err != nil {
+	if err := writeJob(path, &job); err != nil {
 		return nil, fmt.Errorf("force starting job %s: %w", id, err)
 	}
 	slog.Info("job force-started", "id", job.ID, "task", job.TaskID)
@@ -197,7 +201,7 @@ func (q *JobQueue) Claim() (*domain.Job, error) {
 				// Still running here; the heartbeat just missed its window.
 				j.LockedAt = &now
 				j.UpdatedAt = now
-				if err := store.WriteJSON(store.JobPath(j.AgentID, j.ID), j); err != nil {
+				if err := writeJob(store.JobPath(j.AgentID, j.ID), j); err != nil {
 					return nil, fmt.Errorf("renewing lease of running job %s: %w", j.ID, err)
 				}
 				slog.Info("renewed lapsed lease of a running job", "id", j.ID)
@@ -224,7 +228,7 @@ func (q *JobQueue) Claim() (*domain.Job, error) {
 			j.LockedAt = nil
 			j.NextRetryAt = nil
 			j.UpdatedAt = now
-			if err := store.WriteJSON(store.JobPath(j.AgentID, j.ID), j); err != nil {
+			if err := writeJob(store.JobPath(j.AgentID, j.ID), j); err != nil {
 				return nil, fmt.Errorf("failing exhausted job %s: %w", j.ID, err)
 			}
 			slog.Warn("job exhausted before claim", "id", j.ID, "attempts", j.Attempts, "max_retries", j.MaxRetries)
@@ -234,7 +238,7 @@ func (q *JobQueue) Claim() (*domain.Job, error) {
 		j.Attempts++
 		j.LockedAt = &now
 		j.UpdatedAt = now
-		if err := store.WriteJSON(store.JobPath(j.AgentID, j.ID), j); err != nil {
+		if err := writeJob(store.JobPath(j.AgentID, j.ID), j); err != nil {
 			return nil, fmt.Errorf("claiming job %s: %w", j.ID, err)
 		}
 		return j, nil
@@ -325,7 +329,7 @@ func (q *JobQueue) EnqueueAtWithType(taskID, taskType, agentID, prompt, script, 
 	defer q.mu.Unlock()
 
 	job := q.newJob(taskID, taskType, agentID, prompt, script, outputChannel, domain.JobStatusPending, maxRetries, &at, replyAgentID, replySessionID)
-	if err := store.WriteJSON(store.JobPath(agentID, job.ID), job); err != nil {
+	if err := writeJob(store.JobPath(agentID, job.ID), job); err != nil {
 		return nil, fmt.Errorf("enqueue job: %w", err)
 	}
 	slog.Info("job scheduled", "id", job.ID, "task", taskID, "at", at)
@@ -396,7 +400,7 @@ func (q *JobQueue) RecoverStuck() {
 			}
 			j.LockedAt = nil
 			j.UpdatedAt = now
-			if err := store.WriteJSON(store.JobPath(j.AgentID, j.ID), j); err != nil {
+			if err := writeJob(store.JobPath(j.AgentID, j.ID), j); err != nil {
 				slog.Warn("recover stuck: failed to reset job", "id", j.ID, "err", err)
 			} else {
 				slog.Info("recovered stuck job", "id", j.ID)
@@ -518,5 +522,5 @@ func (q *JobQueue) updateJob(id string, mutate func(job *domain.Job) bool) error
 	if !mutate(&job) {
 		return nil
 	}
-	return store.WriteJSON(path, &job)
+	return writeJob(path, &job)
 }
