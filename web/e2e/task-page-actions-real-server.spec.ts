@@ -3,10 +3,11 @@ import type { AddressInfo, Socket } from "node:net";
 import { expect, type Page, type Route } from "@playwright/test";
 import { type AviaryServer, test as serverTest } from "./helpers/aviaryServer";
 
-// A task page's header actions against a real server: Run now on a paused
-// task (#3398), and action errors that stay shown after the dashboard's
-// follow-up refresh. bot's vllm/test model fails fast unless a spec points it
-// at a model that never answers.
+// A task page's header actions against a real server: resuming a task after
+// a paused Run now, and a failed Stop that stays shown after the dashboard's
+// follow-up refresh. task-run-paused-real-server.spec.ts covers Run now on a
+// paused task and a failed Run now. bot's vllm/test model fails fast unless a
+// spec points it at a model that never answers.
 
 /**
  * A model endpoint that accepts every request and never answers, so a run
@@ -97,7 +98,7 @@ function dashboardRefresh(page: Page, aviary: AviaryServer) {
 	return tool("job_list").then(() => tool("task_list"));
 }
 
-test("Run now on a paused task starts a manual run and keeps it paused", async ({
+test("Resume after a paused Run now re-arms the schedule and keeps the manual run", async ({
 	page,
 	aviary,
 }) => {
@@ -127,22 +128,6 @@ test("Run now on a paused task starts a manual run and keeps it paused", async (
 	await expect(state).toHaveAttribute("data-enabled", "true");
 	await expect(page.getByTestId("task-schedule")).toContainText("· next ");
 	await expect(manualRuns(page)).toHaveCount(1);
-});
-
-test("a failed Run now stays shown after the dashboard refreshes", async ({
-	page,
-	aviary,
-}) => {
-	await openTask(page, aviary);
-	await failTool(page, aviary, "task_run", "run refused for the test");
-
-	const refreshed = dashboardRefresh(page, aviary);
-	await page.getByTestId("task-run-now").click();
-	await refreshed;
-
-	const error = page.getByTestId("task-dashboard-error");
-	await expect(error).toHaveText("run refused for the test");
-	await expect(manualRuns(page)).toHaveCount(0);
 });
 
 test.describe("with a model that never answers", () => {
