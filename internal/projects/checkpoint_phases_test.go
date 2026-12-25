@@ -197,7 +197,9 @@ func TestShutdownCheckpointerReportsResultOutsideProgress(t *testing.T) {
 func TestShutdownCheckpointerProgress(t *testing.T) {
 	agents := &activeAgents{}
 	agents.add(Issue{Target: "o/r", Number: 6}, t.TempDir())
-	s := newShutdownCheckpointer(agents, func(string, ...interface{}) {})
+	s := newShutdownCheckpointer(agents, func(string, ...interface{}) {
+		// Log output is discarded: this test only checks Progress().
+	})
 	if got := s.Progress(); len(got) != 0 {
 		t.Fatalf("progress before the checkpoint = %+v", got)
 	}
