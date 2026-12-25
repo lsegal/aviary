@@ -225,3 +225,74 @@ func TestAgentProjectModelBalanceInvalidRefused(t *testing.T) {
 	assert.Contains(t, m.err, `model_balance "weighted" must be one of round_robin, random`)
 	assert.Equal(t, config.ProjectConfig{Target: "o/r"}, m.draft.Projects[0], "nothing is saved")
 }
+
+func TestInheritedModelSourceNamesSharedSettings(t *testing.T) {
+	job, merge, unblock := projectModelKinds[0], projectModelKinds[1], projectModelKinds[3]
+	cases := []struct {
+		name    string
+		shared  config.ProjectsConfig
+		project config.ProjectConfig
+		kind    projectModelKind
+		want    string
+	}{
+		{"job model inherits agent", config.ProjectsConfig{}, config.ProjectConfig{}, job, "agent's model"},
+		{"job model inherits shared", config.ProjectsConfig{Model: config.Models("claude/opus")}, config.ProjectConfig{}, job, "shared job model"},
+		{"merge model inherits shared job model", config.ProjectsConfig{Model: config.Models("claude/opus")}, config.ProjectConfig{}, merge, "shared job model"},
+		{"merge model inherits project job model", config.ProjectsConfig{Model: config.Models("claude/opus")}, config.ProjectConfig{Model: config.Models("claude/sonnet")}, merge, "project job model"},
+		{"unblock inherits coding agent", config.ProjectsConfig{}, config.ProjectConfig{}, unblock, "coding agent"},
+		{"unblock inherits shared agent", config.ProjectsConfig{UnblockAgent: " bot "}, config.ProjectConfig{}, unblock, "shared unblock settings"},
+		{"unblock inherits shared model", config.ProjectsConfig{UnblockModel: config.Models("claude/haiku")}, config.ProjectConfig{}, unblock, "shared unblock settings"},
+		{"blank shared unblock agent is ignored", config.ProjectsConfig{UnblockAgent: "  "}, config.ProjectConfig{}, unblock, "coding agent"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := agentMgrModel{cfg: &config.Config{Projects: tc.shared}, project: tc.project}
+			assert.Equal(t, tc.want, m.inheritedModelSource(tc.kind))
+		})
+	}
+
+	m := agentMgrModel{cfg: &config.Config{Projects: config.ProjectsConfig{UnblockAgent: "bot"}}}
+	assert.Equal(t, "stuck-job watchdog model; empty inherits the shared unblock settings", m.modelRowHint(projectModelRow{kind: unblock}))
+	assert.Equal(t, "shared unblock settings", m.displayModelRow(projectModelRow{kind: unblock}))
+}
+
+func TestCheckedProjectModelsRejectsUnparseableModel(t *testing.T) {
+	m := agentMgrModel{cfg: &config.Config{}}
+	p := config.ProjectConfig{Target: "o/r", MergeModel: config.Models("claude/opus*0")}
+	err := m.checkedProjectModels(&p)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "weight must be a positive whole number")
+	assert.Equal(t, config.Models("claude/opus*0"), p.MergeModel, "the bad model is left as typed")
+}
+
+func TestModelListValue(t *testing.T) {
+	assert.Equal(t, config.ModelList{{Model: "claude/opus", Weight: 2}, {Model: "claude/sonnet"}}, modelListValue(" claude/opus*2, claude/sonnet "))
+	assert.Empty(t, modelListValue("  "))
+	for _, bad := range []string{"claude/opus*x", "*3"} {
+		assert.Equal(t, config.Models(bad), modelListValue(bad), "unparseable text %q is kept whole", bad)
+	}
+}
+
+func TestAgentProjectJobModelsBadWeightRefusedOnSave(t *testing.T) {
+	fakeClaudeOnPath(t)
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/r"}}}}}
+	m := openAgentProjects(t, cfg, 0)
+	m, _ = pressKeys(t, m, "enter")
+	m = setProjectModelRow(t, m, "Discuss model", "claude/opus*zero")
+	assert.Contains(t, m.View(), "claude/opus*zero", "the typed text is shown as entered")
+	m.fieldCursor = projFieldIdxSave
+	m, _ = pressKeys(t, m, "enter")
+	assert.Equal(t, agentModeProjectEdit, m.mode)
+	assert.Contains(t, m.err, `model "claude/opus*zero": weight must be a positive whole number`)
+	assert.Equal(t, config.ProjectConfig{Target: "o/r"}, m.draft.Projects[0], "nothing is saved")
+}
+
+func TestApplyProjectModelEditIgnoresOtherTargets(t *testing.T) {
+	m := agentMgrModel{project: config.ProjectConfig{Target: "o/r"}, textTarget: projFieldFilter}
+	assert.False(t, m.applyProjectModelEdit("claude/opus"))
+	assert.Equal(t, config.ProjectConfig{Target: "o/r"}, m.project)
+
+	m.textTarget = projFieldUnblockModel
+	assert.True(t, m.applyProjectModelEdit("claude/opus*2"))
+	assert.Equal(t, config.ModelList{{Model: "claude/opus", Weight: 2}}, m.project.UnblockModel)
+}
