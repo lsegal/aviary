@@ -199,7 +199,7 @@ A running job streams its output, a line at a time, into the **Live Output** pan
 | `task_list` | `aviary task list` | Tasks with next run and last result |
 | `task_update` | `aviary task update <name> --at 10:00` | Change fields; an empty value clears one, `enabled=false` pauses |
 | `task_preview` | `aviary task preview [<name>] [--every 15m]` | Next fires of a saved task or unsaved trigger (default 3) |
-| `task_run` | `aviary task run <name>` | Run now, ignoring the overlap policy |
+| `task_run` | `aviary task run <name>` | Run now, ignoring the overlap policy; a paused task runs once and stays paused |
 | `task_delete` | `aviary task rm <name>` | Delete a task file; `delete_data` (`--delete-data`) also deletes its session and run history |
 | `task_session` | | The task's session, which every run shares, titled with the task's name |
 | `task_upcoming` | | Next fires across enabled tasks (default 5, at most 1 per task), optionally for one project |
@@ -257,7 +257,7 @@ Every run of a task shares one session, named and titled after the task. In the 
 
 Clicking the task in the sidebar opens its page, a dashboard for that one task:
 
-- **Header** — the task's name, its schedule with the next fire, and whether it is enabled or paused, with **Run now**, **Pause**/**Resume**, and **Stop** while a run is active. The chat icon shows or hides the chat panel, and the gear opens the task's settings.
+- **Header** — the task's name, its schedule with the next fire, and whether it is enabled or paused, with **Run now**, **Pause**/**Resume**, and **Stop** while a run is active. **Run now** on a paused task starts one manual run and leaves the task paused. When an action fails, its error shows under the header until the next action. The chat icon shows or hides the chat panel, and the gear opens the task's settings.
 - **Summary** — the task's [prompt summary](#task-summaries) in a card. **Show full prompt** expands the prompt below it, read-only and collapsed by default, with **Copy** and an **Edit** link to the task's editor.
 - **Stats** — a row of pills: queued, running, succeeded and failed runs, success rate, the last run and its result, the next run, and the average duration. Clicking a count filters the run history.
 - **Current run** — while a run is active, its status, start time, elapsed time and live logs, which keep scrolling to the newest line until you scroll up, with copy and stop buttons. When nothing is running, the last run's logs and result show instead.

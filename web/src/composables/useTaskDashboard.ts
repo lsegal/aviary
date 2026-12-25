@@ -15,13 +15,21 @@ import { useMCP } from "./useMCP";
 const ACTIVE_POLL_MS = 3_000;
 const IDLE_POLL_MS = 15_000;
 
+function errorMessage(e: unknown): string {
+	return e instanceof Error ? e.message : String(e);
+}
+
 export function useTaskDashboard(agent: Ref<string>, task: Ref<string>) {
 	const { callTool } = useMCP();
 
 	const jobs = ref<Job[]>([]);
 	const info = ref<ScheduledTaskInfo | null>(null);
 	const loaded = ref(false);
-	const error = ref("");
+	// A failed action's error stays shown until the next action; the refresh
+	// that follows it reports only its own failure.
+	const actionError = ref("");
+	const loadError = ref("");
+	const error = computed(() => actionError.value || loadError.value);
 	const now = ref(Date.now());
 
 	const taskID = computed(() => `${agent.value}/${task.value}`);
@@ -49,10 +57,9 @@ export function useTaskDashboard(agent: Ref<string>, task: Ref<string>) {
 			if (id !== taskID.value) return;
 			jobs.value = list ?? [];
 			info.value = (tasks ?? []).find((t) => t.id === id) ?? null;
-			error.value = "";
+			loadError.value = "";
 		} catch (e) {
-			if (id === taskID.value)
-				error.value = e instanceof Error ? e.message : String(e);
+			if (id === taskID.value) loadError.value = errorMessage(e);
 		} finally {
 			if (id === taskID.value) loaded.value = true;
 			now.value = Date.now();
@@ -61,10 +68,10 @@ export function useTaskDashboard(agent: Ref<string>, task: Ref<string>) {
 
 	async function act(fn: () => Promise<unknown>) {
 		try {
+			actionError.value = "";
 			await fn();
-			error.value = "";
 		} catch (e) {
-			error.value = e instanceof Error ? e.message : String(e);
+			actionError.value = errorMessage(e);
 		}
 		await refresh();
 		schedule();
@@ -98,6 +105,7 @@ export function useTaskDashboard(agent: Ref<string>, task: Ref<string>) {
 		jobs.value = [];
 		info.value = null;
 		loaded.value = false;
+		actionError.value = "";
 		void refresh().then(schedule);
 	});
 	onMounted(() => void refresh().then(schedule));

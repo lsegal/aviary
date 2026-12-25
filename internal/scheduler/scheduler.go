@@ -695,10 +695,15 @@ func (s *Scheduler) RenameTask(from, to string) { s.state.rename(from, to) }
 func RenameTaskState(from, to string) { loadStateStore(scheduleStatePath()).rename(from, to) }
 
 func (s *Scheduler) findTaskLocked(name string) (string, config.TaskConfig, bool) {
-	if tc, ok := s.tasks[name]; ok {
+	return findTaskIn(s.tasks, name)
+}
+
+// findTaskIn looks name up in tasks by full "agent/task" key or by task name.
+func findTaskIn(tasks map[string]config.TaskConfig, name string) (string, config.TaskConfig, bool) {
+	if tc, ok := tasks[name]; ok {
 		return name, tc, true
 	}
-	for key, tc := range s.tasks {
+	for key, tc := range tasks {
 		if tc.Name == name {
 			return key, tc, true
 		}
@@ -708,7 +713,8 @@ func (s *Scheduler) findTaskLocked(name string) (string, config.TaskConfig, bool
 
 // Trigger immediately starts a one-off run for a configured task by name,
 // bypassing normal queue claiming, worker-pool scheduling and the overlap
-// policy. name may be the full "agent/task" key or just the task name.
+// policy. name may be the full "agent/task" key or just the task name. A
+// paused task runs too, without resuming its schedule.
 func (s *Scheduler) Trigger(name string) (*domain.Job, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -717,6 +723,9 @@ func (s *Scheduler) Trigger(name string) (*domain.Job, error) {
 		return nil, errHalted
 	}
 	key, tc, ok := s.findTaskLocked(name)
+	if !ok {
+		key, tc, ok = findTaskIn(s.disabled, name)
+	}
 	if !ok {
 		return nil, fmt.Errorf("task %q not found", name)
 	}
