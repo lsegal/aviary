@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -159,4 +160,86 @@ func TestFileReadTracker_RecordIgnoresMissingPathAndKeysByAgent(t *testing.T) {
 
 	guarded := agent.WithWriteGuard(ctx)
 	assert.NoError(t, tracker.checkOverwrite(guarded, path))
+}
+
+// failingTempFile wraps a real temporary file and fails Write or Close on demand.
+type failingTempFile struct {
+	*os.File
+	writeErr error
+	closeErr error
+}
+
+func (f *failingTempFile) Write(b []byte) (int, error) {
+	if f.writeErr != nil {
+		return 0, f.writeErr
+	}
+	return f.File.Write(b)
+}
+
+func (f *failingTempFile) Close() error {
+	err := f.File.Close()
+	if f.closeErr != nil {
+		return f.closeErr
+	}
+	return err
+}
+
+func stubAtomicTemp(t *testing.T, writeErr, closeErr error) {
+	t.Helper()
+	orig := createAtomicTemp
+	t.Cleanup(func() { createAtomicTemp = orig })
+	createAtomicTemp = func(dir, pattern string) (atomicTempFile, error) {
+		f, err := os.CreateTemp(dir, pattern)
+		if err != nil {
+			return nil, err
+		}
+		return &failingTempFile{File: f, writeErr: writeErr, closeErr: closeErr}, nil
+	}
+}
+
+// assertAtomicWriteFailed checks that a failed writeFileAtomic left the original
+// file intact and removed its temporary file.
+func assertAtomicWriteFailed(t *testing.T, dir, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "original", string(data))
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "the temporary file must be cleaned up")
+	assert.Equal(t, filepath.Base(path), entries[0].Name())
+}
+
+func TestWriteFileAtomic_ReportsTempFileFailures(t *testing.T) {
+	diskFull := errors.New("disk full")
+	tests := []struct {
+		name     string
+		writeErr error
+		closeErr error
+		chmodErr error
+		want     string
+	}{
+		{name: "write", writeErr: diskFull, want: "writing file: disk full"},
+		{name: "close", closeErr: diskFull, want: "writing file: disk full"},
+		{name: "chmod", chmodErr: diskFull, want: "setting file mode: disk full"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "file.txt")
+			require.NoError(t, os.WriteFile(path, []byte("original"), 0o644))
+			stubAtomicTemp(t, tt.writeErr, tt.closeErr)
+			if tt.chmodErr != nil {
+				orig := chmodFile
+				t.Cleanup(func() { chmodFile = orig })
+				chmodFile = func(string, os.FileMode) error { return tt.chmodErr }
+			}
+
+			err := writeFileAtomic(path, []byte("replacement"), 0o644)
+			require.Error(t, err)
+			assert.EqualError(t, err, tt.want)
+			assert.ErrorIs(t, err, diskFull)
+			assertAtomicWriteFailed(t, dir, path)
+		})
+	}
 }

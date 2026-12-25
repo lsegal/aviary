@@ -137,6 +137,25 @@ func toCRLF(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
 }
 
+// atomicTempFile is the part of *os.File that writeFileAtomic uses.
+type atomicTempFile interface {
+	Write(b []byte) (int, error)
+	Close() error
+	Name() string
+}
+
+// createAtomicTemp and chmodFile are test seams for writeFileAtomic.
+var (
+	createAtomicTemp = func(dir, pattern string) (atomicTempFile, error) {
+		f, err := os.CreateTemp(dir, pattern)
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
+	}
+	chmodFile = os.Chmod
+)
+
 // writeFileAtomic replaces path with data through a temporary file in the same
 // directory, so a failed write never leaves a partially written file.
 func writeFileAtomic(path string, data []byte, perm fs.FileMode) error {
@@ -144,7 +163,7 @@ func writeFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("creating parent directories: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	tmp, err := createAtomicTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return fmt.Errorf("creating temporary file: %w", err)
 	}
@@ -157,7 +176,7 @@ func writeFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("writing file: %w", err)
 	}
-	if err := os.Chmod(tmpName, perm); err != nil {
+	if err := chmodFile(tmpName, perm); err != nil {
 		return fmt.Errorf("setting file mode: %w", err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {
