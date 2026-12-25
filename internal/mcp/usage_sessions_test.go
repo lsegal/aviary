@@ -306,3 +306,70 @@ func TestParseUsageRangeLocalDays(t *testing.T) {
 	}
 	assert.Equal(t, stamps[2:], in)
 }
+
+func TestUsageSessionsAggregatesOutOfOrderCodeLoopRecords(t *testing.T) {
+	base := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	issue := "lsegal/aviary#1"
+	records := []domain.UsageRecord{
+		{Timestamp: base.Add(time.Hour), AgentID: projects.UsageAgentID, SessionID: issue, Model: "claude/opus", InputTokens: 10, OutputTokens: 5, ToolCalls: 2, CostUSD: 0.25},
+		{Timestamp: base, AgentID: projects.UsageAgentID, SessionID: issue, Model: "claude/opus", InputTokens: 3, OutputTokens: 1, ToolCalls: 1, CostUSD: 0.5},
+	}
+	unexpected := func(agentID, sessionID string) bool {
+		t.Errorf("Code Loop job session %s/%s must not be looked up", agentID, sessionID)
+		return false
+	}
+	f := usageFilter{resolveSession: sessionResolver{exists: unexpected}}
+
+	rows := usageSessions(records, f)
+
+	require.Len(t, rows, 1)
+	row := rows[0]
+	assert.Equal(t, domain.UsageKindJob, row.Kind)
+	assert.Equal(t, issue, row.Owner)
+	assert.Equal(t, issue, row.Name)
+	assert.False(t, row.Deleted)
+	assert.Equal(t, 13, row.Input)
+	assert.Equal(t, 6, row.Output)
+	assert.Equal(t, 3, row.ToolCalls)
+	assert.Equal(t, 2, row.Messages)
+	require.NotNil(t, row.CostUSD)
+	assert.InDelta(t, 0.75, *row.CostUSD, 1e-9)
+	assert.Equal(t, base.Format(time.RFC3339Nano), row.FirstTS)
+	assert.Equal(t, base.Add(time.Hour).Format(time.RFC3339Nano), row.LastTS)
+}
+
+func TestSortUsageSessionsColumnsAndOrders(t *testing.T) {
+	base := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	rows := func() []UsageSessionRow {
+		return []UsageSessionRow{
+			{SessionID: "a", AgentID: "zed", Model: "m/beta", ToolCalls: 1, last: base.Add(2 * time.Hour)},
+			{SessionID: "b", AgentID: "amy", Model: "m/gamma", ToolCalls: 9, last: base},
+			{SessionID: "c", AgentID: "kim", Model: "m/alpha", ToolCalls: 4, last: base.Add(time.Hour)},
+		}
+	}
+	tests := []struct {
+		column, order string
+		want          []string
+	}{
+		{"agent", "", []string{"b", "c", "a"}},
+		{"agent", "desc", []string{"a", "c", "b"}},
+		{"model", "", []string{"c", "a", "b"}},
+		{"tools", "", []string{"b", "c", "a"}},
+		{"tools", "asc", []string{"a", "c", "b"}},
+		{"", "", []string{"a", "c", "b"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.column+"/"+tt.order, func(t *testing.T) {
+			got := rows()
+			require.NoError(t, sortUsageSessions(got, tt.column, tt.order))
+			assert.Equal(t, tt.want, sessionIDs(got))
+		})
+	}
+
+	t.Run("unknown order", func(t *testing.T) {
+		got := rows()
+		err := sortUsageSessions(got, "agent", "sideways")
+		require.EqualError(t, err, `unknown order "sideways": use asc or desc`)
+		assert.Equal(t, []string{"a", "b", "c"}, sessionIDs(got))
+	})
+}
