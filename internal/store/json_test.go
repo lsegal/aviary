@@ -373,6 +373,34 @@ func TestWriteJSONFailures(t *testing.T) {
 		assert.Empty(t, tempFiles(t, dir))
 	})
 
+	t.Run("temp_file_close_fails", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "out.json")
+		assert.NoError(t, os.WriteFile(path, []byte("original"), 0o600))
+		boom := errors.New("disk quota exceeded")
+		orig := closeTemp
+		var closed string
+		// Close the real file so it can be removed, then report a failure as
+		// a flush to a full or remote disk would.
+		closeTemp = func(f *os.File) error {
+			closed = f.Name()
+			assert.NoError(t, orig(f))
+			return boom
+		}
+		t.Cleanup(func() { closeTemp = orig })
+
+		err := WriteJSON(path, testItem{Name: "x"})
+		assert.ErrorIs(t, err, boom)
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "closing temp file")
+		}
+		assert.Equal(t, dir, filepath.Dir(closed))
+		data, readErr := os.ReadFile(path)
+		assert.NoError(t, readErr)
+		assert.Equal(t, "original", string(data))
+		assert.Empty(t, tempFiles(t, dir))
+	})
+
 	t.Run("replace_target_is_a_directory", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "out.json")

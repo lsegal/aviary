@@ -26,6 +26,10 @@ func ReadJSON[T any](path string) (T, error) {
 // temp-file creation and write failures.
 var createTemp = os.CreateTemp
 
+// closeTemp closes WriteJSON's temp file after it is written; tests replace it
+// to simulate a close failure, which a real *os.File cannot produce on demand.
+var closeTemp = (*os.File).Close
+
 // WriteJSON marshals v and atomically writes it to path.
 // The write is atomic: data is written to a temp file then renamed.
 // Parent directories are created if they do not exist.
@@ -51,7 +55,7 @@ func WriteJSON(path string, v any) error {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("writing temp file: %w", err)
 	}
-	if err := tmp.Close(); err != nil {
+	if err := closeTemp(tmp); err != nil {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("closing temp file: %w", err)
 	}
