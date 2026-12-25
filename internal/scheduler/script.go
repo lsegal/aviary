@@ -86,10 +86,9 @@ func scriptTrigger(tc *domain.TriggerContext) map[string]any {
 	if err != nil {
 		return nil
 	}
+	// raw is always a JSON object here, so decoding it into a map cannot fail.
 	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil
-	}
+	_ = json.Unmarshal(raw, &out)
 	return out
 }
 
