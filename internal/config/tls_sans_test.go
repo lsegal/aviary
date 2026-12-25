@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,20 +30,22 @@ func TestNormalizeTLSSAN(t *testing.T) {
 	}
 
 	invalid := map[string]string{
-		"https://aviary.lan": "not a URL",
-		"192.168.1.20:443":   `use "192.168.1.20"`,
-		"aviary.lan:8443":    `use "aviary.lan"`,
-		"[::1]:443":          `use "::1"`,
-		"fe80::1%en0":        `use "fe80::1"`,
-		"bad name":           "invalid character ' '",
-		"[aviary.lan]":       "brackets",
-		"[10.0.0.1]":         "brackets",
-		"a..b":               "empty label",
-		"aviary.lan.":        "empty label",
-		"-nas.lan":           "hyphen",
-		"foo.*.lan":          "wildcard",
-		"*.":                 "wildcard",
-		"nas/lan":            "invalid character",
+		"https://aviary.lan":             "not a URL",
+		"192.168.1.20:443":               `use "192.168.1.20"`,
+		"aviary.lan:8443":                `use "aviary.lan"`,
+		"[::1]:443":                      `use "::1"`,
+		"fe80::1%en0":                    `use "fe80::1"`,
+		"bad name":                       "invalid character ' '",
+		"[aviary.lan]":                   "brackets",
+		"[10.0.0.1]":                     "brackets",
+		"a..b":                           "empty label",
+		"aviary.lan.":                    "empty label",
+		"-nas.lan":                       "hyphen",
+		"foo.*.lan":                      "wildcard",
+		"*.":                             "wildcard",
+		"nas/lan":                        "invalid character",
+		strings.Repeat("a.", 127) + "a":  "longer than 253 characters",
+		strings.Repeat("a", 64) + ".lan": "longer than 63 characters",
 	}
 	for in, want := range invalid {
 		_, err := NormalizeTLSSAN(in)
