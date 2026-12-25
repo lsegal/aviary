@@ -11,7 +11,6 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/scheduler"
 	"github.com/lsegal/aviary/internal/scriptruntime"
-	"github.com/lsegal/aviary/internal/sessiontarget"
 )
 
 // workflowPreviewArgs selects the recent messages workflow_preview tests a
@@ -72,7 +71,7 @@ func registerWorkflowTools(s *sdkmcp.Server) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		sessions, err := sessiontarget.ChannelSessions(a, idx)
+		sessions, err := channelSessions(a, idx)
 		if err != nil {
 			return nil, struct{}{}, err
 		}
@@ -203,7 +202,7 @@ func createWorkflow(args taskScheduleArgs) (*sdkmcp.CallToolResult, struct{}, er
 	if err := config.ValidateTask(cfg, a.Name, task); err != nil {
 		return nil, struct{}{}, err
 	}
-	if _, err := config.SaveMarkdownTask(config.AgentTasksDir(a), task); err != nil {
+	if _, err := saveTaskFile(config.AgentTasksDir(a), task); err != nil {
 		return nil, struct{}{}, err
 	}
 	if err := reloadTaskConfig(); err != nil {
