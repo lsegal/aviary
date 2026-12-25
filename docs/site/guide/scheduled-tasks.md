@@ -108,7 +108,7 @@ aviary config move-task-to-file assistant daily-report
 
 This removes the `daily-report` task from `aviary.yaml` and writes it as `~/.config/aviary/agents/assistant/tasks/daily-report.md`. All task fields (schedule, prompt, target, etc.) are preserved in the file's frontmatter and body. Only that task's entry is removed from `aviary.yaml`, so the rest of the file, including its comments, is left as it was.
 
-Task filenames are derived from task names, so two names can map to the same file (for example `Daily Report` and `daily report` both become `daily-report.md`). The move never overwrites an existing file: it writes the second task to `daily-report-2.md` (and so on) and records its name in the frontmatter.
+Task filenames are derived from task names, so two names can map to the same file (for example `Daily Report` and `daily report` both become `daily-report.md`). No save overwrites another task's file: the move, creating or updating a task (`task_schedule`, `task_update`), renaming one (`config_task_rename`) and the workflow **Edit** form all write the second task to `daily-report-2.md` (and so on) and record its name in the frontmatter. A task updated in place keeps its own `-N` file, and a file that can't be parsed is never replaced. See [Names](./workflows#names) in the workflows guide.
 
 **MCP tool:** `config_task_move_to_file` — accepts `agent` and `task` arguments.
 
@@ -372,6 +372,17 @@ A compile is rejected, and the task keeps running on the model, when the script 
 Aviary never changes a task's `precompile` setting or discards its compiled script because runs fail. A failing script stays in place and each failed run falls back to the model, so the run still does its job. Aviary counts the script's failed runs in a row (`script_failures`) and keeps the last one's short cause (`script_last_error`). While the count is above zero, the task's card and page show a red **Script failing** chip with the last error, and the card's actions and the task page offer **Recompile**. The first failure of a streak sends one notification ("compiled script is failing"), and later failures stay quiet. A completed script run ends the streak, so the next failure notifies again.
 
 Transient failures don't count as a broken script: a rate limit (gh's HTTP 403 or 429 that says "rate limit"), a GitHub 502, 503 or 504, or a network error such as a DNS or connection failure. The run waits and retries the script twice, after 15 and 45 seconds, and falls back to the model if it still fails, without adding to the count.
+
+Task cards, the task page header, the task editor and the chips in the **Tasks overview** on an agent's **Scheduled Tasks** page show the task's compiled state, the same badges as for [workflows](./workflows#precompiled-workflows). Hover a chip for its details:
+
+- **Compiled** — runs execute the compiled script with no model calls, falling back to the model if it fails.
+- **Compiled (stale: prompt changed)** — the prompt changed since its script was compiled; saving compiles it again.
+- **Script failing** — the compiled script failed its last runs, which fell back to the model; hover for the last error.
+- **Compiling…** — the script is compiled in the background.
+- **Compile failed** — the last background compile failed; hover for the compile error. Runs use the model. The chip changes from **Compiling…** to **Compile failed** once the attempt fails, instead of staying on **Compiling…**.
+- **Not compiled** — the prompt is not deterministic enough to compile, so runs use the model; hover for the analyzer's reason.
+
+A task that doesn't precompile shows no chip.
 
 Click **Recompile** (or call `config_task_convert_to_script` for the task) to discard the script and compile a fresh one. Recompiling stays your action: Aviary doesn't recompile a failing script on its own, except when the prompt, project, tools or compiler change.
 

@@ -191,7 +191,7 @@ channels:
 | `react_to_emoji` | bool | `true` | Deliver emoji reactions on the agent's own messages to the agent as reaction events (Signal, Slack, Discord). Reactions are stored on the message either way |
 | `reply_to_replies` | bool | `true` | Respond when someone replies to one of the agent's messages. On Discord and Signal, the agent's answer to any channel message is sent as a native reply to that message |
 | `send_read_receipts` | bool | `true` | Signal only. Send read receipts for messages the agent will act on. Slack and Discord ignore it, and the settings form shows it only for Signal channels |
-| `group_chat_history` | int | `50` | Number of recent group chat messages retained as context. Set to `-1` to disable. |
+| `group_chat_history` | int | `50` | Number of recent group chat messages retained as context. Set to `-1` to disable; `0` or unset uses the default. Values below `-1` are a config validation error, reported by `aviary config`, `config_save`, `aviary serve` and `aviary doctor`. |
 | `disabled_tools` | []string | | Tools disabled for messages arriving on this channel |
 | `allow_from` | []AllowFromEntry | | Sender and group filtering rules (see below) |
 
