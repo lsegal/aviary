@@ -9,13 +9,19 @@ import type { AddressInfo } from "node:net";
 /** A prompt containing this waits before its reply, so runs overlap. */
 export const SLOW_MARKER = "[slow]";
 
+/** A prompt containing this gets an error, so its run fails. */
+export const FAIL_MARKER = "[fail]";
+
 /** The reply the stand-in streams for prompt. */
 export const replyTo = (prompt: string) => `reply to ${prompt}`;
 
 export interface StandInModel {
 	/** The endpoint's base URI, for a provider's base_uri. */
 	url: string;
-	/** Lets every reply waiting on SLOW_MARKER finish. */
+	/**
+	 * Lets every reply waiting on SLOW_MARKER finish, and stops holding later
+	 * ones, so a request that arrives after the call is not held either.
+	 */
 	release: () => void;
 	close: () => Promise<void>;
 }
@@ -37,14 +43,14 @@ async function readBody(req: IncomingMessage): Promise<string> {
 }
 
 /**
- * Starts the stand-in. A prompt with SLOW_MARKER is held until release, or
- * slowMs passes, whichever comes first.
+ * Starts the stand-in. A prompt with SLOW_MARKER is held until release is
+ * called, or slowMs passes, whichever comes first.
  */
 export async function startStandInModel(
 	slowMs = 60_000,
 ): Promise<StandInModel> {
 	let releaseAll: () => void = () => {};
-	let released = new Promise<void>((resolve) => {
+	const released = new Promise<void>((resolve) => {
 		releaseAll = resolve;
 	});
 	const server: Server = createServer(async (req, res) => {
@@ -72,6 +78,16 @@ export async function startStandInModel(
 				role: "user",
 			},
 		).trim();
+		if (prompt.includes(FAIL_MARKER)) {
+			res.statusCode = 400;
+			res.setHeader("Content-Type", "application/json");
+			res.end(
+				JSON.stringify({
+					error: { message: "stand-in model refused", type: "invalid_request" },
+				}),
+			);
+			return;
+		}
 		if (prompt.includes(SLOW_MARKER))
 			await Promise.race([
 				released,
@@ -104,12 +120,7 @@ export async function startStandInModel(
 	const { port } = server.address() as AddressInfo;
 	return {
 		url: `http://127.0.0.1:${port}`,
-		release: () => {
-			releaseAll();
-			released = new Promise<void>((resolve) => {
-				releaseAll = resolve;
-			});
-		},
+		release: () => releaseAll(),
 		close: () =>
 			new Promise<void>((resolve) => {
 				releaseAll();
