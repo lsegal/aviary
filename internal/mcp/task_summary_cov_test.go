@@ -179,7 +179,7 @@ func TestSummarizeTask_UnchangedSummaryIsNotWritten(t *testing.T) {
 	before, err := os.ReadFile(config.DefaultPath())
 	require.NoError(t, err)
 	// Any write would now fail, so success proves nothing was saved.
-	failSaveConfig(t, 0)
+	blockConfigBackups(t)
 
 	require.NoError(t, summarizeTask("bot", "p", task.Prompt, task.SummaryKey))
 	after, err := os.ReadFile(config.DefaultPath())
@@ -192,7 +192,7 @@ func TestSummarizeTask_SaveFailure(t *testing.T) {
 		return "Says hi.", nil
 	})
 	task := loadTask(t, "p")
-	failSaveConfig(t, 0)
+	blockConfigBackups(t)
 
 	err := summarizeTask("bot", "p", task.Prompt, config.TaskSummaryKey(task))
 	require.ErrorContains(t, err, "saving the summary")
@@ -224,7 +224,7 @@ func TestSummarizeTask_SummarySavedByConcurrentGeneration(t *testing.T) {
 		before, err = os.ReadFile(config.DefaultPath())
 		require.NoError(t, err)
 		// Any write would now fail, so success proves nothing was saved again.
-		failSaveConfig(t, 0)
+		blockConfigBackups(t)
 		return "Says hi.", nil
 	})
 	task := loadTask(t, "p")

@@ -49,7 +49,7 @@ func blockDir(t *testing.T, path string) {
 
 // errSaveFailed is the error failSaveConfig's saves return. It reads like a
 // failed config.Save backup and wraps errInjected.
-var errSaveFailed = fmt.Errorf("writing aviary.yaml backup: disk full: %w", errInjected)
+var errSaveFailed = fmt.Errorf("disk full writing the aviary.yaml backup: %w", errInjected)
 
 // failSaveConfig makes every config save after the first skip saves fail with
 // errSaveFailed.
@@ -64,6 +64,15 @@ func failSaveConfig(t *testing.T, skip int) {
 		}
 		return errSaveFailed
 	})
+}
+
+// blockConfigBackups makes the real config.Save fail by putting a file where
+// its backups directory goes. Use failSaveConfig instead unless the save
+// happens inside the config package, such as config.SetTaskSummary, where the
+// saveConfig seam cannot reach it.
+func blockConfigBackups(t *testing.T) {
+	t.Helper()
+	blockDir(t, filepath.Join(filepath.Dir(config.DefaultPath()), "backups"))
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
