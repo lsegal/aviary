@@ -127,6 +127,10 @@ var wsUpgrader = websocket.Upgrader{
 // wsHeartbeatInterval is how often wsHandler resends the health event.
 var wsHeartbeatInterval = 30 * time.Second
 
+// wsHandlerWrite sends one event to a wsHandler client. Tests replace it to
+// fail a chosen write.
+var wsHandlerWrite = wsWriteJSON
+
 // wsActiveTurns lists the running turns replayed to a newly connected client.
 var wsActiveTurns = agent.ActiveTurns
 
@@ -187,12 +191,12 @@ func wsHandler(currentToken func() string, authDisabled func() bool) http.Handle
 		}
 
 		// Send the initial status immediately on connect.
-		if err := wsWriteJSON(conn, healthEvent()); err != nil {
+		if err := wsHandlerWrite(conn, healthEvent()); err != nil {
 			return
 		}
 		// A client connecting mid-turn restores each running turn's state.
 		for _, turn := range wsActiveTurns() {
-			if err := wsWriteJSON(conn, sessionTurnEvent(turn)); err != nil {
+			if err := wsHandlerWrite(conn, sessionTurnEvent(turn)); err != nil {
 				return
 			}
 		}
@@ -216,7 +220,7 @@ func wsHandler(currentToken func() string, authDisabled func() bool) http.Handle
 			case <-done:
 				return
 			case <-ticker.C:
-				if err := wsWriteJSON(conn, healthEvent()); err != nil {
+				if err := wsHandlerWrite(conn, healthEvent()); err != nil {
 					return
 				}
 			}

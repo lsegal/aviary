@@ -1,10 +1,12 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -260,4 +262,93 @@ func TestWsWriteJSONWritesToRegisteredConn(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("event was not delivered")
 	}
+}
+
+// failWSHandlerWriteOn makes wsHandler's n-th write fail without sending
+// anything, passing earlier writes through. It returns the types of every
+// event the handler tried to write.
+func failWSHandlerWriteOn(t *testing.T, n int) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var attempted []string
+	prev := wsHandlerWrite
+	wsHandlerWrite = func(conn *websocket.Conn, event wsEvent) error {
+		mu.Lock()
+		attempted = append(attempted, event.Type)
+		call := len(attempted)
+		mu.Unlock()
+		if call == n {
+			return errors.New("write failed")
+		}
+		return prev(conn, event)
+	}
+	t.Cleanup(func() { wsHandlerWrite = prev })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), attempted...)
+	}
+}
+
+// assertWSClosedByServer reads conn until the server closes it, failing if
+// another event arrives first.
+func assertWSClosedByServer(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	var ev wsEvent
+	err := conn.ReadJSON(&ev)
+	require.Error(t, err, "got event %+v, want the server to close the connection", ev)
+	var netErr interface{ Timeout() bool }
+	if errors.As(err, &netErr) {
+		assert.False(t, netErr.Timeout(), "connection stayed open: %v", err)
+	}
+}
+
+func TestWsHandlerClosesWhenInitialHealthWriteFails(t *testing.T) {
+	prevTurns := wsActiveTurns
+	wsActiveTurns = func() []agent.ActiveTurn { return []agent.ActiveTurn{{AgentID: "a1", SessionID: "s1"}} }
+	t.Cleanup(func() { wsActiveTurns = prevTurns })
+	attempted := failWSHandlerWriteOn(t, 1)
+
+	srv := startWSServer(t, "", func() bool { return true })
+	conn := mustDialWS(t, srv, "", nil)
+
+	assertWSClosedByServer(t, conn)
+	waitForWSClients(t, 0)
+	// The handler gives up at once: no active turns are replayed.
+	assert.Equal(t, []string{"health"}, attempted())
+}
+
+func TestWsHandlerClosesWhenActiveTurnWriteFails(t *testing.T) {
+	prevTurns := wsActiveTurns
+	wsActiveTurns = func() []agent.ActiveTurn {
+		return []agent.ActiveTurn{{AgentID: "a1", SessionID: "s1"}, {AgentID: "a2", SessionID: "s2"}}
+	}
+	t.Cleanup(func() { wsActiveTurns = prevTurns })
+	attempted := failWSHandlerWriteOn(t, 2)
+
+	srv := startWSServer(t, "", func() bool { return true })
+	conn := mustDialWS(t, srv, "", nil)
+
+	assertHealthEvent(t, readWSEvent(t, conn))
+	assertWSClosedByServer(t, conn)
+	waitForWSClients(t, 0)
+	// The second turn is never written after the first one fails.
+	assert.Equal(t, []string{"health", "session_turn"}, attempted())
+}
+
+func TestWsHandlerClosesWhenHeartbeatWriteFails(t *testing.T) {
+	prev := wsHeartbeatInterval
+	wsHeartbeatInterval = 10 * time.Millisecond
+	t.Cleanup(func() { wsHeartbeatInterval = prev })
+	attempted := failWSHandlerWriteOn(t, 2)
+
+	srv := startWSServer(t, "", func() bool { return true })
+	conn := mustDialWS(t, srv, "", nil)
+
+	assertHealthEvent(t, readWSEvent(t, conn))
+	assertWSClosedByServer(t, conn)
+	waitForWSClients(t, 0)
+	// No further heartbeats follow the failed one.
+	assert.Equal(t, []string{"health", "health"}, attempted())
 }
