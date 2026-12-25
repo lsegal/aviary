@@ -286,3 +286,109 @@ func TestJobQueue_ClaimRenewsLapsedLeaseOfRunningJob(t *testing.T) {
 	assert.Equal(t, abandonedError, saved.Error)
 	assert.Contains(t, saved.Error, "run abandoned")
 }
+
+// failJobWrites makes every job write fail until the test ends.
+func failJobWrites(t *testing.T) {
+	t.Helper()
+	prev := writeJob
+	writeJob = func(string, any) error { return errors.New("disk full") }
+	t.Cleanup(func() { writeJob = prev })
+}
+
+// When the clock has not moved past the last ID, the next ID is bumped a
+// nanosecond past it rather than reusing the time.
+func TestNewIDBumpsPastLastIDWhenClockLags(t *testing.T) {
+	lastIDMu.Lock()
+	prev := lastIDTime
+	future := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	lastIDTime = future
+	lastIDMu.Unlock()
+	t.Cleanup(func() {
+		lastIDMu.Lock()
+		if lastIDTime.Before(prev) {
+			lastIDTime = prev
+		}
+		lastIDMu.Unlock()
+	})
+
+	want := "job_" + future.Add(time.Nanosecond).Format("20060102_150405") + "_000000001"
+	assert.Equal(t, want, newID("job"))
+}
+
+func TestJobQueue_NewJobWriteFailures(t *testing.T) {
+	setupSchedulerDataDir(t)
+	q := NewJobQueue()
+	failJobWrites(t)
+
+	_, err := q.EnqueueWithType("alpha/t", "prompt", "alpha", "p", "", "", 1, "", "")
+	assert.ErrorContains(t, err, "enqueue job: disk full")
+	_, err = q.EnqueueAtWithType("alpha/t", "prompt", "alpha", "p", "", "", 1, time.Now().Add(time.Hour), "", "")
+	assert.ErrorContains(t, err, "enqueue job: disk full")
+	_, err = q.StartImmediateWithType("alpha/t", "prompt", "alpha", "p", "", "", "", "")
+	assert.ErrorContains(t, err, "start immediate job: disk full")
+
+	jobs, err := q.List("")
+	require.NoError(t, err)
+	assert.Empty(t, jobs, "no job is saved when its write fails")
+}
+
+func TestJobQueue_ForceStartWriteFailure(t *testing.T) {
+	setupSchedulerDataDir(t)
+	job := putJob(t, domain.Job{Status: domain.JobStatusPending, MaxRetries: 3})
+	failJobWrites(t)
+
+	_, err := NewJobQueue().ForceStart(job.ID)
+	assert.ErrorContains(t, err, "force starting job "+job.ID+": disk full")
+	assert.Equal(t, domain.JobStatusPending, readJob(t, job.ID).Status)
+}
+
+func TestJobQueue_ClaimWriteFailures(t *testing.T) {
+	stale := time.Now().Add(-2 * lockTimeout)
+	for _, tc := range []struct {
+		name    string
+		job     domain.Job
+		running bool
+		want    string
+	}{
+		{"renewing a running job's lapsed lease", domain.Job{Status: domain.JobStatusInProgress, MaxRetries: 3, Attempts: 1, LockedAt: &stale}, true, "renewing lease of running job"},
+		{"failing an exhausted job", domain.Job{Status: domain.JobStatusPending, MaxRetries: 1, Attempts: 1}, false, "failing exhausted job"},
+		{"claiming a pending job", domain.Job{Status: domain.JobStatusPending, MaxRetries: 3}, false, "claiming job"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupSchedulerDataDir(t)
+			q := NewJobQueue()
+			job := putJob(t, tc.job)
+			if tc.running {
+				t.Cleanup(q.markRunning(job.ID))
+			}
+			failJobWrites(t)
+
+			claimed, err := q.Claim()
+			assert.Nil(t, claimed)
+			assert.ErrorContains(t, err, tc.want+" "+job.ID+": disk full")
+			saved := readJob(t, job.ID)
+			assert.Equal(t, tc.job.Status, saved.Status)
+			assert.Equal(t, tc.job.Attempts, saved.Attempts)
+		})
+	}
+}
+
+// A job startup recovery cannot rewrite stays as it was, and recovery goes on
+// to the rest.
+func TestJobQueue_RecoverStuckWriteFailure(t *testing.T) {
+	setupSchedulerDataDir(t)
+	job := putJob(t, domain.Job{Status: domain.JobStatusInProgress, MaxRetries: 3, Attempts: 1})
+	other := putJob(t, domain.Job{Status: domain.JobStatusInProgress, MaxRetries: 3, Attempts: 1})
+	prev := writeJob
+	writeJob = func(path string, v any) error {
+		if path == store.JobPath(job.AgentID, job.ID) {
+			return errors.New("disk full")
+		}
+		return prev(path, v)
+	}
+	t.Cleanup(func() { writeJob = prev })
+
+	NewJobQueue().RecoverStuck()
+	assert.Equal(t, domain.JobStatusInProgress, readJob(t, job.ID).Status)
+	assert.Equal(t, domain.JobStatusPending, readJob(t, other.ID).Status)
+}
