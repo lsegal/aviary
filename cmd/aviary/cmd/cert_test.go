@@ -277,3 +277,23 @@ func TestCertCommandExpandsHomeInConfiguredPaths(t *testing.T) {
 	assert.Contains(t, out, "key:  "+filepath.Join(home, "mk-key.pem")+"\n")
 	assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts))
 }
+
+func TestCertCommandRejectsUnparseableConfiguredCert(t *testing.T) {
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_CERT", "")
+	t.Setenv("AVIARY_CONFIG_SERVER_TLS_KEY", "")
+	dir := t.TempDir()
+	certFile := filepath.Join(dir, "cert.pem")
+	keyFile := filepath.Join(dir, "key.pem")
+	// The files exist, so the config checks pass, but neither holds PEM data.
+	require.NoError(t, os.WriteFile(certFile, []byte("not a certificate"), 0o600))
+	require.NoError(t, os.WriteFile(keyFile, []byte("not a key"), 0o600))
+	useTLSCfg(t, map[string]string{"cert": certFile, "key": keyFile})
+	dataDir := t.TempDir()
+
+	out, err := runCertCmd(t, dataDir, "--json")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "loading TLS cert:")
+	assert.NotContains(t, err.Error(), "invalid TLS configuration")
+	assert.NotContains(t, out, `"cert"`)
+	assert.NoDirExists(t, filepath.Join(dataDir, store.DirCerts), "fell back to a self-signed cert")
+}
