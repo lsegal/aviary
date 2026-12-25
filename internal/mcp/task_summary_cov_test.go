@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,15 +19,6 @@ func useTaskSummaryProvider(t *testing.T, fn func(string) (llm.Provider, error))
 	prev := taskSummaryProvider
 	taskSummaryProvider = fn
 	t.Cleanup(func() { taskSummaryProvider = prev })
-}
-
-// blockConfigSaves makes every later config.Save fail by putting a file
-// where its backup directory goes.
-func blockConfigSaves(t *testing.T) {
-	t.Helper()
-	backups := filepath.Join(filepath.Dir(config.DefaultPath()), "backups")
-	require.NoError(t, os.RemoveAll(backups))
-	require.NoError(t, os.WriteFile(backups, []byte("not a dir"), 0o600))
 }
 
 func summaryBotConfig(model string, tasks ...config.TaskConfig) *config.Config {
@@ -189,7 +179,7 @@ func TestSummarizeTask_UnchangedSummaryIsNotWritten(t *testing.T) {
 	before, err := os.ReadFile(config.DefaultPath())
 	require.NoError(t, err)
 	// Any write would now fail, so success proves nothing was saved.
-	blockConfigSaves(t)
+	failSaveConfig(t, 0)
 
 	require.NoError(t, summarizeTask("bot", "p", task.Prompt, task.SummaryKey))
 	after, err := os.ReadFile(config.DefaultPath())
@@ -202,7 +192,7 @@ func TestSummarizeTask_SaveFailure(t *testing.T) {
 		return "Says hi.", nil
 	})
 	task := loadTask(t, "p")
-	blockConfigSaves(t)
+	failSaveConfig(t, 0)
 
 	err := summarizeTask("bot", "p", task.Prompt, config.TaskSummaryKey(task))
 	require.ErrorContains(t, err, "saving the summary")
@@ -234,7 +224,7 @@ func TestSummarizeTask_SummarySavedByConcurrentGeneration(t *testing.T) {
 		before, err = os.ReadFile(config.DefaultPath())
 		require.NoError(t, err)
 		// Any write would now fail, so success proves nothing was saved again.
-		blockConfigSaves(t)
+		failSaveConfig(t, 0)
 		return "Says hi.", nil
 	})
 	task := loadTask(t, "p")

@@ -385,7 +385,7 @@ func saveConfiguredTask(agentCfg config.AgentConfig, task config.TaskConfig) err
 	if !found {
 		return fmt.Errorf("task %q is not in aviary.yaml", task.Name)
 	}
-	if err := config.Save("", saved); err != nil {
+	if err := saveConfig("", saved); err != nil {
 		return err
 	}
 	return reloadTaskConfig()

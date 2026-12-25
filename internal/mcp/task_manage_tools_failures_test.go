@@ -76,7 +76,7 @@ func TestTaskUpdate_ModelBalanceAndNotifyValidation(t *testing.T) {
 
 func TestTaskUpdate_ReloadFails(t *testing.T) {
 	d := setupManagedTasks(t)
-	stubVar(t, &reloadSavedTaskConf, func() error { return errors.New("reload broke") })
+	stubSeam(t, &reloadSavedTaskConf, func() error { return errors.New("reload broke") })
 
 	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "task_update", map[string]any{"name": "hourly", "every": "2h"})), "reload broke")
 	// The task file was saved before the reload failed.
@@ -92,21 +92,21 @@ func TestTaskDelete_Failures(t *testing.T) {
 	}
 
 	t.Run("task file not found", func(t *testing.T) {
-		stubVar(t, &findMarkdownTaskFile, func(string, string) (string, error) { return "", errors.New("no task file") })
+		stubSeam(t, &findMarkdownTaskFile, func(string, string) (string, error) { return "", errors.New("no task file") })
 		assert.Contains(t, del(map[string]any{"name": "hourly"}), "no task file")
 		assert.FileExists(t, hourlyPath)
 	})
 
 	t.Run("remove fails", func(t *testing.T) {
-		stubVar(t, &removeTaskFile, func(string) error { return os.ErrPermission })
+		stubSeam(t, &removeTaskFile, func(string) error { return os.ErrPermission })
 		assert.Contains(t, del(map[string]any{"name": "hourly"}), "deleting task file: permission denied")
 		assert.FileExists(t, hourlyPath)
 	})
 
 	t.Run("reload fails", func(t *testing.T) {
 		released := false
-		stubVar(t, &reloadSavedTaskConf, func() error { return errors.New("reload broke") })
-		stubVar(t, &releaseTaskData, func(string, string, bool) error { released = true; return nil })
+		stubSeam(t, &reloadSavedTaskConf, func() error { return errors.New("reload broke") })
+		stubSeam(t, &releaseTaskData, func(string, string, bool) error { released = true; return nil })
 		assert.Contains(t, del(map[string]any{"name": "hourly"}), "reload broke")
 		assert.NoFileExists(t, hourlyPath)
 		assert.False(t, released, "data is not released when the reload fails")
@@ -115,7 +115,7 @@ func TestTaskDelete_Failures(t *testing.T) {
 	t.Run("release fails", func(t *testing.T) {
 		var gotAgent, gotTask string
 		var gotDelete bool
-		stubVar(t, &releaseTaskData, func(agentID, taskName string, deleteData bool) error {
+		stubSeam(t, &releaseTaskData, func(agentID, taskName string, deleteData bool) error {
 			gotAgent, gotTask, gotDelete = agentID, taskName, deleteData
 			return errors.New("session locked")
 		})
@@ -131,7 +131,7 @@ func TestTaskDelete_Failures(t *testing.T) {
 func TestTaskSession_EnsureFails(t *testing.T) {
 	d := setupManagedTasks(t)
 	var gotAgent, gotTask string
-	stubVar(t, &ensureTaskSession, func(agentID, taskName string) (*domain.Session, error) {
+	stubSeam(t, &ensureTaskSession, func(agentID, taskName string) (*domain.Session, error) {
 		gotAgent, gotTask = agentID, taskName
 		return nil, errors.New("sessions unavailable")
 	})
