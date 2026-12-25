@@ -71,3 +71,21 @@ func TestUserDefinitionExtraDir(t *testing.T) {
 		}
 	}
 }
+
+// TestExtraDirArgsLeavesUnknownPlaceholders checks ExtraDirArgs fills only
+// the directory placeholders: any other {name}, which validation keeps out of
+// a configured definition, passes through untouched, and filling the
+// template never changes the definition's own args.
+func TestExtraDirArgsLeavesUnknownPlaceholders(t *testing.T) {
+	definition := Definition{ExtraDir: map[ApprovalMode][]string{
+		ApprovalReadOnly: {"--include={dir}:{other}", "{dirQuoted}"},
+	}}
+	got := definition.ExtraDirArgs(ApprovalAuto, `C:\a`)
+	want := []string{`--include=C:\a:{other}`, `"C:\\a"`}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ExtraDirArgs = %q, want %q", got, want)
+	}
+	if template := definition.ExtraDir[ApprovalReadOnly]; template[0] != "--include={dir}:{other}" {
+		t.Errorf("ExtraDirArgs rewrote the definition's template to %q", template)
+	}
+}
