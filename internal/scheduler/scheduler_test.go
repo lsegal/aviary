@@ -951,6 +951,34 @@ func TestTrigger_ReturnedJobIsNotSharedWithWorker(t *testing.T) {
 	assertJobNotSharedWithWorker(t, s, started)
 }
 
+func TestTrigger_RunsPausedTaskWithoutResumingIt(t *testing.T) {
+	setupSchedulerDataDir(t)
+
+	mgr := agent.NewManager(nil)
+	s, err := New(mgr, 1)
+	require.NoError(t, err)
+	t.Cleanup(s.Stop)
+	paused := false
+	cfg := &config.Config{Agents: []config.AgentConfig{{
+		Name:  "alpha",
+		Model: config.Models("m"),
+		Tasks: []config.TaskConfig{{Name: "daily", Prompt: "run daily", Schedule: "0 9 * * *", Enabled: &paused}},
+	}}}
+	mgr.Reconcile(cfg)
+	s.Reconcile(cfg)
+
+	for _, name := range []string{"alpha/daily", "daily"} {
+		job, err := s.Trigger(name)
+		require.NoError(t, err, name)
+		assert.Equal(t, "alpha/daily", job.TaskID)
+		assert.Equal(t, "manual", job.Trigger)
+	}
+	assert.Empty(t, s.Upcoming(10, 1), "the paused task stays unarmed")
+	tasks := s.ListTasks()
+	require.Len(t, tasks, 1)
+	assert.False(t, tasks[0].Enabled)
+}
+
 func TestTrigger_NotFound(t *testing.T) {
 	setupSchedulerDataDir(t)
 

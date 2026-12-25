@@ -262,10 +262,34 @@ describe("useTaskDashboard actions", () => {
 		]);
 	});
 
-	it("shows an action's error until the next successful refresh", async () => {
+	it("keeps an action's error after the refresh that follows it", async () => {
 		await mountDashboard();
 		mocks.callTool.mockImplementation(async (name) => {
-			if (name === "task_run") throw new Error("already running");
+			if (name === "task_run") throw new Error('task "bot/daily" not found');
+			return respond(name);
+		});
+		await dash.runNow();
+		expect(calls("job_list")).toHaveLength(2);
+		expect(dash.error.value).toBe('task "bot/daily" not found');
+
+		await vi.advanceTimersByTimeAsync(15_000);
+		expect(calls("job_list")).toHaveLength(3);
+		expect(dash.error.value).toBe('task "bot/daily" not found');
+
+		mocks.callTool.mockImplementation(async (name) => {
+			if (name === "job_stop") throw "nope";
+			return respond(name);
+		});
+		await dash.stop("j1");
+		expect(dash.error.value).toBe("nope");
+
+		await dash.setEnabled(false);
+		expect(dash.error.value).toBe("");
+	});
+
+	it("shows a failed refresh after a successful action", async () => {
+		await mountDashboard();
+		mocks.callTool.mockImplementation(async (name) => {
 			if (name === "job_list") throw new Error("list failed");
 			return respond(name);
 		});
@@ -273,11 +297,24 @@ describe("useTaskDashboard actions", () => {
 		expect(dash.error.value).toBe("list failed");
 
 		mocks.callTool.mockImplementation(async (name) => {
-			if (name === "job_stop") throw "nope";
+			if (name === "task_run") throw new Error("already running");
+			if (name === "job_list") throw new Error("list failed");
 			return respond(name);
 		});
-		await dash.stop("j1");
-		// The refresh after the action succeeded, so it clears the action's error.
+		await dash.runNow();
+		expect(dash.error.value).toBe("already running");
+	});
+
+	it("clears an action's error when the task changes", async () => {
+		await mountDashboard();
+		mocks.callTool.mockImplementation(async (name) => {
+			if (name === "task_run") throw new Error("boom");
+			return respond(name);
+		});
+		await dash.runNow();
+		expect(dash.error.value).toBe("boom");
+		task.value = "weekly";
+		await flushPromises();
 		expect(dash.error.value).toBe("");
 	});
 
