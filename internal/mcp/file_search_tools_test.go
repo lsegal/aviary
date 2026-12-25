@@ -1,10 +1,13 @@
 package mcp
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -119,4 +122,52 @@ func TestGrepFile_ReportsStatErrorsAndSkipsNonText(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, grepMatch{File: "text.txt", Line: 2, Text: "xx", Before: []string{"a"}, After: []string{"b", "c"}, Matches: 2}, got[0])
+}
+
+// unreadableSearchRoot creates a directory under workspace that the walk
+// cannot list. It skips the test where permissions cannot block reads.
+func unreadableSearchRoot(t *testing.T, workspace string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions do not block listing on Windows or as root")
+	}
+	dir := filepath.Join(workspace, "repo", "locked")
+	writeTestFile(t, filepath.Join(dir, "a.txt"), "hit\n")
+	require.NoError(t, os.Chmod(dir, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+}
+
+func TestFileGlob_ReportsUnreadableRoot(t *testing.T) {
+	d, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./repo/**"})
+	unreadableSearchRoot(t, workspace)
+
+	_, err := d.CallTool(ctx, "file_glob", map[string]any{"pattern": "*.txt", "path": "./repo/locked"})
+	msg := requireToolErrorText(t, err)
+	assert.Contains(t, msg, "walking ")
+	assert.Contains(t, msg, "permission denied")
+}
+
+func TestFileGrep_ReportsUnreadableRoot(t *testing.T) {
+	d, ctx, workspace := setupMCPWithFilesystemAgent(t, []string{"./repo/**"})
+	unreadableSearchRoot(t, workspace)
+
+	_, err := d.CallTool(ctx, "file_grep", map[string]any{"pattern": "hit", "path": "./repo/locked"})
+	msg := requireToolErrorText(t, err)
+	assert.Contains(t, msg, "searching ")
+	assert.Contains(t, msg, "permission denied")
+}
+
+func TestGrepFile_ReportsReadAndScanErrors(t *testing.T) {
+	dir := t.TempDir()
+	re := regexp.MustCompile("x")
+
+	got, err := grepFile(dir, "dir", re, 0)
+	require.Error(t, err, "a directory stats but cannot be read")
+	assert.Empty(t, got)
+
+	long := filepath.Join(dir, "long.txt")
+	writeTestFile(t, long, strings.Repeat("x", maxGrepFileBytes))
+	got, err = grepFile(long, "long.txt", re, 0)
+	require.ErrorIs(t, err, bufio.ErrTooLong, "a single line at the size cap exceeds the scanner token limit")
+	assert.Empty(t, got)
 }
