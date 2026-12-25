@@ -218,3 +218,9 @@ func WriteGuardFromContext(ctx context.Context) bool {
 	v, _ := ctx.Value(writeGuardKey{}).(bool)
 	return v
 }
+
+// jobIDFromContext is the current scheduled job ID, or "" outside a job.
+func jobIDFromContext(ctx context.Context) string {
+	id, _ := JobIDFromContext(ctx)
+	return id
+}

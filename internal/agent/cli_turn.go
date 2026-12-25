@@ -403,7 +403,7 @@ func (t *cliTurnRun) onEvent(ev cliagent.Event) {
 			ID: ev.Tool.ID, Name: ev.Tool.Name, Args: ev.Tool.Args, Result: ev.Tool.Result, Error: ev.Tool.Error, Done: true,
 		}})
 		rec, _ := json.Marshal(toolEventRecord{ID: ev.Tool.ID, Name: ev.Tool.Name, Args: ev.Tool.Args, Result: ev.Tool.Result, Error: ev.Tool.Error})
-		t.r.appendSessionMessage(in.sessionID, domain.MessageRoleTool, string(rec), nil, "")
+		t.r.appendSessionMessage(t.ctx, in.sessionID, domain.MessageRoleTool, string(rec), nil, "")
 	case cliagent.EventUsage:
 		in.usage.InputTokens += ev.Usage.InputTokens
 		in.usage.OutputTokens += ev.Usage.OutputTokens
@@ -480,7 +480,7 @@ func (t *cliTurnRun) recordAnswer(answer string) string {
 	if answer == "" {
 		return ""
 	}
-	id := t.r.appendSessionMessage(t.in.sessionID, domain.MessageRoleAssistant, answer, nil, t.in.model)
+	id := t.r.appendSessionMessage(t.ctx, t.in.sessionID, domain.MessageRoleAssistant, answer, nil, t.in.model)
 	if t.overflow {
 		noteCLIMissedTurn(t.proc.overflowOf, t.message, answer)
 	}

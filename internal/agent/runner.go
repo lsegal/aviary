@@ -230,8 +230,8 @@ func (r *AgentRunner) resolveSessionID(ctx context.Context) string {
 	return sess.ID
 }
 
-func (r *AgentRunner) appendSessionMessage(sessionID string, role domain.MessageRole, content string, mediaURLs []string, model string) string {
-	return r.appendSessionMessageWithSender(sessionID, sessionMessage{role: role, content: content, mediaURLs: mediaURLs, model: model})
+func (r *AgentRunner) appendSessionMessage(ctx context.Context, sessionID string, role domain.MessageRole, content string, mediaURLs []string, model string) string {
+	return r.appendSessionMessageWithSender(sessionID, sessionMessage{role: role, content: content, mediaURLs: mediaURLs, model: model, jobID: jobIDFromContext(ctx)})
 }
 
 // sessionMessage is a message to persist to a session.
@@ -245,6 +245,8 @@ type sessionMessage struct {
 	replyTo          *domain.MessageReply
 	event            string
 	channelMessageID string
+	// jobID is the scheduled job whose run wrote the message.
+	jobID string
 }
 
 func (r *AgentRunner) appendSessionMessageWithSender(sessionID string, m sessionMessage) string {
@@ -263,6 +265,7 @@ func (r *AgentRunner) appendSessionMessageWithSender(sessionID string, m session
 		ReplyTo:          m.replyTo,
 		Event:            m.event,
 		ChannelMessageID: m.channelMessageID,
+		JobID:            m.jobID,
 		Timestamp:        time.Now(),
 	}
 	if m.role == domain.MessageRoleAssistant {
@@ -907,7 +910,7 @@ func (r *AgentRunner) executeToolCall(promptCtx context.Context, env toolCallEnv
 		env.emit(StreamEvent{Type: StreamEventTool, Tool: &ToolEvent{ID: streamRec.ID, Name: streamRec.Name, Args: streamRec.Args, Error: callErr.Error(), Done: true}})
 		errRec := toolEventRecord{ID: streamRec.ID, Name: name, Args: args, Error: callErr.Error()}
 		errPayload, _ := json.Marshal(errRec)
-		r.appendSessionMessage(env.sessionID, domain.MessageRoleTool, string(errPayload), nil, "")
+		r.appendSessionMessage(promptCtx, env.sessionID, domain.MessageRoleTool, string(errPayload), nil, "")
 		return "error: " + callErr.Error(), false
 	}
 
@@ -917,7 +920,7 @@ func (r *AgentRunner) executeToolCall(promptCtx context.Context, env toolCallEnv
 	}
 	histRec := toolEventRecord{ID: streamRec.ID, Name: name, Args: args, Result: resultText}
 	histPayload, _ := json.Marshal(histRec)
-	r.appendSessionMessage(env.sessionID, domain.MessageRoleTool, string(histPayload), nil, "")
+	r.appendSessionMessage(promptCtx, env.sessionID, domain.MessageRoleTool, string(histPayload), nil, "")
 	return resultText, false
 }
 

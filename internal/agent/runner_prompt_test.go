@@ -140,16 +140,16 @@ func TestPromptRun_LoadChatMedia(t *testing.T) {
 	t.Run("unpersisted prompt sees every image", func(t *testing.T) {
 		setTestDataDir(t)
 		p := newPromptRunForTest(t, agentID, "chat-sess", nil)
-		p.r.appendSessionMessage("chat-sess", domain.MessageRoleUser, "one", []string{"data:image/png;base64,AAAA"}, "")
-		p.r.appendSessionMessage("chat-sess", domain.MessageRoleAssistant, "ok", []string{"data:image/png;base64,ZZZZ"}, "")
-		p.r.appendSessionMessage("chat-sess", domain.MessageRoleUser, "two", []string{"data:image/png;base64,BBBB"}, "")
+		p.r.appendSessionMessage(context.Background(), "chat-sess", domain.MessageRoleUser, "one", []string{"data:image/png;base64,AAAA"}, "")
+		p.r.appendSessionMessage(context.Background(), "chat-sess", domain.MessageRoleAssistant, "ok", []string{"data:image/png;base64,ZZZZ"}, "")
+		p.r.appendSessionMessage(context.Background(), "chat-sess", domain.MessageRoleUser, "two", []string{"data:image/png;base64,BBBB"}, "")
 		assert.Equal(t, []string{"data:image/png;base64,AAAA", "data:image/png;base64,BBBB"}, p.loadChatMedia())
 	})
 
 	t.Run("prompt missing from the session", func(t *testing.T) {
 		setTestDataDir(t)
 		p := newPromptRunForTest(t, agentID, "gone-sess", nil)
-		p.r.appendSessionMessage("gone-sess", domain.MessageRoleUser, "one", []string{"data:image/png;base64,AAAA"}, "")
+		p.r.appendSessionMessage(context.Background(), "gone-sess", domain.MessageRoleUser, "one", []string{"data:image/png;base64,AAAA"}, "")
 		p.promptMsgID = "msg_not_here"
 		assert.Nil(t, p.loadChatMedia())
 	})

@@ -77,8 +77,9 @@ func runSchedulerJob(tool, logKey, value string, run func(*scheduler.Scheduler, 
 	return jsonResult(job)
 }
 
-// jobSessionLog renders the message log of job's session, or "" when the job
-// has no readable session messages.
+// jobSessionLog renders the messages job's own run wrote to its session, or ""
+// when there are none. Every run of a task shares one session, so messages
+// from other runs or from chat are left out.
 func jobSessionLog(job domain.Job) string {
 	if job.SessionID == "" {
 		return ""
@@ -93,8 +94,8 @@ func jobSessionLog(job domain.Job) string {
 	}
 	var sb strings.Builder
 	for _, msg := range lines {
-		if msg.Role == "" {
-			// response marker or metadata — skip
+		if msg.Role == "" || msg.JobID != job.ID {
+			// A response marker or metadata, or another run of the session.
 			continue
 		}
 		ts := ""

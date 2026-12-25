@@ -956,9 +956,9 @@ func TestCLIPriorConversation_ReattachesEarlierImages(t *testing.T) {
 	sess, err := NewSessionManager().Create("agent_prior_img")
 	require.NoError(t, err)
 	img := "data:image/png;base64,c2hvdA=="
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "here is a screenshot", []string{img}, "")
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleAssistant, "I see the bug", nil, "")
-	runner.appendSessionMessage(sess.ID, domain.MessageRoleUser, "look at it again", nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, "here is a screenshot", []string{img}, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleAssistant, "I see the bug", nil, "")
+	runner.appendSessionMessage(context.Background(), sess.ID, domain.MessageRoleUser, "look at it again", nil, "")
 
 	prior, images := runner.cliPriorConversation(sess.ID, "")
 	assert.Contains(t, prior, "[prior image attached]")
