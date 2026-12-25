@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -169,6 +170,13 @@ func TestScriptTrigger(t *testing.T) {
 	msg, ok := got["message"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "hi", msg["text"])
+}
+
+func TestScriptTrigger_UnencodableContext(t *testing.T) {
+	// time.Time refuses to encode years past 9999, so the context has no JSON
+	// form and the script sees no trigger rather than a partial one.
+	tc := &domain.TriggerContext{Channel: "team", RecordedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}
+	assert.Nil(t, scriptTrigger(tc))
 }
 
 func TestScriptToolClient_NilBase(t *testing.T) {
