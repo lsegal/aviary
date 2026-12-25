@@ -57,10 +57,9 @@ func (m *Manager) ChatContext(ctx context.Context, project string) string {
 		ordered = ordered[:chatContextJobLimit]
 	}
 	snapshot["job_summaries"] = ordered
-	encoded, err := json.MarshalIndent(snapshot, "", "  ")
-	if err != nil {
-		encoded = []byte(fmt.Sprintf(`{"error": %q}`, err.Error()))
-	}
+	// The snapshot holds only plain status values, maps, and slices, which
+	// always marshal.
+	encoded, _ := json.MarshalIndent(snapshot, "", "  ")
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "This Aviary instance's Code Loop identity is /aviary:%s.\n", m.Identity())

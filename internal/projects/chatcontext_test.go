@@ -124,3 +124,21 @@ func TestChatContextCapsJobSummaries(t *testing.T) {
 		t.Errorf("jobs_omitted = %v, want 5", got)
 	}
 }
+
+func TestChatContextWithNoWatchedProjects(t *testing.T) {
+	m := newTestManager(t)
+	m.snapshot.Store(&core.Snapshot{})
+
+	text := m.ChatContext(context.Background(), "")
+	if !strings.Contains(text, "It watches no projects yet.\n") {
+		t.Errorf("context does not say no projects are watched:\n%s", text)
+	}
+	for _, unwanted := range []string{"It watches these projects", "belongs to agent", "focused on these projects' Code Loop"} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("context with no targets has %q:\n%s", unwanted, text)
+		}
+	}
+	if got := chatContextSnapshot(t, text)["job_summaries"].([]any); len(got) != 0 {
+		t.Errorf("job_summaries = %v, want none", got)
+	}
+}
