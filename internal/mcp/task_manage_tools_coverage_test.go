@@ -315,9 +315,7 @@ func TestTaskUpdate_TaskFileWriteFails(t *testing.T) {
 		{Name: "inline", Every: "1h", Prompt: "x"},
 	}}}})
 	// A file where the tasks directory belongs keeps the task from saving.
-	dir := config.AgentTasksDir(config.AgentConfig{Name: "bot"})
-	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o750))
-	require.NoError(t, os.WriteFile(dir, []byte("not a directory"), 0o600))
+	blockDir(t, config.AgentTasksDir(config.AgentConfig{Name: "bot"}))
 	d := NewDispatcher("https://localhost:16677", "")
 
 	assert.Contains(t, toolErrorText(d.CallTool(context.Background(), "task_update", map[string]any{"name": "inline", "every": "2h"})), "creating tasks dir")

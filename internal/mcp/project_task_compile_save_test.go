@@ -13,16 +13,6 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 )
 
-// blockConfigBackups makes the next config.Save fail: Save backs the current
-// aviary.yaml up into a backups directory first, and a regular file of that
-// name cannot become one. Loading the config still works.
-func blockConfigBackups(t *testing.T) {
-	t.Helper()
-	backups := filepath.Join(filepath.Dir(config.DefaultPath()), "backups")
-	require.NoError(t, os.RemoveAll(backups))
-	require.NoError(t, os.WriteFile(backups, []byte("not a directory"), 0o600))
-}
-
 func configuredTask(t *testing.T, agentName, taskName string) config.TaskConfig {
 	t.Helper()
 	_, _, task, err := findConfiguredTask(agentName, taskName)
@@ -36,7 +26,7 @@ func TestRecompileTaskReturnsSaveError(t *testing.T) {
 		Compiled: `print("old")`, CompiledKey: "old-key", ScriptFailures: 3, ScriptLastError: "boom",
 	}}}}}
 	prompts, _ := setupProjectTaskCompile(t, cfg, compiledScript(`print("x")`))
-	blockConfigBackups(t)
+	failSaveConfig(t, 0)
 
 	err := RecompileTask("bot", "stale")
 	require.Error(t, err)
@@ -59,7 +49,7 @@ func TestRecordTaskScriptOutcomeLeavesVerifiedScriptUnsaved(t *testing.T) {
 	}}}}}
 	setupProjectTaskCompile(t, cfg, compiledScript(`print("x")`))
 	// A save would fail now, so a nil error shows the outcome saved nothing.
-	blockConfigBackups(t)
+	failSaveConfig(t, 0)
 
 	result, err := RecordTaskScriptOutcome("bot", "stale", nil)
 	require.NoError(t, err)
@@ -79,9 +69,7 @@ func TestEnsureTaskCompiledSurvivesUnsavableCompileRecord(t *testing.T) {
 	// The compile record goes in the agent's task_compiles directory; a file
 	// in its place makes persisting the record fail.
 	records := filepath.Join(store.AgentDir("bot"), "task_compiles")
-	require.NoError(t, os.MkdirAll(filepath.Dir(records), 0o750))
-	require.NoError(t, os.RemoveAll(records))
-	require.NoError(t, os.WriteFile(records, []byte("not a directory"), 0o600))
+	blockDir(t, records)
 
 	got, err := EnsureTaskCompiled(context.Background(), "bot", "stale", "run")
 	require.NoError(t, err, "a compile record that cannot be saved only warns")
@@ -153,8 +141,7 @@ func TestSaveConfiguredTaskErrors(t *testing.T) {
 	})
 
 	t.Run("config cannot be saved", func(t *testing.T) {
-		blockConfigBackups(t)
-		t.Cleanup(func() { _ = os.Remove(filepath.Join(filepath.Dir(config.DefaultPath()), "backups")) })
+		failSaveConfig(t, 0)
 		task := agentCfg.Tasks[0]
 		task.Prompt = "changed"
 		err := saveConfiguredTask(agentCfg, task)

@@ -610,7 +610,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 				applyProjectKindModel(&project, change)
 			}
 			cfg.Agents[i].Projects = append(cfg.Agents[i].Projects, project)
-			if err := config.Save("", cfg); err != nil {
+			if err := saveConfig("", cfg); err != nil {
 				return nil, err
 			}
 			m.ReconcileInBackground(cfg)
@@ -687,7 +687,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 				saved = saved || len(cfg.Agents[i].Projects) != before
 			}
 			if saved {
-				if err := config.Save("", cfg); err != nil {
+				if err := saveConfig("", cfg); err != nil {
 					return nil, err
 				}
 				m.ReconcileInBackground(cfg)
@@ -814,7 +814,7 @@ func registerProjectTools(s *sdkmcp.Server) {
 				return nil, err
 			}
 			cfg.Projects.Delivery = projects.DeliveryPoll
-			if err := config.Save("", cfg); err != nil {
+			if err := saveConfig("", cfg); err != nil {
 				return nil, err
 			}
 			m.Reconcile(cfg)
@@ -1008,7 +1008,7 @@ func updateProject(ctx context.Context, m *projects.Manager, args projectUpdateA
 				return nil, err
 			}
 		}
-		if err := config.Save("", cfg); err != nil {
+		if err := saveConfig("", cfg); err != nil {
 			return nil, err
 		}
 		m.Reconcile(cfg)

@@ -730,9 +730,7 @@ func TestToolsCoreConfigTaskFileToolErrors(t *testing.T) {
 	}}})
 	cfg, err := config.Load("")
 	require.NoError(t, err)
-	tasksDir := config.AgentTasksDir(cfg.Agents[0])
-	require.NoError(t, os.MkdirAll(filepath.Dir(tasksDir), 0o700))
-	require.NoError(t, os.WriteFile(tasksDir, []byte("not a dir"), 0o600))
+	blockDir(t, config.AgentTasksDir(cfg.Agents[0]))
 
 	assert.Contains(t, tcCall(t, d, "config_task_move_to_file", map[string]any{"agent": "bot", "task": "inline"}), "writing task file")
 	after, err := config.Load("")

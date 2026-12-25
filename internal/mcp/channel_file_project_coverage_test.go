@@ -663,10 +663,7 @@ func TestCFPCovChannelCreateSessionErrorLeavesConfigUnchanged(t *testing.T) {
 	d, _ := setupDispatcherWithScheduler(t)
 	// A file where the agent's sessions directory goes makes creating the
 	// channel's session fail.
-	dir := filepath.Join(store.AgentDir("bot"), "sessions")
-	require.NoError(t, os.RemoveAll(dir))
-	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o700))
-	require.NoError(t, os.WriteFile(dir, []byte("not a directory"), 0o600))
+	blockDir(t, filepath.Join(store.AgentDir("bot"), "sessions"))
 
 	toolCallContains(t, d, "channel_create", map[string]any{"agent": "bot", "name": "Ops", "type": "discord"}, "creating session")
 

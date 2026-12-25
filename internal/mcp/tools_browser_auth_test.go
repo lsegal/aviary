@@ -604,10 +604,7 @@ func baSetupAuth(t *testing.T) (*Dispatcher, *auth.FileStore) {
 // regular file.
 func baBreakStore(t *testing.T, st *auth.FileStore) {
 	t.Helper()
-	dir := filepath.Join(store.DataDir(), "auth")
-	require.NoError(t, os.RemoveAll(dir))
-	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o700))
-	require.NoError(t, os.WriteFile(dir, []byte("not a dir"), 0o600))
+	blockDir(t, filepath.Join(store.DataDir(), "auth"))
 	assert.Error(t, st.Set("probe", "x"))
 }
 

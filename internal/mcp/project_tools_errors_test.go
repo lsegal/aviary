@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,15 +16,6 @@ import (
 func breakConfigLoad(t *testing.T) {
 	t.Helper()
 	require.NoError(t, os.WriteFile(config.DefaultPath(), []byte("agents: [\n"), 0o600))
-}
-
-// breakConfigSave leaves aviary.yaml loadable but makes config.Save fail:
-// a file where its backups directory goes stops the backup rotation.
-func breakConfigSave(t *testing.T) {
-	t.Helper()
-	backups := filepath.Join(filepath.Dir(config.DefaultPath()), "backups")
-	require.NoError(t, os.RemoveAll(backups))
-	require.NoError(t, os.WriteFile(backups, []byte("not a directory"), 0o600))
 }
 
 // savedProjectConfig saves and reconciles one agent owning project o/a.
@@ -75,7 +65,7 @@ func TestProjectAdd_RuntimeWatchRejected(t *testing.T) {
 func TestProjectTools_ConfigSaveFailures(t *testing.T) {
 	d, m := setupProjects(t)
 	savedProjectConfig(t, m)
-	breakConfigSave(t)
+	failSaveConfig(t, 0)
 
 	toolCallFails(t, d, "project_add", map[string]any{"target": "o/b", "agent": "coder"}, "backup")
 	toolCallFails(t, d, "project_remove", map[string]any{"target": "o/a"}, "backup")

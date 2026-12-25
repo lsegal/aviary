@@ -16,28 +16,6 @@ import (
 	"github.com/lsegal/aviary/internal/store"
 )
 
-// stubVar replaces *v with stub for the rest of the test.
-func stubVar[T any](t *testing.T, v *T, stub T) {
-	t.Helper()
-	prev := *v
-	*v = stub
-	t.Cleanup(func() { *v = prev })
-}
-
-// failSaveConfig makes every config save after the first skip saves fail.
-func failSaveConfig(t *testing.T, skip int) {
-	t.Helper()
-	save := saveConfig
-	calls := 0
-	stubVar(t, &saveConfig, func(path string, cfg *config.Config) error {
-		calls++
-		if calls <= skip {
-			return save(path, cfg)
-		}
-		return errors.New("disk full")
-	})
-}
-
 // toolError calls a tool that must fail and returns its error text.
 func toolError(t *testing.T, d *Dispatcher, tool string, args map[string]any) string {
 	t.Helper()
@@ -64,7 +42,7 @@ func opsChannel(t *testing.T) config.ChannelConfig {
 
 func TestChannelSessionsReportsListError(t *testing.T) {
 	d := setupOpsChannel(t)
-	stubVar(t, &channelSessions, func(config.AgentConfig, int) ([]*domain.Session, error) {
+	stubSeam(t, &channelSessions, func(config.AgentConfig, int) ([]*domain.Session, error) {
 		return nil, errors.New("sessions unreadable")
 	})
 
@@ -95,10 +73,7 @@ func TestChannelCreateReportsFailedRollback(t *testing.T) {
 	// A file where the agent's sessions directory goes makes creating the
 	// channel's session fail, and the save that takes the channel back out
 	// fails too.
-	dir := filepath.Join(store.AgentDir("bot"), "sessions")
-	require.NoError(t, os.RemoveAll(dir))
-	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o700))
-	require.NoError(t, os.WriteFile(dir, []byte("not a directory"), 0o600))
+	blockDir(t, filepath.Join(store.AgentDir("bot"), "sessions"))
 	failSaveConfig(t, 1)
 
 	msg := toolError(t, d, "channel_create", map[string]any{"agent": "bot", "name": "Ops", "type": "discord"})
@@ -131,7 +106,7 @@ func TestChannelChangesReportSaveErrors(t *testing.T) {
 
 func TestChannelRemoveReportsReleaseError(t *testing.T) {
 	d := setupOpsChannel(t)
-	stubVar(t, &releaseChannel, func(config.AgentConfig, int, bool) error {
+	stubSeam(t, &releaseChannel, func(config.AgentConfig, int, bool) error {
 		return errors.New("session locked")
 	})
 
@@ -172,7 +147,7 @@ func TestSaveChannelConfigSkipsFileTaskWithoutFile(t *testing.T) {
 
 func TestSaveChannelConfigReportsTaskFileWriteError(t *testing.T) {
 	cfg, path := weeklyFileTaskConfig(t)
-	stubVar(t, &saveTaskFile, func(string, config.TaskConfig) (string, error) {
+	stubSeam(t, &saveTaskFile, func(string, config.TaskConfig) (string, error) {
 		return "", errors.New("read-only")
 	})
 
@@ -187,7 +162,7 @@ func TestSaveChannelConfigReportsTaskFileWriteError(t *testing.T) {
 func TestSaveChannelConfigOldTaskFileRemoval(t *testing.T) {
 	t.Run("fails", func(t *testing.T) {
 		cfg, path := weeklyFileTaskConfig(t)
-		stubVar(t, &removeTaskFile, func(string) error { return errors.New("file busy") })
+		stubSeam(t, &removeTaskFile, func(string) error { return errors.New("file busy") })
 
 		err := saveChannelConfig(cloneChannels(cfg), cfg)
 		require.Error(t, err)
@@ -200,7 +175,7 @@ func TestSaveChannelConfigOldTaskFileRemoval(t *testing.T) {
 		cfg, path := weeklyFileTaskConfig(t)
 		// Something else deletes the old file just before the save does.
 		removed := ""
-		stubVar(t, &removeTaskFile, func(p string) error {
+		stubSeam(t, &removeTaskFile, func(p string) error {
 			removed = p
 			require.NoError(t, os.Remove(p))
 			return os.Remove(p)
@@ -217,7 +192,7 @@ func TestSaveChannelConfigOldTaskFileRemoval(t *testing.T) {
 func TestSaveChannelConfigReportsMetadataError(t *testing.T) {
 	setupDispatcherWithScheduler(t)
 	cfg := cfpLoadConfig(t)
-	stubVar(t, &updateChannelMetadata, func(*config.Config, *config.Config, time.Time) error {
+	stubSeam(t, &updateChannelMetadata, func(*config.Config, *config.Config, time.Time) error {
 		return errors.New("metadata unwritable")
 	})
 

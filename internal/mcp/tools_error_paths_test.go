@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,8 +47,33 @@ func blockDir(t *testing.T, path string) {
 	require.NoError(t, os.WriteFile(path, []byte("not a directory"), 0o600))
 }
 
-// failingSave is a config.Save stand-in that fails.
-func failingSave(string, *config.Config) error { return errInjected }
+// errSaveFailed is the error failSaveConfig's saves return. It reads like a
+// failed config.Save backup and wraps errInjected.
+var errSaveFailed = fmt.Errorf("disk full writing the aviary.yaml backup: %w", errInjected)
+
+// failSaveConfig makes every config save after the first skip saves fail with
+// errSaveFailed.
+func failSaveConfig(t *testing.T, skip int) {
+	t.Helper()
+	save := saveConfig
+	calls := 0
+	stubSeam(t, &saveConfig, func(path string, cfg *config.Config) error {
+		calls++
+		if calls <= skip {
+			return save(path, cfg)
+		}
+		return errSaveFailed
+	})
+}
+
+// blockConfigBackups makes the real config.Save fail by putting a file where
+// its backups directory goes. Use failSaveConfig instead unless the save
+// happens inside the config package, such as config.SetTaskSummary, where the
+// saveConfig seam cannot reach it.
+func blockConfigBackups(t *testing.T) {
+	t.Helper()
+	blockDir(t, filepath.Join(filepath.Dir(config.DefaultPath()), "backups"))
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -183,7 +209,7 @@ func TestAgentAddUpdateValidationAndWriteErrors(t *testing.T) {
 	assert.Contains(t, tcCall(t, d, "agent_add", map[string]any{"name": "new", "model": "a/b"}), errInjected.Error())
 	assert.Contains(t, tcCall(t, d, "agent_template_sync", map[string]any{"agent": "bot"}), errInjected.Error())
 
-	stubSeam(t, &saveConfig, failingSave)
+	failSaveConfig(t, 0)
 	assert.Contains(t, tcCall(t, d, "agent_add", map[string]any{"name": "other", "model": "a/b"}), errInjected.Error())
 	assert.Contains(t, tcCall(t, d, "agent_update", map[string]any{"name": "bot", "model": "a/b"}), errInjected.Error())
 	assert.Contains(t, tcCall(t, d, "agent_delete", map[string]any{"name": "bot"}), errInjected.Error())
@@ -324,7 +350,7 @@ func TestConfigSaveFollowUpErrors(t *testing.T) {
 	saved := `{"agents":[{"name":"bot","model":"anthropic/claude-sonnet-5-5"}]}`
 	failing := func(*config.Config, *config.Config) error { return errInjected }
 	cases := map[string]func(t *testing.T){
-		"save":      func(t *testing.T) { stubSeam(t, &saveConfig, failingSave) },
+		"save":      func(t *testing.T) { failSaveConfig(t, 0) },
 		"rename":    func(t *testing.T) { stubSeam(t, &renameMatchingAgentDirs, failing) },
 		"templates": func(t *testing.T) { stubSeam(t, &ensureNewAgentTemplates, failing) },
 		"channels": func(t *testing.T) {
@@ -433,7 +459,7 @@ func TestRenameTaskErrors(t *testing.T) {
 	})
 	t.Run("inline save", func(t *testing.T) {
 		d := inlineCfg(t)
-		stubSeam(t, &saveConfig, failingSave)
+		failSaveConfig(t, 0)
 		out := tcCall(t, d, "config_task_rename", map[string]any{"agent": "bot", "task": "inline", "new_name": "moved"})
 		assert.Contains(t, out, errInjected.Error())
 	})
