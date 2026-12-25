@@ -99,8 +99,18 @@ func deleteSession(agentID string, sess *domain.Session) error {
 
 // archiveSession keeps a session as a regular chat titled title.
 func archiveSession(agentID string, sess *domain.Session, title string) error {
-	_, err := agent.NewSessionManager().Archive(agentID, sess.ID, title+" (archived)")
+	_, err := archiveSessionID(agentID, sess, title)
 	return err
+}
+
+// archiveSessionID archives a session as archiveSession does and returns
+// its new ID.
+func archiveSessionID(agentID string, sess *domain.Session, title string) (string, error) {
+	archived, err := agent.NewSessionManager().Archive(agentID, sess.ID, title+" (archived)")
+	if err != nil {
+		return "", err
+	}
+	return archived.ID, nil
 }
 
 // taskSession is the session agentID's task taskName shares across its runs,
@@ -116,15 +126,21 @@ func taskSession(agentID, taskName string) *domain.Session {
 	return sess
 }
 
-// taskRuns lists the job record files of agentID's task taskName.
-func taskRuns(agentID, taskName string) []string {
+// taskRun is one run record file of a task and the job it holds.
+type taskRun struct {
+	path string
+	job  domain.Job
+}
+
+// taskRunRecords lists the run records of agentID's task taskName.
+func taskRunRecords(agentID, taskName string) []taskRun {
 	dir := filepath.Join(store.AgentDir(agentID), "jobs")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	id := agentID + "/" + taskName
-	var out []string
+	var out []taskRun
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
 			continue
@@ -132,10 +148,46 @@ func taskRuns(agentID, taskName string) []string {
 		p := filepath.Join(dir, e.Name())
 		job, err := store.ReadJSON[domain.Job](p)
 		if err == nil && job.TaskID == id {
-			out = append(out, p)
+			out = append(out, taskRun{path: p, job: job})
 		}
 	}
 	return out
+}
+
+// taskRuns lists the job record files of agentID's task taskName.
+func taskRuns(agentID, taskName string) []string {
+	var out []string
+	for _, r := range taskRunRecords(agentID, taskName) {
+		out = append(out, r.path)
+	}
+	return out
+}
+
+// RenameTask moves agentID's task from's session and run records to the
+// name to, so the renamed task keeps its run history.
+func RenameTask(agentID, from, to string) error {
+	if err := agent.RenameTaskSession(agentID, from, to); err != nil {
+		return err
+	}
+	if strings.TrimSpace(to) == "" || from == to {
+		return nil
+	}
+	return rewriteTaskRuns(agentID, from, agentID+"/"+to, from, to)
+}
+
+// rewriteTaskRuns points the run records of agentID's task taskName at
+// taskID, and those that ran in session fromSession at toSession.
+func rewriteTaskRuns(agentID, taskName, taskID, fromSession, toSession string) error {
+	for _, r := range taskRunRecords(agentID, taskName) {
+		r.job.TaskID = taskID
+		if r.job.SessionID == fromSession {
+			r.job.SessionID = toSession
+		}
+		if err := store.WriteJSON(r.path, r.job); err != nil {
+			return fmt.Errorf("updating run %s: %w", r.path, err)
+		}
+	}
+	return nil
 }
 
 // TaskData counts the data deleting agentID's task taskName with its data
@@ -154,19 +206,24 @@ func TaskData(agentID, taskName string) DataCounts {
 // its run records; otherwise its session is kept as a regular chat titled
 // after the task and its run records stay on disk.
 func ReleaseTask(agentID, taskName string, deleteData bool) error {
-	if sess := taskSession(agentID, taskName); sess != nil {
-		var err error
-		if deleteData {
-			err = deleteSession(agentID, sess)
-		} else {
-			err = archiveSession(agentID, sess, taskName)
+	sess := taskSession(agentID, taskName)
+	if !deleteData {
+		archivedID := ""
+		if sess != nil {
+			id, err := archiveSessionID(agentID, sess, taskName)
+			if err != nil {
+				return err
+			}
+			archivedID = id
 		}
-		if err != nil {
+		// Detach the kept runs from the task's name so a new task created
+		// under it starts with an empty history (issue #3393).
+		return rewriteTaskRuns(agentID, taskName, "", taskName, archivedID)
+	}
+	if sess != nil {
+		if err := deleteSession(agentID, sess); err != nil {
 			return err
 		}
-	}
-	if !deleteData {
-		return nil
 	}
 	for _, p := range taskRuns(agentID, taskName) {
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {

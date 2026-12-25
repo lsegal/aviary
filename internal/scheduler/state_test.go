@@ -6,12 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/store"
 )
 
 // captureWarnings routes the default logger to a buffer for the test and
@@ -82,4 +84,40 @@ func TestSummarizeKeepsLineAtLimit(t *testing.T) {
 
 	assert.Equal(t, line, summarize(line+"\nmore"))
 	assert.Empty(t, summarize("\n \n"))
+}
+
+func TestStateStoreRenameMovesHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	s := loadStateStore(path)
+	fire := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	s.update("bot/hello", func(st *taskState) {
+		st.LastFire = fire
+		st.addRun(domain.TaskRun{JobID: "job_1"})
+	})
+
+	s.rename("bot/hello", "bot/greet")
+	s.rename("bot/missing", "bot/other")
+
+	assert.Empty(t, s.get("bot/hello").History)
+	got := s.get("bot/greet")
+	assert.Equal(t, fire, got.LastFire, "the schedule anchor moves too")
+	require.Len(t, got.History, 1)
+	assert.Equal(t, "job_1", got.History[0].JobID)
+	assert.NotContains(t, s.tasks, "bot/other")
+	reloaded := loadStateStore(path)
+	assert.Len(t, reloaded.get("bot/greet").History, 1, "the rename is saved")
+}
+
+func TestRenameTaskStateWithoutScheduler(t *testing.T) {
+	store.SetDataDir(t.TempDir())
+	t.Cleanup(func() { store.SetDataDir("") })
+	loadStateStore(scheduleStatePath()).update("bot/hello", func(st *taskState) {
+		st.addRun(domain.TaskRun{JobID: "job_1"})
+	})
+
+	RenameTaskState("bot/hello", "bot/greet")
+
+	reloaded := loadStateStore(scheduleStatePath())
+	assert.Empty(t, reloaded.get("bot/hello").History)
+	assert.Len(t, reloaded.get("bot/greet").History, 1)
 }

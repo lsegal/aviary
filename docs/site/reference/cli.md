@@ -644,7 +644,7 @@ aviary task stop [name]
 
 ### aviary task rm
 
-Delete a scheduled task. Its session becomes a regular chat titled `<name> (archived)` and its run history stays on disk, unless `--delete-data` deletes both. Aliases: `remove`, `delete`.
+Delete a scheduled task. Its session becomes a regular chat titled `<name> (archived)` and its run records stay on disk, detached from the task so a new task with the same name starts with no runs, unless `--delete-data` deletes both. Aliases: `remove`, `delete`.
 
 ```
 aviary task rm <name> [--delete-data]

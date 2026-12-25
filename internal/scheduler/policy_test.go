@@ -436,6 +436,25 @@ func TestForgetDropsTaskHistory(t *testing.T) {
 	assert.Nil(t, task.LastFire)
 }
 
+// A renamed task keeps its run history and last fire, so its schedule is not
+// reset (issue #3393).
+func TestRenameTaskKeepsHistoryAndLastFire(t *testing.T) {
+	setupSchedulerDataDir(t)
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	s := newPolicyScheduler(t, &now)
+	s.Reconcile(singleTask(config.TaskConfig{Name: "t", Every: "1h", Prompt: "p"}))
+	fireArmed(t, s, "alpha/t")
+	before := listedTask(t, s, "alpha/t")
+	require.NotEmpty(t, before.History)
+
+	s.RenameTask("alpha/t", "alpha/renamed")
+	s.Reconcile(singleTask(config.TaskConfig{Name: "renamed", Every: "1h", Prompt: "p"}))
+	after := listedTask(t, s, "alpha/renamed")
+	assert.Equal(t, before.History, after.History)
+	require.NotNil(t, after.LastFire)
+	assert.Equal(t, *before.LastFire, *after.LastFire)
+}
+
 func TestPreviewWithoutTimeTrigger(t *testing.T) {
 	setupSchedulerDataDir(t)
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)

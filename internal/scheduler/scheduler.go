@@ -686,6 +686,14 @@ func (s *Scheduler) Upcoming(limit, perTask int) []UpcomingRun {
 // Forget drops the persisted last fire and run history of the task key.
 func (s *Scheduler) Forget(key string) { s.state.remove(key) }
 
+// RenameTask moves the scheduling state of the task keyed from, its last
+// fire and run history, to the key to, so a renamed task keeps both.
+func (s *Scheduler) RenameTask(from, to string) { s.state.rename(from, to) }
+
+// RenameTaskState moves the persisted scheduling state of the task keyed
+// from to the key to when no scheduler is running in this process.
+func RenameTaskState(from, to string) { loadStateStore(scheduleStatePath()).rename(from, to) }
+
 func (s *Scheduler) findTaskLocked(name string) (string, config.TaskConfig, bool) {
 	if tc, ok := s.tasks[name]; ok {
 		return name, tc, true

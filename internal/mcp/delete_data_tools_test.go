@@ -33,7 +33,7 @@ func ranWorkflow(t *testing.T, d *Dispatcher, name string) string {
 	require.NoError(t, err)
 	require.NoError(t, agent.AppendMessageToSession("bot", sess.ID, domain.MessageRoleAssistant, "Hello!"))
 	run := store.JobPath("bot", "job_"+name)
-	require.NoError(t, store.WriteJSON(run, domain.Job{ID: "job_" + name, TaskID: "bot/" + name, AgentID: "bot"}))
+	require.NoError(t, store.WriteJSON(run, domain.Job{ID: "job_" + name, TaskID: "bot/" + name, AgentID: "bot", SessionID: sess.ID}))
 	return run
 }
 
@@ -82,6 +82,27 @@ func TestTaskDeleteKeepsDataAsRegularChat(t *testing.T) {
 	titles := chatTitles(t, d)
 	assert.NotContains(t, titles, "be-nice", "no session lingers as if the workflow existed")
 	assert.Contains(t, titles, "be-nice (archived)")
+	job, err := store.ReadJSON[domain.Job](run)
+	require.NoError(t, err)
+	assert.Empty(t, job.TaskID, "the kept run no longer belongs to the task's name")
+	assert.NotEqual(t, "be-nice", job.SessionID, "the kept run opens the archived chat")
+	assert.NotEmpty(t, job.SessionID)
+}
+
+// A task created under a deleted task's name starts with an empty history
+// (issue #3393).
+func TestTaskRecreatedAfterDeleteHasNoRuns(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	ranWorkflow(t, d, "be-nice")
+	callText(t, d, "task_delete", map[string]any{"name": "bot/be-nice"})
+
+	_, err := d.CallTool(context.Background(), "task_schedule", map[string]any{
+		"agent": "bot", "name": "be-nice", "content": "Brand new.",
+		"trigger": "message", "channel": "Team", "target": "reply",
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, callText(t, d, "job_list", map[string]any{"task": "bot/be-nice"}), "job_be-nice")
 }
 
 func TestAgentDeleteData(t *testing.T) {

@@ -117,7 +117,7 @@ Change fields of an existing task. Only the fields passed change; an empty strin
 
 ## task_delete
 
-Delete a scheduled task or workflow definition. With `delete_data: true` its session, with its messages and media, and its run history are deleted too. Without it they stay on disk, and its session becomes a regular chat titled `<task> (archived)`, so it never lingers in Chats as if the task still existed. Running jobs keep running; use `task_stop` for those. Tasks defined inline in `aviary.yaml` must be removed there.
+Delete a scheduled task or workflow definition. With `delete_data: true` its session, with its messages and media, and its run history are deleted too. Without it they stay on disk, and its session becomes a regular chat titled `<task> (archived)`, so it never lingers in Chats as if the task still existed. The kept run records are detached from the task, so a new task created under the same name starts with no runs. Running jobs keep running; use `task_stop` for those. Tasks defined inline in `aviary.yaml` must be removed there.
 
 **Arguments:** `name` (required), `agent`, `delete_data`.
 

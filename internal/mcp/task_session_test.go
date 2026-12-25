@@ -9,6 +9,7 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/store"
 )
 
 func TestTaskSessionLivesUnderItsTaskAndFollowsRenames(t *testing.T) {
@@ -52,4 +53,26 @@ func TestTaskSessionLivesUnderItsTaskAndFollowsRenames(t *testing.T) {
 	assert.NotContains(t, listedNames(listed), "report")
 
 	toolCallContains(t, d, "task_session", map[string]any{"agent": "bot", "name": "report"}, "not found")
+}
+
+// A renamed task keeps the runs it made under its old name (issue #3393).
+func TestTaskRenameMovesRunRecords(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	cfg.Agents[0].Tasks = []config.TaskConfig{{Name: "hello", Prompt: "say hi"}}
+	require.NoError(t, config.Save("", cfg))
+	_, err = agent.EnsureTaskSession("bot", "hello")
+	require.NoError(t, err)
+	run := store.JobPath("bot", "job_hello")
+	require.NoError(t, store.WriteJSON(run, domain.Job{ID: "job_hello", TaskID: "bot/hello", AgentID: "bot", SessionID: "hello", Status: domain.JobStatusCompleted}))
+
+	callText(t, d, "config_task_rename", map[string]any{"agent": "bot", "task": "hello", "new_name": "greet"})
+
+	assert.Contains(t, callText(t, d, "job_list", map[string]any{"task": "bot/greet"}), "job_hello")
+	assert.NotContains(t, callText(t, d, "job_list", map[string]any{"task": "bot/hello"}), "job_hello")
+	job, err := store.ReadJSON[domain.Job](run)
+	require.NoError(t, err)
+	assert.Equal(t, "bot/greet", job.TaskID)
+	assert.Equal(t, "greet", job.SessionID, "the run opens the moved session")
 }
