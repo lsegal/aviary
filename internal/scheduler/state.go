@@ -1,8 +1,9 @@
 package scheduler
 
 import (
+	"errors"
+	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -47,7 +48,7 @@ func scheduleStatePath() string {
 
 func loadStateStore(path string) *stateStore {
 	tasks, err := store.ReadJSON[map[string]*taskState](path)
-	if err != nil && !os.IsNotExist(err) && !strings.Contains(err.Error(), "no such file") {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		slog.Warn("scheduler: reading schedule state", "path", path, "err", err)
 	}
 	if tasks == nil {
