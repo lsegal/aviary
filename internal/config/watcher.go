@@ -15,6 +15,9 @@ import (
 
 const debounceDuration = 300 * time.Millisecond
 
+// newFSWatcher creates the fsnotify watcher Start uses; tests replace it.
+var newFSWatcher = fsnotify.NewWatcher
+
 // Watcher watches aviary.yaml and every agent's tasks/ directory for changes
 // and calls registered handlers with the reloaded config.
 type Watcher struct {
@@ -60,7 +63,7 @@ func (w *Watcher) OnChange(fn func(*Config)) {
 // Start begins watching the config file and the agents' task directories.
 // It blocks until Stop is called.
 func (w *Watcher) Start() error {
-	fw, err := fsnotify.NewWatcher()
+	fw, err := newFSWatcher()
 	if err != nil {
 		return err
 	}

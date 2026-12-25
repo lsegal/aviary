@@ -410,3 +410,50 @@ func TestWatcherStartWatchesTasksOfAgentAddedByReload(t *testing.T) {
 	e.writeTask(t, "other", "mytask", "30 7 * * *")
 	assert.Equal(t, map[string]string{"other/mytask": "30 7 * * *"}, waitForTasks(t, got))
 }
+
+func TestWatcherStartReturnsNewWatcherError(t *testing.T) {
+	want := errors.New("too many open files")
+	orig := newFSWatcher
+	newFSWatcher = func() (*fsnotify.Watcher, error) { return nil, want }
+	t.Cleanup(func() { newFSWatcher = orig })
+
+	w := NewWatcher(filepath.Join(t.TempDir(), "aviary.yaml"))
+	assert.ErrorIs(t, w.Start(), want)
+}
+
+func TestWatcherSetTaskDirsSkipsUnnamedAgents(t *testing.T) {
+	e := newTaskWatchEnv(t)
+	w := NewWatcher(e.path)
+
+	w.setTaskDirs(&Config{Agents: []AgentConfig{{Name: ""}, {Name: "bot"}}})
+
+	assert.Equal(t, map[string]bool{filepath.Clean(e.tasksDir("bot")): true}, w.taskDirs)
+}
+
+func TestWatcherSyncWatchesSkipsDirectoryThatCannotBeWatched(t *testing.T) {
+	e := newTaskWatchEnv(t)
+	require.NoError(t, os.MkdirAll(e.tasksDir("bad"), 0o750))
+	require.NoError(t, os.MkdirAll(e.tasksDir("good"), 0o750))
+	badDir := filepath.Clean(e.tasksDir("bad"))
+	goodDir := filepath.Clean(e.tasksDir("good"))
+
+	w := NewWatcher(e.path)
+	var added []string
+	w.add = func(dir string) error {
+		added = append(added, dir)
+		if dir == badDir {
+			return errors.New("watch limit reached")
+		}
+		return nil
+	}
+
+	w.setTaskDirs(&Config{Agents: []AgentConfig{{Name: "bad"}, {Name: "good"}}})
+
+	assert.ElementsMatch(t, []string{badDir, goodDir}, added)
+	assert.Equal(t, map[string]bool{goodDir: true}, w.watched)
+
+	// The failed directory is retried on the next sync rather than treated as watched.
+	added = nil
+	w.syncWatches()
+	assert.Equal(t, []string{badDir}, added)
+}
