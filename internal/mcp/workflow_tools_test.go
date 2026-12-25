@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -584,4 +585,52 @@ func TestWorkflowPreviewAndActivityClampLimit(t *testing.T) {
 	var activity channelActivity
 	require.NoError(t, json.Unmarshal([]byte(raw), &activity))
 	assert.Len(t, activity.Messages, 100)
+}
+
+func TestWorkflowToolsReportSessionListErrors(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	stubSeam(t, &channelSessions, func(config.AgentConfig, int) ([]*domain.Session, error) {
+		return nil, errors.New("sessions unreadable")
+	})
+
+	for _, tool := range []string{"workflow_preview", "workflow_entries"} {
+		assert.Contains(t, toolError(t, d, tool, map[string]any{"agent": "bot", "channel": "Team"}), "sessions unreadable", tool)
+	}
+}
+
+func TestCreateWorkflowReportsSaveError(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	stubSeam(t, &saveTaskFile, func(string, config.TaskConfig) (string, error) {
+		return "", errors.New("disk full")
+	})
+
+	res, _, err := createWorkflow(workflowArgs("triage", "Triage it."))
+	require.Error(t, err)
+	assert.Nil(t, res)
+	assert.Contains(t, err.Error(), "disk full")
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Agents[0].Tasks, "a workflow that failed to save is not configured")
+}
+
+func TestCreateWorkflowReportsReloadError(t *testing.T) {
+	setupDispatcherWithScheduler(t)
+	addTeamChannel(t)
+	save := saveTaskFile
+	stubSeam(t, &saveTaskFile, func(dir string, task config.TaskConfig) (string, error) {
+		path, err := save(dir, task)
+		// Breaking the config after the task is saved makes the reload fail.
+		require.NoError(t, os.WriteFile(config.DefaultPath(), []byte("agents: [\n"), 0o600))
+		return path, err
+	})
+
+	res, _, err := createWorkflow(workflowArgs("triage", "Triage it."))
+	require.Error(t, err)
+	assert.Nil(t, res)
+	_, loadErr := config.Load("")
+	require.Error(t, loadErr)
+	assert.Equal(t, loadErr.Error(), err.Error(), "the reload's config error is reported")
 }
