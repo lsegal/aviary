@@ -19,9 +19,7 @@ async function hangingModel(): Promise<{ url: string; close: () => void }> {
 		sockets.add(socket);
 		socket.on("close", () => sockets.delete(socket));
 	});
-	await new Promise<void>((resolve) =>
-		server.listen(0, "127.0.0.1", resolve),
-	);
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const { port } = server.address() as AddressInfo;
 	return {
 		url: `http://127.0.0.1:${port}/v1`,
@@ -65,7 +63,12 @@ const manualRuns = (page: Page) =>
 		.filter({ has: page.getByTestId("task-run-trigger").getByText("manual") });
 
 /** Answers every call of tool with a tool error carrying message. */
-async function failTool(page: Page, aviary: AviaryServer, tool: string, message: string) {
+async function failTool(
+	page: Page,
+	aviary: AviaryServer,
+	tool: string,
+	message: string,
+) {
 	await page.route(`${aviary.url}/mcp`, async (route: Route) => {
 		const body = route.request().postData() ?? "";
 		if (!body.includes(`"${tool}"`)) return route.fallback();
