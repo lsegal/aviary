@@ -159,3 +159,34 @@ func TestLoadMigratesChannelTargets(t *testing.T) {
 	assert.Equal(t, "C123", a.Channels[0].DeliverTo)
 	assert.Equal(t, "+1999", a.Channels[1].DeliverTo)
 }
+
+func TestChannelByNameBlank(t *testing.T) {
+	a := AgentConfig{Channels: []ChannelConfig{{Type: "slack"}}}
+	assert.Equal(t, 0, a.ChannelByName("slack"))
+	assert.Equal(t, -1, a.ChannelByName("  "), "a blank name matches no channel, even an unnamed one")
+	assert.Equal(t, -1, a.ChannelByName("other"))
+}
+
+func TestMigrateChannelTargetsLeavesUnknownTargets(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:     "bot",
+		Channels: []ChannelConfig{{Type: "slack", ID: "ws", Name: "Team"}},
+		Tasks: []TaskConfig{
+			{Target: "slack:other:C1"},
+			{Target: "slack:ws:C2"},
+		},
+		Projects: []ProjectConfig{
+			{Reports: &ProjectReportsConfig{Agent: "ghost", Targets: []string{"slack:ws:C3"}}},
+			{Reports: &ProjectReportsConfig{Agent: " bot ", Targets: []string{"slack:ws:C2"}}},
+			{},
+		},
+	}}}
+	migrateChannelTargets(cfg)
+	agent := cfg.Agents[0]
+	assert.Equal(t, "slack:other:C1", agent.Tasks[0].Target, "no channel has this type and ID")
+	assert.Equal(t, "channel:Team", agent.Tasks[1].Target)
+	assert.Equal(t, "C2", agent.Channels[0].DeliverTo)
+	assert.Equal(t, []string{"slack:ws:C3"}, agent.Projects[0].Reports.Targets, "unknown reports agent is skipped")
+	assert.Equal(t, []string{"channel:Team"}, agent.Projects[1].Reports.Targets)
+	assert.Nil(t, agent.Projects[2].Reports)
+}
