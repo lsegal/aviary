@@ -239,3 +239,77 @@ func TestRunProjectsFormRunsProgram(t *testing.T) {
 	require.NoError(t, runProjectsForm(&cfg, "x.yaml"))
 	assert.IsType(t, projectsFormModel{}, got)
 }
+
+func TestProjectsFormNonKeyMessages(t *testing.T) {
+	cfg := config.Default()
+	m := newProjectsFormModel(&cfg, "")
+	m = setProjectsText(t, m, projKeyConcurrency, "7")
+
+	// A message that is not a key reaches the focused text input.
+	next, _ := m.Update(struct{}{})
+	m = next.(projectsFormModel)
+	assert.Equal(t, "7", m.fields[0].input.Value())
+
+	// Non-text fields ignore messages and unbound keys.
+	m.cursor = projectsFieldIndex(t, m, projKeyDelivery)
+	before := m.fields[m.cursor].choice
+	next, cmd := m.Update(struct{}{})
+	m = next.(projectsFormModel)
+	assert.Nil(t, cmd)
+	m, cmd = pressKeys(t, m, "x")
+	assert.Nil(t, cmd)
+	assert.Equal(t, before, m.fields[m.cursor].choice)
+	assert.Equal(t, "7", m.values()[projKeyConcurrency])
+}
+
+func TestProjectsFormQuitsOnQOutsideTextFields(t *testing.T) {
+	cfg := config.Default()
+	m := newProjectsFormModel(&cfg, "")
+	m.cursor = projectsFieldIndex(t, m, projKeyMerge)
+	_, cmd := pressKeys(t, m, "q")
+	assert.True(t, isQuitCmd(cmd))
+}
+
+func TestProjectsFormCursorStopsAtEdgesAndFocusesText(t *testing.T) {
+	cfg := config.Default()
+	m := newProjectsFormModel(&cfg, "")
+	m, _ = pressKeys(t, m, "up")
+	assert.Equal(t, 0, m.cursor, "up on the first field stays put")
+	assert.True(t, m.fields[0].input.Focused())
+
+	last := len(m.fields) - 1
+	m.cursor = last
+	m, _ = pressKeys(t, m, "down")
+	assert.Equal(t, last, m.cursor, "down on the last field stays put")
+
+	// Moving from a choice onto a text field focuses its input.
+	m.cursor = projectsFieldIndex(t, m, projKeyMode)
+	m, _ = pressKeys(t, m, "tab")
+	require.Equal(t, projKeyFinishedTTL, m.fields[m.cursor].path)
+	assert.True(t, m.fields[m.cursor].input.Focused())
+	m, _ = pressKeys(t, m, "shift+tab")
+	assert.Equal(t, projKeyMode, m.fields[m.cursor].path)
+	assert.False(t, m.fields[projectsFieldIndex(t, m, projKeyFinishedTTL)].input.Focused())
+}
+
+func TestProjectsFormSaveFailureShowsError(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	cfg := config.Default()
+	m := newProjectsFormModel(&cfg, filepath.Join(file, "aviary.yaml"))
+	m, cmd := pressKeys(t, m, "ctrl+s")
+	require.NotNil(t, cmd)
+	next, _ := m.Update(cmd())
+	m = next.(projectsFormModel)
+	assert.False(t, m.saved)
+	assert.NotEmpty(t, m.err)
+	_, err := os.Stat(filepath.Join(file, "aviary.yaml"))
+	assert.Error(t, err)
+}
+
+func TestProjectsFormRejectsInvalidJobModel(t *testing.T) {
+	values := projectsDefaults(t)
+	values[projKeyModel] = "claude/opus*0"
+	_, err := applyProjectsForm(config.ProjectsConfig{}, values)
+	assert.ErrorContains(t, err, "job model:")
+}
