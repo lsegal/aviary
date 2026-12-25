@@ -2151,3 +2151,36 @@ func TestIsAuthError(t *testing.T) {
 	assert.False(t, isAuthError(errors.New("500 internal server error")))
 	assert.False(t, isAuthError(errors.New("context deadline exceeded")))
 }
+
+func TestAgentRunner_TagsSessionMessagesWithJobID(t *testing.T) {
+	setTestDataDir(t)
+	provider := &sequenceProvider{responses: [][]llm.Event{
+		{{Type: llm.EventTypeText, Text: "run reply"}, {Type: llm.EventTypeDone}},
+		{{Type: llm.EventTypeText, Text: "chat reply"}, {Type: llm.EventTypeDone}},
+	}}
+	runner := NewAgentRunner(
+		&domain.Agent{ID: "bot", Name: "bot", Model: "test/model"},
+		&config.AgentConfig{Name: "bot", Model: config.Models("test/model")},
+		provider,
+		nil,
+	)
+	sess, err := NewSessionManager().GetOrCreateNamed("bot", "task")
+	require.NoError(t, err)
+
+	ctx := WithSessionID(context.Background(), sess.ID)
+	promptAndWait(WithJobID(ctx, "job_a"), t, runner, "run prompt", nil, RunOverrides{})
+	promptAndWait(ctx, t, runner, "chat prompt", nil, RunOverrides{})
+
+	msgs, err := store.ReadJSONL[domain.Message](store.FindSessionPath("bot", sess.ID))
+	require.NoError(t, err)
+	jobs := map[string]string{}
+	for _, m := range msgs {
+		if m.Role != "" {
+			jobs[m.Content] = m.JobID
+		}
+	}
+	assert.Equal(t, map[string]string{
+		"run prompt": "job_a", "run reply": "job_a",
+		"chat prompt": "", "chat reply": "",
+	}, jobs)
+}

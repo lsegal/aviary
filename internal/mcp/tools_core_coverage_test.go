@@ -578,10 +578,10 @@ func TestToolsCoreJobLogsFallsBackToSessionLog(t *testing.T) {
 	require.NoError(t, err)
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	for _, msg := range []domain.Message{
-		{ID: "m1", Role: domain.MessageRoleUser, Content: "check the logs", Timestamp: ts},
+		{ID: "m1", Role: domain.MessageRoleUser, Content: "check the logs", Timestamp: ts, JobID: "job_sess"},
 		{ID: "m1", ResponseID: "m3"},
-		{ID: "m2", Role: domain.MessageRoleTool, Content: `{"ok":true}`, Timestamp: ts},
-		{ID: "m3", Role: domain.MessageRoleAssistant, Content: "see chart", MediaURLs: []string{"file:///a.png", "file:///b.png"}},
+		{ID: "m2", Role: domain.MessageRoleTool, Content: `{"ok":true}`, Timestamp: ts, JobID: "job_sess"},
+		{ID: "m3", Role: domain.MessageRoleAssistant, Content: "see chart", MediaURLs: []string{"file:///a.png", "file:///b.png"}, JobID: "job_sess"},
 	} {
 		require.NoError(t, store.AppendJSONL(store.SessionPath("bot", sess.ID), msg))
 	}
