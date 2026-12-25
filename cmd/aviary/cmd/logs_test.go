@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -394,5 +395,85 @@ func TestLogsCmdUnreadableLogFile(t *testing.T) {
 	}
 	if out.String() != "" {
 		t.Fatalf("output = %q, want empty", out.String())
+	}
+}
+
+// faultyLogFile wraps an open log file and fails one of its operations.
+type faultyLogFile struct {
+	*os.File
+	statErr, seekErr, readErr error
+}
+
+func (f *faultyLogFile) Stat() (os.FileInfo, error) {
+	if f.statErr != nil {
+		return nil, f.statErr
+	}
+	return f.File.Stat()
+}
+
+func (f *faultyLogFile) Seek(offset int64, whence int) (int64, error) {
+	if f.seekErr != nil {
+		return 0, f.seekErr
+	}
+	return f.File.Seek(offset, whence)
+}
+
+func (f *faultyLogFile) Read(p []byte) (int, error) {
+	if f.readErr != nil {
+		return 0, f.readErr
+	}
+	return f.File.Read(p)
+}
+
+func TestLogTailSkipsOpenHandleErrorsUntilNextPoll(t *testing.T) {
+	failure := errors.New("injected failure")
+	tests := []struct {
+		name  string
+		fault faultyLogFile
+	}{
+		{"stat", faultyLogFile{statErr: failure}},
+		{"seek", faultyLogFile{seekErr: failure}},
+		{"read", faultyLogFile{readErr: failure}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "aviary.log")
+			if err := os.WriteFile(path, []byte("first\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opened := 0
+			orig := openLogFile
+			t.Cleanup(func() { openLogFile = orig })
+			openLogFile = func(p string) (logFile, error) {
+				f, err := os.Open(p)
+				if err != nil {
+					return nil, err
+				}
+				opened++
+				fault := tt.fault
+				fault.File = f
+				return &fault, nil
+			}
+
+			out := &syncBuffer{}
+			tail := &logTail{path: path, out: out}
+			tail.poll()
+			if opened != 1 {
+				t.Fatalf("opened %d times, want 1", opened)
+			}
+			if got := out.String(); got != "" {
+				t.Fatalf("output after failed poll = %q, want none", got)
+			}
+			if tail.offset != 0 || tail.remainder != "" {
+				t.Fatalf("offset = %d, remainder = %q after failed poll", tail.offset, tail.remainder)
+			}
+
+			// The next poll with a working handle reads everything skipped.
+			openLogFile = orig
+			tail.poll()
+			if got := out.String(); got != "first\n" {
+				t.Fatalf("output after recovery = %q, want %q", got, "first\n")
+			}
+		})
 	}
 }
