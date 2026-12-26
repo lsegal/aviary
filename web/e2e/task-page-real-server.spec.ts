@@ -1,60 +1,18 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { type AviaryServer, test as serverTest } from "./helpers/aviaryServer";
+import type { AviaryServer } from "./helpers/aviaryServer";
 import { MCPClient } from "./helpers/mcpClient";
-import {
-	FAIL_MARKER,
-	replyTo,
-	SLOW_MARKER,
-	type StandInModel,
-	startStandInModel,
-} from "./helpers/standInModel";
+import { FAIL_MARKER, replyTo, SLOW_MARKER } from "./helpers/standInModel";
+import { addTask, test } from "./helpers/taskPage";
 
 // A scheduled task's page (/agents/<agent>/tasks/<task>) and its run pages
 // against a real server: the scheduler and job store run, and bot's model,
-// vllm/test, is a local stand-in that replies "reply to <prompt>" (#3394).
+// vllm/test, is a local stand-in that replies "reply to <prompt>" (#3394;
+// helpers/taskPage.ts).
 // TaskView.test.ts and the task dashboard component scenario cover the page
 // with mocked data.
 //
 // Tests marked test.fail reproduce open bugs, so they fail on purpose until
 // the fix lands. The fix's PR removes the marker.
-
-const test = serverTest.extend<{ model: StandInModel }>({
-	// biome-ignore lint/correctness/noEmptyPattern: Playwright needs the destructuring.
-	model: async ({}, use) => {
-		const model = await startStandInModel();
-		await use(model);
-		await model.close();
-	},
-	aviaryYaml: async ({ model }, use) => {
-		// No precompiling: analysis requests would reach the stand-in too.
-		await use(`models:
-  providers:
-    vllm:
-      base_uri: ${model.url}
-scheduler:
-  precompute_tasks: false
-`);
-	},
-});
-
-/** Adds a prompt task to bot that fires hourly, so it only runs on demand. */
-async function addTask(
-	aviary: AviaryServer,
-	name: string,
-	prompt: string,
-	...flags: string[]
-) {
-	await aviary.cli(
-		"task",
-		"add",
-		"bot",
-		name,
-		prompt,
-		"--every",
-		"1h",
-		...flags,
-	);
-}
 
 interface Job {
 	id: string;
