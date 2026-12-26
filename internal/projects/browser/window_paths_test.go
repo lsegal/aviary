@@ -113,6 +113,51 @@ func TestOpenWindowReportsAProfileDirectoryThatCannotBeCreated(t *testing.T) {
 	}
 }
 
+// A profile lock that cannot be opened is not another run holding the
+// profile, so it is reported as is rather than as a lock conflict.
+func TestOpenWindowReportsAProfileLockThatCannotBeOpened(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable() error = %v", err)
+	}
+	profile := t.TempDir()
+	// A directory where the lock file belongs cannot be opened for writing.
+	if err := os.Mkdir(filepath.Join(profile, "aviary-browser.lock"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	process := newFakeWindowProcess()
+	err = OpenWindow(context.Background(), Config{Binary: executable, Profile: profile, Supervisor: process})
+	if err == nil || errors.Is(err, aviarybrowser.ErrProfileLocked) || !strings.Contains(err.Error(), "open browser profile lock") {
+		t.Fatalf("OpenWindow() error = %v, want the lock file failure reported", err)
+	}
+	if strings.Contains(err.Error(), "stop that run first") {
+		t.Fatalf("OpenWindow() error = %v, want no advice about another run", err)
+	}
+}
+
+func TestOpenWindowReportsAPortThatCannotBeReserved(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable() error = %v", err)
+	}
+	portErr := errors.New("no ports left")
+	previous := freePort
+	freePort = func() (int, error) { return 0, portErr }
+	t.Cleanup(func() { freePort = previous })
+	process := newFakeWindowProcess()
+	process.startErr = errors.New("the browser must not be started")
+	config := Config{Binary: executable, Profile: t.TempDir(), Supervisor: process}
+	if err := OpenWindow(context.Background(), config); !errors.Is(err, portErr) {
+		t.Fatalf("OpenWindow() error = %v, want the port failure", err)
+	}
+	// The profile must not stay held after the failure.
+	lock, err := aviarybrowser.LockProfile(config.Profile)
+	if err != nil {
+		t.Fatalf("LockProfile() after the port failure error = %v", err)
+	}
+	lock.Release()
+}
+
 func TestOpenWindowReportsABrowserThatFailsToStart(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
