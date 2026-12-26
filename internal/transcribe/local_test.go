@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -86,6 +87,29 @@ func TestLocal_UnreadableConvertedAudioIsReported(t *testing.T) {
 	_, err := l.Transcribe(context.Background(), "/in/a.ogg", Options{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "reading converted audio")
+}
+
+func TestLocal_WithoutRunUsesRunCommand(t *testing.T) {
+	st := readyStatus()
+	st.FFmpeg.Path = filepath.Join(t.TempDir(), "aviary-no-such-ffmpeg")
+	l := &Local{Resolve: func() Status { return st }}
+	_, err := l.Transcribe(context.Background(), "/in/a.ogg", Options{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ffmpeg is missing or failed to start")
+}
+
+func TestLocal_TempDirFailureIsReported(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, missing)
+	}
+	l := &Local{Resolve: readyStatus, run: func(_ context.Context, name string, _ ...string) ([]byte, error) {
+		t.Fatalf("unexpected command %s", name)
+		return nil, nil
+	}}
+	_, err := l.Transcribe(context.Background(), "/in/a.ogg", Options{})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
 // whisperRun converts with a fake ffmpeg that writes speech, then runs
