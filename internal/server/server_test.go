@@ -279,6 +279,36 @@ func TestServerRoutes_DisableTokenAuth(t *testing.T) {
 	}
 }
 
+func TestLogoutHandler(t *testing.T) {
+	h := LogoutHandler()
+
+	t.Run("method not allowed", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/logout", nil))
+		assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
+		assert.Empty(t, rr.Result().Cookies())
+	})
+
+	t.Run("expires the session cookie", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/logout", nil)
+		req.AddCookie(&http.Cookie{Name: "aviary_session", Value: "aviary_tok_secret"})
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusOK, rr.Code)
+
+		cookies := rr.Result().Cookies()
+		require.Len(t, cookies, 1)
+		c := cookies[0]
+		assert.Equal(t, "aviary_session", c.Name)
+		assert.Empty(t, c.Value)
+		assert.Negative(t, c.MaxAge)
+		assert.Equal(t, "/", c.Path)
+		assert.True(t, c.HttpOnly)
+		assert.True(t, c.Secure)
+		assert.Equal(t, http.SameSiteStrictMode, c.SameSite)
+	})
+}
+
 func TestLoginHandler_DisableTokenAuth(t *testing.T) {
 	h := LoginHandler(staticToken("aviary_tok_secret"), func() bool { return true })
 	body, _ := json.Marshal(map[string]string{"token": ""})

@@ -224,6 +224,25 @@ describe("SidebarGearMenu", () => {
 		await openMenu();
 		await choose("gear-menu-logout");
 		expect(logout).toHaveBeenCalledTimes(1);
+		await flushPromises();
+		expect(router.currentRoute.value.path).toBe("/login");
+	});
+
+	it("waits for the server logout before routing to /login", async () => {
+		let finish = () => {};
+		logout.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+		);
+		await mountMenu({}, "/agents");
+		await openMenu();
+		await choose("gear-menu-logout");
+		await flushPromises();
+		expect(router.currentRoute.value.path).toBe("/agents");
+
+		finish();
+		await flushPromises();
 		expect(router.currentRoute.value.path).toBe("/login");
 	});
 });

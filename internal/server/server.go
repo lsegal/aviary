@@ -349,8 +349,9 @@ func (s *Server) registerRoutes() {
 		return h
 	}
 
-	// Login does not require auth.
+	// Login and logout do not require auth.
 	s.mux.HandleFunc("/api/login", LoginHandler(s.token.Get, s.authDisabled.Load))
+	s.mux.HandleFunc("/api/logout", LogoutHandler())
 
 	// Health check (public) and WebSocket keepalive (auth via session cookie / ?token=).
 	s.mux.HandleFunc("/api/health", healthHandler(s.authDisabled.Load, minimal))

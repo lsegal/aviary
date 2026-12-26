@@ -80,22 +80,34 @@ describe("login", () => {
 });
 
 describe("logout", () => {
-	it("clears the token, auth-disabled flag, storage, and session cookie", async () => {
+	it("clears the token, auth-disabled flag, and storage, and asks the server to expire the session cookie", async () => {
 		localStorage.setItem(TOKEN_KEY, "saved");
-		// biome-ignore lint/suspicious/noDocumentCookie: seeding the session cookie logout clears
-		document.cookie = "aviary_session=abc; path=/";
 		fetchMock.mockResolvedValueOnce(jsonResponse(200, { auth_disabled: true }));
 		const auth = useAuthStore();
 		await auth.checkAuthDisabled();
 		expect(auth.authDisabled).toBe(true);
+		fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
 
-		auth.logout();
+		await auth.logout();
 
 		expect(auth.token).toBeNull();
 		expect(auth.authDisabled).toBe(false);
 		expect(auth.isLoggedIn).toBe(false);
 		expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
-		expect(document.cookie).not.toContain("aviary_session=abc");
+		expect(fetchMock).toHaveBeenLastCalledWith("/api/logout", {
+			method: "POST",
+		});
+	});
+
+	it("still clears local state when the server is unreachable", async () => {
+		localStorage.setItem(TOKEN_KEY, "saved");
+		fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+		const auth = useAuthStore();
+
+		await expect(auth.logout()).resolves.toBeUndefined();
+
+		expect(auth.token).toBeNull();
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
 	});
 });
 
