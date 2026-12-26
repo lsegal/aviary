@@ -240,6 +240,12 @@ func TestValidateTask(t *testing.T) {
 	bad.Target = ""
 	assert.ErrorContains(t, ValidateTask(cfg, "bot", bad), `invalid overlap "bogus"`)
 
+	taskLevel := ok
+	taskLevel.Match = "deploy"
+	assert.EqualError(t, ValidateTask(cfg, "bot", taskLevel),
+		"channel, entry and match are only supported for workflows (trigger: message)",
+		"an error on the task itself is returned without a field prefix")
+
 	assert.ErrorContains(t, ValidateTask(cfg, "nobody", ok), `agent "nobody" not found`)
 }
 
