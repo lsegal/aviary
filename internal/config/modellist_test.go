@@ -212,6 +212,8 @@ func TestModelListYAMLRejectsBadInput(t *testing.T) {
 		{"non-integer weight", "model:\n  - {model: a, weight: lots}\n", "cannot unmarshal"},
 		{"nested list entry", "model:\n  - a\n  - [b, c]\n", "line 3: a model list entry must be a model or {model, weight}"},
 		{"mapping instead of model", "model: {model: a}\n", "line 1: model must be a model or a list of models"},
+		{"undecodable model", "model: !!binary '@@@'\n", "invalid base64"},
+		{"undecodable list entry", "model:\n  - a\n  - !!binary '@@@'\n", "invalid base64"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -248,6 +250,12 @@ func TestModelListJSONRejectsBadInput(t *testing.T) {
 	list := Models("a")
 	require.NoError(t, list.UnmarshalJSON([]byte("null")))
 	assert.Nil(t, list)
+
+	var out struct {
+		Model ModelList `json:"model"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(`{"model": null}`), &out))
+	assert.Nil(t, out.Model)
 }
 
 // An empty list marshals as an empty string in YAML and JSON.

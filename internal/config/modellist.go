@@ -257,7 +257,7 @@ func (l ModelList) items() []any {
 }
 
 // UnmarshalJSON reads a string, or an array of strings and {model, weight}
-// objects.
+// objects. A null reads as an empty string, which clears the list.
 func (l *ModelList) UnmarshalJSON(data []byte) error {
 	var model string
 	if err := json.Unmarshal(data, &model); err == nil {
@@ -266,10 +266,6 @@ func (l *ModelList) UnmarshalJSON(data []byte) error {
 	}
 	var raw []json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		if string(data) == "null" {
-			*l = nil
-			return nil
-		}
 		return fmt.Errorf("model must be a model or a list of models")
 	}
 	list := make(ModelList, 0, len(raw))
