@@ -112,10 +112,17 @@ func findCheckout() string {
 	return verifyCheckout(filepath.Dir(exe))
 }
 
+// osExecutable and getwd are os.Executable and os.Getwd, variables so tests
+// can make them fail.
+var (
+	osExecutable = os.Executable
+	getwd        = os.Getwd
+)
+
 // executablePath returns the running binary's path with symlinks resolved. It
 // is a variable so tests can stub it.
 var executablePath = func() (string, error) {
-	exe, err := os.Executable()
+	exe, err := osExecutable()
 	if err != nil {
 		return "", err
 	}
@@ -129,7 +136,7 @@ func SourceCheckout() string {
 	if dir := checkoutDir(); dir != "" {
 		return dir
 	}
-	wd, err := os.Getwd()
+	wd, err := getwd()
 	if err != nil {
 		return ""
 	}

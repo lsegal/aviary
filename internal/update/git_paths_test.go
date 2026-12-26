@@ -255,3 +255,70 @@ func TestGitCheckResult_ReportsLockWaitCancellation(t *testing.T) {
 		t.Fatalf("result = %+v, want the lock error as the message", res)
 	}
 }
+
+func TestExecutablePath_ReportsLookupFailureAndResolvesSymlinks(t *testing.T) {
+	orig := osExecutable
+	t.Cleanup(func() { osExecutable = orig })
+	osExecutable = func() (string, error) { return "", errors.New("no executable") }
+	if got, err := executablePath(); err == nil || got != "" {
+		t.Fatalf("executablePath() = %q, %v; want the lookup error", got, err)
+	}
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "aviary-real")
+	if err := os.WriteFile(target, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	osExecutable = func() (string, error) { return target, nil }
+	want, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := executablePath(); err != nil || got != want {
+		t.Fatalf("executablePath() = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestSourceCheckout_WorkingDirectoryLookupFailure(t *testing.T) {
+	withGitMode(t, "dev", "", false)
+	checkoutDir = func() string { return "" }
+	orig := getwd
+	getwd = func() (string, error) { return "", errors.New("no working directory") }
+	t.Cleanup(func() { getwd = orig })
+	if got := SourceCheckout(); got != "" {
+		t.Fatalf("SourceCheckout() = %q without a working directory, want none", got)
+	}
+}
+
+func TestReadGitState_StatusFailure(t *testing.T) {
+	withHeadCache(t)
+	checkout, _ := setupCheckout(t)
+	// A corrupt index fails git status while HEAD still resolves.
+	if err := os.WriteFile(filepath.Join(checkout, ".git", "index"), []byte("not an index"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := readGitState(context.Background(), checkout)
+	if err == nil || !strings.Contains(err.Error(), "git status") {
+		t.Fatalf("readGitState = %+v, %v; want the status failure", st, err)
+	}
+	if st.Branch != "main" || st.Dirty || st.Upstream != "" || st.Fetched {
+		t.Fatalf("state = %+v, want only the branch read", st)
+	}
+}
+
+func TestReadGitState_UpstreamGoneAfterFetch(t *testing.T) {
+	withHeadCache(t)
+	checkout, _ := setupCheckout(t)
+	// The upstream branch is deleted on the remote, so a pruning fetch
+	// removes the tracking ref the behind count needs.
+	remote := gitT(t, checkout, "remote", "get-url", "origin")
+	gitT(t, remote, "update-ref", "-d", "refs/heads/main")
+	gitT(t, checkout, "config", "fetch.prune", "true")
+	st, err := readGitState(context.Background(), checkout)
+	if err == nil || !strings.Contains(err.Error(), "git rev-list --count HEAD..@{upstream}") {
+		t.Fatalf("readGitState = %+v, %v; want the behind count failure", st, err)
+	}
+	if st.Upstream != "origin/main" || !st.Fetched || st.Behind != 0 {
+		t.Fatalf("state = %+v, want the fetched upstream with no count", st)
+	}
+}
