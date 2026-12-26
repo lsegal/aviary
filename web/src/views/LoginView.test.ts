@@ -74,19 +74,18 @@ describe("LoginView", () => {
 		expect(router.currentRoute.value.fullPath).toBe("/system/logs?x=1");
 	});
 
-	it.each([
-		"https://evil.example/",
-		"//evil.example",
-		"/\\evil.example",
-	])("ignores the off-site redirect %s", async (target) => {
-		login.mockResolvedValue(true);
-		const w = await mountView(
-			`/login?redirect=${encodeURIComponent(target)}`,
-		);
-		await submitToken(w, "tok");
-		await flushPromises();
-		expect(router.currentRoute.value.path).toBe("/agents");
-	});
+	it.each(["https://evil.example/", "//evil.example", "/\\evil.example"])(
+		"ignores the off-site redirect %s",
+		async (target) => {
+			login.mockResolvedValue(true);
+			const w = await mountView(
+				`/login?redirect=${encodeURIComponent(target)}`,
+			);
+			await submitToken(w, "tok");
+			await flushPromises();
+			expect(router.currentRoute.value.path).toBe("/agents");
+		},
+	);
 
 	it("shows an error and stays on the page when login fails", async () => {
 		login.mockResolvedValue(false);

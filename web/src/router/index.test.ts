@@ -164,7 +164,8 @@ describe("auth guard", () => {
 
 	it("sends a signed-in visitor from /login into the app", async () => {
 		auth.isLoggedIn = true;
-		const route = await go("/login");
+		// A query makes this a real navigation away from the parked /login.
+		const route = await go("/login?from=bookmark");
 		expect(route.path).toBe("/agents");
 		expect(rendered()).toEqual(["SettingsView"]);
 	});
