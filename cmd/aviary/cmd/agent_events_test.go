@@ -3,6 +3,8 @@ package cmd
 import (
 	"strings"
 	"testing"
+
+	"github.com/lsegal/aviary/internal/mcp"
 )
 
 // Text fragments join into one message per stretch between tool events, the
@@ -60,5 +62,24 @@ func TestAgentEventWriterFallsBackToTheResult(t *testing.T) {
 `
 	if out.String() != want {
 		t.Fatalf("output =\n%s\nwant\n%s", out.String(), want)
+	}
+}
+
+// An event that cannot be marshaled prints nothing, but still counts as the
+// run's message or error, so finish neither repeats the result nor reports
+// an errored run as successful.
+func TestAgentEventWriterSkipsUnmarshalableEvents(t *testing.T) {
+	var out strings.Builder
+	w := &agentEventWriter{out: &out}
+	w.write(mcp.AgentRunEvent{Type: "message", Input: map[string]any{"ch": make(chan int)}})
+	w.write(mcp.AgentRunEvent{Type: "error", Input: map[string]any{"fn": func() {}}})
+	if !w.messages || !w.errors {
+		t.Fatalf("messages = %v, errors = %v; want both true", w.messages, w.errors)
+	}
+	if !w.finish("boom", true) {
+		t.Fatal("a run with an error event not reported as failed")
+	}
+	if out.String() != "" {
+		t.Fatalf("output = %q, want nothing", out.String())
 	}
 }
