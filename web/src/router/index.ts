@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { installUnsavedChanges } from "../composables/useUnsavedChanges";
+import { afterLogin, loginRoute } from "../lib/loginRedirect";
 import { minimalAllowsPath } from "../lib/minimalMode";
 import { needsOnboarding } from "../lib/onboarding";
 import { useAgentsStore } from "../stores/agents";
@@ -151,10 +152,15 @@ router.beforeEach(async (to) => {
 		!auth.isLoggedIn &&
 		(await auth.checkAuthDisabled())
 	) {
-		if (to.path === "/login") return "/agents";
+		if (to.path === "/login") return afterLogin(to.query.redirect);
 	}
+	// Remember the requested page so signing in returns to it.
 	if (to.meta.requiresAuth && !auth.isLoggedIn) {
-		return "/login";
+		return loginRoute(to.fullPath);
+	}
+	// A signed-in user has no use for the login form.
+	if (to.path === "/login" && auth.isLoggedIn) {
+		return afterLogin(to.query.redirect);
 	}
 	// A watch session serves only Code Loop and Scheduled Tasks; anything
 	// else lands on the session agent's Code Loop board. Its server needs no
