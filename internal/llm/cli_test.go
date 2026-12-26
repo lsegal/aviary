@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -168,6 +169,35 @@ func TestCLIProvidersBuildsBuiltinsWhenUnset(t *testing.T) {
 	}
 	if registry, err := CLIProviderRegistry(); err != nil || registry != first {
 		t.Fatalf("CLIProviderRegistry() = %p, %v; want %p, nil", registry, err, first)
+	}
+}
+
+// TestCLIProvidersPanicsWhenBuiltinsFailToLoad checks CLIProviders panics with
+// the load error when the embedded definitions are broken, and installs no
+// registry so the failure is not masked on a later call.
+func TestCLIProvidersPanicsWhenBuiltinsFailToLoad(t *testing.T) {
+	saveCLIProviders(t)
+	SetCLIProviderRegistry(nil)
+	loadErr := errors.New("broken embedded definition")
+	original := builtinCLIProviders
+	t.Cleanup(func() { builtinCLIProviders = original })
+	builtinCLIProviders = func() (*clidefs.Registry, error) { return nil, loadErr }
+
+	func() {
+		defer func() {
+			if got := recover(); got != loadErr {
+				t.Fatalf("panic = %v, want %v", got, loadErr)
+			}
+		}()
+		CLIProviders()
+		t.Fatal("CLIProviders did not panic")
+	}()
+
+	cliProviders.mu.RLock()
+	registry := cliProviders.registry
+	cliProviders.mu.RUnlock()
+	if registry != nil {
+		t.Fatalf("registry = %p after a failed load, want none installed", registry)
 	}
 }
 
