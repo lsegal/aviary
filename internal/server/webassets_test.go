@@ -51,6 +51,13 @@ func TestWebAssetsProblem(t *testing.T) {
 	t.Run("no build stamp", func(t *testing.T) {
 		assert.Empty(t, webAssetsProblem(unstamped, webCheckout(t, built.Add(time.Hour))))
 	})
+	t.Run("unparseable build stamp", func(t *testing.T) {
+		garbled := fstest.MapFS{
+			"webdist/index.html":   {Data: []byte("<html></html>")},
+			"webdist/.build-stamp": {Data: []byte("not a timestamp\n")},
+		}
+		assert.Empty(t, webAssetsProblem(garbled, webCheckout(t, built.Add(time.Hour))))
+	})
 }
 
 func TestSPAHandlerNotBuiltPage(t *testing.T) {
