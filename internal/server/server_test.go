@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -307,6 +309,38 @@ func TestLogoutHandler(t *testing.T) {
 		assert.True(t, c.Secure)
 		assert.Equal(t, http.SameSiteStrictMode, c.SameSite)
 	})
+}
+
+func TestLogoutHandler_EndsBrowserSession(t *testing.T) {
+	token := "aviary_tok_secret"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/login", LoginHandler(staticToken(token), nil))
+	mux.HandleFunc("/api/logout", LogoutHandler())
+	mux.Handle("/api/private", BearerMiddleware(staticToken(token), nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})))
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+
+	client := srv.Client()
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	client.Jar = jar
+	post := func(path string, body io.Reader) int {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+path, body)
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := client.Do(req)
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+
+	require.Equal(t, http.StatusOK, post("/api/login", strings.NewReader(`{"token":"`+token+`"}`)))
+	assert.Equal(t, http.StatusOK, post("/api/private", nil), "session cookie authenticates after login")
+
+	require.Equal(t, http.StatusOK, post("/api/logout", nil))
+	assert.Equal(t, http.StatusUnauthorized, post("/api/private", nil), "session cookie is gone after logout")
 }
 
 func TestLoginHandler_DisableTokenAuth(t *testing.T) {
