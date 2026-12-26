@@ -37,15 +37,17 @@ test("a wrong token is refused and a padded token signs in", async ({
 	await page.goto("/login");
 
 	await submitToken(page, "aviary_not-the-token");
-	await expect(page.getByText("Invalid token. Please try again.")).toBeVisible();
+	await expect(
+		page.getByText("Invalid token. Please try again."),
+	).toBeVisible();
 	await expect(page).toHaveURL(/\/login$/);
 
 	await submitToken(page, `   ${aviary.token}  `);
 	await expect(page).not.toHaveURL(/\/login/);
 	expect(pathOf(page)).toMatch(/^\/agents/);
-	expect(
-		await page.evaluate(() => localStorage.getItem("aviary_token")),
-	).toBe(aviary.token);
+	expect(await page.evaluate(() => localStorage.getItem("aviary_token"))).toBe(
+		aviary.token,
+	);
 });
 
 test("Logout ends the browser's session on the server (#3471)", async ({
@@ -156,7 +158,7 @@ test("a rotated token sends the browser back to sign in", async ({
 
 	await submitToken(page, fresh);
 	await expect(page).not.toHaveURL(/\/login/);
-	expect(
-		await page.evaluate(() => localStorage.getItem("aviary_token")),
-	).toBe(fresh);
+	expect(await page.evaluate(() => localStorage.getItem("aviary_token"))).toBe(
+		fresh,
+	);
 });
