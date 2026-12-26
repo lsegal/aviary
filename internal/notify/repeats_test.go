@@ -205,3 +205,35 @@ func TestNormalize_Repeats(t *testing.T) {
 	assert.Equal(t, MaxStreakCount, out.Repeats.StreakCount)
 	assert.True(t, DefaultRepeats().Suppress, "repeats are suppressed by default")
 }
+
+func TestEmit_RepeatAfterHistoryClearedNotifiesAgain(t *testing.T) {
+	ts := newTestService()
+	ts.settings.Repeats.Streak = false
+	ts.Emit(releaseFailure(1, "boom"))
+	ts.Clear()
+	ts.now = ts.now.Add(5 * time.Minute)
+	n, outcome := ts.Emit(releaseFailure(2, "boom"))
+	require.Equal(t, Delivered, outcome, "the earlier entry is gone, so the repeat is a new notification")
+	assert.Equal(t, 1, n.Count)
+
+	history, _ := ts.History()
+	require.Len(t, history, 1)
+	assert.Equal(t, n.ID, history[0].ID)
+	assert.Len(t, ts.published, 2)
+
+	ts.now = ts.now.Add(5 * time.Minute)
+	merged, outcome := ts.Emit(releaseFailure(3, "boom"))
+	assert.Equal(t, Merged, outcome, "later repeats merge into the new entry")
+	assert.Equal(t, n.ID, merged.ID)
+}
+
+func TestRecover_EmptySourceKeepsStreaks(t *testing.T) {
+	ts := newTestService()
+	ts.settings.Repeats.Streak = false
+	ts.Emit(releaseFailure(1, "boom"))
+	ts.Recover("")
+	require.Len(t, ts.streaks, 1, "an empty source ends no run of failures")
+	ts.now = ts.now.Add(5 * time.Minute)
+	_, outcome := ts.Emit(releaseFailure(2, "boom"))
+	assert.Equal(t, Merged, outcome)
+}
