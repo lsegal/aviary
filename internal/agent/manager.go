@@ -252,7 +252,7 @@ func recoverCheckpoint(runner *AgentRunner, path string, timeout time.Duration) 
 // abandonCheckpoint tells the checkpoint's session msg in place of
 // recovering its prompt, and removes the checkpoint.
 func abandonCheckpoint(runner *AgentRunner, path string, cp RunCheckpoint, msg string) {
-	runner.appendSessionMessage(context.Background(), cp.SessionID, domain.MessageRoleAssistant, msg, nil, "")
+	runner.appendSessionMessage(context.Background(), cp.SessionID, sessionMessage{role: domain.MessageRoleAssistant, content: msg})
 	deliverToSession(runner.agent.ID, cp.SessionID, msg)
 	_ = store.DeleteJSON(path)
 }
