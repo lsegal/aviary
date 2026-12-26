@@ -16,10 +16,8 @@ func (s *Session) Navigate(url string) error {
 
 // Click clicks an element matching the CSS selector.
 func (s *Session) Click(selector string) error {
-	selectorJSON, err := json.Marshal(selector)
-	if err != nil {
-		return fmt.Errorf("encoding selector: %w", err)
-	}
+	// Marshaling a string cannot fail; it yields a quoted JS string literal.
+	selectorJSON, _ := json.Marshal(selector)
 
 	expr := fmt.Sprintf(`(() => {
 		const selector = %s;

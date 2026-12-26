@@ -3,6 +3,7 @@ package browser
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,6 +39,32 @@ func TestSessionClickClicksTheVisibleElement(t *testing.T) {
 	assert.Contains(t, last, `const selector = "button[data-name=\"it's \\\"ok\\\"\"]";`,
 		"the selector is embedded as a JSON string literal")
 	assert.Contains(t, last, "target.click()")
+}
+
+func TestSessionClickEmbedsAnySelectorAsAStringLiteral(t *testing.T) {
+	f := newFakeCDP(t, nil)
+	f.onEvaluate(func(string) map[string]any {
+		return map[string]any{"type": "string", "value": "clicked"}
+	})
+	s := attachFakeSession(t, f)
+
+	selector := "a[title=\"line\nbreak\"] </script> \\ `tick`"
+	require.NoError(t, s.Click(selector))
+
+	exprs := evaluatedExpressions(t, f)
+	require.NotEmpty(t, exprs)
+	last := exprs[len(exprs)-1]
+	const prefix = "const selector = "
+	start := strings.Index(last, prefix)
+	require.GreaterOrEqual(t, start, 0)
+	literal := last[start+len(prefix):]
+	literal = literal[:strings.Index(literal, ";\n")]
+	assert.NotContains(t, literal, "\n", "a raw newline would end the JS string")
+	assert.NotContains(t, literal, "</script>", "HTML-sensitive characters are escaped")
+
+	var got string
+	require.NoError(t, json.Unmarshal([]byte(literal), &got))
+	assert.Equal(t, selector, got, "the literal decodes back to the original selector")
 }
 
 func TestSessionClickReportsWhenNoVisibleElementMatches(t *testing.T) {
