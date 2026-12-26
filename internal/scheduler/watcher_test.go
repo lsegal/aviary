@@ -14,6 +14,8 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // newTestFileWatcher returns a FileWatcher whose Events and Errors channels
@@ -77,7 +79,7 @@ func TestFileWatcher_StartReturnsWhenErrorsClose(t *testing.T) {
 }
 
 func TestFileWatcher_StartLogsWatcherErrors(t *testing.T) {
-	buf := &lockedBuffer{}
+	buf := &testenv.LogBuffer{}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
@@ -91,9 +93,7 @@ func TestFileWatcher_StartLogsWatcherErrors(t *testing.T) {
 	close(errs)
 	requireReturns(t, done)
 
-	buf.mu.Lock()
-	out := buf.buf.String()
-	buf.mu.Unlock()
+	out := buf.String()
 
 	var found bool
 	for _, line := range strings.Split(out, "\n") {

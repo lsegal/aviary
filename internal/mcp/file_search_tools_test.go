@@ -6,12 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestFileGlob_RejectsMissingPatternAndPath(t *testing.T) {
@@ -128,13 +129,10 @@ func TestGrepFile_ReportsStatErrorsAndSkipsNonText(t *testing.T) {
 // cannot list. It skips the test where permissions cannot block reads.
 func unreadableSearchRoot(t *testing.T, workspace string) {
 	t.Helper()
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("directory permissions do not block listing on Windows or as root")
-	}
+	testenv.SkipUnlessPermissionsEnforced(t)
 	dir := filepath.Join(workspace, "repo", "locked")
 	writeTestFile(t, filepath.Join(dir, "a.txt"), "hit\n")
-	require.NoError(t, os.Chmod(dir, 0o000))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	testenv.Chmod(t, 0, dir)
 }
 
 func TestFileGlob_ReportsUnreadableRoot(t *testing.T) {
