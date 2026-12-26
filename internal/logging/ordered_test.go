@@ -151,3 +151,21 @@ func TestOrderedJSONHandler(t *testing.T) {
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &got))
 	assert.True(t, strings.HasSuffix(buf.String(), `"level":"INFO","msg":""}`+"\n"), buf.String())
 }
+
+func TestOrderedHandlerNoOpWithAttrsAndWithGroup(t *testing.T) {
+	for _, h := range []slog.Handler{
+		NewOrderedTextHandler(&bytes.Buffer{}, nil),
+		NewOrderedJSONHandler(&bytes.Buffer{}, nil),
+	} {
+		assert.Same(t, h, h.WithAttrs(nil))
+		assert.Same(t, h, h.WithAttrs([]slog.Attr{}))
+		assert.Same(t, h, h.WithGroup(""))
+	}
+
+	var buf bytes.Buffer
+	h := NewOrderedTextHandler(&buf, nil).WithGroup("g").WithAttrs(nil).WithGroup("")
+	r := slog.NewRecord(orderedTestTime, slog.LevelInfo, "m", 0)
+	r.Add("k", "v")
+	require.NoError(t, h.Handle(context.Background(), r))
+	assert.Equal(t, `time=2026-11-30T17:31:15.667Z level=INFO msg=m g.k=v`+"\n", buf.String())
+}
