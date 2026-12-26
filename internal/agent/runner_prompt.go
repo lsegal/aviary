@@ -404,7 +404,7 @@ func (p *promptRun) reportNoProvider() {
 	}
 	slog.Warn("agent: no provider", "agent", p.r.agent.Name, "model", p.model)
 	msg := fmt.Sprintf("[no LLM provider configured for %q — check credentials and model settings]", p.model)
-	p.r.appendSessionMessage(p.ctx, p.sessionID, domain.MessageRoleAssistant, msg, nil, p.model)
+	p.r.appendSessionMessage(p.ctx, p.sessionID, sessionMessage{role: domain.MessageRoleAssistant, content: msg, model: p.model})
 	p.emit(StreamEvent{Type: StreamEventText, Text: msg})
 	p.deliver(msg)
 	p.emit(StreamEvent{Type: StreamEventDone})
@@ -483,7 +483,7 @@ func (p *promptRun) runToolLoop(modelMessage string, modelMedia []string, useHis
 	}
 
 	errMsg := fmt.Sprintf("Error: tool loop exceeded %d rounds", maxToolRounds)
-	p.r.appendSessionMessage(p.ctx, p.sessionID, domain.MessageRoleAssistant, errMsg, nil, p.model)
+	p.r.appendSessionMessage(p.ctx, p.sessionID, sessionMessage{role: domain.MessageRoleAssistant, content: errMsg, model: p.model})
 	p.usage.HasError = true
 	p.deliver(errMsg)
 	p.emit(StreamEvent{Type: StreamEventError, Err: fmt.Errorf("tool loop exceeded %d rounds", maxToolRounds)})
@@ -732,11 +732,11 @@ func (p *promptRun) appendToolExchange(call llm.ToolCall, resultText string) {
 func (p *promptRun) finishAnswer(answer string, mediaURLs []string) {
 	// Persist each returned image as a separate assistant message.
 	for _, mURL := range mediaURLs {
-		p.r.appendSessionMessage(p.ctx, p.sessionID, domain.MessageRoleAssistant, "", []string{mURL}, p.model)
+		p.r.appendSessionMessage(p.ctx, p.sessionID, sessionMessage{role: domain.MessageRoleAssistant, content: "", mediaURLs: []string{mURL}, model: p.model})
 	}
 	var assistantMsgID string
 	if answer != "" {
-		assistantMsgID = p.r.appendSessionMessage(p.ctx, p.sessionID, domain.MessageRoleAssistant, answer, nil, p.model)
+		assistantMsgID = p.r.appendSessionMessage(p.ctx, p.sessionID, sessionMessage{role: domain.MessageRoleAssistant, content: answer, model: p.model})
 	}
 	slog.Info("agent: prompt done", "agent", p.r.agent.Name, "model", p.model)
 	p.markResponded(assistantMsgID)

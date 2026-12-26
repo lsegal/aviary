@@ -230,8 +230,11 @@ func (r *AgentRunner) resolveSessionID(ctx context.Context) string {
 	return sess.ID
 }
 
-func (r *AgentRunner) appendSessionMessage(ctx context.Context, sessionID string, role domain.MessageRole, content string, mediaURLs []string, model string) string {
-	return r.appendSessionMessageWithSender(sessionID, sessionMessage{role: role, content: content, mediaURLs: mediaURLs, model: model, jobID: jobIDFromContext(ctx)})
+// appendSessionMessage persists m to the session, tagging it with the job ID
+// carried by ctx.
+func (r *AgentRunner) appendSessionMessage(ctx context.Context, sessionID string, m sessionMessage) string {
+	m.jobID = jobIDFromContext(ctx)
+	return r.appendSessionMessageWithSender(sessionID, m)
 }
 
 // sessionMessage is a message to persist to a session.
@@ -910,7 +913,7 @@ func (r *AgentRunner) executeToolCall(promptCtx context.Context, env toolCallEnv
 		env.emit(StreamEvent{Type: StreamEventTool, Tool: &ToolEvent{ID: streamRec.ID, Name: streamRec.Name, Args: streamRec.Args, Error: callErr.Error(), Done: true}})
 		errRec := toolEventRecord{ID: streamRec.ID, Name: name, Args: args, Error: callErr.Error()}
 		errPayload, _ := json.Marshal(errRec)
-		r.appendSessionMessage(promptCtx, env.sessionID, domain.MessageRoleTool, string(errPayload), nil, "")
+		r.appendSessionMessage(promptCtx, env.sessionID, sessionMessage{role: domain.MessageRoleTool, content: string(errPayload)})
 		return "error: " + callErr.Error(), false
 	}
 
@@ -920,7 +923,7 @@ func (r *AgentRunner) executeToolCall(promptCtx context.Context, env toolCallEnv
 	}
 	histRec := toolEventRecord{ID: streamRec.ID, Name: name, Args: args, Result: resultText}
 	histPayload, _ := json.Marshal(histRec)
-	r.appendSessionMessage(promptCtx, env.sessionID, domain.MessageRoleTool, string(histPayload), nil, "")
+	r.appendSessionMessage(promptCtx, env.sessionID, sessionMessage{role: domain.MessageRoleTool, content: string(histPayload)})
 	return resultText, false
 }
 

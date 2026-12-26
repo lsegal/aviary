@@ -57,7 +57,7 @@ func TestEnqueueSlackWork(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		work := make(chan func())
-		assert.False(t, enqueueSlackWork(ctx, work, func() {}))
+		assert.False(t, enqueueSlackWork(ctx, work, func() { /* never runs: ctx is already canceled */ }))
 	})
 }
 
