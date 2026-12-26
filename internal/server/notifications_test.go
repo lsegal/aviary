@@ -581,3 +581,42 @@ func TestNotificationPreferencesHandler_ReportsStoreErrors(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "{not json", string(data), "a failed write leaves the file alone")
 }
+
+func TestNotificationBaseURL_FollowsTheServerConfig(t *testing.T) {
+	t.Setenv("AVIARY_CONFIG_SERVER_NO_TLS", "")
+	assert.Empty(t, (&Server{}).notificationBaseURL(), "no config yet, no link")
+	s := &Server{cfg: &config.Config{Server: config.ServerConfig{Port: 18123}}}
+	assert.Equal(t, "https://localhost:18123", s.notificationBaseURL())
+	s.cfg.Server.NoTLS = true
+	assert.Equal(t, "http://localhost:18123", s.notificationBaseURL())
+}
+
+func TestRecordTaskScriptResult_WorkflowFailuresUseTheWorkflowsSection(t *testing.T) {
+	s, published := notifyServer(t, notify.DefaultSettings())
+	t.Setenv("AVIARY_CONFIG_BASE_DIR", t.TempDir())
+	old := mcp.GetDeps()
+	t.Cleanup(func() { mcp.SetDeps(old) })
+	mcp.SetDeps(&mcp.Deps{})
+	require.NoError(t, config.Save("", &config.Config{Agents: []config.AgentConfig{{
+		Name: "bot", Model: config.Models("test/x"),
+		Channels: []config.ChannelConfig{{Type: "slack", ID: "team", Name: "Team"}},
+		Tasks: []config.TaskConfig{{
+			Name: "echo", Type: "prompt", Trigger: config.TriggerMessage, Channel: "Team", Prompt: "Echo the message back",
+			Precompile: new(true), Compiled: `print(trigger.message.text)`, CompiledKey: "k", ScriptVerified: true,
+		}},
+	}}}))
+
+	require.NoError(t, s.recordTaskScriptResult("bot", "echo", errors.New("<string>:1: attempt to index a nil value")))
+	require.Len(t, *published, 1)
+	n := (*published)[0]
+	assert.Equal(t, notify.TypeScriptFailing, n.Type)
+	assert.Equal(t, notify.SectionWorkflows, n.Section)
+	assert.Equal(t, "Workflow bot/echo's compiled script is failing", n.Title)
+}
+
+func TestObserveCodeLoopJob_IgnoresOtherEvents(t *testing.T) {
+	s, published := notifyServer(t, notify.DefaultSettings())
+	job := core.JobSnapshot{Target: "acme/app", Repository: "acme/app", Number: 7, Kind: core.JobKindIssue}
+	s.observeCodeLoopJob(job, "started", "working")
+	assert.Empty(t, *published)
+}
