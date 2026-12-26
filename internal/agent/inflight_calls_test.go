@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -107,4 +108,25 @@ func TestInFlightToolCallsBlock(t *testing.T) {
 
 	untrackOld()
 	require.Len(t, runningSessionToolCalls("a", "s"), 1)
+}
+
+// Only the newest maxListedToolCalls calls are listed.
+func TestInFlightToolCallsBlock_ListsOnlyTheNewestCalls(t *testing.T) {
+	now := time.Now()
+	var calls []sessionToolCall
+	for i := range maxListedToolCalls + 2 {
+		calls = append(calls, sessionToolCall{
+			id:      fmt.Sprint(i),
+			name:    fmt.Sprintf("tool_%02d", i),
+			started: now.Add(-time.Duration(maxListedToolCalls+2-i) * time.Second),
+		})
+	}
+
+	block := inFlightToolCallsBlock(calls, now)
+	assert.Equal(t, maxListedToolCalls, strings.Count(block, "— still running"))
+	assert.NotContains(t, block, "- tool_00 ")
+	assert.NotContains(t, block, "- tool_01 ")
+	assert.Contains(t, block, "- tool_02 — still running, started 10s ago")
+	assert.Contains(t, block, "- tool_11 — still running, started 1s ago")
+	assert.Len(t, calls, maxListedToolCalls+2, "the caller's slice is left alone")
 }
