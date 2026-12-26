@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -206,5 +207,33 @@ func TestReporterTellsObserverEveryProjectsEvents(t *testing.T) {
 	want := []string{config.ProjectReportFailed + "|failed|acme/app#7 \"Fix login\" failed.\nhttps://github.com/acme/app/issues/7"}
 	if strings.Join(events, ",") != strings.Join(want, ",") {
 		t.Fatalf("observed %q, want %q", events, want)
+	}
+}
+
+func TestReporterSkipsBlankTargetsAndLogsFailedDeliveries(t *testing.T) {
+	logs := captureWarnings(t)
+	r, _ := testReporter(reportsConfig(&config.ProjectReportsConfig{Agent: "bot", Targets: []string{" ", "channel:Down", "session:projects"}}))
+	var tried []string
+	r.setDelivery(func(_, target, _ string) error {
+		tried = append(tried, target)
+		if target == "channel:Down" {
+			return errors.New("channel offline")
+		}
+		return nil
+	})
+
+	r.observe(core.Snapshot{Jobs: []core.JobSnapshot{reportJob("active")}})
+	r.observe(core.Snapshot{Jobs: []core.JobSnapshot{reportJob("complete")}})
+
+	if want := []string{"channel:Down", "session:projects"}; strings.Join(tried, ",") != strings.Join(want, ",") {
+		t.Fatalf("delivered to %q, want %q (blank target skipped, failure not stopping later targets)", tried, want)
+	}
+	records := loggedRecords(t, logs)
+	if len(records) != 1 {
+		t.Fatalf("logged %d records, want one failed delivery: %+v", len(records), records)
+	}
+	got := records[0]
+	if got["msg"] != "projects: report delivery failed" || got["level"] != "WARN" || got["agent"] != "bot" || got["target"] != "channel:Down" || got["err"] != "channel offline" {
+		t.Errorf("failed delivery logged %+v", got)
 	}
 }
