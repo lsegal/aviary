@@ -389,3 +389,31 @@ func TestSyncSkillToolsKeepsToolsBesideMalformedManifest(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, skill.Runtime)
 }
+
+func TestSkillRuntimeListInstalledFailure(t *testing.T) {
+	setupSkillRuntimeConfig(t, nil)
+	t.Setenv("GO_WANT_HELPER_PROCESS", "1")
+	listErr := errors.New("skills dir unreadable")
+	orig := listInstalledSkills
+	listInstalledSkills = func(*config.Config) ([]skills.Definition, error) { return nil, listErr }
+	t.Cleanup(func() { listInstalledSkills = orig })
+
+	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test"}, nil)
+	registerSkillRuntimeTool(srv, helperSkill("custom", "echo"))
+	logs := testenv.CaptureLogs(t, nil)
+
+	syncSkillTools(srv, enabledSkillsConfig())
+	names := liveServerToolNames(t, srv)
+	assert.Contains(t, names, "skill_custom", "a failed listing leaves existing tools untouched")
+	assert.NotContains(t, names, gogcliToolName)
+	assert.NotContains(t, names, himalayaToolName)
+	assert.Contains(t, logs.String(), "skill tools not registered")
+	assert.Contains(t, logs.String(), "skills dir unreadable")
+
+	_, err := builtinSkillDefinition("gogcli")
+	require.ErrorIs(t, err, listErr)
+	_, err = runGogCLI(context.Background(), gogcliRunArgs{Command: []string{"gmail", "search"}, Account: "a@example.com"})
+	require.ErrorIs(t, err, listErr)
+	_, err = runHimalayaCLI(context.Background(), himalayaRunArgs{Command: []string{"envelope", "list"}})
+	require.ErrorIs(t, err, listErr)
+}
