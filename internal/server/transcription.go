@@ -26,6 +26,9 @@ const maxRecordingBytes = 50 << 20
 // newTranscriber is replaced in tests with a fake engine.
 var newTranscriber = transcribe.New
 
+// renameRecording is replaced in tests to simulate a failed rename.
+var renameRecording = os.Rename
+
 // detectTranscription and installTranscription are replaced in tests so
 // nothing real is probed or installed.
 var (
@@ -112,7 +115,7 @@ func (s *Server) transcribeHandler(w http.ResponseWriter, r *http.Request) {
 	contentType := r.Header.Get("Content-Type")
 	ext := recordingExt(tmp.Name(), contentType)
 	path := tmp.Name() + ext
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := renameRecording(tmp.Name(), path); err != nil {
 		writeTranscriptionJSON(w, http.StatusInternalServerError, transcribeResponse{Error: err.Error()})
 		return
 	}
