@@ -122,17 +122,22 @@ describe("LoginView", () => {
 	it.each([
 		["error", "The server returned an error. Try again."],
 		["unreachable", "Can't reach the server. Try again."],
-	] as const)("shows a %s message instead of an invalid token", async (result, message) => {
-		login.mockResolvedValue(result);
-		const w = await mountView();
-		await submitToken(w, "right");
-		await flushPromises();
-		expect(router.currentRoute.value.path).toBe("/login");
-		expect(w.text()).toContain(message);
-		expect(w.text()).not.toContain("Invalid token");
-		expect(w.get("button[type=submit]").text()).toBe("Log in");
-		expect(w.get("button[type=submit]").attributes("disabled")).toBeUndefined();
-	});
+	] as const)(
+		"shows a %s message instead of an invalid token",
+		async (result, message) => {
+			login.mockResolvedValue(result);
+			const w = await mountView();
+			await submitToken(w, "right");
+			await flushPromises();
+			expect(router.currentRoute.value.path).toBe("/login");
+			expect(w.text()).toContain(message);
+			expect(w.text()).not.toContain("Invalid token");
+			expect(w.get("button[type=submit]").text()).toBe("Log in");
+			expect(
+				w.get("button[type=submit]").attributes("disabled"),
+			).toBeUndefined();
+		},
+	);
 
 	it("re-enables the button when login throws", async () => {
 		login.mockRejectedValue(new Error("boom"));
