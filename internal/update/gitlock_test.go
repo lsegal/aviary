@@ -335,6 +335,30 @@ func TestRemoveStaleIndexLock_NoLockIsANoOp(t *testing.T) {
 	}
 }
 
+func TestRemoveStaleIndexLock_ReportsUnreadableLock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need extra privileges on Windows")
+	}
+	checkout, _ := setupCheckout(t)
+	// An index.lock symlink through a regular file makes Stat fail with
+	// ENOTDIR rather than not-exist, so the lock's age is unknowable.
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lockPath := filepath.Join(checkout, ".git", "index.lock")
+	if err := os.Symlink(filepath.Join(file, "index.lock"), lockPath); err != nil {
+		t.Fatal(err)
+	}
+	err := RemoveStaleIndexLock(context.Background(), checkout)
+	if err == nil || errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrGitBusy) {
+		t.Fatalf("RemoveStaleIndexLock with an unreadable index.lock: err = %v, want the Stat error", err)
+	}
+	if _, statErr := os.Lstat(lockPath); statErr != nil {
+		t.Fatalf("index.lock removed despite the Stat error: %v", statErr)
+	}
+}
+
 func TestRunGitRetrying_GivesUpWhenCancelledDuringBackoff(t *testing.T) {
 	checkout, _ := setupCheckout(t)
 	fastLockRetries(t, time.Hour)
