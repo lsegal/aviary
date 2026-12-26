@@ -18,6 +18,8 @@ func TestParse(t *testing.T) {
 		{name: "prerelease", text: "2.0.0-beta.3", want: []int{2, 0, 0}, wantOK: true},
 		{name: "no version", text: "unknown", wantOK: false},
 		{name: "empty", text: "", wantOK: false},
+		{name: "overflowing component", text: "99999999999999999999", wantOK: false},
+		{name: "overflowing later component", text: "1.99999999999999999999.0", wantOK: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := Parse(tc.text)
@@ -25,6 +27,9 @@ func TestParse(t *testing.T) {
 				t.Fatalf("Parse(%q) ok = %v, want %v", tc.text, ok, tc.wantOK)
 			}
 			if !ok {
+				if got != nil {
+					t.Fatalf("Parse(%q) = %v, want nil when ok is false", tc.text, got)
+				}
 				return
 			}
 			if len(got) != len(tc.want) {
