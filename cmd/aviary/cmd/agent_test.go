@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -191,6 +192,17 @@ func TestAgentRunMakesTheWorkdirAbsolute(t *testing.T) {
 	assert.Equal(t, filepath.Join(wd, "clone"), calls[0].Args["workdir"])
 }
 
+func TestAgentRunReportsAnUnresolvableWorkdir(t *testing.T) {
+	fake := startAgentToolServer(t)
+	prev := absPath
+	t.Cleanup(func() { absPath = prev })
+	absPath = func(string) (string, error) { return "", errors.New("no cwd") }
+
+	_, err := runAgentCmd(t, agentRunCmd, "bot", "hello", "--workdir", "clone")
+	require.EqualError(t, err, "resolving workdir: no cwd")
+	assert.Empty(t, fake.recorded())
+}
+
 func TestAgentRunReadsTheMessageFromAFile(t *testing.T) {
 	fake := startAgentToolServer(t)
 	path := filepath.Join(t.TempDir(), "prompt.md")
@@ -305,4 +317,17 @@ func TestAgentReactSendsMessageReact(t *testing.T) {
 		{Name: "message_react", Args: map[string]any{"agent": "bot", "session_id": "sess_1", "message_id": "msg_7", "emoji": "👍"}},
 		{Name: "message_react", Args: map[string]any{"agent": "bot", "session_id": "sess_1", "message_id": "msg_7", "emoji": "👍", "remove": true}},
 	}, fake.recorded())
+}
+
+// With the agent omitted and several agents configured, react names them and
+// sends no reaction.
+func TestAgentReactOmittedAgentWithSeveralAgents(t *testing.T) {
+	fake := startAgentToolServer(t)
+	fake.replies["agent_list"] = `[{"name":"bot"},{"name":"helper"}]`
+
+	_, err := runAgentCmd(t, agentReactCmd, "sess_1", "msg_7", "👍")
+	require.ErrorContains(t, err, "name one of: bot, helper")
+	calls := fake.recorded()
+	require.Len(t, calls, 1)
+	assert.Equal(t, "agent_list", calls[0].Name)
 }

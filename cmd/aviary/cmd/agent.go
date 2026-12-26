@@ -4,7 +4,6 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 )
@@ -80,7 +79,7 @@ the sole agent, and with --file every argument is optional.`,
 			toolArgs["reply_to"] = agentRunReplyTo
 		}
 		if agentRunWorkdir != "" {
-			workdir, err := filepath.Abs(agentRunWorkdir)
+			workdir, err := absPath(agentRunWorkdir)
 			if err != nil {
 				return fmt.Errorf("resolving workdir: %w", err)
 			}
