@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/browser/cdptest"
 )
 
 // fakeCookieJar stands in for a browser's cookie store.
@@ -440,5 +442,62 @@ func TestImportSessionReportsWriteFailure(t *testing.T) {
 	err := ImportSession(from, to)
 	if err == nil || !strings.Contains(err.Error(), "write imported sign-in") {
 		t.Fatalf("ImportSession error = %v, want a write failure", err)
+	}
+}
+
+func TestTabJarReadCookiesReportsTheTabsFailure(t *testing.T) {
+	f := newFakeCDP(t)
+	f.Fail("Storage.getCookies", "cookie store unavailable")
+	tab, err := f.browser(false).Tab("owner/repo")
+	if err != nil {
+		t.Fatalf("Tab: %v", err)
+	}
+	cookies, err := tabJar{tab}.readCookies()
+	if err == nil || !strings.Contains(err.Error(), "cookie store unavailable") {
+		t.Fatalf("readCookies error = %v, want the protocol failure", err)
+	}
+	if cookies != nil {
+		t.Fatalf("readCookies returned %v alongside an error, want nil", cookies)
+	}
+}
+
+func TestTabJarReadCookiesSkipsANullCookieAndNormalizesExpiry(t *testing.T) {
+	f := newFakeCDP(t)
+	expires := aYearFromNow()
+	f.Handle("Storage.getCookies", func(*cdptest.Request) (any, error) {
+		return map[string]any{"cookies": []any{
+			nil,
+			map[string]any{
+				"name": "user_session", "value": "s", "domain": "github.com", "path": "/",
+				"expires": -1, "size": 1, "httpOnly": true, "secure": true, "session": true,
+				"sameSite": "Lax", "priority": "Medium", "sameParty": false,
+				"sourceScheme": "Secure", "sourcePort": 443,
+			},
+			nil,
+			map[string]any{
+				"name": "logged_in", "value": "yes", "domain": ".github.com", "path": "/",
+				"expires": expires, "size": 1, "httpOnly": false, "secure": true, "session": false,
+				"priority": "Medium", "sameParty": false,
+				"sourceScheme": "Secure", "sourcePort": 443,
+			},
+		}}, nil
+	})
+	tab, err := f.browser(false).Tab("owner/repo")
+	if err != nil {
+		t.Fatalf("Tab: %v", err)
+	}
+	cookies, err := tabJar{tab}.readCookies()
+	if err != nil {
+		t.Fatalf("readCookies: %v", err)
+	}
+	if len(cookies) != 2 {
+		t.Fatalf("readCookies returned %d cookies (%+v), want the 2 non-null ones", len(cookies), cookies)
+	}
+	session, crumb := cookies[0], cookies[1]
+	if session.Name != "user_session" || !session.session || session.Expires != 0 || !session.HTTPOnly || session.SameSite != "Lax" {
+		t.Fatalf("session cookie = %+v, want user_session held in memory with no expiry", session)
+	}
+	if crumb.Name != "logged_in" || crumb.session || crumb.Expires != expires || crumb.Domain != ".github.com" {
+		t.Fatalf("expiring cookie = %+v, want logged_in keeping its expiry %v", crumb, expires)
 	}
 }

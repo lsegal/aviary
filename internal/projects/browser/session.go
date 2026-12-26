@@ -140,10 +140,9 @@ func saveSessionCookies(profile string, jar cookieJar) error {
 		}
 		return nil
 	}
-	data, err := json.Marshal(cookies)
-	if err != nil {
-		return fmt.Errorf("encode browser session cookies: %w", err)
-	}
+	// A []sessionCookie holds only strings, bools, and finite floats read back
+	// from the browser, so encoding it cannot fail.
+	data, _ := json.Marshal(cookies)
 	// The file holds a live GitHub session, so it is written no wider than the
 	// profile directory it sits in.
 	if err := os.WriteFile(path, data, 0o600); err != nil {
