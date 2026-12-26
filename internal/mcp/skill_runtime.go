@@ -26,6 +26,8 @@ var (
 	himalayaLookPath = exec.LookPath
 	gogCommand       = exec.CommandContext
 	himalayaCommand  = exec.CommandContext
+	// listInstalledSkills is a test seam over skills.ListInstalled.
+	listInstalledSkills = skills.ListInstalled
 )
 
 const (
@@ -54,7 +56,7 @@ func syncSkillTools(s *sdkmcp.Server, cfg *config.Config) {
 	if s == nil {
 		return
 	}
-	list, err := skills.ListInstalled(cfg)
+	list, err := listInstalledSkills(cfg)
 	if err != nil {
 		slog.Error("skills: failed to list skills; skill tools not registered", "component", "skills", "error", err)
 		return
@@ -208,7 +210,7 @@ func runHimalayaCLI(ctx context.Context, args himalayaRunArgs) (string, error) {
 }
 
 func builtinSkillDefinition(name string) (skills.Definition, error) {
-	list, err := skills.ListInstalled(&config.Config{})
+	list, err := listInstalledSkills(&config.Config{})
 	if err != nil {
 		return skills.Definition{}, err
 	}
