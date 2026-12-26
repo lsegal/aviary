@@ -107,13 +107,12 @@ func withUpdaterLock(ctx context.Context, dir string, fn func() error) error {
 		holder, _ := os.ReadFile(path)
 		slog.Info("update: waiting for another process's updater git work", "component", "update",
 			"caller", callerOf(ctx), "holder", strings.TrimSpace(string(holder)), "lock", path)
-		ok, err = lock.TryLockContext(ctx, lockPoll)
+		_, err = lock.TryLockContext(ctx, lockPoll)
 	}
+	// TryLockContext never reports false without an error: it returns
+	// ctx.Err() when the context ends before the lock frees.
 	if err != nil {
 		return fmt.Errorf("taking the updater lock %s: %w", path, err)
-	}
-	if !ok {
-		return fmt.Errorf("taking the updater lock %s: %w", path, ctx.Err())
 	}
 	defer lock.Unlock() //nolint:errcheck
 	_ = os.WriteFile(path, fmt.Appendf(nil, "pid %d (%s)\n", os.Getpid(), callerOf(ctx)), 0o600)
