@@ -578,3 +578,18 @@ func TestLaunchOwnedReleasesTheProfileWhenTheBrowserCannotStart(t *testing.T) {
 	}
 	assertProfileFree(t, profile)
 }
+
+func TestLaunchOwnedReleasesTheProfileWhenNoPortIsFree(t *testing.T) {
+	fakeLookup(t, map[string]string{"google-chrome": os.Args[0]}, nil)
+	cause := errors.New("no ports left")
+	fakeListen(t, func(string, string) (net.Listener, error) { return nil, cause })
+	profile := t.TempDir()
+	owned, err := LaunchOwned(context.Background(), OwnedOptions{Profile: profile})
+	if !errors.Is(err, cause) {
+		t.Fatalf("LaunchOwned() error = %v, want it to wrap %v", err, cause)
+	}
+	if owned != nil {
+		t.Fatalf("LaunchOwned() browser = %+v, want nil on failure", owned)
+	}
+	assertProfileFree(t, profile)
+}
