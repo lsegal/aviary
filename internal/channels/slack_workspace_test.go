@@ -223,3 +223,12 @@ func TestListSlackWorkspaceChannelsFollowsCursorsAndNormalizesChannels(t *testin
 		{ID: "C9", Name: "fallback", NameNormalized: "fallback"},
 	}, info.Channels)
 }
+
+func TestNewSlackWorkspaceClientDefaultBuildsClient(t *testing.T) {
+	// The default constructor only builds a client; it makes no API calls.
+	first := newSlackWorkspaceClient("xoxb-first")
+	second := newSlackWorkspaceClient("xoxb-second")
+	require.NotNil(t, first)
+	require.NotNil(t, second)
+	assert.NotSame(t, first, second, "each token must get its own client")
+}
