@@ -5,6 +5,10 @@ const TOKEN_KEY = "aviary_token";
 const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 10_000;
 
+// LoginResult is the outcome of login: accepted, a rejected token (401), a
+// server error (any other status), or a network failure.
+export type LoginResult = "ok" | "invalid" | "error" | "unreachable";
+
 export const useAuthStore = defineStore("auth", () => {
 	// Token is persisted in localStorage (the server also sets an HttpOnly session
 	// cookie that is sent automatically with every request, but cannot be read by JS).
@@ -61,18 +65,26 @@ export const useAuthStore = defineStore("auth", () => {
 		}
 	}
 
-	async function login(inputToken: string): Promise<boolean> {
-		const res = await fetch("/api/login", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ token: inputToken }),
-		});
+	// login sends the token to the server. Only a 401 means the token is wrong;
+	// any other status is a server error, and a rejected fetch means the server
+	// could not be reached (#3472).
+	async function login(inputToken: string): Promise<LoginResult> {
+		let res: Response;
+		try {
+			res = await fetch("/api/login", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ token: inputToken }),
+			});
+		} catch {
+			return "unreachable";
+		}
 		if (res.ok) {
 			token.value = inputToken;
 			localStorage.setItem(TOKEN_KEY, inputToken);
-			return true;
+			return "ok";
 		}
-		return false;
+		return res.status === 401 ? "invalid" : "error";
 	}
 
 	function logout() {

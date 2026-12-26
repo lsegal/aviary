@@ -32,7 +32,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useRouter } from "vue-router";
-import { useAuthStore } from "../stores/auth";
+import { type LoginResult, useAuthStore } from "../stores/auth";
 
 const auth = useAuthStore();
 const router = useRouter();
@@ -40,15 +40,27 @@ const tokenInput = ref("");
 const loading = ref(false);
 const errorMsg = ref("");
 
+const errorMessages: Record<Exclude<LoginResult, "ok">, string> = {
+	invalid: "Invalid token. Please try again.",
+	error: "The server returned an error. Try again.",
+	unreachable: "Can't reach the server. Try again.",
+};
+
 async function submit() {
 	loading.value = true;
 	errorMsg.value = "";
-	const ok = await auth.login(tokenInput.value.trim());
-	loading.value = false;
-	if (ok) {
+	let result: LoginResult;
+	try {
+		result = await auth.login(tokenInput.value.trim());
+	} catch {
+		result = "error";
+	} finally {
+		loading.value = false;
+	}
+	if (result === "ok") {
 		await router.push("/agents");
 	} else {
-		errorMsg.value = "Invalid token. Please try again.";
+		errorMsg.value = errorMessages[result];
 	}
 }
 </script>
