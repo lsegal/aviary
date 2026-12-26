@@ -42,13 +42,17 @@ func (s *Server) newNotifier() *notify.Service {
 	n.Changed = func() { wsBroadcast(wsEvent{Type: wsNotificationsChange}) }
 	notify.OnSettingsChanged(func() { wsBroadcast(wsEvent{Type: wsNotificationSettings}) })
 	n.Connected = func() bool { return wsClientCount() > 0 }
-	n.System = notify.SystemNotifier(func() string {
-		if s.cfg == nil {
-			return ""
-		}
-		return config.ServerURL(s.cfg.Server)
-	})
+	n.System = notify.SystemNotifier(s.notificationBaseURL)
 	return n
+}
+
+// notificationBaseURL is the server URL a system notification links back
+// to, empty before a config is loaded.
+func (s *Server) notificationBaseURL() string {
+	if s.cfg == nil {
+		return ""
+	}
+	return config.ServerURL(s.cfg.Server)
 }
 
 // emit sends e through the notification service, when there is one.
