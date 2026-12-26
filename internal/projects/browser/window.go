@@ -22,8 +22,8 @@ const windowClosedPolls = 3
 // come up, windowPollInterval is how often the open pages are read,
 // windowReadTimeout bounds one read, windowStopTimeout bounds a clean shutdown
 // before the process is killed, windowCloseFailedGrace is the shorter wait when
-// the shutdown request itself failed, and closeBrowser asks the browser to shut
-// down.
+// the shutdown request itself failed, closeBrowser asks the browser to shut
+// down, and freePort reserves the DevTools port.
 var (
 	windowReadyTimeout     = aviarybrowser.OwnedReadyTimeout
 	windowPollInterval     = 500 * time.Millisecond
@@ -31,6 +31,7 @@ var (
 	windowStopTimeout      = 10 * time.Second
 	windowCloseFailedGrace = 2 * time.Second
 	closeBrowser           = aviarybrowser.CloseOverDevTools
+	freePort               = aviarybrowser.FreePort
 )
 
 // OpenWindow launches a visible browser on the profile itself and blocks until
@@ -57,7 +58,7 @@ func OpenWindow(ctx context.Context, config Config) error {
 		return err
 	}
 	defer lock.Release()
-	port, err := aviarybrowser.FreePort()
+	port, err := freePort()
 	if err != nil {
 		return err
 	}
