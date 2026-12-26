@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // trackingIssue is issue #7 as a tracking issue with sub-issues #20 and #21 in

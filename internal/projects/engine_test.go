@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/transcript"
 
 	"github.com/mattn/go-isatty"

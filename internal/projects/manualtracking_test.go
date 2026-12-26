@@ -5,10 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/projects/browser"
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // manualTrackingRun is a manual-mode run under one delivery mode, with the

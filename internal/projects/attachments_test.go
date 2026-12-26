@@ -10,10 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // writeAttachment writes a file of size bytes named name under dir.

@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // heldRunner runs each issue until its test finishes it, so a test controls

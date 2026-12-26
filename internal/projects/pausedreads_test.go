@@ -10,12 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // meetingSource holds each issue state read until as many as together expects

@@ -8,10 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/scheduler"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // manualSource is a GitHub source that counts every discovery read, the

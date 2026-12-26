@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestKeepaliveDelayDoublesUpToItsCeiling(t *testing.T) {

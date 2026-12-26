@@ -7,9 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // updateCommentClient is a comment client that also posts updates.

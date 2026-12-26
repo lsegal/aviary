@@ -16,11 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/lsegal/aviary/internal/transcribe"
 )
 

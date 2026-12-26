@@ -9,12 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/spf13/cobra"
 
 	"github.com/lsegal/aviary/internal/logging"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func useLogsTestDataDir(t *testing.T) string {

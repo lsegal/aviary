@@ -11,10 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestEnginePausesADependencyBlockedIssueUntilItsBlockerCloses(t *testing.T) {

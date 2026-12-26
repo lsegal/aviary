@@ -14,12 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/logging"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // A process keeping its logs in memory, as `aviary watch` does, serves its

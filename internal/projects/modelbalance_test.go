@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/modelbalance"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // balancedRunner is a CommandRunner whose o/r jobs balance claude/opus and

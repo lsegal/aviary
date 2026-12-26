@@ -18,12 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lsegal/aviary/internal/testenv"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/codingskills"
 	internalmcp "github.com/lsegal/aviary/internal/mcp"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // Shared helpers for end-to-end tests that run the aviary CLI and server as
