@@ -75,12 +75,18 @@ export const useAuthStore = defineStore("auth", () => {
 		return false;
 	}
 
-	function logout() {
+	// logout clears the local token at once and asks the server to expire the
+	// HttpOnly session cookie, which JavaScript cannot clear itself. Await it
+	// before navigating so the browser has dropped the cookie by then.
+	async function logout(): Promise<void> {
 		token.value = null;
 		authDisabled.value = false;
 		localStorage.removeItem(TOKEN_KEY);
-		// biome-ignore lint/suspicious/noDocumentCookie: clearing session cookie on logout
-		document.cookie = "aviary_session=; Max-Age=0; path=/";
+		try {
+			await fetch("/api/logout", { method: "POST" });
+		} catch {
+			// Server unreachable: nothing more the browser can do.
+		}
 	}
 
 	function getToken(): string | null {

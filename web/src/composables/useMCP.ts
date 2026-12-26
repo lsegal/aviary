@@ -117,7 +117,7 @@ export function useMCP() {
 			body: JSON.stringify(body),
 		});
 		if (res.status === 401) {
-			auth.logout();
+			void auth.logout();
 			router.push(loginRoute(router.currentRoute.value.fullPath));
 			throw new Error("Unauthorized");
 		}

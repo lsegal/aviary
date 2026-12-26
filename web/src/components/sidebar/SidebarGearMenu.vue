@@ -101,8 +101,8 @@ watch(open, (isOpen) => {
 const router = useRouter();
 const auth = useAuthStore();
 
-function logout() {
-	auth.logout();
+async function logout() {
+	await auth.logout();
 	void router.push("/login");
 }
 

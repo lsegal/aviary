@@ -13,7 +13,7 @@ The sidebar has two top-level sections:
 - **Agents** — always expanded, listing every configured agent, with **+ Add Agent** at the end. Each agent's pages open under it: **Chats**, **Code Loop**, **Channels**, **Scheduled Tasks**, **Files** and **Agent Settings**. Moving from one agent to another keeps you on the same page.
 - **System** — the instance's overview, and under it the instance's own pages: **Usage**, **Tools**, **Skills**, **Sessions**, **Models**, **Logs** and **Daemons**. The section starts collapsed; the overview lists every System page as a card.
 
-The **gear** at the bottom left opens a menu of **Settings**, **Edit sidebar**, **Reload app** (reloads the page, for the installed app, which has no reload button of its own), **Restart** (a safe restart that waits for running jobs) and **Logout**.
+The **gear** at the bottom left opens a menu of **Settings**, **Edit sidebar**, **Reload app** (reloads the page, for the installed app, which has no reload button of its own), **Restart** (a safe restart that waits for running jobs) and **Logout** (forgets the saved token and ends the browser's session: the server expires its session cookie, so the browser has no API access until someone signs in again).
 
 On narrow screens the sidebar becomes a row of buttons along the top: one per agent plus **System**, or, with a single agent, that agent's pages plus **System**. The current section's pages, projects, tasks or channels show in a second row below it. Both rows stay on one line and scroll sideways instead of wrapping.
 

@@ -258,6 +258,30 @@ func LoginHandler(currentToken func() string, authDisabled func() bool) http.Han
 	}
 }
 
+// LogoutHandler handles POST /api/logout — expires the aviary_session cookie.
+// The cookie is HttpOnly, so the browser cannot clear it from JavaScript; the
+// server has to send the expired cookie back. It needs no authentication:
+// clearing a cookie grants nothing.
+func LogoutHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     "aviary_session",
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+			Secure:   true,
+			SameSite: http.SameSiteStrictMode,
+		})
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintln(w, `{"ok":true}`)
+	}
+}
+
 // makeAuthResolver returns a function that resolves "auth:<key>"
 // references by looking them up in the file-backed credential store.
 func makeAuthResolver() func(string) (string, error) {
