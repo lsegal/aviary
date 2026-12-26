@@ -55,7 +55,7 @@ describe("login", () => {
 		fetchMock.mockResolvedValueOnce(jsonResponse(200));
 		const auth = useAuthStore();
 
-		await expect(auth.login("secret")).resolves.toBe(true);
+		await expect(auth.login("secret")).resolves.toBe("ok");
 
 		expect(fetchMock).toHaveBeenCalledWith("/api/login", {
 			method: "POST",
@@ -71,10 +71,30 @@ describe("login", () => {
 		fetchMock.mockResolvedValueOnce(jsonResponse(401));
 		const auth = useAuthStore();
 
-		await expect(auth.login("wrong")).resolves.toBe(false);
+		await expect(auth.login("wrong")).resolves.toBe("invalid");
 
 		expect(auth.token).toBeNull();
 		expect(auth.isLoggedIn).toBe(false);
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+	});
+	// #3472: only a 401 means the token is wrong.
+	it("reports a server error for a non-401 failure", async () => {
+		fetchMock.mockResolvedValueOnce(jsonResponse(502));
+		const auth = useAuthStore();
+
+		await expect(auth.login("secret")).resolves.toBe("error");
+
+		expect(auth.token).toBeNull();
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+	});
+
+	it("reports an unreachable server when the request fails", async () => {
+		fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+		const auth = useAuthStore();
+
+		await expect(auth.login("secret")).resolves.toBe("unreachable");
+
+		expect(auth.token).toBeNull();
 		expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
 	});
 });

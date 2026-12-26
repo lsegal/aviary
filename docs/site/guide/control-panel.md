@@ -2,7 +2,7 @@
 
 The Aviary control panel is a web UI served at `https://localhost:16677`. It provides a browser-based interface for every major operation: chatting with agents, editing configuration, monitoring jobs, and managing credentials.
 
-Log in with the bearer token from `~/.config/aviary/token`.
+Log in with the bearer token from `~/.config/aviary/token`. **Invalid token** means the server rejected the token. **Can't reach the server** and **The server returned an error** mean the token was not checked, for example during a restart; try again once the server is back.
 
 ---
 
