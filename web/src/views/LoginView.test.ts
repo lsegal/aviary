@@ -6,7 +6,8 @@ import type { LoginResult } from "../stores/auth";
 import LoginView from "./LoginView.vue";
 
 // #1969: the login page trims the token, sends it to the auth store, and
-// either routes to /agents or shows an error.
+// either routes to /agents (or the page in ?redirect=, #3473) or shows an
+// error.
 
 const login = vi.fn<(token: string) => Promise<LoginResult>>();
 
@@ -17,15 +18,16 @@ vi.mock("../stores/auth", () => ({
 let wrapper: VueWrapper | undefined;
 let router: Router;
 
-async function mountView() {
+async function mountView(at = "/login") {
 	router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
 			{ path: "/login", component: { template: "<div />" } },
 			{ path: "/agents", component: { template: "<div />" } },
+			{ path: "/system/logs", component: { template: "<div />" } },
 		],
 	});
-	await router.push("/login");
+	await router.push(at);
 	await router.isReady();
 	wrapper = mount(LoginView, { global: { plugins: [router] } });
 	return wrapper;
@@ -64,6 +66,27 @@ describe("LoginView", () => {
 		expect(router.currentRoute.value.path).toBe("/agents");
 		expect(w.text()).not.toContain("Invalid token");
 	});
+
+	it("returns to the page named in ?redirect= after signing in", async () => {
+		login.mockResolvedValue("ok");
+		const w = await mountView("/login?redirect=%2Fsystem%2Flogs%3Fx%3D1");
+		await submitToken(w, "tok");
+		await flushPromises();
+		expect(router.currentRoute.value.fullPath).toBe("/system/logs?x=1");
+	});
+
+	it.each(["https://evil.example/", "//evil.example", "/\\evil.example"])(
+		"ignores the off-site redirect %s",
+		async (target) => {
+			login.mockResolvedValue("ok");
+			const w = await mountView(
+				`/login?redirect=${encodeURIComponent(target)}`,
+			);
+			await submitToken(w, "tok");
+			await flushPromises();
+			expect(router.currentRoute.value.path).toBe("/agents");
+		},
+	);
 
 	it("shows an invalid-token error and stays on the page for a 401", async () => {
 		login.mockResolvedValue("invalid");

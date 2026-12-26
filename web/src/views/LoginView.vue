@@ -31,11 +31,13 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import { afterLogin } from "../lib/loginRedirect";
 import { type LoginResult, useAuthStore } from "../stores/auth";
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
 const tokenInput = ref("");
 const loading = ref(false);
 const errorMsg = ref("");
@@ -58,7 +60,7 @@ async function submit() {
 		loading.value = false;
 	}
 	if (result === "ok") {
-		await router.push("/agents");
+		await router.push(afterLogin(route.query.redirect));
 	} else {
 		errorMsg.value = errorMessages[result];
 	}
