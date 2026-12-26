@@ -112,15 +112,14 @@ func (g GHCLI) configureWebhookSpec(ctx context.Context, spec webhookSpec, endpo
 	if secret != "" {
 		config["secret"] = secret
 	}
-	body, err := json.Marshal(map[string]interface{}{
+	// The body holds only strings, a bool, and a string slice, which always
+	// encode, so the marshal error is impossible.
+	body, _ := json.Marshal(map[string]interface{}{
 		"name":   "web",
 		"active": true,
 		"events": spec.events,
 		"config": config,
 	})
-	if err != nil {
-		return false, err
-	}
 	if _, err := g.api(ctx, spec.apiPath, "POST", string(body)); err != nil {
 		return false, webhookAccessError("create", spec, err)
 	}
@@ -153,10 +152,8 @@ func missingWebhookEvents(existing, wanted []string) []string {
 func (g GHCLI) widenWebhookEvents(ctx context.Context, spec webhookSpec, hook managedHook, missing []string) error {
 	events := append(append([]string{}, hook.Events...), missing...)
 	sort.Strings(events)
-	body, err := json.Marshal(map[string]interface{}{"events": events})
-	if err != nil {
-		return err
-	}
+	// A string slice always encodes, so the marshal error is impossible.
+	body, _ := json.Marshal(map[string]interface{}{"events": events})
 	if _, err := g.api(ctx, fmt.Sprintf("%s/%d", spec.apiPath, hook.ID), "PATCH", string(body)); err != nil {
 		return webhookAccessError(fmt.Sprintf("add %s events to", strings.Join(missing, ", ")), spec, err)
 	}
