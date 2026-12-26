@@ -458,3 +458,20 @@ func TestSetTaskSummaryReportsWriteFailure(t *testing.T) {
 	require.NoError(t, readErr)
 	assert.Equal(t, contents, string(data))
 }
+
+func TestWriteConfigNodeReportsEncodeFailureLeavingFileUntouched(t *testing.T) {
+	const original = "server:\n  port: 16999\n"
+	path := writeSaveKeyFile(t, original)
+	// yaml.v3 refuses to encode invalid UTF-8 under an explicit string tag.
+	bad := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "\xff"}
+	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{bad}}
+
+	err := writeConfigNode(path, doc)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "marshaling config")
+
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Equal(t, original, string(data))
+	assert.NoDirExists(t, filepath.Join(filepath.Dir(path), "backups"))
+}
