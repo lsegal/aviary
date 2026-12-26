@@ -170,3 +170,40 @@ func TestManagerRescindsOnlyOnFinalShutdown(t *testing.T) {
 		})
 	}
 }
+
+// Releasing a safe-restart hold on a manager whose engine is running asks
+// that engine to poll at once for the work the hold kept back, and keeps the
+// running engine rather than restarting it.
+func TestManagerReleasingHoldNudgesRunningEngine(t *testing.T) {
+	m := newTestManager(t)
+	w := &Engine{Repo: "o/r", Targets: []string{"o/r"}, StatePath: filepath.Join(t.TempDir(), "state.json")}
+	run := &engineRun{engine: w, filters: core.NewFilterOverrides(nil), manual: core.NewManualTargets(nil)}
+	m.mu.Lock()
+	settings, err := m.settingsLocked()
+	if err != nil {
+		m.mu.Unlock()
+		t.Fatal(err)
+	}
+	m.running = run
+	m.lastKey = settings.restartKey()
+	m.mu.Unlock()
+
+	m.HoldNewJobs(true)
+	select {
+	case <-w.negotiatedNudges():
+		t.Fatal("holding new jobs nudged the engine's poll")
+	default:
+	}
+	m.HoldNewJobs(false)
+	if m.heldForRestart() {
+		t.Fatal("the hold was not released")
+	}
+	select {
+	case <-w.negotiatedNudges():
+	default:
+		t.Fatal("releasing the hold did not nudge the running engine's poll")
+	}
+	if got := m.engine(); got != w {
+		t.Fatalf("engine after release = %p, want the running engine %p kept", got, w)
+	}
+}
