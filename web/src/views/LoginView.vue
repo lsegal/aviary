@@ -31,11 +31,13 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import { afterLogin } from "../lib/loginRedirect";
 import { useAuthStore } from "../stores/auth";
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
 const tokenInput = ref("");
 const loading = ref(false);
 const errorMsg = ref("");
@@ -46,7 +48,7 @@ async function submit() {
 	const ok = await auth.login(tokenInput.value.trim());
 	loading.value = false;
 	if (ok) {
-		await router.push("/agents");
+		await router.push(afterLogin(route.query.redirect));
 	} else {
 		errorMsg.value = "Invalid token. Please try again.";
 	}

@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
 	getToken: vi.fn<() => string | null>(),
 	logout: vi.fn(),
 	push: vi.fn(),
+	currentRoute: { value: { fullPath: "/system/logs?x=1" } },
 }));
 
 vi.mock("../stores/auth", () => ({
@@ -11,7 +12,7 @@ vi.mock("../stores/auth", () => ({
 }));
 
 vi.mock("vue-router", () => ({
-	useRouter: () => ({ push: mocks.push }),
+	useRouter: () => ({ push: mocks.push, currentRoute: mocks.currentRoute }),
 }));
 
 type UseMCP = typeof import("./useMCP").useMCP;
@@ -210,11 +211,15 @@ describe("useMCP callTool", () => {
 		);
 	});
 
-	it("logs out and redirects to login on 401", async () => {
+	it("logs out and redirects to login on 401, remembering the page", async () => {
 		respond(status(401));
 		await expect(useMCP().callTool("x")).rejects.toThrow("Unauthorized");
 		expect(mocks.logout).toHaveBeenCalledOnce();
-		expect(mocks.push).toHaveBeenCalledWith("/login");
+		// #3473: signing in again returns to the page the user was on.
+		expect(mocks.push).toHaveBeenCalledWith({
+			path: "/login",
+			query: { redirect: "/system/logs?x=1" },
+		});
 	});
 
 	it("re-initializes once when the session expires (404)", async () => {
