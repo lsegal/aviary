@@ -621,3 +621,34 @@ func TestMediaHandler_NotFoundCases(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, get(path), name)
 	}
 }
+
+func TestTranscribeAttachments_UnknownEngineKeepsAttachments(t *testing.T) {
+	// The real constructor rejects an unknown engine with an error other than
+	// ErrDisabled; the message still goes through as a plain file.
+	s := &Server{cfg: &config.Config{Transcription: config.TranscriptionConfig{Engine: "cloud"}}}
+	att := channels.Attachment{Name: "voice.ogg", ContentType: "audio/ogg", Size: 4, Path: filepath.Join(t.TempDir(), "voice.ogg")}
+	require.NoError(t, os.WriteFile(att.Path, []byte("OggS"), 0o600))
+	in := []channels.Attachment{att}
+	out := s.transcribeAttachments(context.Background(), in)
+	assert.Equal(t, in, out)
+	text, media := channels.PromptInput("", out)
+	assert.Equal(t, att.Placeholder(), text)
+	assert.Len(t, media, 1)
+}
+
+func TestTranscribeHandler_RenameError(t *testing.T) {
+	tmp := t.TempDir()
+	testenv.SetTempDir(t, tmp)
+	engine := &stubTranscriber{text: "unused"}
+	useTranscriber(t, engine)
+	orig := renameRecording
+	renameRecording = func(string, string) error { return errors.New("rename denied") }
+	t.Cleanup(func() { renameRecording = orig })
+	code, resp := postRecording(t, &Server{cfg: &config.Config{}}, "webm-bytes")
+	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.Equal(t, transcribeResponse{Error: "rename denied"}, resp)
+	assert.Nil(t, engine.got, "a recording that could not be renamed must not be transcribed")
+	entries, err := os.ReadDir(tmp)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the temporary recording is removed after a failed rename")
+}
