@@ -289,3 +289,126 @@ func TestEnsureChromeUsesABrowserThatCameUpAfterAHeadedLaunchTimedOut(t *testing
 	assert.Equal(t, fakeCDPWebSocketURL, wsURL)
 	assert.Equal(t, []bool{false}, *modes, "no headless retry once the browser answers")
 }
+
+// newScriptedCDPServer starts a fake DevTools endpoint whose /json/version
+// answers come from version, called with the 1-based call number, and whose
+// other paths go to rest.
+func newScriptedCDPServer(t *testing.T, version func(call int32) bool, rest http.HandlerFunc) int {
+	t.Helper()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/json/version" {
+			rest(w, r)
+			return
+		}
+		if !version(calls.Add(1)) {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		json.NewEncoder(w).Encode(versionInfo{WebSocketDebuggerURL: fakeCDPWebSocketURL}) //nolint:errcheck
+	}))
+	t.Cleanup(srv.Close)
+	return parseCDPPort(t, srv.URL)
+}
+
+func TestManagerOpenCreatesATabWhenTheTabListFails(t *testing.T) {
+	var newTabs atomic.Int32
+	port := newScriptedCDPServer(t, func(int32) bool { return true }, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/json/list":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case r.Method == http.MethodPut && r.URL.Path == "/json/new":
+			newTabs.Add(1)
+			json.NewEncoder(w).Encode(ChromeTab{ID: "fresh", Type: "page", URL: "https://example.com/"}) //nolint:errcheck
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	m := NewManager("", port, t.TempDir(), false)
+
+	_, err := m.Tabs()
+	require.Error(t, err, "the tab list is unavailable")
+
+	id, err := m.Open(managerTestCtx(t), "https://example.com/")
+	require.NoError(t, err)
+	assert.Equal(t, "fresh", id, "with no tab list to reuse from, Open keeps the new tab")
+	assert.Equal(t, int32(1), newTabs.Load())
+}
+
+func TestManagerOpenReusesTheRedirectTargetWhenClosingTheDuplicateFails(t *testing.T) {
+	var closeCalls atomic.Int32
+	tabs := []ChromeTab{
+		{ID: "new", Type: "page", URL: "https://example.com/landing"},
+		{ID: "old", Type: "page", URL: "https://example.com/landing"},
+	}
+	var listCalls atomic.Int32
+	port := newScriptedCDPServer(t, func(int32) bool { return true }, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/json/list":
+			if listCalls.Add(1) == 1 {
+				// Before the new tab exists nothing matches the requested URL.
+				json.NewEncoder(w).Encode([]ChromeTab{}) //nolint:errcheck
+				return
+			}
+			json.NewEncoder(w).Encode(tabs) //nolint:errcheck
+		case r.Method == http.MethodPut && r.URL.Path == "/json/new":
+			json.NewEncoder(w).Encode(ChromeTab{ID: "new", Type: "page", URL: "https://example.com/start"}) //nolint:errcheck
+		case r.URL.Path == "/json/close/new":
+			closeCalls.Add(1)
+			// Drop the connection so the close request itself fails.
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				conn.Close() //nolint:errcheck
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	m := NewManager("", port, t.TempDir(), false)
+	m.sessions["new"] = nil
+
+	require.Error(t, m.CloseTab("new"), "closing the duplicate tab fails")
+	_, cached := m.sessions["new"]
+	assert.True(t, cached, "a failed close keeps the cached session")
+	closesBefore := closeCalls.Load()
+
+	id, err := m.Open(managerTestCtx(t), "https://example.com/start")
+	require.NoError(t, err, "a failed duplicate close does not fail Open")
+	assert.Equal(t, "old", id)
+	assert.Greater(t, closeCalls.Load(), closesBefore, "Open tried to close the duplicate tab")
+}
+
+func TestEnsureChromeUsesABrowserThatCameUpWhileWaitingForTheLaunchLock(t *testing.T) {
+	modes := stubLaunch(t, false, func(context.Context, string) (string, error) {
+		return "", errors.New("must not launch")
+	})
+	port := newScriptedCDPServer(t, func(call int32) bool { return call > 1 }, http.NotFound)
+	m := NewManager("", port, t.TempDir(), false)
+	m.setBorrowed("http://127.0.0.1:1")
+
+	wsURL, err := m.ensureChrome(managerTestCtx(t))
+	require.NoError(t, err)
+	assert.Equal(t, fakeCDPWebSocketURL, wsURL)
+	assert.Empty(t, *modes, "no launch once the browser answers")
+	assert.Equal(t, DebugURL(port), m.debugURL(), "the port's browser replaces a stale borrowed one")
+}
+
+func TestEnsureChromeStopsBeforeLaunchingWhenTheContextEnds(t *testing.T) {
+	modes := stubLaunch(t, false, func(context.Context, string) (string, error) {
+		return "", errors.New("must not launch")
+	})
+	ctx, cancel := context.WithCancel(managerTestCtx(t))
+	defer cancel()
+	port := newScriptedCDPServer(t, func(call int32) bool {
+		if call == 2 {
+			// The context ends during the locked recheck, before any launch.
+			cancel()
+		}
+		return false
+	}, http.NotFound)
+	m := NewManager("", port, t.TempDir(), false)
+
+	_, err := m.ensureChrome(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, *modes, "a canceled context never launches Chrome")
+}
