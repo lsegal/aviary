@@ -331,3 +331,75 @@ func TestGHCLIAPITimesOut(t *testing.T) {
 		t.Fatalf("call took %s, want it abandoned at the timeout", elapsed)
 	}
 }
+
+// A personal project's repositories are its only webhooks, so a board listing
+// that fails has to be reported rather than leaving the target with none.
+func TestWebhookSpecsReportPersonalProjectListingFailure(t *testing.T) {
+	target, err := parseTarget("https://github.com/users/octocat/projects/3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh := GHCLI{runCommand: func(_ context.Context, _ ...string) ([]byte, error) {
+		return nil, errors.New("HTTP 502")
+	}}
+	specs, err := gh.webhookSpecs(context.Background(), target)
+	if err == nil || specs != nil {
+		t.Fatalf("webhook specs = %#v, err = %v; want listing error", specs, err)
+	}
+	if !strings.Contains(err.Error(), "list repositories for project owned by octocat") || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Fatalf("listing error = %v", err)
+	}
+}
+
+// Draft items on a board have no backing repository, so they add no webhook.
+func TestProjectRepositoriesSkipDraftItems(t *testing.T) {
+	target, err := parseTarget("https://github.com/users/octocat/projects/3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := strings.Replace(string(projectItemsResponse("octocat/alpha")), `"nodes":[`, `"nodes":[{"id":"draft","content":null},`, 1)
+	gh := GHCLI{runCommand: func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte(response), nil
+	}}
+	repos, err := gh.projectRepositories(context.Background(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(repos, []string{"octocat/alpha"}) {
+		t.Fatalf("project repositories = %#v", repos)
+	}
+}
+
+type cancelingConfigurer struct {
+	cancel context.CancelFunc
+	calls  []string
+}
+
+func (c *cancelingConfigurer) ConfigureWebhook(_ context.Context, target, _, _ string) ([]string, error) {
+	c.calls = append(c.calls, target)
+	c.cancel()
+	return []string{target}, context.Canceled
+}
+
+// A shutdown mid-cycle stops reconciliation at once: what was created is
+// still announced, but the cancellation is not logged as a failure and the
+// remaining targets are not configured.
+func TestWebhookReconcilerStopsWhenContextCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gh := &cancelingConfigurer{cancel: cancel}
+	var logs []string
+	r := newWebhookReconciler(gh, []string{"o/first", "o/second"}, "https://tunnel/webhook", "", func(format string, args ...interface{}) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	})
+	r.reconcile(ctx)
+	if !reflect.DeepEqual(gh.calls, []string{"o/first"}) {
+		t.Fatalf("configure calls = %#v, want only the first target", gh.calls)
+	}
+	if !reflect.DeepEqual(logs, []string{"configured GitHub webhook for o/first"}) {
+		t.Fatalf("reconciler logs = %#v", logs)
+	}
+	if len(r.reported) != 0 {
+		t.Fatalf("reported failures = %#v, want none", r.reported)
+	}
+}
