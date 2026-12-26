@@ -51,6 +51,10 @@ func SetCLIProviderRegistry(registry *clidefs.Registry) {
 	cliProviders.err = nil
 }
 
+// builtinCLIProviders builds the built-in CLI provider set; tests replace it
+// to exercise a build whose embedded definitions fail to load.
+var builtinCLIProviders = func() (*clidefs.Registry, error) { return clidefs.FromConfig(nil) }
+
 // CLIProviders returns the CLI providers in force. Until a config has been
 // applied that is the built-in set, with the aviary provider pointing at the
 // running executable.
@@ -64,7 +68,7 @@ func CLIProviders() *clidefs.Registry {
 	cliProviders.mu.Lock()
 	defer cliProviders.mu.Unlock()
 	if cliProviders.registry == nil {
-		registry, err := clidefs.FromConfig(nil)
+		registry, err := builtinCLIProviders()
 		if err != nil {
 			// The built-in documents are embedded and validated by clidefs'
 			// own tests, so this is a build that shipped a broken one.
