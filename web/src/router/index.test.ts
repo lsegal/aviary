@@ -66,7 +66,7 @@ async function go(path: string) {
 }
 
 beforeEach(async () => {
-	auth.isLoggedIn = true;
+	auth.isLoggedIn = false;
 	auth.minimal = false;
 	auth.checkAuthDisabled.mockReset().mockResolvedValue(false);
 	agentsStore.agents = [];
@@ -74,7 +74,7 @@ beforeEach(async () => {
 	needsOnboarding.mockReset().mockResolvedValue(false);
 	// Park on a neutral page so each test's first push is a real navigation.
 	await router.replace("/login");
-	auth.isLoggedIn = false;
+	auth.checkAuthDisabled.mockClear();
 });
 
 describe("router setup", () => {
@@ -154,6 +154,35 @@ describe("auth guard", () => {
 		expect(auth.checkAuthDisabled).toHaveBeenCalled();
 	});
 
+	// #3473: the login page remembers the requested page, and a signed-in
+	// visitor skips the form.
+	it("remembers the requested page, query included, in ?redirect=", async () => {
+		const route = await go("/system/logs?x=1");
+		expect(route.path).toBe("/login");
+		expect(route.query.redirect).toBe("/system/logs?x=1");
+	});
+
+	it("sends a signed-in visitor from /login into the app", async () => {
+		auth.isLoggedIn = true;
+		// A query makes this a real navigation away from the parked /login.
+		const route = await go("/login?from=bookmark");
+		expect(route.path).toBe("/agents");
+		expect(rendered()).toEqual(["SettingsView"]);
+	});
+
+	it("sends a signed-in visitor from /login to its safe redirect", async () => {
+		auth.isLoggedIn = true;
+		const route = await go("/login?redirect=%2Fsystem%2Flogs%3Fx%3D1");
+		expect(route.fullPath).toBe("/system/logs?x=1");
+		expect(rendered()).toEqual(["LogsView"]);
+	});
+
+	it("ignores an off-site redirect for a signed-in visitor", async () => {
+		auth.isLoggedIn = true;
+		const route = await go("/login?redirect=%2F%2Fevil.example");
+		expect(route.path).toBe("/agents");
+	});
+
 	it("skips login when the server runs without token auth", async () => {
 		auth.checkAuthDisabled.mockImplementation(async () => {
 			// The store flips to logged in once it learns auth is disabled.
@@ -166,6 +195,15 @@ describe("auth guard", () => {
 		const route = await go("/login");
 		expect(route.path).toBe("/agents");
 		expect(rendered()).toEqual(["SettingsView"]);
+	});
+
+	it("follows a safe redirect when the server runs without token auth", async () => {
+		auth.checkAuthDisabled.mockImplementation(async () => {
+			auth.isLoggedIn = true;
+			return true;
+		});
+		const route = await go("/login?redirect=%2Fsystem%2Fusage");
+		expect(route.path).toBe("/system/usage");
 	});
 
 	it("does not ask the server about public pages", async () => {

@@ -1,4 +1,5 @@
 import { useRouter } from "vue-router";
+import { loginRoute } from "../lib/loginRedirect";
 import { useAuthStore } from "../stores/auth";
 
 export interface MCPResult {
@@ -117,7 +118,7 @@ export function useMCP() {
 		});
 		if (res.status === 401) {
 			auth.logout();
-			router.push("/login");
+			router.push(loginRoute(router.currentRoute.value.fullPath));
 			throw new Error("Unauthorized");
 		}
 		return res;
