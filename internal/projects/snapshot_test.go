@@ -2,6 +2,7 @@ package projects
 
 import (
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -44,5 +45,28 @@ func TestTruncate(t *testing.T) {
 				t.Fatalf("truncate(%q, %d) = %q has more than %d runes", tt.s, tt.width, got, tt.width)
 			}
 		})
+	}
+}
+
+// TestSortJobSnapshotsTargetTiebreak checks that jobs with the same status,
+// start time, and number fall back to target order, so jobs that started
+// together keep a stable order from one read to the next.
+func TestSortJobSnapshotsTargetTiebreak(t *testing.T) {
+	started := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	jobs := []JobSnapshot{
+		{Target: "c", Status: "active", Number: 7, Started: started},
+		{Target: "a", Status: "active", Number: 7, Started: started},
+		{Target: "b", Status: "active", Number: 7, Started: started},
+	}
+	sortJobSnapshots(jobs)
+	var got []string
+	for _, job := range jobs {
+		got = append(got, job.Target)
+	}
+	want := []string{"a", "b", "c"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("sortJobSnapshots targets = %v, want %v", got, want)
+		}
 	}
 }
