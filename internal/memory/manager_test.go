@@ -3,6 +3,7 @@ package memory
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/lsegal/aviary/internal/store"
@@ -85,6 +86,24 @@ func TestAppendNote_ErrorWhenDirCannotBeCreated(t *testing.T) {
 	require.Error(t, New().AppendNote("pool1", "note"))
 	_, err := os.Stat(store.NotesPath("pool1"))
 	assert.Error(t, err)
+}
+
+func TestAppendNote_ErrorWhenWorkspaceIsDanglingSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need extra privileges on Windows")
+	}
+	setupMemoryDir(t)
+	// A dangling symlink reads as a missing notes file, but MkdirAll cannot
+	// create a directory where the link already sits.
+	ws := filepath.Join(t.TempDir(), "workspace")
+	require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), ws))
+	store.SetWorkspaceDir(ws)
+
+	err := New().AppendNote("pool1", "note")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "creating notes dir")
+	_, statErr := os.Stat(store.NotesPath("pool1"))
+	assert.True(t, os.IsNotExist(statErr), "nothing should be written")
 }
 
 func TestAppendNote_ExistingContent(t *testing.T) {
