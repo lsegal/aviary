@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // runFailingEngine runs an engine over src whose every run fails as a killed
@@ -17,7 +18,7 @@ func runFailingEngine(t *testing.T, src *fakePausingSource, interval time.Durati
 	reporter := &snapshotReporter{}
 	w := &Engine{
 		Repo: "o/r", Interval: interval, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: src, Runner: killedRunner{}, UI: reporter, Out: &syncBuffer{}, closureInterval: time.Millisecond,
+		Issues: src, Runner: killedRunner{}, UI: reporter, Out: &testenv.LogBuffer{}, closureInterval: time.Millisecond,
 	}
 	stop := startEngine(t, w)
 	t.Cleanup(func() {

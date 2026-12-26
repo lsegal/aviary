@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // meetingSource holds each issue state read until as many as together expects
@@ -85,7 +86,7 @@ func TestEngineReadsPausedAndFailedWorkTogether(t *testing.T) {
 				hydrator := &meetingHydrator{fakePausingSource: src, t: t, together: newMeeting(3)}
 				reads, source = &hydrator.reads, hydrator
 			}
-			logs := &syncBuffer{}
+			logs := &testenv.LogBuffer{}
 			runEngine(t, &Engine{
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 				Issues: source, Runner: teardownFailingRunner{runs: make(chan int, 4)}, Out: logs, closureInterval: time.Millisecond,

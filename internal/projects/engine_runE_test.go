@@ -14,6 +14,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/scheduler"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 	"github.com/lsegal/aviary/internal/transcript"
 )
 
@@ -149,7 +150,7 @@ func runEWaitStarted(t *testing.T, started <-chan int, want int) {
 // error instead of being dropped.
 func TestRunEHandoffNudgePollErrorIsReported(t *testing.T) {
 	src := listingSource()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: newRunEGateRunner(), Out: logs}
 	stop := startEngine(t, w)
 	waitForListCalls(t, src, 1)
@@ -168,7 +169,7 @@ func TestRunEHandoffNudgePollErrorIsReported(t *testing.T) {
 // cleanly rather than reporting the cancelled listing as a poll error.
 func TestRunETickPollInterruptedByShutdownStopsCleanly(t *testing.T) {
 	src := listingSource()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: newRunEGateRunner(), Out: logs}
 	stop := startEngine(t, w)
 	waitForListCalls(t, src, 1)
@@ -196,7 +197,7 @@ func TestRunELowBudgetSkipsPeriodicTicks(t *testing.T) {
 	rest := newGHREST()
 	rest.record(map[string]string{"x-ratelimit-remaining": "1000", "x-ratelimit-limit": "5000", "x-ratelimit-reset": strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)})
 	src := listingSource()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: 2 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: newRunEGateRunner(), Out: logs, githubAPI: rest}
 	stop := startEngine(t, w)
 	waitForLog(t, logs, "GitHub REST budget is low")
@@ -214,7 +215,7 @@ func TestRunELowBudgetSkipsPeriodicTicks(t *testing.T) {
 func TestRunEFreeSlotPollErrorIsReported(t *testing.T) {
 	src := listingSource(Issue{Number: 1}, Issue{Number: 2})
 	runner := newRunEGateRunner()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: runner, Out: logs}
 	stop := startEngine(t, w)
 	runEWaitStarted(t, runner.started, 1)
@@ -234,7 +235,7 @@ func TestRunEFreeSlotPollErrorIsReported(t *testing.T) {
 func TestRunEWebhookRefreshErrorsAreReported(t *testing.T) {
 	src := listingSource()
 	events := make(chan WebhookEvent)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: newRunEGateRunner(), Out: logs, UseWebhooks: true, Events: events, fallbackInterval: time.Hour,
@@ -255,7 +256,7 @@ func TestRunEWebhookRefreshErrorsAreReported(t *testing.T) {
 func TestRunEWebhookRefreshInterruptedByShutdownStopsCleanly(t *testing.T) {
 	src := listingSource()
 	events := make(chan WebhookEvent)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: newRunEGateRunner(), Out: logs, UseWebhooks: true, Events: events, fallbackInterval: time.Hour,
@@ -284,7 +285,7 @@ func TestRunEDirectMentionPollErrorsKeepTheMentionPending(t *testing.T) {
 	src := listingSource(Issue{Number: 1})
 	runner := newRunEGateRunner()
 	events := make(chan WebhookEvent)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: runner, Out: logs, UseWebhooks: true, Events: events, fallbackInterval: time.Hour, Identity: "SELF",
@@ -312,7 +313,7 @@ func TestRunERetryAfterStopWaitsForTheStoppedRunAndReselects(t *testing.T) {
 	src := listingSource(Issue{Number: 1}, Issue{Number: 2})
 	gates := newRunEGateRunner()
 	gates.stubborn[1] = true
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	reporter := &snapshotReporter{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 2, StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: runEBalancedRunner{gates}, Out: logs, UI: reporter}
 	stop := startEngine(t, w)
@@ -373,7 +374,7 @@ func TestRunERetryAfterStopWaitsForTheStoppedRunAndReselects(t *testing.T) {
 func TestRunEStateReloadFailuresAreReported(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := listingSource()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath, Issues: src, Runner: newRunEGateRunner(), Out: logs, reloadDebounce: 20 * time.Millisecond}
 	stop := startEngine(t, w)
 	// The first poll writes the state file, which the engine reloads and
@@ -410,7 +411,7 @@ func TestRunEProjectBoardProbeFailuresAreReported(t *testing.T) {
 	user, org := "https://github.com/users/o/projects/3", "https://github.com/orgs/o/projects/4"
 	src := listingSource()
 	board := &runEBoard{err: errors.New("runE board unavailable")}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Targets: []string{user, org}, Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: newRunEGateRunner(), Out: logs, UseWebhooks: true, Projects: board,
@@ -435,7 +436,7 @@ func TestRunEProjectBoardProbeFailuresAreReported(t *testing.T) {
 // their failing polls are reported.
 func TestRunEReapAndPausedWatchPollErrorsAreReported(t *testing.T) {
 	src := listingSource()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: runEHydratingSource{src}, Runner: newRunEGateRunner(), Out: logs, UseWebhooks: true,

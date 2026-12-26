@@ -7,6 +7,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/projects/browser"
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // manualTrackingRun is a manual-mode run under one delivery mode, with the
@@ -31,7 +32,7 @@ func startManualTrackingRun(t *testing.T, mode string) *manualTrackingRun {
 		src: src, runner: &fakeRunner{allow: make(chan struct{}), dispatched: make(chan int, 8)},
 		comments: newFakeCommentClient(), mentions: newFakeMentionSource(),
 	}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("engine log:\n%s", logs)

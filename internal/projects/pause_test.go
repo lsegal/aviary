@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // pausableRunner runs each issue until its context is cancelled, then waits
@@ -53,7 +54,7 @@ func listCalls(src *fakeSource) int {
 }
 
 // pollTwice runs two more polls and waits for both to list issues.
-func pollTwice(t *testing.T, w *Engine, src *fakeSource, logs *syncBuffer) {
+func pollTwice(t *testing.T, w *Engine, src *fakeSource, logs *testenv.LogBuffer) {
 	t.Helper()
 	for range 2 {
 		before := listCalls(src)
@@ -80,7 +81,7 @@ func TestEngineWebUIPausesActiveWork(t *testing.T) {
 	src.states[7] = OriginatingWorkState{IssueState: "open"}
 	runner := &pausableRunner{checkout: checkout, sessions: make(chan Issue, 4), exit: make(chan struct{})}
 	git := &recordingGit{}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Hour, checkpointGit: git.run,
@@ -152,7 +153,7 @@ func TestEngineWebUIPausesQueuedWork(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}, {Number: 8, Title: "8"}}}}
 	runner := &pausableRunner{sessions: make(chan Issue, 4), exit: make(chan struct{})}
 	close(runner.exit)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs,
@@ -200,7 +201,7 @@ func TestEngineWebUIRefusesPauseOfPausedWork(t *testing.T) {
 	}
 	src := pausingSource(blockedOn12("open"))
 	src.states[12] = OriginatingWorkState{IssueState: "open"}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}, Out: logs,

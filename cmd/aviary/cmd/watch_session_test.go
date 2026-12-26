@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -350,28 +349,10 @@ func TestWatchHelperProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-// lockedBuffer is a bytes.Buffer a process writes while the test reads it.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 // watchProcess is a running `aviary watch` helper process.
 type watchProcess struct {
 	cmd        *exec.Cmd
-	out        *lockedBuffer
+	out        *testenv.LogBuffer
 	tmp        string
 	globalDir  string
 	before     map[string]string
@@ -392,7 +373,7 @@ func startWatchProcess(t *testing.T, args ...string) *watchProcess {
 			t.Fatal(err)
 		}
 	}
-	p := &watchProcess{out: &lockedBuffer{}, tmp: tmp, globalDir: writeGlobalAviary(t, configHome)}
+	p := &watchProcess{out: &testenv.LogBuffer{}, tmp: tmp, globalDir: writeGlobalAviary(t, configHome)}
 	holdDefaultWatchPort(t)
 	p.before = snapshotDir(t, p.globalDir)
 	all := append([]string{"watch", "aviary-test/watch-isolation", "--delivery", "poll", "--interval", "1h"}, args...)

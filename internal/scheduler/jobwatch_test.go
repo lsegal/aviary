@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,34 +16,20 @@ import (
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
+	"github.com/lsegal/aviary/internal/testenv"
 )
-
-// lockedBuffer is a bytes.Buffer safe for slog handlers written from
-// several goroutines.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
 
 // captureJobOutput routes the default logger to a buffer for the test and
 // returns a func reading the "chunk" of every "job output" entry for jobID.
 func captureJobOutput(t *testing.T, jobID string) func() []string {
 	t.Helper()
-	buf := &lockedBuffer{}
+	buf := &testenv.LogBuffer{}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return func() []string {
-		buf.mu.Lock()
-		defer buf.mu.Unlock()
 		var chunks []string
-		for _, line := range strings.Split(buf.buf.String(), "\n") {
+		for _, line := range strings.Split(buf.String(), "\n") {
 			var entry map[string]any
 			if json.Unmarshal([]byte(line), &entry) != nil {
 				continue

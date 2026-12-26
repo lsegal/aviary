@@ -22,6 +22,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/codingskills"
 	internalmcp "github.com/lsegal/aviary/internal/mcp"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // Shared helpers for end-to-end tests that run the aviary CLI and server as
@@ -242,7 +243,7 @@ func (e *cliEnv) startServer(t *testing.T) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	c := e.command(ctx, "serve")
-	out := &lockedBuffer{}
+	out := &testenv.LogBuffer{}
 	c.Stdout, c.Stderr = out, out
 	require.NoError(t, c.Start())
 	exited := make(chan struct{})

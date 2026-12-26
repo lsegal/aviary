@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/logging"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // A process keeping its logs in memory, as `aviary watch` does, serves its
@@ -273,48 +274,21 @@ func TestReadLogAppendsFromFile(t *testing.T) {
 	assert.True(t, reset)
 }
 
-// failingFile is a log file whose Stat, Seek, or Read can fail.
-type failingFile struct {
-	*os.File
-	statErr, seekErr, readErr error
-}
-
-func (f *failingFile) Stat() (os.FileInfo, error) {
-	if f.statErr != nil {
-		return nil, f.statErr
-	}
-	return f.File.Stat()
-}
-
-func (f *failingFile) Seek(offset int64, whence int) (int64, error) {
-	if f.seekErr != nil {
-		return 0, f.seekErr
-	}
-	return f.File.Seek(offset, whence)
-}
-
-func (f *failingFile) Read(p []byte) (int, error) {
-	if f.readErr != nil {
-		return 0, f.readErr
-	}
-	return f.File.Read(p)
-}
-
-func openFailingFile(t *testing.T, content string) *failingFile {
+func openFailingFile(t *testing.T, content string) *testenv.FaultyFile {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "aviary.log")
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	f, err := os.Open(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.Close() })
-	return &failingFile{File: f}
+	return &testenv.FaultyFile{File: f}
 }
 
 func TestReadFileAppendsErrors(t *testing.T) {
 	boom := errors.New("boom")
 
 	f := openFailingFile(t, "abc\n")
-	f.statErr = boom
+	f.StatErr = boom
 	chunk, next, reset := readFileAppends(f, 2)
 	assert.Nil(t, chunk)
 	assert.Equal(t, int64(2), next)
@@ -323,7 +297,7 @@ func TestReadFileAppendsErrors(t *testing.T) {
 	assert.Equal(t, int64(0), next)
 
 	f = openFailingFile(t, "abc\n")
-	f.seekErr = boom
+	f.SeekErr = boom
 	chunk, next, reset = readFileAppends(f, 1)
 	assert.Nil(t, chunk)
 	assert.Equal(t, int64(1), next)
@@ -335,7 +309,7 @@ func TestReadFileAppendsErrors(t *testing.T) {
 	assert.True(t, reset)
 
 	f = openFailingFile(t, "abc\n")
-	f.readErr = boom
+	f.ReadErr = boom
 	chunk, next, reset = readFileAppends(f, 1)
 	assert.Nil(t, chunk)
 	assert.Equal(t, int64(1), next)
@@ -376,7 +350,7 @@ func TestReadLogLinesBeforeEdges(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 
 	f := openFailingFile(t, "a\nb\n")
-	f.statErr = errors.New("stat failed")
+	f.StatErr = errors.New("stat failed")
 	_, _, err = readFileLinesBefore(f, -1, 5)
 	assert.EqualError(t, err, "stat failed")
 

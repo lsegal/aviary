@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // fakeMentionSource returns every comment it holds on every scan, whatever the
@@ -301,7 +303,7 @@ func TestEngineRelaysPullRequestCommentsIntoTheSameSession(t *testing.T) {
 			comments := newFakeCommentClient()
 			w := &Engine{
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-				Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
+				Issues: src, Runner: runner, Out: &testenv.LogBuffer{}, closureInterval: time.Millisecond,
 				Comments: comments, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
 			}
 			runEngine(t, w)
@@ -340,7 +342,7 @@ func TestPolledPullRequestMentionReachesTheRunInProgress(t *testing.T) {
 	runner := &fakeSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}
 	comments := newFakeCommentClient()
 	mentions := newFakeMentionSource()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	// The watcher's own tick never comes within the test, so only the poll
 	// that read the mention can be what delivers it to the run.
 	w := &Engine{
@@ -381,7 +383,7 @@ func TestPolledDirectMentionLogsWhyItWaits(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{}}}
 	comments := newFakeCommentClient()
 	mentions := newFakeMentionSource()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: &fakeRunner{}, Out: logs, Comments: comments, Mentions: mentions, Identity: "SELF",

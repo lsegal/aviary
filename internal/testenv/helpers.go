@@ -144,3 +144,34 @@ func BreakTempDir(t testing.TB) string {
 	SetTempDir(t, missing)
 	return missing
 }
+
+// FaultyFile wraps an open file and fails whichever of Stat, Seek, and Read
+// has an error set, passing the others through to the file.
+type FaultyFile struct {
+	*os.File
+	StatErr, SeekErr, ReadErr error
+}
+
+// Stat returns StatErr when set, otherwise the file's Stat.
+func (f *FaultyFile) Stat() (os.FileInfo, error) {
+	if f.StatErr != nil {
+		return nil, f.StatErr
+	}
+	return f.File.Stat()
+}
+
+// Seek returns SeekErr when set, otherwise the file's Seek.
+func (f *FaultyFile) Seek(offset int64, whence int) (int64, error) {
+	if f.SeekErr != nil {
+		return 0, f.SeekErr
+	}
+	return f.File.Seek(offset, whence)
+}
+
+// Read returns ReadErr when set, otherwise the file's Read.
+func (f *FaultyFile) Read(p []byte) (int, error) {
+	if f.ReadErr != nil {
+		return 0, f.ReadErr
+	}
+	return f.File.Read(p)
+}

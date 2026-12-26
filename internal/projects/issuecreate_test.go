@@ -14,6 +14,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // The create-issue tool runs gh-create through the prompt agent with this
@@ -23,7 +24,7 @@ func TestCreateIssueRunsGhCreateWithTheIdentity(t *testing.T) {
 	var prompts []string
 	output := "Looked at https://github.com/o/r/issues/3 and https://github.com/x/y/issues/9.\nFiled https://github.com/o/r/issues/12\n"
 	var runErr error
-	w := &Engine{Identity: "ABCD1234", Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &syncBuffer{}}
+	w := &Engine{Identity: "ABCD1234", Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &testenv.LogBuffer{}}
 	w.oneShotRun = func(_ context.Context, spec agentSpec, prompt string) (string, error) {
 		specs = append(specs, spec)
 		prompts = append(prompts, prompt)
@@ -64,7 +65,7 @@ func TestCreateIssueRunsGhCreateWithTheIdentity(t *testing.T) {
 func TestCreateIssueOutlastingItsCallerFilesOnce(t *testing.T) {
 	var runs atomic.Int32
 	release := make(chan struct{})
-	w := &Engine{Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &syncBuffer{}}
+	w := &Engine{Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &testenv.LogBuffer{}}
 	w.oneShotRun = func(ctx context.Context, _ agentSpec, _ string) (string, error) {
 		runs.Add(1)
 		select {
@@ -119,7 +120,7 @@ func TestCreateIssueOutlastingItsCallerFilesOnce(t *testing.T) {
 func TestCreateIssueRetriesAFailedFiling(t *testing.T) {
 	output := "I could not file it: gh is signed out."
 	runs := 0
-	w := &Engine{Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &syncBuffer{}}
+	w := &Engine{Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &testenv.LogBuffer{}}
 	w.oneShotRun = func(context.Context, agentSpec, string) (string, error) {
 		runs++
 		return output, nil
@@ -158,7 +159,7 @@ func TestCreatedIssueURLMatchesWholeURLsOnly(t *testing.T) {
 func TestCreateIssueRefusesARewordedDuplicateFromTheSameSession(t *testing.T) {
 	var runs atomic.Int32
 	release := make(chan struct{})
-	w := &Engine{Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &syncBuffer{}}
+	w := &Engine{Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &testenv.LogBuffer{}}
 	w.oneShotRun = func(_ context.Context, _ agentSpec, prompt string) (string, error) {
 		n := runs.Add(1)
 		if n == 1 {
@@ -265,12 +266,12 @@ func TestOneShotRunner(t *testing.T) {
 func TestCreateIssueReportsWhenTheCodingAgentCannotRun(t *testing.T) {
 	request := core.IssueCreate{Repository: "o/r", Text: "Fix the thing", Session: "s"}
 
-	none := &Engine{Registry: clidefs.MustBuiltin(), Runner: &fakeRunner{}, Out: &syncBuffer{}}
+	none := &Engine{Registry: clidefs.MustBuiltin(), Runner: &fakeRunner{}, Out: &testenv.LogBuffer{}}
 	_, err := none.CreateIssue(context.Background(), request)
 	require.EqualError(t, err, "the coding agent cannot run: no coding agent is configured")
 
 	registry := acmeRegistry(t)
-	refused := &Engine{Registry: registry, Runner: CommandRunner{Agent: "acme", Definitions: registry}, Out: &syncBuffer{}}
+	refused := &Engine{Registry: registry, Runner: CommandRunner{Agent: "acme", Definitions: registry}, Out: &testenv.LogBuffer{}}
 	refused.oneShotRun = func(context.Context, agentSpec, string) (string, error) {
 		t.Fatal("gh-create ran for a model the coding agent refuses")
 		return "", nil

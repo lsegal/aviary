@@ -9,6 +9,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/modelbalance"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // balancedRunner is a CommandRunner whose o/r jobs balance claude/opus and
@@ -118,7 +119,7 @@ func TestManagerReportsBalancedProjectModels(t *testing.T) {
 func TestEngineRecordsAndKeepsBalancedAssignment(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	runner := newAssigningRunner(&fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 2), reported: AgentSession{ID: "session-7"}})
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	reporter := &snapshotReporter{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,

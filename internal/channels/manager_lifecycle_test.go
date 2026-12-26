@@ -1,7 +1,6 @@
 package channels
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -17,6 +16,7 @@ import (
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // scriptedChannel is a fake Channel that implements none of the optional
@@ -82,34 +82,6 @@ func stubNewChannel(t *testing.T, fn func(cc config.ChannelConfig) Channel) {
 	orig := newChannel
 	newChannel = func(cc config.ChannelConfig, _ string, _ []string) Channel { return fn(cc) }
 	t.Cleanup(func() { newChannel = orig })
-}
-
-// syncBuffer is a bytes.Buffer safe for concurrent log writes.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-// captureWarnings routes slog output to a buffer for the test.
-func captureWarnings(t *testing.T) *syncBuffer {
-	t.Helper()
-	buf := &syncBuffer{}
-	orig := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
-	t.Cleanup(func() { slog.SetDefault(orig) })
-	return buf
 }
 
 func TestManager_ReactionHandlerWiredToReceivers(t *testing.T) {
@@ -327,7 +299,7 @@ func TestManager_RestartTimesOutWaitingForOldChannel(t *testing.T) {
 	mgr.Reconcile(ctx, &config.Config{Agents: []config.AgentConfig{{
 		Name: "bot", Channels: []config.ChannelConfig{{Type: "fake", ID: "f"}},
 	}}}, noopMsgFn)
-	logs := captureWarnings(t)
+	logs := testenv.CaptureLogs(t, slog.LevelWarn)
 
 	require.NoError(t, mgr.Restart(ctx, key, noopMsgFn))
 
@@ -432,7 +404,7 @@ func TestLogGroupChatToSession_SessionUnavailable(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { appendGroupChatMessage = orig })
-	logs := captureWarnings(t)
+	logs := testenv.CaptureLogs(t, slog.LevelWarn)
 
 	logGroupChatToSession("bot", "signal:group", IncomingMessage{From: "+1", Text: "hi"})
 
@@ -454,7 +426,7 @@ func TestLogGroupChatToSession_AppendFailure(t *testing.T) {
 		return errors.New("disk full")
 	}
 	t.Cleanup(func() { appendGroupChatMessage = orig })
-	logs := captureWarnings(t)
+	logs := testenv.CaptureLogs(t, slog.LevelWarn)
 
 	logGroupChatToSession("bot", "signal:group", IncomingMessage{From: "+1", SenderName: "Ann", Text: "  hi there  "})
 

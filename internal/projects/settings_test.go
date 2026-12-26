@@ -3,6 +3,7 @@ package projects
 import (
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 
 	"context"
 	"errors"
@@ -91,7 +92,7 @@ func TestEngineApplySettingsConcurrencyTakesEffectLive(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{{Number: 1}, {Number: 2}}}}
 	r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 2)}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Millisecond, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs}
 	stop := startEngine(t, w)
 
@@ -125,7 +126,7 @@ func TestEngineApplySettingsReadyStateAndAllowedCommenters(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{}}}
 	r := &fakeRunner{release: make(chan struct{})}
 	defer close(r.release)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs, ReadyState: "Ready"}
 	stop := startEngine(t, w)
 
@@ -147,7 +148,7 @@ func TestEngineApplySettingsReadyStateAndAllowedCommenters(t *testing.T) {
 func TestEngineApplySettingsNoMergeChangesNewDispatches(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{}}}
-	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &syncBuffer{}}
+	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &testenv.LogBuffer{}}
 	stop := startEngine(t, w)
 
 	noMerge := true
@@ -167,7 +168,7 @@ func TestEngineApplySettingsNoMergeChangesNewDispatches(t *testing.T) {
 func TestEngineApplySettingsAutoUpdate(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{}}}
-	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &syncBuffer{}}
+	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &testenv.LogBuffer{}}
 	w.autoUpdate.Store(true)
 	stop := startEngine(t, w)
 
@@ -192,7 +193,7 @@ func TestEngineApplySettingsAutoUpdate(t *testing.T) {
 func TestEngineApplySettingsNoChangelogChangesNewDispatches(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{}}}
-	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &syncBuffer{}}
+	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex"}, Out: &testenv.LogBuffer{}}
 	stop := startEngine(t, w)
 
 	noChangelog := true
@@ -212,7 +213,7 @@ func TestEngineApplySettingsNoChangelogChangesNewDispatches(t *testing.T) {
 func TestEngineApplySettingsAllowedCommentersChangesNewDispatches(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{}}}
-	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex", AllowedCommenters: []string{"alice"}}, Out: &syncBuffer{}}
+	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "codex", AllowedCommenters: []string{"alice"}}, Out: &testenv.LogBuffer{}}
 	stop := startEngine(t, w)
 
 	if got := w.runner().(CommandRunner).AllowedCommenters; !reflect.DeepEqual(got, []string{"alice"}) {
@@ -233,7 +234,7 @@ func TestEngineApplySettingsReadyStateDefaultReflectsUnsetFallback(t *testing.T)
 	src := &fakeSource{batches: [][]Issue{{}}}
 	r := &fakeRunner{release: make(chan struct{})}
 	defer close(r.release)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs}
 	stop := startEngine(t, w)
 
@@ -299,7 +300,7 @@ func TestEngineApplySettingsSucceedsOnceRunBecomesReady(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{}}}
 	r := &fakeRunner{release: make(chan struct{})}
 	defer close(r.release)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: logs, notReadyWait: 5 * time.Second}
 	stop := startEngine(t, w)
 

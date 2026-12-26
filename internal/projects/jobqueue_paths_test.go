@@ -13,6 +13,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // sessionQueueRunner is a queueRunner that runs agents in sessions, handing
@@ -202,7 +203,7 @@ func TestQueueJobsReportsAnUnsavableQueue(t *testing.T) {
 func TestQueuedJobActionsReportAnUnsavableQueue(t *testing.T) {
 	dir := t.TempDir()
 	runner := newQueueRunner()
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	w := newQueueEngine(runner, dir, 1, &fakeSource{batches: [][]Issue{{}}})
 	w.Out = out
 	startQueueEngineOn(t, w)
@@ -267,7 +268,7 @@ func TestQueuedJobActionsReportAnUnsavableQueue(t *testing.T) {
 func TestFinishedQueuedJobLogsAnUnsavableQueue(t *testing.T) {
 	dir := t.TempDir()
 	runner := newQueueRunner()
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	w := newQueueEngine(runner, dir, 1, &fakeSource{batches: [][]Issue{{}}})
 	w.Out = out
 	startQueueEngineOn(t, w)

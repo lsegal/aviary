@@ -15,6 +15,7 @@ import (
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // unblockCalls records every unblock agent call a test's watchdog makes, and
@@ -85,7 +86,7 @@ func (l *jobList) get() []JobSnapshot {
 	return append([]JobSnapshot(nil), l.jobs...)
 }
 
-func watchdogEngine(calls *unblockCalls, logs *syncBuffer) *Engine {
+func watchdogEngine(calls *unblockCalls, logs *testenv.LogBuffer) *Engine {
 	w := &Engine{Identity: "ABCD1234", SelfLogin: "octo", Out: logs, Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, unblockRun: calls.run}
 	w.SetUnblockInterval(30 * time.Millisecond)
 	return w
@@ -150,7 +151,7 @@ func TestWatchdogRunsOneCallForEveryStuckJobAndEscalates(t *testing.T) {
 		"UNBLOCK o/r#1 comment: https://github.com/o/r/pull/11#issuecomment-5 blocker merged, rebase\nUNBLOCK o/r#2 local: retried through the dashboard",
 		"UNBLOCK o/r#1 local: rebased the stack",
 	)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := watchdogEngine(calls, logs)
 	list := &jobList{}
 	list.set(
@@ -203,7 +204,7 @@ func TestWatchdogRunsOneCallForEveryStuckJobAndEscalates(t *testing.T) {
 
 func TestWatchdogFindsAnActiveJobWhoseOutputStopped(t *testing.T) {
 	calls := newUnblockCalls()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := watchdogEngine(calls, logs)
 	list := &jobList{}
 	list.set(JobSnapshot{Target: "o/r", Number: 5, Status: "active", Log: "waiting forever\n"})
@@ -220,7 +221,7 @@ func TestWatchdogFindsAnActiveJobWhoseOutputStopped(t *testing.T) {
 
 func TestWatchdogLeavesHealthyJobsAlone(t *testing.T) {
 	calls := newUnblockCalls()
-	w := watchdogEngine(calls, &syncBuffer{})
+	w := watchdogEngine(calls, &testenv.LogBuffer{})
 	var mu sync.Mutex
 	step := 0
 	jobs := func() []JobSnapshot {
@@ -243,7 +244,7 @@ func TestWatchdogLeavesHealthyJobsAlone(t *testing.T) {
 
 func TestWatchdogIntervalChangesTakeEffect(t *testing.T) {
 	calls := newUnblockCalls()
-	w := watchdogEngine(calls, &syncBuffer{})
+	w := watchdogEngine(calls, &testenv.LogBuffer{})
 	w.SetUnblockInterval(0)
 	list := &jobList{}
 	list.set(JobSnapshot{Target: "o/r", Number: 1, Status: "paused", WaitReason: "x"})
@@ -291,7 +292,7 @@ func TestParseUnblockInterval(t *testing.T) {
 func TestEngineApplySettingsChangesTheWatchdog(t *testing.T) {
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{}}}
-	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Registry: clidefs.MustBuiltin(), Out: &syncBuffer{}}
+	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Registry: clidefs.MustBuiltin(), Out: &testenv.LogBuffer{}}
 	w.SetUnblockInterval(defaultUnblockInterval)
 	stop := startEngine(t, w)
 	defer func() {
@@ -338,7 +339,7 @@ func TestRunWatchdogCoversASilentRunningJob(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{{Number: 7, Title: "Silent"}}}}
 	r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 1)}
 	calls := newUnblockCalls()
-	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: &syncBuffer{}, unblockRun: calls.run}
+	w := &Engine{Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state"), Issues: src, Runner: r, Out: &testenv.LogBuffer{}, unblockRun: calls.run}
 	w.SetUnblockAgent(unblockConfig{Agent: "claude"})
 	w.SetUnblockInterval(40 * time.Millisecond)
 	stop := startEngine(t, w)
@@ -390,7 +391,7 @@ func TestWatchdogLogsAFailedUnblockCallsOutput(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			logs := &syncBuffer{}
+			logs := &testenv.LogBuffer{}
 			w := watchdogEngine(newUnblockCalls(), logs)
 			w.unblockRun = func(context.Context, agentSpec, string) (string, error) { return tc.output, exit }
 			history := map[string][]string{}
@@ -425,7 +426,7 @@ func TestWatchdogLogsAFailedUnblockCallsOutput(t *testing.T) {
 // finds nothing stuck is logged without an agent call.
 func TestTriggerUnblockRunsRequestedRounds(t *testing.T) {
 	calls := newUnblockCalls("UNBLOCK o/r#3 none: its CI is still running")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := watchdogEngine(calls, logs)
 	w.SetUnblockInterval(0)
 	list := &jobList{}
@@ -577,7 +578,7 @@ func TestUnblockRoundReportsWhyItCannotRun(t *testing.T) {
 		{"no command runner", &fakeRunner{}, "claude", "cannot run the unblock agent: no coding agent is configured"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			logs := &syncBuffer{}
+			logs := &testenv.LogBuffer{}
 			w := &Engine{Registry: clidefs.MustBuiltin(), Runner: tc.runner, Out: logs}
 			w.SetUnblockAgent(unblockConfig{Agent: tc.override})
 			history := map[string][]string{}
@@ -599,7 +600,7 @@ func TestUnblockRoundRunsTheCodingAgentOutOfBand(t *testing.T) {
 	registry := oneShotRegistry(t)
 	record := filepath.Join(t.TempDir(), "prompt.md")
 	t.Setenv(oneShotHelperRecordEnv, record)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Identity: "ABCD1234", Registry: registry, Runner: CommandRunner{Agent: "argvagent", Definitions: registry}, Out: logs}
 	stuck := []stuckJob{{Key: "o/r#1", Job: JobSnapshot{Target: "o/r", Number: 1, Status: "paused", Title: "Flaky build"}, Why: "paused"}}
 	history := map[string][]string{}
@@ -644,7 +645,7 @@ func TestWatchdogRunsAProjectsOwnUnblockModel(t *testing.T) {
 		{Key: "o/own#2", Job: JobSnapshot{Target: "o/own", Number: 2, Status: "paused"}, Why: "paused"},
 		{Key: "o/b#3", Job: JobSnapshot{Target: "o/b", Number: 3, Status: "paused"}, Why: "paused"},
 	}
-	w := watchdogEngine(newUnblockCalls(), &syncBuffer{})
+	w := watchdogEngine(newUnblockCalls(), &testenv.LogBuffer{})
 	w.SetUnblockAgent(unblockConfig{Agent: "codex", Model: "gpt-5.5"})
 	w.SetUnblockTargets(map[string]config.ModelChoice{"o/own": {Model: config.Models("claude/haiku")}, "o/blank": {}})
 	var mu sync.Mutex
@@ -750,7 +751,7 @@ func TestUnblockOverridesRejectAMalformedModelList(t *testing.T) {
 // per-project unblock model list is balanced per call and the log says which
 // model was picked and why.
 func TestUnblockCallsLogHowABalancedModelWasChosen(t *testing.T) {
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := watchdogEngine(newUnblockCalls(), logs)
 	w.SetUnblockAgent(unblockConfig{Agent: "claude", Model: "opus,haiku", Balance: "round_robin"})
 	spec, err := w.unblockSpec()
@@ -782,7 +783,7 @@ func TestUnblockCallsLogHowABalancedModelWasChosen(t *testing.T) {
 // waiting out the interval.
 func TestWatchdogStopsItsTimerForARequestedRound(t *testing.T) {
 	calls := newUnblockCalls("UNBLOCK o/r#5 none: fine")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := watchdogEngine(calls, logs)
 	w.SetUnblockInterval(time.Hour)
 	list := &jobList{}
@@ -808,7 +809,7 @@ func TestUnblockRoundStopsWhenCanceled(t *testing.T) {
 	stuck := []stuckJob{{Key: "o/r#1", Job: JobSnapshot{Target: "o/r", Number: 1, Status: "paused"}, Why: "paused"}}
 
 	calls := newUnblockCalls()
-	w := watchdogEngine(calls, &syncBuffer{})
+	w := watchdogEngine(calls, &testenv.LogBuffer{})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	history := map[string][]string{}
@@ -817,7 +818,7 @@ func TestUnblockRoundStopsWhenCanceled(t *testing.T) {
 		t.Fatalf("canceled round made %d call(s), history %v", calls.count(), history)
 	}
 
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w = watchdogEngine(newUnblockCalls(), logs)
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()

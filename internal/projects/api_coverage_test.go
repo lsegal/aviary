@@ -9,6 +9,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // configuredAPITestManager is apiTestManager reconciled to cfg before its
@@ -17,7 +18,7 @@ func configuredAPITestManager(t *testing.T, cfg *config.Config, jobs ...core.Job
 	t.Helper()
 	m := newTestManager(t)
 	m.Reconcile(cfg)
-	m.running = &engineRun{engine: &Engine{Targets: []string{"o/r"}, StatePath: filepath.Join(t.TempDir(), "state.json"), Out: &syncBuffer{}}}
+	m.running = &engineRun{engine: &Engine{Targets: []string{"o/r"}, StatePath: filepath.Join(t.TempDir(), "state.json"), Out: &testenv.LogBuffer{}}}
 	m.snapshot.Store(&core.Snapshot{Targets: []string{"o/r"}, Jobs: jobs, Running: 1, Concurrency: 3})
 	return m
 }

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // teardownFailingRunner reports a run that errored after its work landed, as
@@ -51,7 +53,7 @@ func TestEngineCompletesAFailedRunWhosePullRequestMerged(t *testing.T) {
 	src := pausingSource([]Issue{{Number: 7, Repository: "o/r"}})
 	src.states[7] = mergedState()
 	runner := teardownFailingRunner{runs: make(chan int, 4)}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
@@ -76,7 +78,7 @@ func TestEngineCompletesFailedWorkWhenItsPullRequestMergesLater(t *testing.T) {
 	}
 	src := &countingPausingSource{fakePausingSource: pausingSource([]Issue{})}
 	src.states[7] = OriginatingWorkState{IssueState: "closed", PullRequests: []PullRequestWorkState{{Number: 15, State: "open"}}}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: teardownFailingRunner{runs: make(chan int, 4)}, Out: logs, closureInterval: time.Millisecond,
@@ -106,7 +108,7 @@ func TestEngineKeepsFailedWorkWhosePullRequestClosedUnmerged(t *testing.T) {
 	}
 	src := &countingPausingSource{fakePausingSource: pausingSource([]Issue{})}
 	src.states[7] = OriginatingWorkState{IssueState: "closed", PullRequests: []PullRequestWorkState{{Number: 15, State: "closed"}}}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: teardownFailingRunner{runs: make(chan int, 4)}, Out: logs, closureInterval: time.Millisecond,

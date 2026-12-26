@@ -299,7 +299,7 @@ func TestRunWatchSessionEnds(t *testing.T) {
 			}
 			var screen bytes.Buffer
 			setWatchTUITerminal(t, strings.NewReader(tt.keys), &screen)
-			out := &lockedBuffer{}
+			out := &testenv.LogBuffer{}
 			err := runWatchSession(context.Background(), out, session, []string{"o/r", "x/y"}, tt.tui, tt.webUI)
 			checkWatchSessionEndError(t, err, tt.portTaken, session.Port)
 			checkWatchSessionEndOutput(t, out.String(), session.Port, tt.wantOut, tt.noOut)

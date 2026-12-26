@@ -243,3 +243,38 @@ func TestBreakTempDir(t *testing.T) {
 	_, err := os.CreateTemp("", "x")
 	assert.Error(t, err, "creating a temp file fails")
 }
+
+func TestFaultyFilePassesThroughWithoutErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.txt")
+	require.NoError(t, os.WriteFile(path, []byte("abc"), 0o600))
+	file, err := os.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = file.Close() })
+	f := &FaultyFile{File: file}
+
+	info, err := f.Stat()
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), info.Size())
+	off, err := f.Seek(1, 0)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), off)
+	buf := make([]byte, 4)
+	n, err := f.Read(buf)
+	require.NoError(t, err)
+	assert.Equal(t, "bc", string(buf[:n]))
+}
+
+func TestFaultyFileReturnsInjectedErrors(t *testing.T) {
+	boom := fmt.Errorf("boom")
+	f := &FaultyFile{StatErr: boom, SeekErr: boom, ReadErr: boom}
+
+	info, err := f.Stat()
+	require.ErrorIs(t, err, boom)
+	assert.Nil(t, info)
+	off, err := f.Seek(1, 0)
+	require.ErrorIs(t, err, boom)
+	assert.Zero(t, off)
+	n, err := f.Read(make([]byte, 1))
+	require.ErrorIs(t, err, boom)
+	assert.Zero(t, n)
+}

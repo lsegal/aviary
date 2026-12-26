@@ -71,22 +71,11 @@ func TestMatchesBundleRejectsAnUnreadableBundle(t *testing.T) {
 	assert.False(t, m.matchesBundle("gh-fix", filepath.Join(dir, "gh-fix")))
 }
 
-// noTempDir points the temporary directory at a regular file, so MkdirTemp
-// fails on every platform.
-func noTempDir(t *testing.T) {
-	t.Helper()
-	file := filepath.Join(t.TempDir(), "not-a-dir")
-	require.NoError(t, os.WriteFile(file, []byte("x"), 0o644))
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(key, file)
-	}
-}
-
 // TestInstallOnDevBuildReportsAnExtractFailure shows a development build that
 // cannot write the bundled copy out installs nothing and says so.
 func TestInstallOnDevBuildReportsAnExtractFailure(t *testing.T) {
 	m, npx, _ := newTestManager(t, "dev", "claude")
-	noTempDir(t)
+	testenv.BreakTempDir(t)
 
 	result, err := m.Install(context.Background(), Request{Missing: true})
 	require.Error(t, err)
@@ -99,9 +88,7 @@ func TestInstallOnDevBuildReportsAnExtractFailure(t *testing.T) {
 func TestExtractBundleRemovesAPartialCopy(t *testing.T) {
 	m, _, _ := newTestManager(t, "dev")
 	tmp := t.TempDir()
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(key, tmp)
-	}
+	testenv.SetTempDir(t, tmp)
 	bundle := fstest.MapFS{}
 	for name, file := range testBundle {
 		if !strings.HasPrefix(name, ".agents/skills/gh-safe-merge/") {
@@ -125,7 +112,7 @@ func TestExtractBundleRemovesAPartialCopy(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 
-	noTempDir(t)
+	testenv.BreakTempDir(t)
 	m.Bundle = testBundle
 	_, _, err = m.extractBundle()
 	assert.Error(t, err, "a temporary directory that cannot be made fails the extract")

@@ -8,6 +8,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // boardJobKinds are the kinds a project's board lists as jobs, apart from
@@ -108,7 +109,7 @@ func TestEnginePausedJobKeepsKindAgentAndModel(t *testing.T) {
 	}
 	src := pausingSource([]Issue{{Number: 7, Repository: "o/r", Title: "Paused", State: "open"}})
 	src.states[7] = OriginatingWorkState{IssueState: "open"}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}, Out: logs, UI: &snapshotReporter{},

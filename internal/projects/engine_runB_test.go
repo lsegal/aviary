@@ -18,6 +18,7 @@ import (
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/scheduler"
 	"github.com/lsegal/aviary/internal/store"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // runBStatuser records every status it is asked to set and fails each one
@@ -114,7 +115,7 @@ func TestRunBPublishDropsASnapshotOvertakenByANewerOne(t *testing.T) {
 	held := make(chan struct{})
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: &fakeSource{batches: [][]Issue{{}}}, Runner: &fakeRunner{release: make(chan struct{})}, Out: &syncBuffer{},
+		Issues: &fakeSource{batches: [][]Issue{{}}}, Runner: &fakeRunner{release: make(chan struct{})}, Out: &testenv.LogBuffer{},
 		UI: reporter, UseWebhooks: true, Events: make(chan WebhookEvent),
 		WebhookOnline: func() bool { webhookCalls.Add(1); return false },
 		// Every quota reading differs, so the quota refresher keeps
@@ -165,7 +166,7 @@ func TestRunBPublishDropsASnapshotOvertakenByANewerOne(t *testing.T) {
 
 // startRunBQueuedEngine runs #7 in the only slot while #8, owned from an
 // earlier run, waits in the queue for it.
-func startRunBQueuedEngine(t *testing.T) (*Engine, *pausableRunner, *syncBuffer, func() error) {
+func startRunBQueuedEngine(t *testing.T) (*Engine, *pausableRunner, *testenv.LogBuffer, func() error) {
 	t.Helper()
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	if err := saveWorkState(statePath, map[int]workState{8: {Status: "active", SessionID: "session-8", Agent: "codex"}}); err != nil {
@@ -173,7 +174,7 @@ func startRunBQueuedEngine(t *testing.T) (*Engine, *pausableRunner, *syncBuffer,
 	}
 	runner := &pausableRunner{sessions: make(chan Issue, 4), exit: make(chan struct{})}
 	close(runner.exit)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}, {Number: 8, Title: "8"}}}}, Runner: withOutput{runner}, Out: logs, UI: &snapshotReporter{},
@@ -304,7 +305,7 @@ func TestRunBRestartsARejectedRunOnANewlyAssignedModel(t *testing.T) {
 	src := &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}}
 	src.state = OriginatingWorkState{IssueState: "OPEN", PullRequests: []PullRequestWorkState{{Number: 9, State: "OPEN"}}}
 	runner := &runBBalancedRunner{sessions: make(chan AgentSession, 4)}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
@@ -339,7 +340,7 @@ func TestRunBFinishesAClosedManualPauseDespiteAStatusError(t *testing.T) {
 	src := &countingPausingSource{fakePausingSource: pausingSource([]Issue{})}
 	src.setState(7, OriginatingWorkState{IssueState: "closed"})
 	statuses := &runBStatuser{fail: "Done"}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: &fakeRunner{release: make(chan struct{})}, Out: logs, Status: statuses,
@@ -364,7 +365,7 @@ func TestRunBCompletesAFailedJobWhenItsPullRequestMerges(t *testing.T) {
 	statuses := &runBStatuser{fail: "Done"}
 	var usageMu sync.Mutex
 	var usage []domain.UsageRecord
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: teardownFailingRunner{runs: make(chan int, 4)}, Out: logs, Status: statuses, UI: &snapshotReporter{},
@@ -414,7 +415,7 @@ func TestRunBResumesABlockedPauseOnItsBlockersPullRequest(t *testing.T) {
 	// #12 has the open pull request #14.
 	src := pausingSource(blockedOn12("open"))
 	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs,
@@ -438,7 +439,7 @@ func TestRunBRoutesAMentionOnAPausedJob(t *testing.T) {
 	comments := newFakeCommentClient()
 	mentions := newFakeMentionSource()
 	prompts := make(chan string, 4)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
@@ -512,7 +513,7 @@ func TestRunBReadBacksSkipInvalidKeysAndUnreadableWork(t *testing.T) {
 	}
 	src := &countingPausingSource{fakePausingSource: pausingSource([]Issue{})}
 	src.errs = map[int]bool{8: true, 9: true}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: &fakeRunner{release: make(chan struct{})}, Out: logs,

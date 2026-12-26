@@ -12,6 +12,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/projects/core"
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // writeAttachment writes a file of size bytes named name under dir.
@@ -49,7 +50,7 @@ func TestCreateIssuePassesAttachmentsToGhCreate(t *testing.T) {
 	shot := writeAttachment(t, dir, "shot.png", 100)
 	spaced := writeAttachment(t, dir, "my clip.mp4", 100)
 	var prompts []string
-	w := &Engine{Identity: "ABCD1234", Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &syncBuffer{}}
+	w := &Engine{Identity: "ABCD1234", Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &testenv.LogBuffer{}}
 	w.oneShotRun = func(_ context.Context, _ agentSpec, prompt string) (string, error) {
 		prompts = append(prompts, prompt)
 		return "Filed https://github.com/o/r/issues/12\n", nil
@@ -80,7 +81,7 @@ func TestCreateIssueRefusesBadAttachments(t *testing.T) {
 	notes := writeAttachment(t, dir, "notes.txt", 10)
 	huge := writeAttachment(t, dir, "huge.png", maxImageAttachmentBytes+1)
 	runs := 0
-	w := &Engine{Identity: "ABCD1234", Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &syncBuffer{}}
+	w := &Engine{Identity: "ABCD1234", Registry: clidefs.MustBuiltin(), Runner: CommandRunner{Agent: "claude/opus", Agents: []string{"claude/opus"}}, Out: &testenv.LogBuffer{}}
 	w.oneShotRun = func(context.Context, agentSpec, string) (string, error) {
 		runs++
 		return "Filed https://github.com/o/r/issues/12\n", nil
@@ -106,7 +107,7 @@ func TestPostIssueUpdateAttachesFiles(t *testing.T) {
 	shot := writeAttachment(t, dir, "shot.png", 100)
 	var files [][]string
 	comments := attachmentCommentClient{updateCommentClient{fakeCommentClient: newFakeCommentClient(), author: "octo"}, &files}
-	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &syncBuffer{}}
+	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &testenv.LogBuffer{}}
 	result, err := w.PostIssueUpdate(context.Background(), core.IssueUpdate{Repository: "o/r", Number: 2, Text: "Here it is", Attachments: []string{shot}})
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +129,7 @@ func TestPostIssueUpdateAttachesFiles(t *testing.T) {
 	if comments.posts != 2 {
 		t.Errorf("posts = %d, want 2", comments.posts)
 	}
-	plain := &Engine{Identity: "ABCD1234", Comments: comments.updateCommentClient, Out: &syncBuffer{}}
+	plain := &Engine{Identity: "ABCD1234", Comments: comments.updateCommentClient, Out: &testenv.LogBuffer{}}
 	if _, err := plain.PostIssueUpdate(context.Background(), core.IssueUpdate{Repository: "o/r", Number: 2, Text: "x", Attachments: []string{shot}}); err == nil || !strings.Contains(err.Error(), "cannot upload attachments") {
 		t.Errorf("a client that cannot upload: %v", err)
 	}
