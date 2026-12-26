@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/codingskills"
@@ -242,7 +244,7 @@ func (e *cliEnv) startServer(t *testing.T) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	c := e.command(ctx, "serve")
-	out := &lockedBuffer{}
+	out := &testenv.LogBuffer{}
 	c.Stdout, c.Stderr = out, out
 	require.NoError(t, c.Start())
 	exited := make(chan struct{})

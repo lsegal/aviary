@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/modelbalance"
 )
@@ -118,7 +120,7 @@ func TestManagerReportsBalancedProjectModels(t *testing.T) {
 func TestEngineRecordsAndKeepsBalancedAssignment(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	runner := newAssigningRunner(&fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 2), reported: AgentSession{ID: "session-7"}})
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	reporter := &snapshotReporter{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,

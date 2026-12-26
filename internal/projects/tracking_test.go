@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -102,7 +104,7 @@ func TestEnginePausesACompletedTrackingIssueWithAReopenedSubIssue(t *testing.T) 
 	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
+		Issues: src, Runner: runner, Out: &testenv.LogBuffer{}, closureInterval: time.Millisecond,
 	}
 	runEngine(t, w)
 
@@ -145,7 +147,7 @@ func TestEngineMovesAStalledTrackingIssueToWaitOnItsSubIssues(t *testing.T) {
 	runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: runner, Out: &syncBuffer{}, closureInterval: time.Millisecond,
+		Issues: src, Runner: runner, Out: &testenv.LogBuffer{}, closureInterval: time.Millisecond,
 	}
 	runEngine(t, w)
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -30,7 +32,7 @@ func (c updateCommentClient) PostCommentURL(ctx context.Context, repo string, nu
 
 func TestPostIssueUpdateMentionsTheAuthorAndThisInstance(t *testing.T) {
 	comments := updateCommentClient{fakeCommentClient: newFakeCommentClient(), author: "octo"}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: logs}
 	result, err := w.PostIssueUpdate(context.Background(), core.IssueUpdate{Repository: "o/r", Number: 2, Text: "  The blocker merged; rebase onto main.  "})
 	if err != nil {
@@ -63,11 +65,11 @@ func TestPostIssueUpdateMentionsTheAuthorAndThisInstance(t *testing.T) {
 // An instance that genuinely cannot post says what it is missing.
 func TestPostIssueUpdateNamesTheMissingCapability(t *testing.T) {
 	update := core.IssueUpdate{Repository: "o/r", Number: 2, Text: "x"}
-	_, err := (&Engine{Out: &syncBuffer{}}).PostIssueUpdate(context.Background(), update)
+	_, err := (&Engine{Out: &testenv.LogBuffer{}}).PostIssueUpdate(context.Background(), update)
 	if err == nil || !strings.Contains(err.Error(), "gh auth status") {
 		t.Errorf("no comment client: %v", err)
 	}
-	_, err = (&Engine{Comments: newFakeCommentClient(), Out: &syncBuffer{}}).PostIssueUpdate(context.Background(), update)
+	_, err = (&Engine{Comments: newFakeCommentClient(), Out: &testenv.LogBuffer{}}).PostIssueUpdate(context.Background(), update)
 	if err == nil || !strings.Contains(err.Error(), "cannot read an issue's author") {
 		t.Errorf("comment client without update support: %v", err)
 	}
@@ -111,7 +113,7 @@ func TestPostIssueUpdateReportsForgeFailures(t *testing.T) {
 
 	authorErr := errors.New("author lookup failed")
 	comments := updateCommentClient{fakeCommentClient: newFakeCommentClient(), authorErr: authorErr}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: logs}
 	result, err := w.PostIssueUpdate(context.Background(), update)
 	if !errors.Is(err, authorErr) || result.URL != "" || result.Author != "" {

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/store"
 )
@@ -163,7 +165,7 @@ func TestEngineWebUIRetriesPausedWork(t *testing.T) {
 			src.states[12] = OriginatingWorkState{IssueState: "open"}
 			// The rerun keeps running, so its active state can be read back.
 			runner := &finishingSessionRunner{agent: "claude", sessions: make(chan AgentSession, 4)}
-			logs := &syncBuffer{}
+			logs := &testenv.LogBuffer{}
 			w := &Engine{
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 				Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,

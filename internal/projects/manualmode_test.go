@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/scheduler"
 )
@@ -68,7 +70,7 @@ func TestManualProjectMakesNoDiscoveryCalls(t *testing.T) {
 		Manual:   core.NewManualTargets([]string{"o/r", "https://github.com/o/r/discussions", "https://github.com/users/o/projects/1"}),
 		Interval: time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Discussions: discussions, Projects: board, UseWebhooks: true, Events: make(chan WebhookEvent),
-		fallbackInterval: time.Millisecond, probeInterval: time.Millisecond, Runner: runner, Out: &syncBuffer{}, UI: &snapshotReporter{},
+		fallbackInterval: time.Millisecond, probeInterval: time.Millisecond, Runner: runner, Out: &testenv.LogBuffer{}, UI: &snapshotReporter{},
 	}
 	runEngine(t, w)
 	waitFor(t, "a poll", func() bool {
@@ -136,7 +138,7 @@ func TestManualProjectDropsClosedRequest(t *testing.T) {
 	runner := &fakeRunner{dispatched: make(chan int, 1)}
 	w := &Engine{
 		Repo: "o/r", Manual: core.NewManualTargets([]string{"o/r"}), Interval: time.Millisecond, Concurrency: 1,
-		StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: runner, Out: &syncBuffer{},
+		StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: runner, Out: &testenv.LogBuffer{},
 	}
 	runEngine(t, w)
 	if err := w.RequestFix("o/r", "", 7); err != nil {
@@ -159,7 +161,7 @@ func TestManagerSwitchesProjectModeLive(t *testing.T) {
 	manual := core.NewManualTargets(nil)
 	w := &Engine{
 		Repo: "o/r", Manual: manual, Interval: time.Hour, Concurrency: 1,
-		StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: runner, Out: &syncBuffer{},
+		StatePath: filepath.Join(t.TempDir(), "state.json"), Issues: src, Runner: runner, Out: &testenv.LogBuffer{},
 	}
 	runEngine(t, w)
 	if n := <-runner.dispatched; n != 99 {

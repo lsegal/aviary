@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -62,7 +64,7 @@ func (r *runCStepRunner) do(t *testing.T, step func(update func(AgentSession))) 
 
 func TestRunCSessionUpdatesReachTheJobCardAndWorkState(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	runner := &runCStepRunner{agent: "claude", started: make(chan AgentSession, 1), steps: make(chan func(func(AgentSession))), stepDone: make(chan struct{})}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -132,7 +134,7 @@ func TestRunCNewJobTakesTheAgentItsTargetNames(t *testing.T) {
 	runner := &runCTargetRunner{withOutput: withOutput{sessions}, targets: make(chan string, 8)}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "seven"}}}}, Runner: runner, Out: &syncBuffer{}, UI: &snapshotReporter{},
+		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "seven"}}}}, Runner: runner, Out: &testenv.LogBuffer{}, UI: &snapshotReporter{},
 	}
 	runEngine(t, w)
 	session := waitForSession(t, sessions.sessions)
@@ -156,7 +158,7 @@ func TestRunCClaimCommentFailuresAreLoggedAndTheJobStillRuns(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			comments := newFakeCommentClient()
 			tc.setup(comments)
-			logs := &syncBuffer{}
+			logs := &testenv.LogBuffer{}
 			runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 1)}
 			w := &Engine{
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
@@ -174,7 +176,7 @@ func TestRunCIssueLeftUnclaimedWhenFreeSlotsAreReservedForOthers(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	runner := &heldRunner{sessions: make(chan Issue, 4), finish: make(chan struct{})}
 	comments := newFakeCommentClient()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 2, StatePath: statePath,
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}, {Number: 8, Title: "8"}}}}, Runner: runner, Out: logs,
@@ -210,7 +212,7 @@ func (s *runCCorruptingSource) ListIssues(ctx context.Context, target string) ([
 
 func TestRunCPollFailsWhenItsStateCannotBeSaved(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 1)}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -240,7 +242,7 @@ func (s *runCCorruptingStatuser) SetIssueStatus(context.Context, string, Issue, 
 
 func TestRunCDispatchStopsWhenTheClaimCannotBeSaved(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 1)}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -278,7 +280,7 @@ func (c *runCCorruptingComments) ListComments(ctx context.Context, repo string, 
 
 func TestRunCRememberedCommentsSaveFailureIsLogged(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	comments := &runCCorruptingComments{fakeCommentClient: newFakeCommentClient(), t: t, statePath: statePath}
 	if err := comments.PostComment(context.Background(), "o/r", 7, "an earlier comment"); err != nil {
 		t.Fatal(err)
@@ -303,7 +305,7 @@ func TestRunCReusedCloneThatCannotBeResetIsDropped(t *testing.T) {
 		runCCorruptState(t, statePath)
 		return errors.New("git boom")
 	})
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	reporter := &snapshotReporter{}
 	runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 1)}
 	w := newReusedCloneEngine(statePath, root, withOutput{runner}, git)
@@ -330,7 +332,7 @@ func TestRunCQueuedResumedJobLetsTheEngineStop(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 2)}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -370,7 +372,7 @@ func TestRunCEngineStopDuringAWakeupWaitDoesNotResumeTheAgent(t *testing.T) {
 	src.state = OriginatingWorkState{IssueState: "OPEN"}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
-		Issues: src, Runner: withOutput{runner}, Active: &activeAgents{}, Out: &syncBuffer{}, UI: reporter,
+		Issues: src, Runner: withOutput{runner}, Active: &activeAgents{}, Out: &testenv.LogBuffer{}, UI: reporter,
 		closureInterval: time.Hour, wakeupDelayOverride: time.Hour,
 	}
 	stop := startEngine(t, w)
@@ -411,7 +413,7 @@ func (r *runCNamelessWakeupRunner) RunSession(context.Context, Issue, AgentSessi
 
 func TestRunCWakeupOfAnUnresumableSessionFinishesTheRun(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	runner := &runCNamelessWakeupRunner{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -470,7 +472,7 @@ func TestRunCStopWaitsForAJobsIssueWatcher(t *testing.T) {
 	runner := &heldRunner{sessions: make(chan Issue, 1), finish: make(chan struct{})}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: source, Runner: runner, Out: &syncBuffer{}, Comments: newFakeCommentClient(), Identity: "SELF",
+		Issues: source, Runner: runner, Out: &testenv.LogBuffer{}, Comments: newFakeCommentClient(), Identity: "SELF",
 	}
 	stop := startEngine(t, w)
 	select {

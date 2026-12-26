@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -128,7 +130,7 @@ func TestRunDRestartsRejectedWorkOnANewlyAssignedModel(t *testing.T) {
 	src := &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}}
 	src.state = OriginatingWorkState{IssueState: "OPEN", PullRequests: []PullRequestWorkState{{Number: 9, State: "OPEN"}}}
 	runner := &runDBalancedBlockingRunner{fakeSessionRunner: fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 4)}}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
@@ -159,7 +161,7 @@ func TestRunDStopsWhenAnUpdateCannotReachItsSession(t *testing.T) {
 	src := &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}}
 	src.state = OriginatingWorkState{IssueState: "OPEN", IssueBody: "original"}
 	runner := &runDSessionDroppingRunner{agent: "claude", dropOnCancel: true, sessions: make(chan AgentSession, 4)}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
@@ -186,7 +188,7 @@ func TestRunDKeepaliveRestartsAnAgentWhoseSessionWasLost(t *testing.T) {
 	src := &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}}
 	src.state = OriginatingWorkState{IssueState: "OPEN"}
 	runner := &runDSessionDroppingRunner{agent: "claude", sessions: make(chan AgentSession, 4)}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
@@ -213,7 +215,7 @@ func TestRunDRecordsTheMergedPullRequestOfAFailedRun(t *testing.T) {
 		src.mu.Unlock()
 	}}
 	status := &runDStatuser{fail: map[string]bool{"Done": true}}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Status: status, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour,
@@ -236,7 +238,7 @@ func TestRunDLogsAFailedProjectStatusReset(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{{Number: 7}}}}
 	runner := runDFailingRunner{runs: make(chan int, 4)}
 	status := &runDStatuser{fail: map[string]bool{core.ProjectReadyState("", ""): true}}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Status: status, Out: logs,
@@ -261,7 +263,7 @@ func (runDFailingSource) ListIssues(context.Context, string) ([]Issue, error) {
 func TestRunDReportsARateLimitEpisodeOnAFailedPoll(t *testing.T) {
 	rest := newGHREST()
 	rest.markExhausted("core", time.Now().Add(time.Hour))
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	var mu sync.Mutex
 	var notices []core.GitHubRateLimit
 	w := &Engine{
@@ -285,7 +287,7 @@ func TestRunDReportsARateLimitEpisodeOnAFailedPoll(t *testing.T) {
 
 // runDOwnershipEngine runs issue #7 with webhooks on, answering ownership asks
 // as SELF, and returns once #7 was dispatched.
-func runDOwnershipEngine(t *testing.T, source IssueSource, comments *fakeCommentClient, events chan WebhookEvent, logs *syncBuffer) {
+func runDOwnershipEngine(t *testing.T, source IssueSource, comments *fakeCommentClient, events chan WebhookEvent, logs *testenv.LogBuffer) {
 	t.Helper()
 	runner := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 1)}
 	w := &Engine{
@@ -310,7 +312,7 @@ func TestRunDStaysQuietWhenAPullRequestAskCannotBeChecked(t *testing.T) {
 	}
 	comments := newFakeCommentClient()
 	events := make(chan WebhookEvent)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	runDOwnershipEngine(t, source, comments, events, logs)
 
 	source.mu.Lock()
@@ -329,7 +331,7 @@ func TestRunDLogsAFailedOwnershipAnswer(t *testing.T) {
 	source := &fakeSource{batches: [][]Issue{{{Number: 7, Repository: "o/r"}}}}
 	comments := newFakeCommentClient()
 	events := make(chan WebhookEvent)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	runDOwnershipEngine(t, source, comments, events, logs)
 
 	comments.mu.Lock()
@@ -346,7 +348,7 @@ func TestRunDPauseRepliesWhenTheEngineStopsFirst(t *testing.T) {
 	src := pausingSource([]Issue{{Number: 7, Title: "7", Repository: "o/r"}})
 	src.states[7] = OriginatingWorkState{IssueState: "open"}
 	runner := &pausableRunner{checkout: t.TempDir(), sessions: make(chan Issue, 4), exit: make(chan struct{})}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: src, Runner: withOutput{runner}, Out: logs, UI: &snapshotReporter{}, closureInterval: time.Hour, checkpointGit: (&recordingGit{}).run,
@@ -385,7 +387,7 @@ func TestRunDPauseReportsARunThatFinishedFirst(t *testing.T) {
 	src := pausingSource([]Issue{{Number: 7, Title: "7", Repository: "o/r"}})
 	src.states[7] = OriginatingWorkState{IssueState: "open"}
 	runner := &runDUnresumableRunner{sessions: make(chan Issue, 4), exit: make(chan struct{})}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -449,7 +451,7 @@ func TestRunDPauseWithoutACheckoutUsesTheDefaultGit(t *testing.T) {
 	src.states[7] = OriginatingWorkState{IssueState: "open"}
 	runner := &pausableRunner{sessions: make(chan Issue, 4), exit: make(chan struct{})}
 	close(runner.exit)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -495,7 +497,7 @@ func TestRunDPauseLogsACheckpointWithoutDetail(t *testing.T) {
 		}
 		return "", errors.New("unexpected git " + strings.Join(args, " "))
 	}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
@@ -520,7 +522,7 @@ func TestRunDRefusesNonStopActionsOnDiscussions(t *testing.T) {
 	r := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 1)}
 	w := &Engine{
 		Repo: target, Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: &fakeSource{batches: [][]Issue{{}}}, Discussions: ds, Runner: r, Out: &syncBuffer{}, UI: &snapshotReporter{},
+		Issues: &fakeSource{batches: [][]Issue{{}}}, Discussions: ds, Runner: r, Out: &testenv.LogBuffer{}, UI: &snapshotReporter{},
 	}
 	runEngine(t, w)
 	select {
@@ -544,7 +546,7 @@ func TestRunDRetriesACompletedJobOnAFreshSession(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	src := &fakeSource{batches: [][]Issue{{{Number: 7}}}}
 	runner := newRunDBalancedRunner(&finishingSessionRunner{agent: "codex", sessions: make(chan AgentSession, 4), finish: 1})
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, UI: &snapshotReporter{},
@@ -658,7 +660,7 @@ func TestRunDJobActionsWhileAPollWaitsForASlot(t *testing.T) {
 	src := &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}, {Number: 8, Title: "8"}}}}
 	runner := &pausableRunner{sessions: make(chan Issue, 4), exit: make(chan struct{})}
 	close(runner.exit)
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: withOutput{runner}, Out: logs, UI: &snapshotReporter{},
@@ -709,7 +711,7 @@ func TestRunDStopAndRetryRefuseAJobStillPreparingItsClone(t *testing.T) {
 	})
 	runner := &fakeSessionRunner{agent: "codex", sessions: make(chan AgentSession, 1)}
 	w := newReusedCloneEngine(statePath, root, withOutput{runner}, git)
-	w.Out, w.UI = &syncBuffer{}, &snapshotReporter{}
+	w.Out, w.UI = &testenv.LogBuffer{}, &snapshotReporter{}
 	runEngine(t, w)
 	t.Cleanup(func() {
 		select {

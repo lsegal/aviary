@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -296,7 +298,7 @@ func TestDepsE2EInterruptedInstallLeavesNoTempFile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	c := e.command(ctx, "deps", "install")
-	out := &lockedBuffer{}
+	out := &testenv.LogBuffer{}
 	c.Stdout, c.Stderr = out, out
 	require.NoError(t, c.Start())
 	exited := make(chan struct{})

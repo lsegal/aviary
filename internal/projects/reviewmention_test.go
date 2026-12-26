@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestPolledReviewMentionDispatchesClosedIssueOnce(t *testing.T) {
@@ -92,7 +94,7 @@ func TestPolledReviewMentionIsSkippedWithAReason(t *testing.T) {
 			mentions.closing[12] = test.closing
 			runner := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 4)}
 			close(runner.release)
-			logs := &syncBuffer{}
+			logs := &testenv.LogBuffer{}
 			w := &Engine{
 				Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 				Issues: src, Runner: runner, Out: logs, Comments: comments, Mentions: mentions, Identity: "SELF", AllowedCommenters: []string{"lsegal"},
@@ -120,14 +122,14 @@ func TestPolledReviewMentionIsSkippedWithAReason(t *testing.T) {
 
 // startWebhookMentionRun starts a webhook-mode run over issue #7 and waits for
 // #7's first run to finish, so the test can deliver a mention.
-func startWebhookMentionRun(t *testing.T) (*fakeRunner, *fakeCommentClient, chan<- WebhookEvent, *syncBuffer, func()) {
+func startWebhookMentionRun(t *testing.T) (*fakeRunner, *fakeCommentClient, chan<- WebhookEvent, *testenv.LogBuffer, func()) {
 	t.Helper()
 	dir := t.TempDir()
 	src := &fakeSource{batches: [][]Issue{{{Number: 7}}}}
 	runner := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 2)}
 	events := make(chan WebhookEvent, 1)
 	comments := newFakeCommentClient()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(dir, "state.json"),
 		Issues: src, Runner: runner, UseWebhooks: true, Events: events, Out: logs,

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -91,7 +93,7 @@ func TestRunABeginNegotiationRefusesASecondHandshake(t *testing.T) {
 func TestRunAPeriodicReapStandsDownWhenClaimsCannotBeRead(t *testing.T) {
 	comments := newFakeCommentClient()
 	comments.listErr = errors.New("list down")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Comments: comments, Identity: "SELF", Out: logs, ownershipWait: func(context.Context) bool {
 		t.Error("a periodic reap that cannot read claims must not negotiate")
 		return true
@@ -124,7 +126,7 @@ func runARescindedComments() *fakeCommentClient {
 
 func TestRunARescindedWorkWaitsForAFreeSlot(t *testing.T) {
 	comments := runARescindedComments()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Comments: comments, Identity: "SELF", Out: logs}
 	seen := map[string]bool{}
 	pending := []pendingIssue{{issue: Issue{Number: 1, Repository: "o/r", Target: "o/r"}, contested: true}}
@@ -143,7 +145,7 @@ func TestRunARescindedWorkWaitsForAFreeSlot(t *testing.T) {
 func TestRunARescindedWorkClaimFailureIsLogged(t *testing.T) {
 	comments := runARescindedComments()
 	comments.postErr = errors.New("post down")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Comments: comments, Identity: "SELF", Out: logs}
 	pending := []pendingIssue{{issue: Issue{Number: 1, Repository: "o/r", Target: "o/r"}, contested: true}}
 	result, full := w.negotiateContestedIssuesWithin(context.Background(), pending, contestedReap{seen: map[string]bool{}, room: 1})
@@ -159,7 +161,7 @@ func TestRunARescindedWorkClaimFailureIsLogged(t *testing.T) {
 // second finds the first's negotiation already reserved.
 func TestRunADuplicateContestedIssueNegotiatesOnce(t *testing.T) {
 	comments := newFakeCommentClient()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	release := make(chan struct{})
 	var mu sync.Mutex
 	calls := 0
@@ -225,7 +227,7 @@ func (d runADiscussions) ListUnansweredDiscussions(_ context.Context, target str
 func TestRunAPollDiscussionsSkipsFailedInFlightAndFullTargets(t *testing.T) {
 	broken := "https://github.com/o/broken/discussions"
 	busy := "https://github.com/o/busy/discussions"
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Out: logs, Discussions: runADiscussions{
 		lists: map[string][]Discussion{busy: {{Number: 1, Title: "running"}, {Number: 2, Title: "waiting"}}},
 		fail:  map[string]error{broken: errors.New("graphql down")},
@@ -267,7 +269,7 @@ func TestRunAPollDiscussionsSkipsFailedInFlightAndFullTargets(t *testing.T) {
 }
 
 func TestRunAWatchLogsAFailedInitialClosureCheck(t *testing.T) {
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Out: logs, closureInterval: time.Hour}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	checker := runAChecker{read: func(context.Context, string, int) (OriginatingWorkState, error) {
@@ -309,7 +311,7 @@ func TestRunAWatchStopsWorkClosedBeforeItStarted(t *testing.T) {
 }
 
 func TestRunAWatchRelaysInboxOnANudgeAndLogsFailedChecks(t *testing.T) {
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Out: logs, closureInterval: time.Hour, StatePath: filepath.Join(t.TempDir(), "state.json"), Transcripts: newTranscriptStore("")}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
@@ -380,7 +382,7 @@ func TestRunANewCommentsSkipsNonPullRequestsAndLogsFailedReads(t *testing.T) {
 	since := time.Now().Add(-time.Minute)
 	inner.inject("o/r", 2, Comment{ID: 21, Author: "alice", Body: "on the issue", CreatedAt: time.Now()})
 	inner.injectReview("o/r", 8, Comment{ID: 81, Author: "bob", Body: "on the pull request", CreatedAt: time.Now()})
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Comments: runAComments{fakeCommentClient: inner, failing: 7}, Identity: "SELF", Out: logs}
 	issue := Issue{Number: 2, Target: "o/r", Repository: "o/r"}
 	pulls := []PullRequestWorkState{
@@ -431,7 +433,7 @@ func TestRunANewCommentsPromptCountsAndTruncates(t *testing.T) {
 }
 
 func TestRunAConfirmIssueClosedStopsQuietlyOnCancel(t *testing.T) {
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Out: logs}
 	ctx, cancel := context.WithCancel(context.Background())
 	checker := runAChecker{read: func(context.Context, string, int) (OriginatingWorkState, error) {
@@ -448,7 +450,7 @@ func TestRunAConfirmIssueClosedStopsQuietlyOnCancel(t *testing.T) {
 }
 
 func TestRunAPausedWakeLogsAFailedReadOnce(t *testing.T) {
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Out: logs}
 	checker := runAChecker{read: func(context.Context, string, int) (OriginatingWorkState, error) {
 		return OriginatingWorkState{}, errors.New("read down")
@@ -489,7 +491,7 @@ func TestRunAWatchForCompetingClaimWithoutCommentsReturns(t *testing.T) {
 func TestRunAWatchForCompetingClaimLogsFailedReads(t *testing.T) {
 	comments := newFakeCommentClient()
 	comments.listErr = errors.New("list down")
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Comments: comments, Identity: "SELF", Out: logs, closureInterval: time.Millisecond}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	done := make(chan struct{})
@@ -530,7 +532,7 @@ func TestRunAWebhookContinuationSweepSkipsInvalidAndSelfReferences(t *testing.T)
 }
 
 func TestRunALogWebhookEventNamesProjectAndDiscussionDeliveries(t *testing.T) {
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Out: logs}
 	w.logWebhookEvent(WebhookEvent{Kind: "projects_v2_item", Action: "edited"})
 	w.logWebhookEvent(WebhookEvent{Kind: "discussion", Action: "created", Repository: "o/r", DiscussionNumber: 12, DiscussionTitle: "How?"})
@@ -597,7 +599,7 @@ func (s runAStackSource) StacksEnabled(context.Context, string) (bool, error) {
 }
 
 func TestRunAStacksEnabledTreatsAFailedProbeAsDisabled(t *testing.T) {
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Out: logs, Issues: runAStackSource{fakeSource: &fakeSource{}, err: errors.New("probe down")}}
 	if w.stacksEnabled(context.Background(), "o/r") {
 		t.Fatal("a failed probe should read as disabled")
@@ -608,7 +610,7 @@ func TestRunAStacksEnabledTreatsAFailedProbeAsDisabled(t *testing.T) {
 }
 
 func TestRunAStackableOnDependencyIgnoresAnUnreadableBlocker(t *testing.T) {
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Out: logs, Issues: runAStackSource{fakeSource: &fakeSource{}}}
 	checker := runAChecker{read: func(_ context.Context, repo string, number int) (OriginatingWorkState, error) {
 		return OriginatingWorkState{}, fmt.Errorf("read %s#%d down", repo, number)

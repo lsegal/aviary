@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 // fakeForkSource is an issue source whose repositories answer where their
@@ -87,7 +89,7 @@ func runForkDispatch(t *testing.T, source *fakeForkSource) (Issue, []string, str
 	t.Helper()
 	runner := issueRunner{issues: make(chan Issue, 1)}
 	reporter := &snapshotReporter{}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: source, Runner: runner, Out: logs, UI: reporter,

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -31,13 +33,13 @@ func (r *heldRunner) RunSession(ctx context.Context, issue Issue, _ AgentSession
 	}
 }
 
-func startCapacityEngine(t *testing.T, concurrency int, issues []Issue) (*Engine, *heldRunner, *fakeCommentClient, *fakeIssueStatuser, *syncBuffer, string) {
+func startCapacityEngine(t *testing.T, concurrency int, issues []Issue) (*Engine, *heldRunner, *fakeCommentClient, *fakeIssueStatuser, *testenv.LogBuffer, string) {
 	t.Helper()
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	runner := &heldRunner{sessions: make(chan Issue, 4), finish: make(chan struct{})}
 	comments := newFakeCommentClient()
 	statuses := &fakeIssueStatuser{}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: concurrency, StatePath: statePath,
 		Issues: &fakeSource{batches: [][]Issue{issues}}, Runner: runner, Out: logs,
@@ -62,7 +64,7 @@ func claimsOn(t *testing.T, comments *fakeCommentClient, number int) int {
 	return claims
 }
 
-func waitForHeldIssue(t *testing.T, runner *heldRunner, logs *syncBuffer, want int) {
+func waitForHeldIssue(t *testing.T, runner *heldRunner, logs *testenv.LogBuffer, want int) {
 	t.Helper()
 	select {
 	case issue := <-runner.sessions:
@@ -219,7 +221,7 @@ func TestEngineHoldsIssuesAtProjectLimit(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	runner := &heldRunner{sessions: make(chan Issue, 4), finish: make(chan struct{})}
 	comments := newFakeCommentClient()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 5, StatePath: statePath,
 		Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Title: "7"}, {Number: 8, Title: "8"}}}}, Runner: runner, Out: logs,

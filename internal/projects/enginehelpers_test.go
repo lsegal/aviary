@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -71,9 +73,9 @@ func newFinishingRunner() *finishingSessionRunner {
 // slot polling src every 5ms with a newFinishingRunner, logging to the
 // returned buffer and checking closure every millisecond. Each option adjusts
 // the engine before it is returned.
-func newFinishingEngine(src IssueSource, statePath string, opts ...func(*Engine)) (*Engine, *finishingSessionRunner, *syncBuffer) {
+func newFinishingEngine(src IssueSource, statePath string, opts ...func(*Engine)) (*Engine, *finishingSessionRunner, *testenv.LogBuffer) {
 	runner := newFinishingRunner()
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: 5 * time.Millisecond, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: runner, Out: logs, closureInterval: time.Millisecond,
@@ -86,7 +88,7 @@ func newFinishingEngine(src IssueSource, statePath string, opts ...func(*Engine)
 
 // runFinishingEngine builds a newFinishingEngine and runs it until the test
 // ends.
-func runFinishingEngine(t *testing.T, src IssueSource, statePath string, opts ...func(*Engine)) (*finishingSessionRunner, *syncBuffer) {
+func runFinishingEngine(t *testing.T, src IssueSource, statePath string, opts ...func(*Engine)) (*finishingSessionRunner, *testenv.LogBuffer) {
 	t.Helper()
 	w, runner, logs := newFinishingEngine(src, statePath, opts...)
 	runEngine(t, w)

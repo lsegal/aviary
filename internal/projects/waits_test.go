@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -33,7 +35,7 @@ func waitFor(t *testing.T, what string, done func() bool) {
 }
 
 // waitForLog waits for logs to contain want.
-func waitForLog(t *testing.T, logs *syncBuffer, want string) {
+func waitForLog(t *testing.T, logs *testenv.LogBuffer, want string) {
 	t.Helper()
 	if !eventually(func() bool { return strings.Contains(logs.String(), want) }) {
 		t.Fatalf("log never said %q:\n%s", want, logs)

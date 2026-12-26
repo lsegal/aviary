@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/projects/core"
 )
@@ -130,7 +132,7 @@ func TestEngineSkipsDiscoveryPerProject(t *testing.T) {
 	w := &Engine{
 		Repo: "o/watch", Targets: []string{"o/watch", "o/manual"}, Manual: core.NewManualTargets([]string{"o/manual"}),
 		Interval: time.Millisecond, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: src, Runner: &fakeRunner{dispatched: make(chan int, 16)}, Out: &syncBuffer{},
+		Issues: src, Runner: &fakeRunner{dispatched: make(chan int, 16)}, Out: &testenv.LogBuffer{},
 	}
 	runEngine(t, w)
 	waitFor(t, "two searches", func() bool { return len(src.searched()) >= 2 })

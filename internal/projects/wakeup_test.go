@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/transcript"
 
 	"github.com/lsegal/aviary/internal/clidefs"
@@ -223,7 +225,7 @@ type wakeupHarness struct {
 	src       *fakeClosureSource
 	runner    *wakeupRunner
 	reporter  *snapshotReporter
-	out       *syncBuffer
+	out       *testenv.LogBuffer
 	statePath string
 	ctx       context.Context
 }
@@ -234,7 +236,7 @@ func startWakeupHarness(t *testing.T, runner *wakeupRunner, delay time.Duration)
 		src:       &fakeClosureSource{fakeSource: &fakeSource{batches: [][]Issue{{{Number: 7}}}}},
 		runner:    runner,
 		reporter:  &snapshotReporter{},
-		out:       &syncBuffer{},
+		out:       &testenv.LogBuffer{},
 		statePath: filepath.Join(t.TempDir(), "state.json"),
 	}
 	h.src.state = OriginatingWorkState{IssueState: "OPEN", IssueBody: "original"}
@@ -422,7 +424,7 @@ func TestEngineWaitsAndResumesAConfiguredCLIsWakeup(t *testing.T) {
 	reporter := &snapshotReporter{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Issues: src, Runner: runner, Active: &activeAgents{}, Out: &syncBuffer{}, UI: reporter,
+		Issues: src, Runner: runner, Active: &activeAgents{}, Out: &testenv.LogBuffer{}, UI: reporter,
 		closureInterval: time.Millisecond, wakeupDelayOverride: 200 * time.Millisecond,
 	}
 	stop := startEngine(t, w)

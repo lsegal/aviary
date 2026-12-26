@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -85,7 +87,7 @@ func TestEngineReadsPausedAndFailedWorkTogether(t *testing.T) {
 				hydrator := &meetingHydrator{fakePausingSource: src, t: t, together: newMeeting(3)}
 				reads, source = &hydrator.reads, hydrator
 			}
-			logs := &syncBuffer{}
+			logs := &testenv.LogBuffer{}
 			runEngine(t, &Engine{
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 				Issues: source, Runner: teardownFailingRunner{runs: make(chan int, 4)}, Out: logs, closureInterval: time.Millisecond,

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -116,7 +118,7 @@ func TestReaperRemovesOnlyUnusedClones(t *testing.T) {
 	if err := saveScopedWorkState(statePath, work, []string{"o/r"}); err != nil {
 		t.Fatal(err)
 	}
-	var logs syncBuffer
+	var logs testenv.LogBuffer
 	w := &Engine{Targets: []string{"o/r"}, StatePath: statePath, Out: &logs, Active: &activeAgents{}}
 	w.SetTempDirs([]string{root})
 	for key, dir := range clones {
@@ -152,7 +154,7 @@ func TestReaperRunsOnItsInterval(t *testing.T) {
 	if err := saveScopedWorkState(statePath, map[string]workState{"o/r#1": {Status: "completed", CheckoutDirectory: clone}}, []string{"o/r"}); err != nil {
 		t.Fatal(err)
 	}
-	w := &Engine{Targets: []string{"o/r"}, StatePath: statePath, Out: &syncBuffer{}}
+	w := &Engine{Targets: []string{"o/r"}, StatePath: statePath, Out: &testenv.LogBuffer{}}
 	w.SetTempDirs([]string{root})
 	w.recordClone("o/r#1", "o/r", Issue{Number: 1, Target: "o/r"}, clone)
 	w.clones.reapInterval = 10 * time.Millisecond
@@ -192,7 +194,7 @@ func TestReleaseJobCloneKeepsSharedAndPausedClones(t *testing.T) {
 	if err := saveScopedWorkState(statePath, work, []string{"o/r"}); err != nil {
 		t.Fatal(err)
 	}
-	w := &Engine{Targets: []string{"o/r"}, StatePath: statePath, Out: &syncBuffer{}}
+	w := &Engine{Targets: []string{"o/r"}, StatePath: statePath, Out: &testenv.LogBuffer{}}
 	w.SetTempDirs([]string{root})
 	for number, dir := range map[int]string{1: finished, 2: shared, 3: paused} {
 		w.recordClone(issueKey(Issue{Number: number, Target: "o/r"}), "o/r", Issue{Number: number, Target: "o/r"}, dir)
@@ -238,7 +240,7 @@ func TestFinishedJobRemovesItsClone(t *testing.T) {
 				}
 			}
 			runner := &finishingRunner{checkout: clone, done: make(chan struct{})}
-			var logs syncBuffer
+			var logs testenv.LogBuffer
 			w := &Engine{
 				Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath, Out: &logs,
 				Issues: &fakeSource{batches: [][]Issue{{{Number: 7, Target: "o/r"}}}}, Runner: runner,
@@ -292,7 +294,7 @@ func TestReleaseJobCloneKeepsDirectoriesThatAreNotClones(t *testing.T) {
 	if err := saveScopedWorkState(statePath, work, []string{"o/r"}); err != nil {
 		t.Fatal(err)
 	}
-	w := &Engine{Targets: []string{"o/r"}, StatePath: statePath, Out: &syncBuffer{}}
+	w := &Engine{Targets: []string{"o/r"}, StatePath: statePath, Out: &testenv.LogBuffer{}}
 	w.SetTempDirs([]string{root})
 	w.releaseJobClone("o/r#1", plain)
 	w.releaseJobClone("o/r#2", holder)

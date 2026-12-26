@@ -6,33 +6,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lsegal/aviary/internal/logging"
 	"github.com/lsegal/aviary/internal/store"
 )
-
-// syncBuffer is a bytes.Buffer safe for concurrent writes and reads.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
 
 func useLogsTestDataDir(t *testing.T) string {
 	t.Helper()
@@ -57,7 +40,7 @@ func setLogsFlags(t *testing.T, follow bool, lines int) {
 	t.Cleanup(func() { logsFollow, logsLines = prevFollow, prevLines })
 }
 
-func newLogsTestCmd(ctx context.Context, out *syncBuffer) *cobra.Command {
+func newLogsTestCmd(ctx context.Context, out *testenv.LogBuffer) *cobra.Command {
 	c := &cobra.Command{}
 	c.SetContext(ctx)
 	c.SetOut(out)
@@ -79,7 +62,7 @@ func appendFile(t *testing.T, path, text string) {
 	}
 }
 
-func waitForOutput(t *testing.T, out *syncBuffer, want string) {
+func waitForOutput(t *testing.T, out *testenv.LogBuffer, want string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -181,7 +164,7 @@ func TestFollowFile(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	done := make(chan error, 1)
 	go func() { done <- followFile(newLogsTestCmd(ctx, out), path) }()
 
@@ -238,7 +221,7 @@ func TestLogTailReadsReplacementLongerThanOffset(t *testing.T) {
 	if err := os.WriteFile(path, []byte("old line\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	tail := &logTail{path: path, out: out}
 	tail.poll()
 	if got := out.String(); got != "old line\n" {
@@ -274,7 +257,7 @@ func TestNewLogTailDetectsReplacementBeforeFirstPoll(t *testing.T) {
 	if err := os.WriteFile(path, []byte("existing\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	tail := newLogTail(path, out)
 
 	if err := os.Rename(path, filepath.Join(dir, "aviary.log.1")); err != nil {
@@ -295,7 +278,7 @@ func TestFollowFileMissingAtStart(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	done := make(chan error, 1)
 	go func() { done <- followFile(newLogsTestCmd(ctx, out), path) }()
 
@@ -313,7 +296,7 @@ func TestLogsCmdPrintsTailAndCreatesLogFile(t *testing.T) {
 	useLogsTestDataDir(t)
 	setLogsFlags(t, false, 2)
 
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	if err := logsCmd.RunE(newLogsTestCmd(context.Background(), out), nil); err != nil {
 		t.Fatalf("logs: %v", err)
 	}
@@ -329,7 +312,7 @@ func TestLogsCmdPrintsTailAndCreatesLogFile(t *testing.T) {
 	}
 
 	appendFile(t, logging.LogFilePath(), "a\nb\nc\n")
-	out = &syncBuffer{}
+	out = &testenv.LogBuffer{}
 	if err := logsCmd.RunE(newLogsTestCmd(context.Background(), out), nil); err != nil {
 		t.Fatalf("logs: %v", err)
 	}
@@ -349,7 +332,7 @@ func TestLogsCmdFollowsUntilCancelled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	done := make(chan error, 1)
 	go func() { done <- logsCmd.RunE(newLogsTestCmd(ctx, out), nil) }()
 
@@ -372,7 +355,7 @@ func TestLogsCmdLogDirError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	if err := logsCmd.RunE(newLogsTestCmd(context.Background(), out), nil); err == nil {
 		t.Fatal("logs succeeded, want MkdirAll error")
 	}
@@ -389,7 +372,7 @@ func TestLogsCmdUnreadableLogFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := &syncBuffer{}
+	out := &testenv.LogBuffer{}
 	if err := logsCmd.RunE(newLogsTestCmd(context.Background(), out), nil); err == nil {
 		t.Fatal("logs succeeded, want read error")
 	}
@@ -398,42 +381,15 @@ func TestLogsCmdUnreadableLogFile(t *testing.T) {
 	}
 }
 
-// faultyLogFile wraps an open log file and fails one of its operations.
-type faultyLogFile struct {
-	*os.File
-	statErr, seekErr, readErr error
-}
-
-func (f *faultyLogFile) Stat() (os.FileInfo, error) {
-	if f.statErr != nil {
-		return nil, f.statErr
-	}
-	return f.File.Stat()
-}
-
-func (f *faultyLogFile) Seek(offset int64, whence int) (int64, error) {
-	if f.seekErr != nil {
-		return 0, f.seekErr
-	}
-	return f.File.Seek(offset, whence)
-}
-
-func (f *faultyLogFile) Read(p []byte) (int, error) {
-	if f.readErr != nil {
-		return 0, f.readErr
-	}
-	return f.File.Read(p)
-}
-
 func TestLogTailSkipsOpenHandleErrorsUntilNextPoll(t *testing.T) {
 	failure := errors.New("injected failure")
 	tests := []struct {
 		name  string
-		fault faultyLogFile
+		fault testenv.FaultyFile
 	}{
-		{"stat", faultyLogFile{statErr: failure}},
-		{"seek", faultyLogFile{seekErr: failure}},
-		{"read", faultyLogFile{readErr: failure}},
+		{"stat", testenv.FaultyFile{StatErr: failure}},
+		{"seek", testenv.FaultyFile{SeekErr: failure}},
+		{"read", testenv.FaultyFile{ReadErr: failure}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -455,7 +411,7 @@ func TestLogTailSkipsOpenHandleErrorsUntilNextPoll(t *testing.T) {
 				return &fault, nil
 			}
 
-			out := &syncBuffer{}
+			out := &testenv.LogBuffer{}
 			tail := &logTail{path: path, out: out}
 			tail.poll()
 			if opened != 1 {

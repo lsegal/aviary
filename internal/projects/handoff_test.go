@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lsegal/aviary/internal/testenv"
 )
 
 func TestSignAndParseClaim(t *testing.T) {
@@ -858,26 +860,6 @@ func TestSettledHandshakeExpiresWithTheStalenessWindow(t *testing.T) {
 	}
 }
 
-// syncBuffer is a bytes.Buffer that a goroutine writing log output and the
-// test reading that output can share. Tests that pass it as Engine.Out while
-// Run works in the background need it to stay race-free.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 // waitForComments blocks until a ticket carries at least want comments, so a
 // test does not race a handshake running in the background.
 func waitForComments(t *testing.T, comments CommentClient, repo string, number, want int) {
@@ -905,7 +887,7 @@ func waitForComments(t *testing.T, comments CommentClient, repo string, number, 
 func TestNegotiateContestedIssuesDoesNotBlockThePollOnTheGraceWindow(t *testing.T) {
 	comments := newFakeCommentClient()
 	release := make(chan struct{})
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{Comments: comments, Identity: "SELF", Out: logs, ownershipWait: func(ctx context.Context) bool {
 		select {
 		case <-release:

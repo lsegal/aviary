@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/domain"
 	"github.com/lsegal/aviary/internal/llm"
@@ -53,7 +55,7 @@ func TestBackfillIssueMediaPostsOnce(t *testing.T) {
 	voice := writeAttachment(t, dir, "voice.m4a", 10)
 	var uploads [][]string
 	comments := attachmentCommentClient{updateCommentClient: updateCommentClient{fakeCommentClient: newFakeCommentClient(), author: "octo"}, files: &uploads}
-	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &syncBuffer{}}
+	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &testenv.LogBuffer{}}
 	filing := filingTurn("https://github.com/o/r/issues/5", 1, "data:image/png;base64,iVBORw0KGgo=", llm.FileURL(voice))
 
 	dry := w.backfillIssueMedia(context.Background(), "o/r", 5, filing, true)
@@ -85,7 +87,7 @@ func TestBackfillIssueMediaPostsOnce(t *testing.T) {
 // Issues with nothing to post are reported with the reason and get no comment.
 func TestBackfillIssueMediaReportsMissingMedia(t *testing.T) {
 	comments := updateCommentClient{fakeCommentClient: newFakeCommentClient(), author: "octo"}
-	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &syncBuffer{}}
+	w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &testenv.LogBuffer{}}
 	gone := filepath.Join(t.TempDir(), "gone.png")
 	voice := writeAttachment(t, t.TempDir(), "voice.m4a", 10)
 	noPrompt := filingTurn("https://github.com/o/r/issues/4", 1)
@@ -122,7 +124,7 @@ func backfillTestManager(t *testing.T, targets ...string) (*Manager, *[][]string
 	var uploads [][]string
 	comments := attachmentCommentClient{updateCommentClient: updateCommentClient{fakeCommentClient: newFakeCommentClient(), author: "octo"}, files: &uploads}
 	m := newTestManager(t)
-	m.running = &engineRun{engine: &Engine{Identity: "ABCD1234", Targets: targets, Comments: comments, Out: &syncBuffer{}}}
+	m.running = &engineRun{engine: &Engine{Identity: "ABCD1234", Targets: targets, Comments: comments, Out: &testenv.LogBuffer{}}}
 	m.snapshot.Store(&core.Snapshot{Targets: targets})
 	return m, &uploads
 }
@@ -256,7 +258,7 @@ func TestBackfillIssueMediaReportsFailures(t *testing.T) {
 			if tc.noAttach {
 				comments = plain
 			}
-			w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &syncBuffer{}}
+			w := &Engine{Identity: "ABCD1234", Comments: comments, Out: &testenv.LogBuffer{}}
 			result := w.backfillIssueMedia(context.Background(), "o/r", 7, filingTurn("https://github.com/o/r/issues/7", 1, tc.media), false)
 			if result.Status != BackfillFailed || !strings.Contains(result.Reason, tc.reason) || result.URL != "" {
 				t.Errorf("result = %+v, want failure containing %q", result, tc.reason)

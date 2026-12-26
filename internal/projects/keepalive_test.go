@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -56,11 +58,11 @@ func (r *endingTurnRunner) turns() int {
 	return r.calls
 }
 
-func startKeepaliveEngine(t *testing.T, runner *endingTurnRunner, src *fakeClosureSource, closureInterval time.Duration) (*Engine, *snapshotReporter, *syncBuffer, string) {
+func startKeepaliveEngine(t *testing.T, runner *endingTurnRunner, src *fakeClosureSource, closureInterval time.Duration) (*Engine, *snapshotReporter, *testenv.LogBuffer, string) {
 	t.Helper()
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	reporter := &snapshotReporter{}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: statePath,
 		Issues: src, Runner: withOutput{runner}, Active: &activeAgents{}, Out: logs, UI: reporter,

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/lsegal/aviary/internal/projects/core"
 )
 
@@ -78,7 +80,7 @@ func TestGHCLIStacksEnabled(t *testing.T) {
 func runBlockedIssuePoll(t *testing.T, source IssueSource) (int, string) {
 	t.Helper()
 	runner := &fakeRunner{release: make(chan struct{}), dispatched: make(chan int, 1)}
-	logs := &syncBuffer{}
+	logs := &testenv.LogBuffer{}
 	w := &Engine{
 		Repo: "o/r", Interval: time.Hour, Concurrency: 1, StatePath: filepath.Join(t.TempDir(), "state.json"),
 		Issues: source, Runner: runner, Out: logs, UI: &snapshotReporter{},

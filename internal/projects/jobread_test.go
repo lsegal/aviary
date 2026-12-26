@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lsegal/aviary/internal/testenv"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -537,7 +539,7 @@ func TestThreadCommentsReadThroughTheEngineFirst(t *testing.T) {
 	source := newFakeCommentClient()
 	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	source.inject("o/r", 7, Comment{ID: 1, URL: "https://github.com/o/r/pull/7#issuecomment-1", Author: "owner", Body: "from browser", CreatedAt: at})
-	m.running = &engineRun{engine: &Engine{Targets: []string{"o/r"}, Comments: source, Out: &syncBuffer{}}}
+	m.running = &engineRun{engine: &Engine{Targets: []string{"o/r"}, Comments: source, Out: &testenv.LogBuffer{}}}
 	stats := &JobToolStats{}
 	ctx := WithJobToolStats(context.Background(), stats)
 
