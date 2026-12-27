@@ -37,6 +37,19 @@ func TestOutputFormatAliasesResolveToTheSameDecoder(t *testing.T) {
 	}
 }
 
+func TestUnknownOutputFormatDecodesAsText(t *testing.T) {
+	output := Output{Format: "bogus"}
+	if err := definitionWithOutput(output).Validate(); err == nil {
+		t.Fatal("format \"bogus\" was accepted")
+	}
+	if got := output.Decoder(); got != FormatText {
+		t.Fatalf("format \"bogus\" decodes as %q, want %q", got, FormatText)
+	}
+	if got := output.TranscriptFormat(); got != FormatText {
+		t.Fatalf("format \"bogus\" maps transcripts as %q, want %q", got, FormatText)
+	}
+}
+
 func TestOutputValidationRejectsWhatCannotBeDecoded(t *testing.T) {
 	paths := JSONL{Text: "delta.text"}
 	for _, test := range []struct {
@@ -55,6 +68,7 @@ func TestOutputValidationRejectsWhatCannotBeDecoded(t *testing.T) {
 		{"empty ignore", Output{Format: FormatJSONL, JSONL: &JSONL{Type: "event", Text: "text", Ignore: []string{" "}}}, `cannot contain an empty value`},
 		{"deltas without text", Output{Format: FormatJSONL, JSONL: &JSONL{ToolName: "tool.name", TextDelta: true}}, `"output.jsonl.textDelta" needs`},
 		{"malformed path", Output{Format: FormatJSONL, JSONL: &JSONL{Text: "delta..text"}}, `"output.jsonl.text"`},
+		{"malformed type", Output{Format: FormatJSONL, JSONL: &JSONL{Type: "a..b", Text: "text"}}, `field "output.jsonl.type": "a..b" must be dot-separated`},
 		{"path with an index", Output{Format: FormatJSONL, JSONL: &JSONL{Text: "content[0].text"}}, `"output.jsonl.text"`},
 		{"prefix without a name", Output{Format: FormatJSONL, JSONL: &JSONL{Text: "text", ToolNamePrefix: "tool."}}, `"output.jsonl.toolNamePrefix" needs`},
 		{"events without a type", Output{Format: FormatJSONL, JSONL: &JSONL{Text: "text", Events: map[string]JSONLEvent{"call": {ToolName: "name"}}}}, `"output.jsonl.events" needs`},
