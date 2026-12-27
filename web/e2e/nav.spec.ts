@@ -282,7 +282,8 @@ test("unauthenticated user is redirected to login", async ({ page }) => {
 		}),
 	);
 	await page.goto("/system/overview");
-	await expect(page).toHaveURL("/login");
+	// The login page keeps the requested page to return to after signing in.
+	await expect(page).toHaveURL("/login?redirect=/system/overview");
 	await expect(page.getByTestId("server-unavailable")).toHaveCount(0);
 });
 
