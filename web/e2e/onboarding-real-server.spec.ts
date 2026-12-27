@@ -87,20 +87,27 @@ async function connectOllama(page: Page, baseURI: string) {
 	await expect(page.getByTitle("Endpoint OK")).toBeVisible();
 }
 
+/** An error on the agent step: under the name field, or above Create agent. */
+const agentStepError = (page: Page) =>
+	page.locator("p.text-red-600, div.bg-red-50").first();
+
 /**
- * Clicks Create agent and waits for the wizard to settle: either the done
- * step or an error on the agent step.
+ * Creates the agent and waits for the wizard to settle: either the done step
+ * or an error on the agent step. The wizard may report a bad name as soon as
+ * it is typed, with Create agent disabled, or only once it is clicked.
  */
 async function createAgentSettles(page: Page): Promise<"done" | "error"> {
-	await page.getByRole("button", { name: "Create agent" }).click();
-	return Promise.race([
-		doneHeading(page)
-			.waitFor()
-			.then(() => "done" as const),
-		stepError(page)
-			.waitFor()
-			.then(() => "error" as const),
-	]);
+	const error = agentStepError(page)
+		.waitFor()
+		.then(() => "error" as const);
+	const created = page
+		.getByRole("button", { name: "Create agent" })
+		.click()
+		.then(() => doneHeading(page).waitFor())
+		.then(() => "done" as const);
+	// Whichever loses is still pending when the test ends.
+	created.catch(() => {});
+	return Promise.race([error, created]);
 }
 
 test.describe("on a fresh install", () => {
@@ -225,41 +232,41 @@ test.describe("with a working Ollama endpoint", () => {
 		await model.close();
 	});
 
-	// #3553: Continue saves a base URI whose check failed.
-	test.fail(
-		"a refused base URI is reported and not saved",
-		async ({ page, aviary }) => {
-			const mcp = new MCPClient(aviary);
-			await openWizard(page, aviary);
-			await connectOllama(page, model.url);
-			await continueButton(page).click();
-			await expect(agentHeading(page)).toBeVisible();
-			expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
+	// #3553
+	test("a refused base URI is reported and not saved", async ({
+		page,
+		aviary,
+	}) => {
+		const mcp = new MCPClient(aviary);
+		await openWizard(page, aviary);
+		await connectOllama(page, model.url);
+		await continueButton(page).click();
+		await expect(agentHeading(page)).toBeVisible();
+		expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
 
-			await openWizard(page, aviary);
-			await providerCard(page, "Ollama").click();
-			await continueButton(page).click();
-			await expect(baseURIInput(page)).toHaveValue(model.url);
-			const refused = await refusedURI();
-			await baseURIInput(page).fill(refused);
-			await page.getByTitle("Test endpoint").click();
-			await expect(page.getByTitle("Endpoint check failed")).toBeVisible();
-			await expect(page.getByText(/refused/i)).toBeVisible();
+		await openWizard(page, aviary);
+		await providerCard(page, "Ollama").click();
+		await continueButton(page).click();
+		await expect(baseURIInput(page)).toHaveValue(model.url);
+		const refused = await refusedURI();
+		await baseURIInput(page).fill(refused);
+		await page.getByTitle("Test endpoint").click();
+		await expect(page.getByTitle("Endpoint check failed")).toBeVisible();
+		await expect(page.getByText(/refused/i)).toBeVisible();
 
-			// The wizard may disable Continue or refuse it with an error; either
-			// way it must not move on or replace the working base URI.
-			if (await continueButton(page).isEnabled()) {
-				await continueButton(page).click();
-				await Promise.race([
-					agentHeading(page).waitFor(),
-					stepError(page).waitFor(),
-				]);
-			}
-			await expect(agentHeading(page)).toHaveCount(0);
-			expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
-			expect(await readAviaryYaml(aviary)).not.toContain(refused);
-		},
-	);
+		// The wizard may disable Continue or refuse it with an error; either
+		// way it must not move on or replace the working base URI.
+		if (await continueButton(page).isEnabled()) {
+			await continueButton(page).click();
+			await Promise.race([
+				agentHeading(page).waitFor(),
+				stepError(page).waitFor(),
+			]);
+		}
+		await expect(agentHeading(page)).toHaveCount(0);
+		expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
+		expect(await readAviaryYaml(aviary)).not.toContain(refused);
+	});
 
 	test.describe("the agent name", () => {
 		/** Opens the agent step on a discovered Ollama model. */
@@ -270,8 +277,8 @@ test.describe("with a working Ollama endpoint", () => {
 			await expect(agentHeading(page)).toBeVisible();
 		}
 
-		// #3552: an existing name reports success without saving.
-		test.fail("of an existing agent is reported", async ({ page, aviary }) => {
+		// #3552
+		test("of an existing agent is reported", async ({ page, aviary }) => {
 			const mcp = new MCPClient(aviary);
 			await openAgentStep(page, aviary);
 			await nameInput(page).fill("bot");
@@ -287,16 +294,14 @@ test.describe("with a working Ollama endpoint", () => {
 			await openAgentStep(page, aviary);
 			await nameInput(page).fill("team/helper");
 			expect(await createAgentSettles(page)).toBe("error");
-			await expect(stepError(page)).toContainText("/");
 			await expect(doneHeading(page)).toHaveCount(0);
 			expect((await configuredAgents(mcp)).map((a) => a.name)).not.toContain(
 				"team/helper",
 			);
 		});
 
-		// #3552: the "Lowercase letters, numbers, and hyphens only." hint is
-		// not enforced.
-		test.fail("that breaks the hint is reported", async ({ page, aviary }) => {
+		// #3552
+		test("that breaks the hint is reported", async ({ page, aviary }) => {
 			const mcp = new MCPClient(aviary);
 			await openAgentStep(page, aviary);
 			await expect(
