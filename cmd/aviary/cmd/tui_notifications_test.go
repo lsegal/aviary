@@ -268,3 +268,32 @@ func TestRunConfigureNotifications(t *testing.T) {
 	require.NoError(t, runConfigureNotifications(nil, nil))
 	assert.True(t, called)
 }
+
+func TestNotificationChoiceHelpers(t *testing.T) {
+	assert.Equal(t, "", capitalizeFirst(""))
+	assert.Equal(t, "Chime", capitalizeFirst("chime"))
+
+	choices := []notificationChoice{{"a", "A"}, {"b", "B"}}
+	assert.Equal(t, 1, notificationChoiceIndex(choices, "b"))
+	assert.Equal(t, 0, notificationChoiceIndex(choices, "unknown"), "falls back to the first choice")
+	assert.Equal(t, 0, choiceField("Sound", choices, "unknown", nil).choice)
+}
+
+func TestNotificationsFormPassesOtherMessagesToTextInput(t *testing.T) {
+	type otherMsg struct{}
+	m := newNotificationsFormModel(notify.DefaultSettings())
+	require.NotEqual(t, notificationFieldText, m.fields[0].kind)
+	before := m.fields[0]
+	next, cmd := m.Update(otherMsg{})
+	assert.Nil(t, cmd, "non-text fields ignore other messages")
+	assert.Equal(t, before.value, next.(notificationsFormModel).fields[0].value)
+	assert.Equal(t, 0, next.(notificationsFormModel).cursor)
+
+	for m.cursor < len(m.fields)-1 {
+		m, _ = pressKeys(t, m, "tab")
+	}
+	require.Equal(t, notificationFieldText, m.fields[m.cursor].kind)
+	m = typeNotificationText(t, m, "07:30")
+	next, _ = m.Update(otherMsg{})
+	assert.Equal(t, "07:30", next.(notificationsFormModel).fields[m.cursor].input.Value(), "text input keeps its value")
+}
