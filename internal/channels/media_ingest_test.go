@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -239,4 +240,38 @@ func TestIngestRemoteMedia_Errors(t *testing.T) {
 	if err == nil {
 		assert.Empty(t, entries, "failed downloads must not save files")
 	}
+}
+
+func TestIngestRemoteMedia_TruncatedBodyFails(t *testing.T) {
+	useTempDataDir(t)
+	// Declaring more bytes than are written makes the server close the
+	// connection early, so reading the body fails with an unexpected EOF.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1024")
+		_, _ = w.Write([]byte("short"))
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := ingestRemoteMedia(context.Background(), "slack", srv.URL, "a.txt", "text/plain", nil)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+
+	entries, err := os.ReadDir(store.IncomingMediaDir("slack"))
+	if err == nil {
+		assert.Empty(t, entries, "a truncated download must not save a file")
+	}
+}
+
+func TestPersistIncomingMedia_WriteFailure(t *testing.T) {
+	useTempDataDir(t)
+	// A file name longer than any file system allows for one path component
+	// lets the directory be created but makes writing the file fail.
+	name := strings.Repeat("a", 300) + ".txt"
+
+	_, err := persistIncomingMedia("signal", name, "text/plain", []byte("hello"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "writing incoming media")
+
+	entries, err := os.ReadDir(store.IncomingMediaDir("signal"))
+	require.NoError(t, err, "the media directory is still created")
+	assert.Empty(t, entries)
 }
