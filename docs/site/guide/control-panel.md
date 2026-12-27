@@ -4,6 +4,8 @@ The Aviary control panel is a web UI served at `https://localhost:16677`. It pro
 
 Log in with the bearer token from `~/.config/aviary/token`. **Invalid token** means the server rejected the token. **Can't reach the server** and **The server returned an error** mean the token was not checked, for example during a restart; try again once the server is back.
 
+Opening a page while signed out sends you to the login page and, once you sign in, back to that page; the login page carries it as `/login?redirect=<path>`. Only paths on the control panel's own origin are followed: an absolute URL, `//host`, `/\host` or `/login` itself is ignored, and you land on **Agents** (`/agents`), which is also where signing in goes when no page was requested. Visiting `/login` while already signed in goes straight into the app, to the requested page or `/agents`. If the token stops working mid-session, for example after `aviary token --new` rotates it, the next request that gets a 401 sends you to the login page, and signing in again returns you to the page you were on.
+
 ---
 
 ## Sidebar
@@ -13,7 +15,7 @@ The sidebar has two top-level sections:
 - **Agents** — always expanded, listing every configured agent, with **+ Add Agent** at the end. Each agent's pages open under it: **Chats**, **Code Loop**, **Channels**, **Scheduled Tasks**, **Files** and **Agent Settings**. Moving from one agent to another keeps you on the same page.
 - **System** — the instance's overview, and under it the instance's own pages: **Usage**, **Tools**, **Skills**, **Sessions**, **Models**, **Logs** and **Daemons**. The section starts collapsed; the overview lists every System page as a card.
 
-The **gear** at the bottom left opens a menu of **Settings**, **Edit sidebar**, **Reload app** (reloads the page, for the installed app, which has no reload button of its own), **Restart** (a safe restart that waits for running jobs) and **Logout** (forgets the saved token and ends the browser's session: the server expires its session cookie, so the browser has no API access until someone signs in again).
+The **gear** at the bottom left opens a menu of **Settings**, **Edit sidebar**, **Reload app** (reloads the page, for the installed app, which has no reload button of its own), **Restart** (a safe restart that waits for running jobs) and **Logout** (forgets the saved token and ends the browser's session: the server expires its session cookie, so the browser has no API access until someone signs in again; it opens a plain login page, so signing in afterwards lands on `/agents`).
 
 On narrow screens the sidebar becomes a row of buttons along the top: one per agent plus **System**, or, with a single agent, that agent's pages plus **System**. The current section's pages, projects, tasks or channels show in a second row below it. Both rows stay on one line and scroll sideways instead of wrapping.
 
