@@ -65,7 +65,8 @@ const providerCard = (page: Page, label: string) =>
 	page.getByRole("button").filter({ hasText: label });
 const continueButton = (page: Page) =>
 	page.getByRole("button", { name: "Continue", exact: true });
-const baseURIInput = (page: Page) => page.getByPlaceholder("http://127.0.0.1:11434");
+const baseURIInput = (page: Page) =>
+	page.getByPlaceholder("http://127.0.0.1:11434");
 const nameInput = (page: Page) => page.getByPlaceholder("default");
 /** The red error box the credentials and agent steps show. */
 const stepError = (page: Page) => page.locator("div.bg-red-50");
@@ -106,22 +107,24 @@ test.describe("on a fresh install", () => {
 	test.use({ aviaryNoAgents: true });
 
 	// #3551: the built-in Code Loop agent counts as a configured agent.
-	test.fail("every page goes to the wizard until it is skipped", async ({
-		page,
-		aviary,
-	}) => {
-		for (const pathname of ["/", "/agents", "/system/providers"]) {
-			await page.goto(`${aviary.url}${pathname}`);
-			await expect(page).toHaveURL(/\/onboarding$/);
-			await expect(welcome(page)).toBeVisible();
-		}
+	test.fail(
+		"every page goes to the wizard until it is skipped",
+		async ({ page, aviary }) => {
+			for (const pathname of ["/", "/agents", "/system/providers"]) {
+				await page.goto(`${aviary.url}${pathname}`);
+				await expect(page).toHaveURL(/\/onboarding$/);
+				await expect(welcome(page)).toBeVisible();
+			}
 
-		await page.getByRole("button", { name: "Skip for now" }).click();
-		await expect(page).toHaveURL(/\/system\/overview$/);
-		await page.goto(`${aviary.url}/agents`);
-		await expect(page).toHaveURL(/\/agents$/);
-		await expect(welcome(page)).toHaveCount(0);
-	});
+			await page.getByRole("button", { name: "Skip for now" }).click();
+			await expect(page).toHaveURL(/\/system\/overview$/);
+			await expect(welcome(page)).toHaveCount(0);
+			await page.goto(`${aviary.url}/system/providers`);
+			await expect(page).toHaveURL(/\/system\/providers$/);
+			await expect(page.getByTestId("provider-add-row")).toBeVisible();
+			await expect(welcome(page)).toHaveCount(0);
+		},
+	);
 
 	test.describe("with an Ollama endpoint", () => {
 		let model: StandInModel;
@@ -161,7 +164,7 @@ test.describe("on a fresh install", () => {
 			expect(await readAviaryYaml(aviary)).toContain("name: helper");
 
 			await page.getByRole("link", { name: "Start chatting" }).click();
-			await expect(page).toHaveURL(/\/agents\/helper\/chat$/);
+			await expect(page).toHaveURL(/\/agents\/helper\/chat(\/[^/]+)?$/);
 		});
 
 		test("Back returns to the previous step with the choices kept", async ({
@@ -179,9 +182,7 @@ test.describe("on a fresh install", () => {
 
 			await page.getByRole("button", { name: "<- Back" }).click();
 			await expect(welcome(page)).toBeVisible();
-			await expect(providerCard(page, "Ollama")).toHaveClass(
-				/border-blue-500/,
-			);
+			await expect(providerCard(page, "Ollama")).toHaveClass(/border-blue-500/);
 			await expect(continueButton(page)).toBeEnabled();
 			await continueButton(page).click();
 			await expect(credentialsHeading(page, "Ollama")).toBeVisible();
@@ -225,40 +226,40 @@ test.describe("with a working Ollama endpoint", () => {
 	});
 
 	// #3553: Continue saves a base URI whose check failed.
-	test.fail("a refused base URI is reported and not saved", async ({
-		page,
-		aviary,
-	}) => {
-		const mcp = new MCPClient(aviary);
-		await openWizard(page, aviary);
-		await connectOllama(page, model.url);
-		await continueButton(page).click();
-		await expect(agentHeading(page)).toBeVisible();
-		expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
-
-		await openWizard(page, aviary);
-		await providerCard(page, "Ollama").click();
-		await continueButton(page).click();
-		await expect(baseURIInput(page)).toHaveValue(model.url);
-		const refused = await refusedURI();
-		await baseURIInput(page).fill(refused);
-		await page.getByTitle("Test endpoint").click();
-		await expect(page.getByTitle("Endpoint check failed")).toBeVisible();
-		await expect(page.getByText(/refused/i)).toBeVisible();
-
-		// The wizard may disable Continue or refuse it with an error; either
-		// way it must not move on or replace the working base URI.
-		if (await continueButton(page).isEnabled()) {
+	test.fail(
+		"a refused base URI is reported and not saved",
+		async ({ page, aviary }) => {
+			const mcp = new MCPClient(aviary);
+			await openWizard(page, aviary);
+			await connectOllama(page, model.url);
 			await continueButton(page).click();
-			await Promise.race([
-				agentHeading(page).waitFor(),
-				stepError(page).waitFor(),
-			]);
-		}
-		await expect(agentHeading(page)).toHaveCount(0);
-		expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
-		expect(await readAviaryYaml(aviary)).not.toContain(refused);
-	});
+			await expect(agentHeading(page)).toBeVisible();
+			expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
+
+			await openWizard(page, aviary);
+			await providerCard(page, "Ollama").click();
+			await continueButton(page).click();
+			await expect(baseURIInput(page)).toHaveValue(model.url);
+			const refused = await refusedURI();
+			await baseURIInput(page).fill(refused);
+			await page.getByTitle("Test endpoint").click();
+			await expect(page.getByTitle("Endpoint check failed")).toBeVisible();
+			await expect(page.getByText(/refused/i)).toBeVisible();
+
+			// The wizard may disable Continue or refuse it with an error; either
+			// way it must not move on or replace the working base URI.
+			if (await continueButton(page).isEnabled()) {
+				await continueButton(page).click();
+				await Promise.race([
+					agentHeading(page).waitFor(),
+					stepError(page).waitFor(),
+				]);
+			}
+			await expect(agentHeading(page)).toHaveCount(0);
+			expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
+			expect(await readAviaryYaml(aviary)).not.toContain(refused);
+		},
+	);
 
 	test.describe("the agent name", () => {
 		/** Opens the agent step on a discovered Ollama model. */
@@ -288,9 +289,9 @@ test.describe("with a working Ollama endpoint", () => {
 			expect(await createAgentSettles(page)).toBe("error");
 			await expect(stepError(page)).toContainText("/");
 			await expect(doneHeading(page)).toHaveCount(0);
-			expect(
-				(await configuredAgents(mcp)).map((a) => a.name),
-			).not.toContain("team/helper");
+			expect((await configuredAgents(mcp)).map((a) => a.name)).not.toContain(
+				"team/helper",
+			);
 		});
 
 		// #3552: the "Lowercase letters, numbers, and hyphens only." hint is
@@ -304,9 +305,9 @@ test.describe("with a working Ollama endpoint", () => {
 			await nameInput(page).fill("My Agent");
 			expect(await createAgentSettles(page)).toBe("error");
 			await expect(doneHeading(page)).toHaveCount(0);
-			expect(
-				(await configuredAgents(mcp)).map((a) => a.name),
-			).not.toContain("My Agent");
+			expect((await configuredAgents(mcp)).map((a) => a.name)).not.toContain(
+				"My Agent",
+			);
 		});
 	});
 });
