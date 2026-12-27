@@ -4,6 +4,8 @@ The Aviary control panel is a web UI served at `https://localhost:16677`. It pro
 
 Log in with the bearer token from `~/.config/aviary/token`. **Invalid token** means the server rejected the token. **Can't reach the server** and **The server returned an error** mean the token was not checked, for example during a restart; try again once the server is back.
 
+Opening a control panel page while signed out sends you to `/login?redirect=<page>`, and signing in returns you to that page, path and query included. Only paths on the same origin are followed: absolute URLs, `//host`, `/\host` and `/login` itself are ignored and you land on `/agents` instead. Opening `/login` while already signed in goes straight into the app, to the `?redirect=` page when it is a safe one, or to `/agents`. When the server rejects the token mid-session, for example after `aviary token --new`, the control panel goes to the login page but remembers the page you were on, so signing in again returns you there. **Logout** from the gear menu goes to a plain `/login` with no redirect.
+
 ---
 
 ## Sidebar
