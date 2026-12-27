@@ -14,12 +14,15 @@ import (
 // Almost universally 100 on modern kernels.
 const clkTck = 100.0
 
+// linuxProcRoot is where Sample reads per-process stat files.
+const linuxProcRoot = "/proc"
+
 // Sample reads /proc/<pid>/stat and /proc/<pid>/statm for each PID, computes
 // CPU% as a delta from the previous call, and caches the results.
 func (s *ProcSampler) Sample(pids []int) {
 	now := time.Now()
 	for _, pid := range pids {
-		ticks, stats := readLinuxProcStats(pid)
+		ticks, stats := readLinuxProcStats(linuxProcRoot, pid)
 
 		s.mu.Lock()
 		if prev, ok := s.prev[pid]; ok {
@@ -36,12 +39,12 @@ func (s *ProcSampler) Sample(pids []int) {
 	}
 }
 
-// readLinuxProcStats reads /proc/<pid>/stat for CPU ticks + state, and
-// /proc/<pid>/statm for RSS.
-func readLinuxProcStats(pid int) (ticks uint64, stats ProcStats) {
+// readLinuxProcStats reads <root>/<pid>/stat for CPU ticks + state, and
+// <root>/<pid>/statm for RSS.
+func readLinuxProcStats(root string, pid int) (ticks uint64, stats ProcStats) {
 	stats.CPUPercent = -1
 
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	data, err := os.ReadFile(fmt.Sprintf("%s/%d/stat", root, pid))
 	if err != nil {
 		stats.Status = "gone"
 		return
@@ -54,7 +57,7 @@ func readLinuxProcStats(pid int) (ticks uint64, stats ProcStats) {
 	}
 
 	// RSS from /proc/<pid>/statm: "total rss shared text lib data dt" in pages.
-	if statm, err := os.ReadFile(fmt.Sprintf("/proc/%d/statm", pid)); err == nil {
+	if statm, err := os.ReadFile(fmt.Sprintf("%s/%d/statm", root, pid)); err == nil {
 		if sm := strings.Fields(string(statm)); len(sm) >= 2 {
 			pages, _ := strconv.ParseUint(sm[1], 10, 64)
 			stats.RSSBytes = pages * uint64(os.Getpagesize())
