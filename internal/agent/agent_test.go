@@ -860,8 +860,13 @@ func TestManager_ReconcileAndLookup(t *testing.T) {
 
 	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot1", Model: config.Models("anthropic/claude")}, {Name: "bot2", Model: config.Models("openai/gpt-4")}}}
 	mgr.Reconcile(cfg)
-	_, ok := mgr.Get("bot1")
+	bot1, ok := mgr.Get("bot1")
 	assert.True(t, ok)
+	byID, ok := mgr.GetByID("bot1")
+	assert.True(t, ok)
+	assert.Same(t, bot1, byID, "GetByID resolves to the same runner as Get")
+	_, ok = mgr.GetByID("missing")
+	assert.False(t, ok)
 
 	_, ok = mgr.Get("bot2")
 	assert.True(t, ok)
