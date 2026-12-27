@@ -20,6 +20,9 @@ type Agent struct {
 	Model     string     `json:"model"`
 	Fallbacks []string   `json:"fallbacks,omitempty"`
 	State     AgentState `json:"state"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	// Builtin is true for an agent Aviary supplies itself, such as the Code
+	// Loop agent, rather than one the user configured.
+	Builtin   bool      `json:"builtin,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
