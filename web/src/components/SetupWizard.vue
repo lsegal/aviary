@@ -561,7 +561,14 @@ const baseURI = ref("");
 const credentialsContinueDisabled = computed(() => {
 	if (credSaving.value) return true;
 	if (!currentProvider.value) return true;
-	if (currentProvider.value.requiresBaseURI) return false;
+	if (currentProvider.value.requiresBaseURI) {
+		// Never save a base URI whose endpoint check failed or is still running;
+		// an unchecked one is verified by saveApiKey before it is written.
+		return (
+			dynamicModelsLoading.value ||
+			dynamicModelsValidationState.value === "error"
+		);
+	}
 	return !apiKey.value.trim();
 });
 const credSaving = ref(false);
@@ -682,22 +689,30 @@ async function refreshDynamicModels(updateValidationMessage = true) {
 	if (updateValidationMessage) {
 		dynamicModelsValidationMessage.value = "";
 	}
+	const provider = currentProvider.value;
+	const checkedBaseURI = baseURI.value;
+	// A result for a base URI the user has since edited must not mark the new
+	// one as verified.
+	const stale = () =>
+		currentProvider.value !== provider || baseURI.value !== checkedBaseURI;
 	try {
-		const providerBaseURI = resolvedProviderBaseURI(currentProvider.value);
+		const providerBaseURI = resolvedProviderBaseURI(provider);
 		const raw = await callTool("models_list", {
-			provider: currentProvider.value.id,
+			provider: provider.id,
 			base_uri: providerBaseURI,
 			auth: apiKey.value.trim() || undefined,
 		});
+		if (stale()) return;
 		dynamicModelOptions.value = (JSON.parse(raw) as string[]) ?? [];
 		dynamicModelsValidationState.value = "success";
 		if (updateValidationMessage) {
-			dynamicModelsValidationMessage.value = `Connected to ${currentProvider.value.label}.`;
+			dynamicModelsValidationMessage.value = `Connected to ${provider.label}.`;
 		}
 		if (!agentModelInput.value.trim() && dynamicModelOptions.value.length > 0) {
 			agentModelInput.value = dynamicModelOptions.value[0];
 		}
 	} catch (e) {
+		if (stale()) return;
 		dynamicModelsValidationState.value = "error";
 		if (updateValidationMessage) {
 			dynamicModelsValidationMessage.value =
@@ -753,6 +768,9 @@ watch(baseURI, () => {
 		dynamicModelOptions.value = [];
 		dynamicModelsValidationState.value = "idle";
 		dynamicModelsValidationMessage.value = "";
+		// The pre-filled model was discovered from the previous endpoint; the
+		// next successful check picks one from the new endpoint instead.
+		agentModelInput.value = "";
 	}
 });
 
@@ -768,6 +786,15 @@ async function saveApiKey() {
 		(!apiKey.value.trim() || !currentProvider.value.apiAuthKey)
 	) {
 		return;
+	}
+	if (currentProvider.value.requiresBaseURI) {
+		if (dynamicModelsLoading.value) return;
+		// Re-check the endpoint unless it was just verified, so an unreachable
+		// base URI never replaces the configured one.
+		if (dynamicModelsValidationState.value !== "success") {
+			await refreshDynamicModels(true);
+			if (dynamicModelsValidationState.value !== "success") return;
+		}
 	}
 	credSaving.value = true;
 	credError.value = "";
