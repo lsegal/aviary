@@ -230,6 +230,29 @@ func TestRecoverCheckpoints_UnreadableFile(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "corrupt checkpoint file should be deleted")
 }
 
+// TestRecoverCheckpoints_SkipsNonCheckpointEntries shows recovery ignores
+// subdirectories and non-.json files in the running/ dir, leaving them intact.
+func TestRecoverCheckpoints_SkipsNonCheckpointEntries(t *testing.T) {
+	setTestDataDir(t)
+	m := NewManager(nil)
+	runner := newTestRunner(m, "agent_stray", "stray", &mockProvider{})
+
+	dir := store.CheckpointDir("agent_stray")
+	subdir := filepath.Join(dir, "nested.json")
+	require.NoError(t, os.MkdirAll(subdir, 0o700))
+	txt := filepath.Join(dir, "notes.txt")
+	require.NoError(t, os.WriteFile(txt, []byte("not a checkpoint"), 0o600))
+
+	m.recoverCheckpoints(runner)
+
+	info, err := os.Stat(subdir)
+	require.NoError(t, err, "a subdirectory must not be treated as a checkpoint")
+	assert.True(t, info.IsDir())
+	data, err := os.ReadFile(txt)
+	require.NoError(t, err, "a non-.json file must not be treated as a checkpoint")
+	assert.Equal(t, "not a checkpoint", string(data))
+}
+
 // TestRecoverCheckpoints_SkipsLivePrompt shows recovery, which runs in the
 // background after Reconcile creates a runner, leaves alone the checkpoint of
 // a prompt that runner has already started, rather than sending it twice
