@@ -17,7 +17,7 @@ import { test as base, expect, type Page, type Route } from "@playwright/test";
 /** The binary CI builds before the specs, with the web UI embedded. */
 const BINARY = path.resolve("aviary");
 
-/** An isolated server with one agent, bot. */
+/** An isolated server with one agent, bot, unless aviaryNoAgents is set. */
 export interface AviaryServer {
 	url: string;
 	token: string;
@@ -174,6 +174,11 @@ export interface AviaryServerOptions {
 	 * PATH, so CLIs installed on the machine stay out of what it probes.
 	 */
 	aviaryPathOnly: boolean;
+	/**
+	 * Leaves bot out of aviary.yaml, so the server starts like a fresh
+	 * install with no agents configured.
+	 */
+	aviaryNoAgents: boolean;
 }
 
 /** The directories an aviaryPathOnly server keeps on PATH after aviaryPath. */
@@ -255,9 +260,10 @@ export const test = base.extend<{ aviary: AviaryServer } & AviaryServerOptions>(
 		aviaryYaml: ["", { option: true }],
 		aviaryPath: [[], { option: true }],
 		aviaryPathOnly: [false, { option: true }],
+		aviaryNoAgents: [false, { option: true }],
 		aviary: [
 			async (
-				{ page, aviaryYaml, aviaryPath, aviaryPathOnly },
+				{ page, aviaryYaml, aviaryPath, aviaryPathOnly, aviaryNoAgents },
 				use,
 				testInfo,
 			) => {
@@ -277,10 +283,7 @@ export const test = base.extend<{ aviary: AviaryServer } & AviaryServerOptions>(
   port: ${port}
   no_tls: true
   auto_update: false
-agents:
-  - name: bot
-    model: vllm/test
-${aviaryYaml}`,
+${aviaryNoAgents ? "" : "agents:\n  - name: bot\n    model: vllm/test\n"}${aviaryYaml}`,
 				);
 				// Marks the first launch done, or the server installs coding skills.
 				await writeFile(path.join(dataDir, ".coding-skills-installed"), "");

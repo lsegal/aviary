@@ -44,10 +44,11 @@ async function readBody(req: IncomingMessage): Promise<string> {
 
 /**
  * Starts the stand-in. A prompt with SLOW_MARKER is held until release is
- * called, or slowMs passes, whichever comes first.
+ * called, or slowMs passes, whichever comes first. /v1/models lists models.
  */
 export async function startStandInModel(
 	slowMs = 60_000,
+	models: string[] = ["test"],
 ): Promise<StandInModel> {
 	let releaseAll: () => void = () => {};
 	const released = new Promise<void>((resolve) => {
@@ -60,7 +61,7 @@ export async function startStandInModel(
 			res.end(
 				JSON.stringify({
 					object: "list",
-					data: [{ id: "test", object: "model" }],
+					data: models.map((id) => ({ id, object: "model" })),
 				}),
 			);
 			return;
