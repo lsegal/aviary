@@ -297,7 +297,7 @@
 								<input v-model="baseURI" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
 									:placeholder="currentProvider?.baseURIPlaceholder"
 									class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 pr-11 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500"
-									@blur="testDynamicProvider" @keyup.enter="saveApiKey" />
+									@blur="recheckChangedDynamicProvider" @keyup.enter="saveApiKey" />
 								<button type="button"
 									class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-blue-600 disabled:opacity-40 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-blue-400"
 									:title="dynamicModelsValidationState === 'success' ? 'Endpoint OK' : dynamicModelsValidationState === 'error' ? 'Endpoint check failed' : 'Test endpoint'"
@@ -587,6 +587,10 @@ const dynamicModelOptions = ref<string[]>([]);
 const dynamicModelsLoading = ref(false);
 const dynamicModelsValidationState = ref<"idle" | "success" | "error">("idle");
 const dynamicModelsValidationMessage = ref("");
+// The endpoint (provider, base URI and token) the last check ran against, so
+// the Base URI field's blur skips re-checking an endpoint already confirmed
+// (#3560).
+const lastCheckedEndpoint = ref("");
 const agentSaving = ref(false);
 const agentError = ref("");
 const AGENT_NAME_PATTERN = /^[a-z0-9-]+$/;
@@ -698,15 +702,24 @@ async function loadDynamicProviderConfig() {
 	}
 }
 
+function dynamicEndpointKey(p: Provider): string {
+	return JSON.stringify([
+		p.id,
+		resolvedProviderBaseURI(p),
+		apiKey.value.trim(),
+	]);
+}
+
 // Resolves to whether the endpoint check succeeded for the current base URI.
+// Keeps the previous validation message until the new result arrives: clearing
+// it collapses the paragraph and moves Continue while a click is under way
+// (#3560).
 async function refreshDynamicModels(
 	updateValidationMessage = true,
 ): Promise<boolean> {
 	if (!currentProvider.value?.requiresBaseURI) return false;
 	dynamicModelsLoading.value = true;
-	if (updateValidationMessage) {
-		dynamicModelsValidationMessage.value = "";
-	}
+	lastCheckedEndpoint.value = dynamicEndpointKey(currentProvider.value);
 	const provider = currentProvider.value;
 	const checkedBaseURI = baseURI.value;
 	// A result for a base URI the user has since edited must not mark the new
@@ -748,6 +761,17 @@ async function testDynamicProvider() {
 		return;
 	}
 	await refreshDynamicModels(true);
+}
+
+async function recheckChangedDynamicProvider() {
+	if (
+		currentProvider.value &&
+		dynamicModelsValidationState.value === "success" &&
+		lastCheckedEndpoint.value === dynamicEndpointKey(currentProvider.value)
+	) {
+		return;
+	}
+	await testDynamicProvider();
 }
 
 function selectProvider(id: string) {
