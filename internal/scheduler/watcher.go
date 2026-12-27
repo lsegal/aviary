@@ -13,6 +13,9 @@ import (
 
 const watchDebounce = 500 * time.Millisecond
 
+// newFSWatcher creates the fsnotify watcher NewFileWatcher uses; tests replace it.
+var newFSWatcher = fsnotify.NewWatcher
+
 // FileWatcher watches directories for file changes matching glob patterns.
 type FileWatcher struct {
 	watcher  *fsnotify.Watcher
@@ -29,7 +32,7 @@ type watchEntry struct {
 
 // NewFileWatcher creates a FileWatcher.
 func NewFileWatcher() (*FileWatcher, error) {
-	w, err := fsnotify.NewWatcher()
+	w, err := newFSWatcher()
 	if err != nil {
 		return nil, err
 	}
