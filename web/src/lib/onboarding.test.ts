@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
-	agents: [] as unknown[],
+	agents: [] as { name: string; builtin?: boolean }[],
 	error: null as string | null,
 	fetchAgents: vi.fn(async () => {}),
 }));
@@ -47,6 +47,18 @@ describe("onboarding", () => {
 		await needsOnboarding();
 		await expect(needsOnboarding()).resolves.toBe(true);
 		expect(store.fetchAgents).toHaveBeenCalledTimes(2);
+	});
+
+	it("needs onboarding when only a built-in agent exists", async () => {
+		store.agents = [{ name: "projects", builtin: true }];
+		const { needsOnboarding } = await load();
+		await expect(needsOnboarding()).resolves.toBe(true);
+	});
+
+	it("does not need onboarding once a user agent exists beside a built-in one", async () => {
+		store.agents = [{ name: "projects", builtin: true }, { name: "assistant" }];
+		const { needsOnboarding } = await load();
+		await expect(needsOnboarding()).resolves.toBe(false);
 	});
 
 	it("does not need onboarding after it is skipped", async () => {

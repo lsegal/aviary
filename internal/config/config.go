@@ -208,6 +208,9 @@ type AgentConfig struct {
 	// allowing channels that do not support real-time streaming to display
 	// incremental updates by sending or editing a status message.
 	Verbose *bool `yaml:"verbose,omitempty" json:"verbose,omitempty"`
+	// Builtin marks an agent Aviary supplies itself, such as the Code Loop
+	// agent, rather than one defined in aviary.yaml. It is never saved.
+	Builtin bool `yaml:"-" json:"-"`
 }
 
 // AllowFromEntry defines a set of allowed senders and optional group-chat

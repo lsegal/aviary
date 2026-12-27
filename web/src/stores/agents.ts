@@ -8,6 +8,8 @@ export interface Agent {
 	model: string;
 	fallbacks: string[];
 	state: string;
+	/** Supplied by Aviary itself, such as the Code Loop agent. */
+	builtin?: boolean;
 }
 
 export interface AgentConfig {
