@@ -218,3 +218,11 @@ func TestDiscord_NonImageAttachmentSaved(t *testing.T) {
 	assert.Equal(t, "check this\n[file attached: server.log (text/plain, 8 B) saved at "+msg.Attachments[0].Path+"]", text)
 	assert.Equal(t, []string{llm.FileURL(msg.Attachments[0].Path)}, media)
 }
+
+func TestAttachmentPlaceholder_FailedWithoutErrUsesUnknownError(t *testing.T) {
+	att := Attachment{Name: "report.pdf", ContentType: "application/pdf", Size: 2048}
+	assert.Equal(t, "[file attached: report.pdf (application/pdf, 2.0 KB) could not be saved: unknown error]", att.Placeholder())
+
+	att.Err = "disk full"
+	assert.Equal(t, "[file attached: report.pdf (application/pdf, 2.0 KB) could not be saved: disk full]", att.Placeholder())
+}
