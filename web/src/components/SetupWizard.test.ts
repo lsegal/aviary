@@ -918,6 +918,7 @@ describe("self-hosted providers", () => {
 		await button(w, "Continue").trigger("click");
 		await flushPromises();
 		expect(w.text()).toContain("Connected to vLLM.");
+		expect(w.find('[data-testid="configured-auth"]').exists()).toBe(false);
 		expect(w.get<HTMLInputElement>('input[type="text"]').element.value).toBe(
 			"http://gpu:8000",
 		);
@@ -995,6 +996,40 @@ describe("self-hosted providers", () => {
 			value: "tok",
 		});
 		expect(selectorValue(w)).toBe("ollama/llama3");
+	});
+
+	it("keeps the configured auth reference when the key is left blank (#3559)", async () => {
+		state.settings.config = baseConfig();
+		(
+			state.settings.config as ReturnType<typeof baseConfig>
+		).models.providers.ollama = {
+			auth: "auth:ollama:default",
+			base_uri: "http://127.0.0.1:38742",
+		};
+		state.tools.models_list = () => ["ollama/qwen:7b"];
+		const w = await mountWizard();
+		await choose(w, "Ollama");
+		expect(w.text()).toContain("Connected to Ollama.");
+		expect(w.get('[data-testid="configured-auth"]').text()).toContain(
+			"Key set (auth:ollama:default)",
+		);
+		expect(
+			w.get<HTMLInputElement>('input[type="password"]').element.value,
+		).toBe("");
+
+		await button(w, "Continue").trigger("click");
+		await flushPromises();
+		const saved = state.settings.saveConfig.mock.calls[0][0] as ReturnType<
+			typeof baseConfig
+		>;
+		expect(saved.models.providers.ollama).toEqual({
+			auth: "auth:ollama:default",
+			base_uri: "http://127.0.0.1:38742",
+		});
+		expect(state.callTool).not.toHaveBeenCalledWith(
+			"auth_set",
+			expect.anything(),
+		);
 	});
 
 	it("uses the placeholder base URI when the field is empty", async () => {
