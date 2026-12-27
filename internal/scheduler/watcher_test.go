@@ -54,6 +54,17 @@ func requireReturns(t *testing.T, done <-chan struct{}) {
 	}
 }
 
+func TestNewFileWatcher_ReturnsWatcherError(t *testing.T) {
+	want := errors.New("too many open files")
+	orig := newFSWatcher
+	newFSWatcher = func() (*fsnotify.Watcher, error) { return nil, want }
+	t.Cleanup(func() { newFSWatcher = orig })
+
+	fw, err := NewFileWatcher()
+	require.ErrorIs(t, err, want)
+	assert.Nil(t, fw)
+}
+
 func TestFileWatcher_StartReturnsOnStop(t *testing.T) {
 	fw, _, _ := newTestFileWatcher(t)
 	done := startWatcher(fw)
