@@ -683,8 +683,11 @@ async function loadDynamicProviderConfig() {
 	}
 }
 
-async function refreshDynamicModels(updateValidationMessage = true) {
-	if (!currentProvider.value?.requiresBaseURI) return;
+// Resolves to whether the endpoint check succeeded for the current base URI.
+async function refreshDynamicModels(
+	updateValidationMessage = true,
+): Promise<boolean> {
+	if (!currentProvider.value?.requiresBaseURI) return false;
 	dynamicModelsLoading.value = true;
 	if (updateValidationMessage) {
 		dynamicModelsValidationMessage.value = "";
@@ -702,7 +705,7 @@ async function refreshDynamicModels(updateValidationMessage = true) {
 			base_uri: providerBaseURI,
 			auth: apiKey.value.trim() || undefined,
 		});
-		if (stale()) return;
+		if (stale()) return false;
 		dynamicModelOptions.value = (JSON.parse(raw) as string[]) ?? [];
 		dynamicModelsValidationState.value = "success";
 		if (updateValidationMessage) {
@@ -711,13 +714,15 @@ async function refreshDynamicModels(updateValidationMessage = true) {
 		if (!agentModelInput.value.trim() && dynamicModelOptions.value.length > 0) {
 			agentModelInput.value = dynamicModelOptions.value[0];
 		}
+		return true;
 	} catch (e) {
-		if (stale()) return;
+		if (stale()) return false;
 		dynamicModelsValidationState.value = "error";
 		if (updateValidationMessage) {
 			dynamicModelsValidationMessage.value =
 				e instanceof Error ? e.message : String(e);
 		}
+		return false;
 	} finally {
 		dynamicModelsLoading.value = false;
 	}
@@ -791,9 +796,11 @@ async function saveApiKey() {
 		if (dynamicModelsLoading.value) return;
 		// Re-check the endpoint unless it was just verified, so an unreachable
 		// base URI never replaces the configured one.
-		if (dynamicModelsValidationState.value !== "success") {
-			await refreshDynamicModels(true);
-			if (dynamicModelsValidationState.value !== "success") return;
+		if (
+			dynamicModelsValidationState.value !== "success" &&
+			!(await refreshDynamicModels(true))
+		) {
+			return;
 		}
 	}
 	credSaving.value = true;
