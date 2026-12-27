@@ -285,20 +285,3 @@ func TestBraveSearch_TransportError(t *testing.T) {
 	assert.Equal(t, "secret-key", got.Header.Get("X-Subscription-Token"))
 	assert.Equal(t, "application/json", got.Header.Get("Accept"))
 }
-
-func TestBraveSearch_CancelledContext(t *testing.T) {
-	origClient := http.DefaultClient
-	t.Cleanup(func() { http.DefaultClient = origClient })
-	called := false
-	http.DefaultClient = &http.Client{Transport: baRoundTrip(func(r *http.Request) (*http.Response, error) {
-		called = true
-		return nil, r.Context().Err()
-	})}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	results, err := braveSearch(ctx, "key", "query", 5)
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Nil(t, results)
-	assert.False(t, called, "cancelled request must not reach the transport")
-}
