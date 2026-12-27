@@ -72,7 +72,9 @@ func TestAgentEventWriterSkipsUnmarshalableEvents(t *testing.T) {
 	var out strings.Builder
 	w := &agentEventWriter{out: &out}
 	w.write(mcp.AgentRunEvent{Type: "message", Input: map[string]any{"ch": make(chan int)}})
-	w.write(mcp.AgentRunEvent{Type: "error", Input: map[string]any{"fn": func() {}}})
+	w.write(mcp.AgentRunEvent{Type: "error", Input: map[string]any{"fn": func() {
+		// Empty on purpose: encoding/json cannot marshal a func value.
+	}}})
 	if !w.messages || !w.errors {
 		t.Fatalf("messages = %v, errors = %v; want both true", w.messages, w.errors)
 	}
