@@ -997,6 +997,49 @@ describe("self-hosted providers", () => {
 		expect(selectorValue(w)).toBe("ollama/llama3");
 	});
 
+	it("re-checks on blur only when the endpoint changed since it was confirmed (#3560)", async () => {
+		state.tools.models_list = () => ["ollama/llama3"];
+		const w = await mountWizard();
+		await choose(w, "Ollama");
+		expect(w.text()).toContain("Connected to Ollama.");
+		const uri = w.get<HTMLInputElement>('input[type="text"]');
+		const checks = () =>
+			state.callTool.mock.calls.filter(([name]) => name === "models_list")
+				.length;
+		const before = checks();
+
+		await uri.trigger("blur");
+		await flushPromises();
+		expect(checks()).toBe(before);
+		expect(w.text()).toContain("Connected to Ollama.");
+
+		await w.get('input[type="password"]').setValue("tok");
+		await uri.trigger("blur");
+		await flushPromises();
+		expect(checks()).toBe(before + 1);
+
+		await w.get('button[title="Endpoint OK"]').trigger("click");
+		await flushPromises();
+		expect(checks()).toBe(before + 2);
+	});
+
+	it("keeps the previous message while re-checking (#3560)", async () => {
+		let release!: (v: string) => void;
+		const w = await mountWizard();
+		await choose(w, "Ollama");
+		expect(w.text()).toContain("Connected to Ollama.");
+		state.tools.models_list = () =>
+			new Promise<string>((resolve) => {
+				release = resolve;
+			});
+		await w.get('button[title="Endpoint OK"]').trigger("click");
+		await flushPromises();
+		expect(w.text()).toContain("Connected to Ollama.");
+		release('["ollama/a"]');
+		await flushPromises();
+		expect(w.text()).toContain("Connected to Ollama.");
+	});
+
 	it("uses the placeholder base URI when the field is empty", async () => {
 		const w = await mountWizard();
 		await choose(w, "vLLM");
