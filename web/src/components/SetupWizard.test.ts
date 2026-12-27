@@ -486,15 +486,43 @@ describe("agent creation", () => {
 		expect(create.attributes("disabled")).toBeDefined();
 	});
 
-	it("does not duplicate an existing agent", async () => {
+	it("rejects an existing agent name without saving", async () => {
 		const w = await toAgentStep();
+		state.settings.saveConfig.mockClear();
 		await w.get('input[placeholder="default"]').setValue("existing");
+		await button(w, "Create agent").trigger("click");
+		await flushPromises();
+		expect(state.settings.saveConfig).not.toHaveBeenCalled();
+		expect(w.text()).toContain(
+			'An agent named "existing" already exists. Choose a different name.',
+		);
+		expect(w.text()).toContain("Create your first agent");
+		expect(w.text()).not.toContain("You're all set!");
+		expect(button(w, "Create agent").attributes("disabled")).toBeUndefined();
+	});
+
+	it("enforces lowercase letters, numbers, and hyphens in the name", async () => {
+		const w = await toAgentStep();
+		state.settings.saveConfig.mockClear();
+		const input = w.get('input[placeholder="default"]');
+		await input.setValue("My Agent");
+		expect(w.text()).toContain(
+			"Use only lowercase letters, numbers, and hyphens.",
+		);
+		expect(button(w, "Create agent").attributes("disabled")).toBeDefined();
+		await button(w, "Create agent").trigger("click");
+		await flushPromises();
+		expect(state.settings.saveConfig).not.toHaveBeenCalled();
+
+		await input.setValue("  my-agent-2  ");
+		expect(w.text()).not.toContain("Use only lowercase");
+		expect(w.text()).toContain("Lowercase letters, numbers, and hyphens only.");
 		await button(w, "Create agent").trigger("click");
 		await flushPromises();
 		const saved = state.settings.saveConfig.mock.calls[0][0] as ReturnType<
 			typeof baseConfig
 		>;
-		expect(saved.agents.map((a) => a.name)).toEqual(["existing"]);
+		expect(saved.agents.map((a) => a.name)).toEqual(["existing", "my-agent-2"]);
 		expect(w.text()).toContain("You're all set!");
 	});
 
