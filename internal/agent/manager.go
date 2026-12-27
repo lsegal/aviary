@@ -140,6 +140,7 @@ func (m *Manager) buildRunner(name string, ac *config.AgentConfig, cfg *config.C
 		Name:      name,
 		Model:     effectiveModel,
 		Fallbacks: effectiveFallbacks,
+		Builtin:   ac.Builtin,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}

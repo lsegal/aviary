@@ -182,7 +182,15 @@ Choose **Add agent**, enter a name and model, and save. The wizard writes the ag
 
 **Option 2 — Control panel**
 
-If no agents are configured, the control panel opens the setup wizard first, whichever page you land on. Pick a provider, click **Create agent**, fill in a name and model, and save.
+Until you have configured an agent of your own, the control panel opens the setup wizard first, whichever page you land on. The built-in Code Loop agent (`projects`) does not count. **Skip for now** on the first screen opens the control panel without an agent for the rest of the browser session.
+
+1. **Pick a provider.** Choose Anthropic, OpenAI, Google (Gemini), GitHub Copilot, Meta (Muse), vLLM, or Ollama, then click **Continue**. A provider whose credential is already stored, such as an OAuth sign-in or an API key, shows **signed in** or **key set**. Picking it skips the credentials step and goes straight to step 3, with that provider's default model filled in.
+2. **Connect credentials.** Sign in with the provider, where it offers sign-in, or paste an API key, then click **Continue**. Sign-in flows end with **I've authorized - Continue** instead.
+   - **vLLM and Ollama** ask for a **Base URI** instead of a required key. It is pre-filled with the local default (`http://127.0.0.1:8000` for vLLM, `http://127.0.0.1:11434` for Ollama) or with the `base_uri` already in `aviary.yaml`. Aviary uses the server's OpenAI-compatible API and appends `/v1` when needed. When the field loses focus, or when you click the **Test endpoint** check button beside it, the wizard lists `/v1/models` on that endpoint and shows whether it connected. The bearer token below it is optional.
+3. **Create your first agent.** Enter the **Agent name**, choose a **Model**, and optionally add **Fallbacks**, which Aviary tries in order when the primary model is unavailable. For vLLM and Ollama, the model list holds the models discovered from the endpoint; **Refresh models** fetches it again. Click **Create agent**. This saves the agent to `aviary.yaml`; there is no separate save.
+4. **You're all set!** Choose **Start chatting** to open the new agent's chat, or **Explore settings** to open its settings, where you can add tasks and channels.
+
+The wizard accepts only names made of lowercase letters, numbers, and hyphens, such as `assistant` or `my-agent-2`, and rejects a name that another agent already uses. Agents created elsewhere, in `aviary.yaml` or the agent settings, only need a non-empty, unique name without `/`. An agent named `projects` replaces the built-in Code Loop agent behind the board's prompt chat, so pick another name unless you mean to replace it.
 
 **Option 3 — Edit `aviary.yaml` directly**
 

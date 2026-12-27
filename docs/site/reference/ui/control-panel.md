@@ -46,4 +46,4 @@ Settings opens from the sidebar's gear menu, which also holds **Edit sidebar** (
 
 Skills detects built-in skills plus disk-installed skills from `~/.config/aviary/skills` and `~/.agents/skills`, and is where users can confirm installs from `npx skills find`, [skills.sh](https://skills.sh/), or commands like `npx skills add --global -a universal 4ier/notion-cli`. Each skill card shows a red **Failed to load** line for a skill with invalid frontmatter or `aviary-skill.json` (its Enabled checkbox is disabled), and amber warnings for name collisions it won.
 
-Other routes: `/login` (token-based access to the local control plane) and `/onboarding` (the setup wizard, which every page redirects to while no agent is configured).
+Other routes: `/login` (token-based access to the local control plane) and `/onboarding` (the setup wizard, which every page redirects to while no agent other than the built-in Code Loop `projects` agent is configured).

@@ -897,6 +897,12 @@ func TestManager_Reconcile_ProjectsAgent(t *testing.T) {
 	runner, ok := mgr.Get(config.ProjectsAgentName)
 	require.True(t, ok)
 	assert.Equal(t, "anthropic/claude-sonnet-5-5", runner.Agent().Model)
+	// agent_list marks the built-in agent so onboarding ignores it (#3551).
+	builtin := map[string]bool{}
+	for _, a := range mgr.List() {
+		builtin[a.Name] = a.Builtin
+	}
+	assert.Equal(t, map[string]bool{"coder": false, config.ProjectsAgentName: true}, builtin)
 	tools := runner.filterTools([]ToolInfo{{Name: "project_status"}, {Name: "project_issue_comment"}, {Name: "project_add"}, {Name: "agent_run"}, {Name: "exec"}}, nil, nil)
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
@@ -909,6 +915,7 @@ func TestManager_Reconcile_ProjectsAgent(t *testing.T) {
 	runner, ok = mgr.Get(config.ProjectsAgentName)
 	require.True(t, ok)
 	assert.Equal(t, "openai/gpt-5", runner.Agent().Model)
+	assert.False(t, runner.Agent().Builtin)
 	assert.Len(t, mgr.List(), 1)
 }
 
