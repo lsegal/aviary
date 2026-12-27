@@ -1,12 +1,12 @@
 {
-	"version": "1.0.328",
+	"version": "1.0.329",
 	"description": "Aviary: the AI Agent Nest",
 	"homepage": "https://aviary.bot",
 	"license": "MIT",
 	"architecture": {
 		"64bit": {
-			"url": "https://github.com/lsegal/aviary/releases/download/v1.0.328/aviary_v1.0.328_windows_amd64.tar.gz",
-			"hash": "9e3f368541d2bc98a368ea3d3664f320316b741c31ba60da13829bab32af0adc"
+			"url": "https://github.com/lsegal/aviary/releases/download/v1.0.329/aviary_v1.0.329_windows_amd64.tar.gz",
+			"hash": "b7f79a61471795a410931ee632e49fc67eeb2569a0c8e25820ecf2bdb8a30dfd"
 		}
 	},
 	"bin": "aviary.exe",
