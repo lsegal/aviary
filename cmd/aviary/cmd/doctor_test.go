@@ -62,6 +62,12 @@ func TestDescribeCLIBackend(t *testing.T) {
 	assert.Equal(t, "codex, signed in; quota weekly 60% left", line)
 	_, line = describeCLIBackend(clidoctor.Report{Binary: "codex", Path: "/opt/codex", Auth: clidoctor.SignedIn, TracksQuota: true, QuotaErr: errors.New("boom")})
 	assert.Equal(t, "codex, signed in; quota unavailable: boom", line)
+
+	// A version string with no parseable number is shown verbatim, and an
+	// installed CLI whose sign-in state cannot be read is not usable.
+	ok, line = describeCLIBackend(clidoctor.Report{Binary: "agy", Path: "/opt/agy", Version: "nightly", Auth: clidoctor.Unknown})
+	assert.False(t, ok)
+	assert.Equal(t, "agy nightly, sign-in unknown", line)
 }
 
 func TestDoctorServerStatus_ReadsPIDFileBesideConfig(t *testing.T) {
@@ -132,6 +138,8 @@ func TestDescribeBrowserProfile(t *testing.T) {
 	assert.Contains(t, held, "pid 4242")
 	assert.Contains(t, held, "config dir /home/u/.config/aviary")
 	assert.Contains(t, held, "stop that instance")
+
+	assert.Equal(t, "[INFO] lock held by a running Aviary instance that left no details; stop that instance to free the profile", describeBrowserProfile(browser.ProfileStatus{Held: true}))
 
 	reclaimed := describeBrowserProfile(browser.ProfileStatus{Reclaimed: true, Owner: owner})
 	assert.True(t, strings.HasPrefix(reclaimed, "[OK] lock free"), reclaimed)
