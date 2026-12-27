@@ -318,3 +318,25 @@ func TestSavedProjectKindModelsRoundTripThroughAviaryYAML(t *testing.T) {
 	require.Len(t, loaded.Agents, 1)
 	assert.Equal(t, cfg.Agents[0].Projects, loaded.Agents[0].Projects)
 }
+
+func TestValidateProjectModelsRejectsAnInvalidModelBalance(t *testing.T) {
+	err := ValidateProjectModels(ModelsConfig{}, ProjectsConfig{Model: Models("claude/opus"), ModelBalance: "sideways"})
+	assert.EqualError(t, err, `projects.model_balance "sideways" must be one of round_robin, random`)
+}
+
+func TestModelOverrideProvidersSkipsModelsThatAreNotCLIModels(t *testing.T) {
+	choice := ModelChoice{Model: Models("anthropic/claude-sonnet-5-5"), Fallbacks: []string{"codex/gpt-5.6", "openai/gpt-5.6", "cli/codex/gpt-5.6-terra"}}
+	assert.Equal(t, []string{"codex"}, ModelOverrideProviders(ModelsConfig{}, choice), "API models drop out and codex appears once")
+	assert.Empty(t, ModelOverrideProviders(ModelsConfig{}, ModelChoice{Model: Models("anthropic/claude-sonnet-5-5")}))
+}
+
+func TestCLIRegistryListsTheBuiltInCLIProviders(t *testing.T) {
+	registry := CLIRegistry(ModelsConfig{})
+	require.NotNil(t, registry)
+	assert.Contains(t, registry.Names(), "claude")
+	definition, ok := registry.Lookup("codex")
+	require.True(t, ok)
+	assert.NotEmpty(t, definition.Binary)
+	_, ok = registry.Lookup("nosuch")
+	assert.False(t, ok)
+}
