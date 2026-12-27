@@ -3,6 +3,7 @@ package server
 import (
 	"math"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -55,7 +56,7 @@ func TestProcSamplerLinuxCPUPercent(t *testing.T) {
 
 	// Pretend the first reading was 10 seconds ago with no CPU used, so the
 	// expected percentage follows from the process's total ticks.
-	before, _ := readLinuxProcStats(pid)
+	before, _ := readLinuxProcStats(linuxProcRoot, pid)
 	s.prev[pid] = prevSample{ticks: 0, at: time.Now().Add(-10 * time.Second)}
 	s.Sample([]int{pid})
 	second, _ := s.Get(pid)
@@ -77,4 +78,39 @@ func TestProcSamplerLinuxMissingProcess(t *testing.T) {
 	got, ok := s.Get(-1)
 	assert.True(t, ok)
 	assert.Equal(t, ProcStats{CPUPercent: -1, Status: "gone"}, got)
+}
+
+func TestReadLinuxProcStatsFromRoot(t *testing.T) {
+	writeProc := func(t *testing.T, stat, statm string) string {
+		t.Helper()
+		root := t.TempDir()
+		dir := filepath.Join(root, "42")
+		assert.NoError(t, os.Mkdir(dir, 0o755))
+		assert.NoError(t, os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o600))
+		if statm != "" {
+			assert.NoError(t, os.WriteFile(filepath.Join(dir, "statm"), []byte(statm), 0o600))
+		}
+		return root
+	}
+
+	t.Run("malformed stat skips statm", func(t *testing.T) {
+		root := writeProc(t, "42 aviary S 1 2 3", "100 25 0 0 0 0 0")
+		ticks, stats := readLinuxProcStats(root, 42)
+		assert.Zero(t, ticks)
+		assert.Equal(t, ProcStats{CPUPercent: -1, Status: "unknown"}, stats)
+	})
+
+	t.Run("valid stat and statm", func(t *testing.T) {
+		root := writeProc(t, "42 (aviary) R 1 42 42 0 -1 4194304 10 11 12 13 120 30 999", "100 25 0 0 0 0 0")
+		ticks, stats := readLinuxProcStats(root, 42)
+		assert.Equal(t, uint64(150), ticks)
+		assert.Equal(t, ProcStats{CPUPercent: -1, Status: "running", RSSBytes: 25 * uint64(os.Getpagesize())}, stats)
+	})
+
+	t.Run("missing statm leaves RSS zero", func(t *testing.T) {
+		root := writeProc(t, "42 (aviary) S 1 42 42 0 -1 4194304 10 11 12 13 1 2 999", "")
+		ticks, stats := readLinuxProcStats(root, 42)
+		assert.Equal(t, uint64(3), ticks)
+		assert.Equal(t, ProcStats{CPUPercent: -1, Status: "sleeping"}, stats)
+	})
 }
