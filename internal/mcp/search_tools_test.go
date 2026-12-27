@@ -264,3 +264,24 @@ func TestWebSearchTool_ConfigErrorFallsBackToBrowser(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "T", decodeSearchResults(t, out)[0].Title)
 }
+
+func TestBraveSearch_TransportError(t *testing.T) {
+	transportErr := errors.New("dial failed")
+	var got *http.Request
+	origClient := http.DefaultClient
+	t.Cleanup(func() { http.DefaultClient = origClient })
+	http.DefaultClient = &http.Client{Transport: baRoundTrip(func(r *http.Request) (*http.Response, error) {
+		got = r
+		return nil, transportErr
+	})}
+
+	results, err := braveSearch(context.Background(), "secret-key", "go testing", 3)
+	require.ErrorIs(t, err, transportErr)
+	assert.Nil(t, results)
+	require.NotNil(t, got)
+	assert.Equal(t, "api.search.brave.com", got.URL.Host)
+	assert.Equal(t, "go testing", got.URL.Query().Get("q"))
+	assert.Equal(t, "3", got.URL.Query().Get("count"))
+	assert.Equal(t, "secret-key", got.Header.Get("X-Subscription-Token"))
+	assert.Equal(t, "application/json", got.Header.Get("Accept"))
+}
