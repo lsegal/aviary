@@ -170,6 +170,7 @@ func TestForModel_AuthResolverErrors(t *testing.T) {
 	}{
 		{model: "anthropic/claude-sonnet-5-5", wantErr: "anthropic auth: keychain locked"},
 		{model: "github-copilot/gpt-5", wantErr: "github-copilot auth: keychain locked"},
+		{model: "google/gemini-2.5-pro", wantErr: "google auth: keychain locked"},
 		{model: "meta/muse-spark-1.3", wantErr: "meta auth: keychain locked"},
 		{model: "vllm/llama", opts: ProviderOptions{Auth: "auth:vllm:default"}, wantErr: "vllm auth: keychain locked"},
 		{model: "ollama/llama", opts: ProviderOptions{Auth: "auth:ollama:default"}, wantErr: "ollama auth: keychain locked"},
@@ -183,6 +184,20 @@ func TestForModel_AuthResolverErrors(t *testing.T) {
 			assert.Equal(t, tc.wantErr, err.Error())
 		})
 	}
+}
+
+func TestForModel_GitHubCopilotNeedsCredentials(t *testing.T) {
+	var resolved []string
+	f := NewFactory(func(ref string) (string, error) {
+		resolved = append(resolved, ref)
+		return "", nil
+	}, nil)
+	p, err := f.ForModel("github-copilot/gpt-5")
+	require.Error(t, err)
+	assert.Nil(t, p)
+	assert.Equal(t, "github-copilot auth: missing credentials; set GH_TOKEN/GITHUB_TOKEN or run 'aviary auth login github-copilot'", err.Error())
+	assert.Equal(t, []string{"auth:github-copilot:oauth", "auth:github-copilot:default"}, resolved,
+		"the API-key fallback is tried after the OAuth token")
 }
 
 func TestForModel_GeminiCodeAssistNeedsOAuth(t *testing.T) {
