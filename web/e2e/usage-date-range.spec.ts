@@ -169,6 +169,10 @@ test.beforeAll(async () => {
 			"  no_tls: true",
 			"  disable_token_auth: true",
 			"  auto_update: false",
+			// An agent, so the app opens the page instead of the setup wizard.
+			"agents:",
+			"  - name: bot",
+			"    model: vllm/test",
 			"",
 		].join("\n"),
 	);

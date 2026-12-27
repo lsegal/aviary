@@ -13,9 +13,6 @@ import { type StandInModel, startStandInModel } from "./helpers/standInModel";
 // fresh install, and what it writes to aviary.yaml and the credential store.
 // The wizard has mocked tests in components/SetupWizard.test.ts,
 // scenarios/onboarding*.component.test.ts and lib/onboarding.test.ts.
-//
-// Tests marked test.fail reproduce open bugs, so they fail on purpose until
-// the fix lands. The fix's PR removes the marker.
 
 const MODELS = ["llama3:latest", "qwen3:8b"];
 
@@ -113,25 +110,25 @@ async function createAgentSettles(page: Page): Promise<"done" | "error"> {
 test.describe("on a fresh install", () => {
 	test.use({ aviaryNoAgents: true });
 
-	// #3551: the built-in Code Loop agent counts as a configured agent.
-	test.fail(
-		"every page goes to the wizard until it is skipped",
-		async ({ page, aviary }) => {
-			for (const pathname of ["/", "/agents", "/system/providers"]) {
-				await page.goto(`${aviary.url}${pathname}`);
-				await expect(page).toHaveURL(/\/onboarding$/);
-				await expect(welcome(page)).toBeVisible();
-			}
+	// #3551
+	test("every page goes to the wizard until it is skipped", async ({
+		page,
+		aviary,
+	}) => {
+		for (const pathname of ["/", "/agents", "/system/providers"]) {
+			await page.goto(`${aviary.url}${pathname}`);
+			await expect(page).toHaveURL(/\/onboarding$/);
+			await expect(welcome(page)).toBeVisible();
+		}
 
-			await page.getByRole("button", { name: "Skip for now" }).click();
-			await expect(page).toHaveURL(/\/system\/overview$/);
-			await expect(welcome(page)).toHaveCount(0);
-			await page.goto(`${aviary.url}/system/providers`);
-			await expect(page).toHaveURL(/\/system\/providers$/);
-			await expect(page.getByTestId("provider-add-row")).toBeVisible();
-			await expect(welcome(page)).toHaveCount(0);
-		},
-	);
+		await page.getByRole("button", { name: "Skip for now" }).click();
+		await expect(page).toHaveURL(/\/system\/overview$/);
+		await expect(welcome(page)).toHaveCount(0);
+		await page.goto(`${aviary.url}/system/providers`);
+		await expect(page).toHaveURL(/\/system\/providers$/);
+		await expect(page.getByTestId("provider-add-row")).toBeVisible();
+		await expect(welcome(page)).toHaveCount(0);
+	});
 
 	test.describe("with an Ollama endpoint", () => {
 		let model: StandInModel;
