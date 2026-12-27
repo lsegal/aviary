@@ -370,7 +370,8 @@
 							<label class="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-400">Agent name</label>
 							<input v-model="agentName" type="text" placeholder="default"
 								class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
-							<p class="mt-1 text-xs text-gray-400 dark:text-gray-500">Lowercase letters, numbers, and hyphens only.</p>
+							<p v-if="agentNameError" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ agentNameError }}</p>
+							<p v-else class="mt-1 text-xs text-gray-400 dark:text-gray-500">Lowercase letters, numbers, and hyphens only.</p>
 						</div>
 						<div>
 							<label class="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-400">Model</label>
@@ -406,7 +407,7 @@
 					</div>
 
 					<div class="mt-6 flex justify-end">
-						<button type="button" :disabled="!agentName.trim() || !agentModelInput.trim() || agentSaving"
+						<button type="button" :disabled="!agentName.trim() || !!agentNameError || !agentModelInput.trim() || agentSaving"
 							class="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-40"
 							@click="createAgent">
 							{{ agentSaving ? "Creating..." : "Create agent" }}
@@ -561,7 +562,14 @@ const baseURI = ref("");
 const credentialsContinueDisabled = computed(() => {
 	if (credSaving.value) return true;
 	if (!currentProvider.value) return true;
-	if (currentProvider.value.requiresBaseURI) return false;
+	if (currentProvider.value.requiresBaseURI) {
+		// Never save a base URI whose endpoint check failed or is still running;
+		// an unchecked one is verified by saveApiKey before it is written.
+		return (
+			dynamicModelsLoading.value ||
+			dynamicModelsValidationState.value === "error"
+		);
+	}
 	return !apiKey.value.trim();
 });
 const credSaving = ref(false);
@@ -579,6 +587,12 @@ const dynamicModelsValidationMessage = ref("");
 const lastCheckedEndpoint = ref("");
 const agentSaving = ref(false);
 const agentError = ref("");
+const AGENT_NAME_PATTERN = /^[a-z0-9-]+$/;
+const agentNameError = computed(() => {
+	const name = agentName.value.trim();
+	if (!name || AGENT_NAME_PATTERN.test(name)) return "";
+	return "Use only lowercase letters, numbers, and hyphens.";
+});
 const storedKeys = ref<string[]>([]);
 const copiedCopilotCode = ref(false);
 
@@ -688,34 +702,47 @@ function dynamicEndpointKey(p: Provider): string {
 	]);
 }
 
+// Resolves to whether the endpoint check succeeded for the current base URI.
 // Keeps the previous validation message until the new result arrives: clearing
 // it collapses the paragraph and moves Continue while a click is under way
 // (#3560).
-async function refreshDynamicModels(updateValidationMessage = true) {
-	if (!currentProvider.value?.requiresBaseURI) return;
+async function refreshDynamicModels(
+	updateValidationMessage = true,
+): Promise<boolean> {
+	if (!currentProvider.value?.requiresBaseURI) return false;
 	dynamicModelsLoading.value = true;
 	lastCheckedEndpoint.value = dynamicEndpointKey(currentProvider.value);
+	const provider = currentProvider.value;
+	const checkedBaseURI = baseURI.value;
+	// A result for a base URI the user has since edited must not mark the new
+	// one as verified.
+	const stale = () =>
+		currentProvider.value !== provider || baseURI.value !== checkedBaseURI;
 	try {
-		const providerBaseURI = resolvedProviderBaseURI(currentProvider.value);
+		const providerBaseURI = resolvedProviderBaseURI(provider);
 		const raw = await callTool("models_list", {
-			provider: currentProvider.value.id,
+			provider: provider.id,
 			base_uri: providerBaseURI,
 			auth: apiKey.value.trim() || undefined,
 		});
+		if (stale()) return false;
 		dynamicModelOptions.value = (JSON.parse(raw) as string[]) ?? [];
 		dynamicModelsValidationState.value = "success";
 		if (updateValidationMessage) {
-			dynamicModelsValidationMessage.value = `Connected to ${currentProvider.value.label}.`;
+			dynamicModelsValidationMessage.value = `Connected to ${provider.label}.`;
 		}
 		if (!agentModelInput.value.trim() && dynamicModelOptions.value.length > 0) {
 			agentModelInput.value = dynamicModelOptions.value[0];
 		}
+		return true;
 	} catch (e) {
+		if (stale()) return false;
 		dynamicModelsValidationState.value = "error";
 		if (updateValidationMessage) {
 			dynamicModelsValidationMessage.value =
 				e instanceof Error ? e.message : String(e);
 		}
+		return false;
 	} finally {
 		dynamicModelsLoading.value = false;
 	}
@@ -777,6 +804,9 @@ watch(baseURI, () => {
 		dynamicModelOptions.value = [];
 		dynamicModelsValidationState.value = "idle";
 		dynamicModelsValidationMessage.value = "";
+		// The pre-filled model was discovered from the previous endpoint; the
+		// next successful check picks one from the new endpoint instead.
+		agentModelInput.value = "";
 	}
 });
 
@@ -792,6 +822,17 @@ async function saveApiKey() {
 		(!apiKey.value.trim() || !currentProvider.value.apiAuthKey)
 	) {
 		return;
+	}
+	if (currentProvider.value.requiresBaseURI) {
+		if (dynamicModelsLoading.value) return;
+		// Re-check the endpoint unless it was just verified, so an unreachable
+		// base URI never replaces the configured one.
+		if (
+			dynamicModelsValidationState.value !== "success" &&
+			!(await refreshDynamicModels(true))
+		) {
+			return;
+		}
 	}
 	credSaving.value = true;
 	credError.value = "";
@@ -947,7 +988,12 @@ async function completeCopilotOAuth() {
 }
 
 async function createAgent() {
-	if (!agentName.value.trim() || !agentModelInput.value.trim()) return;
+	if (
+		!agentName.value.trim() ||
+		agentNameError.value ||
+		!agentModelInput.value.trim()
+	)
+		return;
 	agentSaving.value = true;
 	agentError.value = "";
 	try {
@@ -957,20 +1003,22 @@ async function createAgent() {
 			: emptyConfig();
 
 		const name = agentName.value.trim();
-		if (!base.agents.find((a) => a.name === name)) {
-			const primaryModel = agentModelInput.value.trim();
-			const fallbacks = agentFallbacks.value
-				.map((model) => model.trim())
-				.filter((model) => model && model !== primaryModel);
-			base.agents.push({
-				name,
-				model: primaryModel,
-				memory: "",
-				fallbacks,
-				channels: [],
-				tasks: [],
-			});
+		if (base.agents.some((a) => a.name === name)) {
+			agentError.value = `An agent named "${name}" already exists. Choose a different name.`;
+			return;
 		}
+		const primaryModel = agentModelInput.value.trim();
+		const fallbacks = agentFallbacks.value
+			.map((model) => model.trim())
+			.filter((model) => model && model !== primaryModel);
+		base.agents.push({
+			name,
+			model: primaryModel,
+			memory: "",
+			fallbacks,
+			channels: [],
+			tasks: [],
+		});
 
 		await settingsStore.saveConfig(base);
 		step.value = "done";

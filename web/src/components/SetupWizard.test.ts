@@ -486,15 +486,43 @@ describe("agent creation", () => {
 		expect(create.attributes("disabled")).toBeDefined();
 	});
 
-	it("does not duplicate an existing agent", async () => {
+	it("rejects an existing agent name without saving", async () => {
 		const w = await toAgentStep();
+		state.settings.saveConfig.mockClear();
 		await w.get('input[placeholder="default"]').setValue("existing");
+		await button(w, "Create agent").trigger("click");
+		await flushPromises();
+		expect(state.settings.saveConfig).not.toHaveBeenCalled();
+		expect(w.text()).toContain(
+			'An agent named "existing" already exists. Choose a different name.',
+		);
+		expect(w.text()).toContain("Create your first agent");
+		expect(w.text()).not.toContain("You're all set!");
+		expect(button(w, "Create agent").attributes("disabled")).toBeUndefined();
+	});
+
+	it("enforces lowercase letters, numbers, and hyphens in the name", async () => {
+		const w = await toAgentStep();
+		state.settings.saveConfig.mockClear();
+		const input = w.get('input[placeholder="default"]');
+		await input.setValue("My Agent");
+		expect(w.text()).toContain(
+			"Use only lowercase letters, numbers, and hyphens.",
+		);
+		expect(button(w, "Create agent").attributes("disabled")).toBeDefined();
+		await button(w, "Create agent").trigger("click");
+		await flushPromises();
+		expect(state.settings.saveConfig).not.toHaveBeenCalled();
+
+		await input.setValue("  my-agent-2  ");
+		expect(w.text()).not.toContain("Use only lowercase");
+		expect(w.text()).toContain("Lowercase letters, numbers, and hyphens only.");
 		await button(w, "Create agent").trigger("click");
 		await flushPromises();
 		const saved = state.settings.saveConfig.mock.calls[0][0] as ReturnType<
 			typeof baseConfig
 		>;
-		expect(saved.agents.map((a) => a.name)).toEqual(["existing"]);
+		expect(saved.agents.map((a) => a.name)).toEqual(["existing", "my-agent-2"]);
 		expect(w.text()).toContain("You're all set!");
 	});
 
@@ -1072,6 +1100,116 @@ describe("self-hosted providers", () => {
 		release('["vllm/a"]');
 		await flushPromises();
 		expect(test.attributes("disabled")).toBeUndefined();
+	});
+
+	it("blocks Continue while the endpoint check has failed", async () => {
+		state.settings.config = baseConfig();
+		(
+			state.settings.config as ReturnType<typeof baseConfig>
+		).models.providers.ollama = { auth: "", base_uri: "http://box:11434" };
+		state.tools.models_list = (args) => {
+			if (args?.base_uri !== "http://box:11434") {
+				throw new Error("connection refused");
+			}
+			return ["ollama/llama3:latest"];
+		};
+		const w = await mountWizard();
+		await choose(w, "Ollama");
+		expect(w.text()).toContain("Connected to Ollama.");
+
+		const uri = w.get<HTMLInputElement>('input[type="text"]');
+		await uri.setValue("http://127.0.0.1:1");
+		await uri.trigger("blur");
+		await flushPromises();
+		expect(w.text()).toContain("connection refused");
+		expect(button(w, "Continue").attributes("disabled")).toBeDefined();
+
+		await uri.trigger("keyup.enter");
+		await flushPromises();
+		expect(state.settings.saveConfig).not.toHaveBeenCalled();
+		expect(w.text()).toContain("Connect Ollama");
+
+		await uri.setValue("http://box:11434");
+		await flushPromises();
+		expect(button(w, "Continue").attributes("disabled")).toBeUndefined();
+		await button(w, "Continue").trigger("click");
+		await flushPromises();
+		const saved = state.settings.saveConfig.mock.calls[0][0] as ReturnType<
+			typeof baseConfig
+		>;
+		expect(saved.models.providers.ollama.base_uri).toBe("http://box:11434");
+		expect(selectorValue(w)).toBe("ollama/llama3:latest");
+	});
+
+	it("checks an unverified base URI before saving it", async () => {
+		let fail = false;
+		state.tools.models_list = () => {
+			if (fail) throw new Error("connection refused");
+			return ["vllm/a"];
+		};
+		const w = await mountWizard();
+		await choose(w, "vLLM");
+		const uri = w.get<HTMLInputElement>('input[type="text"]');
+		fail = true;
+		await uri.setValue("http://127.0.0.1:1");
+		await flushPromises();
+		expect(button(w, "Continue").attributes("disabled")).toBeUndefined();
+
+		await button(w, "Continue").trigger("click");
+		await flushPromises();
+		expect(state.callTool).toHaveBeenLastCalledWith("models_list", {
+			provider: "vllm",
+			base_uri: "http://127.0.0.1:1",
+			auth: undefined,
+		});
+		expect(w.text()).toContain("connection refused");
+		expect(state.settings.saveConfig).not.toHaveBeenCalled();
+		expect(w.text()).toContain("Connect vLLM");
+
+		fail = false;
+		await uri.setValue("http://gpu:8000");
+		await flushPromises();
+		await button(w, "Continue").trigger("click");
+		await flushPromises();
+		const saved = state.settings.saveConfig.mock.calls[0][0] as ReturnType<
+			typeof baseConfig
+		>;
+		expect(saved.models.providers.vllm.base_uri).toBe("http://gpu:8000");
+		expect(w.text()).toContain("Create your first agent");
+	});
+
+	it("drops the model discovered from a previous base URI", async () => {
+		state.tools.models_list = (args) =>
+			args?.base_uri === "http://new:11434"
+				? ["ollama/qwen"]
+				: ["ollama/llama3:latest"];
+		const w = await mountWizard();
+		await choose(w, "Ollama");
+		const uri = w.get<HTMLInputElement>('input[type="text"]');
+		await uri.setValue("http://new:11434");
+		await uri.trigger("blur");
+		await flushPromises();
+		await button(w, "Continue").trigger("click");
+		await flushPromises();
+		expect(selectorOptions(w)).toEqual(["ollama/qwen"]);
+		expect(selectorValue(w)).toBe("ollama/qwen");
+	});
+
+	it("ignores a check that finishes after the base URI changed", async () => {
+		const pending: Array<(v: string) => void> = [];
+		state.tools.models_list = () =>
+			new Promise<string>((resolve) => {
+				pending.push(resolve);
+			});
+		const w = await mountWizard();
+		await choose(w, "vLLM");
+		const uri = w.get<HTMLInputElement>('input[type="text"]');
+		await uri.setValue("http://127.0.0.1:1");
+		await flushPromises();
+		pending[0]('["vllm/old"]');
+		await flushPromises();
+		expect(w.text()).not.toContain("Connected to vLLM.");
+		expect(w.find('button[title="Endpoint OK"]').exists()).toBe(false);
 	});
 
 	it("survives a failed config load", async () => {
