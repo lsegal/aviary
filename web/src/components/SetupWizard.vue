@@ -333,6 +333,10 @@
 						<input v-model="apiKey" type="password" autocomplete="new-password" :placeholder="currentProvider?.keyPlaceholder"
 							class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder-gray-500"
 							@keyup.enter="saveApiKey" />
+						<p v-if="currentProvider?.requiresBaseURI && configuredProviderAuth" data-testid="configured-auth"
+							class="mt-2 text-xs text-green-700 dark:text-green-400">
+							Key set ({{ configuredProviderAuth }}). Leave blank to keep it.
+						</p>
 						<p v-if="currentProvider?.keyHelp" class="mt-2 text-xs text-gray-400 dark:text-gray-500">
 							{{ currentProvider.keyHelp }}
 						</p>
@@ -559,6 +563,8 @@ const fallbackModelOptions = computed(() =>
 const credMethod = ref<"oauth" | "apikey">("oauth");
 const apiKey = ref("");
 const baseURI = ref("");
+// The provider's configured `auth:` reference, kept when the key is left blank (#3559).
+const configuredProviderAuth = ref("");
 const credentialsContinueDisabled = computed(() => {
 	if (credSaving.value) return true;
 	if (!currentProvider.value) return true;
@@ -682,10 +688,12 @@ async function loadDynamicProviderConfig() {
 		await settingsStore.fetchConfig();
 		const providerID = currentProvider.value?.id;
 		if (!providerID) return;
+		const configured = settingsStore.config?.models.providers?.[providerID];
 		baseURI.value =
-			settingsStore.config?.models.providers?.[providerID]?.base_uri?.trim() ??
+			configured?.base_uri?.trim() ??
 			currentProvider.value?.baseURIPlaceholder ??
 			"";
+		configuredProviderAuth.value = configured?.auth?.trim() ?? "";
 		if (currentProvider.value?.requiresBaseURI) {
 			await refreshDynamicModels(true);
 		}
@@ -785,6 +793,7 @@ function selectProvider(id: string) {
 	apiKey.value = "";
 	if (!p.requiresBaseURI) {
 		baseURI.value = "";
+		configuredProviderAuth.value = "";
 	}
 	dynamicModelOptions.value = [];
 	dynamicModelsValidationState.value = "idle";
@@ -843,12 +852,14 @@ async function saveApiKey() {
 			: emptyConfig();
 		if (currentProvider.value.requiresBaseURI) {
 			const providerBaseURI = resolvedProviderBaseURI(currentProvider.value);
+			const existing = base.models.providers[currentProvider.value.id];
 			base.models.providers[currentProvider.value.id] = {
-				...(base.models.providers[currentProvider.value.id] ?? { auth: "" }),
+				...(existing ?? { auth: "" }),
+				// A blank key keeps the configured reference instead of clearing it.
 				auth:
 					apiKey.value.trim() && currentProvider.value.apiAuthKey
 						? `auth:${currentProvider.value.apiAuthKey}`
-						: "",
+						: (existing?.auth ?? ""),
 				base_uri: providerBaseURI,
 			};
 			await settingsStore.saveConfig(base);

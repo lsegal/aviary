@@ -43,6 +43,7 @@ func TestEffectiveAgentsKeepsUserDefinedProjectsAgent(t *testing.T) {
 	assert.Equal(t, "custom", got[1].Model.String())
 	assert.Equal(t, "my rules", got[1].Rules)
 	assert.Nil(t, got[1].Permissions)
+	assert.False(t, got[1].Builtin)
 
 	got[1].Model = Models("changed")
 	assert.Equal(t, "custom", cfg.Agents[1].Model.String())
@@ -62,5 +63,7 @@ func TestEffectiveAgentsAppendsBuiltInProjectsAgent(t *testing.T) {
 	assert.Equal(t, "assistant", got[0].Name)
 	assert.Equal(t, ProjectsAgentName, got[1].Name)
 	assert.Equal(t, "builtin-model", got[1].Model.String())
+	assert.False(t, got[0].Builtin)
+	assert.True(t, got[1].Builtin)
 	assert.Len(t, cfg.Agents, 1)
 }

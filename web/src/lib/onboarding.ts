@@ -15,7 +15,9 @@ export function skipOnboarding() {
 /**
  * Whether the user still has to go through the setup wizard: no agent exists
  * and the wizard has not been skipped. A detected provider (an installed CLI,
- * a stored key) does not count; only an agent completes setup.
+ * a stored key) does not count, and neither does an agent Aviary supplies
+ * itself, such as the Code Loop agent (#3551); only a user's agent completes
+ * setup.
  */
 export async function needsOnboarding(): Promise<boolean> {
 	if (configured || sessionStorage.getItem(SKIP_KEY)) return false;
@@ -27,6 +29,6 @@ export async function needsOnboarding(): Promise<boolean> {
 		configured = true;
 		return false;
 	}
-	configured = agents.agents.length > 0;
+	configured = agents.agents.some((a) => !a.builtin);
 	return !configured;
 }
