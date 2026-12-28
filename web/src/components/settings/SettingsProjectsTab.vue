@@ -36,7 +36,9 @@
 			<div class="grid gap-4 sm:grid-cols-2">
 				<label class="block">
 					<span :class="LABEL">Jobs at once, across every project <DefaultTag :on="isDefault('concurrency')" /></span>
-					<input v-model.number="form.concurrency" type="number" min="1" :class="INPUT" data-field="concurrency" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+					<input :value="form.concurrency" type="number" min="1" step="1" inputmode="numeric" :class="INPUT" data-field="concurrency"
+						@change="setConcurrency(($event.target as HTMLInputElement).value)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+					<span v-if="concurrencyError" data-testid="concurrency-error" class="mt-1 block text-sm text-amber-700 dark:text-amber-400">{{ concurrencyError }}</span>
 				</label>
 				<label class="block">
 					<span :class="LABEL">How to read GitHub <DefaultTag :on="isDefault('delivery')" /></span>
@@ -194,6 +196,7 @@ import { APPROVAL_MODES } from "../../lib/approval";
 import { modelNames } from "../../lib/modelList";
 import {
 	cloneState,
+	DEFAULT_CONCURRENCY,
 	DEFAULT_FINISHED_TTL,
 	DELIVERY_OPTIONS,
 	defaultFields,
@@ -201,10 +204,12 @@ import {
 	formatBytes,
 	type ProjectSettings,
 	type ProjectsSection,
+	parseGlobalConcurrency,
 	parseList,
 	projectsYAML,
 	projectTargets,
 	settingsFromSection,
+	totalReserved,
 	withSettings,
 } from "../../lib/projectSettings";
 import { PROJECT_MODES } from "../../lib/projects";
@@ -338,8 +343,23 @@ watch(
 watch(section, (s) => {
 	if (JSON.stringify(withSettings(s, form.value)) === JSON.stringify(s)) return;
 	form.value = settingsFromSection(s);
+	concurrencyError.value = "";
 	syncText();
 });
+
+// The shared limit must stay at least every project's reserved slots
+// together (#3579). An invalid entry is reported and kept out of the draft,
+// like the per-project Max running jobs and Reserved slots fields.
+const concurrencyError = ref("");
+function setConcurrency(raw: string) {
+	const parsed = parseGlobalConcurrency(raw, totalReserved(settings.draft));
+	if ("error" in parsed) {
+		concurrencyError.value = parsed.error;
+		return;
+	}
+	concurrencyError.value = "";
+	form.value.concurrency = parsed.value ?? DEFAULT_CONCURRENCY;
+}
 
 const defaults = computed(() => defaultFields(form.value));
 const isDefault = (key: keyof ProjectSettings) => defaults.value.has(key);
