@@ -85,12 +85,18 @@ export function readAviaryYaml(aviary: AviaryServer): Promise<string> {
 
 const isConfigSave = (body: string) => body.includes('"config_save"');
 
-const savedNotice = (page: Page) =>
-	page.getByText("Settings saved", { exact: true });
+const savedNotice = (page: Page, text: string | RegExp = "Settings saved") =>
+	page.getByText(text, { exact: true });
 const refusedNotice = (page: Page) => page.getByText(/^Settings not saved\./);
 
-/** Clicks a Settings page's Save Changes and expects the server to save the config. */
-export async function saveSucceeds(page: Page) {
+/**
+ * Clicks a Settings page's Save Changes and expects the server to save the
+ * config, and the page to confirm it with notice.
+ */
+export async function saveSucceeds(
+	page: Page,
+	notice: string | RegExp = "Settings saved",
+) {
 	// The response body, read through a route: the browser may discard it
 	// before waitForResponse could read it.
 	let saved: (r: { status: number; body: string }) => void = () => {};
@@ -113,7 +119,7 @@ export async function saveSucceeds(page: Page) {
 	} finally {
 		await page.unroute("**/mcp", handler);
 	}
-	await expect(savedNotice(page)).toBeVisible();
+	await expect(savedNotice(page, notice)).toBeVisible();
 	await expect(refusedNotice(page)).toHaveCount(0);
 }
 

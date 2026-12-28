@@ -51,9 +51,9 @@ async function open(page: Page, aviary: AviaryServer, query: string) {
 }
 
 const listed = (page: Page) =>
-	page.getByTestId("agent-project").evaluateAll((els) =>
-		els.map((el) => el.getAttribute("data-target")),
-	);
+	page
+		.getByTestId("agent-project")
+		.evaluateAll((els) => els.map((el) => el.getAttribute("data-target")));
 const preview = (page: Page) => page.getByTestId("agent-project-yaml");
 const concurrencyCard = (page: Page) =>
 	page.getByTestId("agent-project-concurrency");
@@ -86,9 +86,18 @@ test.describe("?add= handoff", () => {
 			);
 			expect(await listed(page)).toEqual(["acme/one", "acme/two"]);
 
-			await saveSucceeds(page);
-			const entries = projectEntries(await readAviaryYaml(aviary));
-			expect(Object.keys(entries)).toEqual(["acme/one", "acme/two"]);
+			// Nothing was added, so Save Changes has nothing to write.
+			const before = await readAviaryYaml(aviary);
+			await page.getByRole("button", { name: "Save Changes" }).click();
+			await expect(
+				page.getByText("Settings already up to date."),
+			).toBeVisible();
+			const after = await readAviaryYaml(aviary);
+			expect(after).toBe(before);
+			expect(Object.keys(projectEntries(after))).toEqual([
+				"acme/one",
+				"acme/two",
+			]);
 		});
 	}
 });
@@ -108,7 +117,7 @@ test.describe("Reserved slots and Max running jobs", () => {
 		await expect(preview(page)).toContainText("reserve: 3");
 		await expect(preview(page)).not.toContainText("concurrency: 2");
 
-		await saveSucceeds(page);
+		await saveSucceeds(page, "Saved settings for acme/one");
 		const one = projectEntries(await readAviaryYaml(aviary))["acme/one"];
 		expect(entryValue(one, "reserve")).toBe("3");
 		expect(entryValue(one, "concurrency")).toBeUndefined();
@@ -128,7 +137,7 @@ test.describe("Reserved slots and Max running jobs", () => {
 		await expect(preview(page)).toContainText("concurrency: 2");
 		await expect(preview(page)).not.toContainText("reserve: 3");
 
-		await saveSucceeds(page);
+		await saveSucceeds(page, "Saved settings for acme/one");
 		const one = projectEntries(await readAviaryYaml(aviary))["acme/one"];
 		expect(entryValue(one, "concurrency")).toBe("2");
 		expect(entryValue(one, "reserve")).toBeUndefined();
@@ -142,7 +151,7 @@ test.describe("Finished jobs TTL", () => {
 		await expect(page.getByTestId("project-finished-ttl-source")).toContainText(
 			"Overridden",
 		);
-		await saveSucceeds(page);
+		await saveSucceeds(page, "Saved finished jobs for acme/two");
 
 		const two = projectEntries(await readAviaryYaml(aviary))["acme/two"];
 		expect(entryValue(two, "finished_ttl")).toBe("14d");
@@ -160,7 +169,9 @@ test.describe("Finished jobs TTL", () => {
 			"213504d",
 		);
 		expect(await saveSettles(page)).toBe("refused");
-		await expect(page.getByText(/finished_ttl 213504d is too long/)).toBeVisible();
+		await expect(
+			page.getByText(/finished_ttl 213504d is too long/),
+		).toBeVisible();
 		expect(await readAviaryYaml(aviary)).toBe(before);
 	});
 });
@@ -178,23 +189,25 @@ test("deleting a project keeps unsaved edits for a later save", async ({
 	await page.getByRole("button", { name: "Delete acme/one" }).click();
 	await page.getByRole("button", { name: "Delete project" }).click();
 	await expect(
-		page.getByTestId("agent-project").and(page.locator('[data-target="acme/one"]')),
+		page
+			.getByTestId("agent-project")
+			.and(page.locator('[data-target="acme/one"]')),
 	).toHaveCount(0);
 
 	// The delete rewrote aviary.yaml without acme/one and without the edits.
 	await expect
-		.poll(async () =>
-			Object.keys(projectEntries(await readAviaryYaml(aviary))),
-		)
+		.poll(async () => Object.keys(projectEntries(await readAviaryYaml(aviary))))
 		.toEqual(["acme/two"]);
 	let yaml = await readAviaryYaml(aviary);
-	expect(entryValue(projectEntries(yaml)["acme/two"], "reserve")).toBeUndefined();
+	expect(
+		entryValue(projectEntries(yaml)["acme/two"], "reserve"),
+	).toBeUndefined();
 	expect(sharedConcurrency(yaml)).toBe("4");
 
 	// The edits are still in the form, and Save Changes writes them.
 	await expect(reserve(page)).toHaveValue("2");
 	await expect(shared(page)).toHaveValue("6");
-	await saveSucceeds(page);
+	await saveSucceeds(page, "Settings saved, with settings for acme/two");
 	yaml = await readAviaryYaml(aviary);
 	expect(Object.keys(projectEntries(yaml))).toEqual(["acme/two"]);
 	expect(entryValue(projectEntries(yaml)["acme/two"], "reserve")).toBe("2");
