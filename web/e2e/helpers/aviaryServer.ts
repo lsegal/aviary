@@ -194,7 +194,8 @@ export function probePort(port = 0): Promise<number | null> {
 		probe.once("error", () => resolve(null));
 		probe.listen(port, "127.0.0.1", () => {
 			const address = probe.address();
-			const bound = typeof address === "object" && address ? address.port : null;
+			const bound =
+				typeof address === "object" && address ? address.port : null;
 			probe.close(() => resolve(bound));
 		});
 	});
