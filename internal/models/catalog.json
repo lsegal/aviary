@@ -465,6 +465,12 @@
     "supports_image_input": true
   },
   {
+    "id": "github-copilot/claude-opus-5.6",
+    "input_tokens": 1000000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
     "id": "github-copilot/claude-sonnet-5",
     "input_tokens": 1000000,
     "output_tokens": 128000,
@@ -472,6 +478,12 @@
   },
   {
     "id": "github-copilot/claude-sonnet-5.5",
+    "input_tokens": 1000000,
+    "output_tokens": 128000,
+    "supports_image_input": true
+  },
+  {
+    "id": "github-copilot/claude-sonnet-5.6",
     "input_tokens": 1000000,
     "output_tokens": 128000,
     "supports_image_input": true
