@@ -512,15 +512,17 @@ async function onDeleted(target: string) {
 	await settingsStore.fetchConfig();
 }
 
-// A project handed over from the board's Add project dialog starts listed.
+// A project handed over from the board's Add project dialog goes through
+// the Add form: it is checked and normalized like a typed one and listed
+// once the check passes, or left in the field with the reason it can't be.
 const handedOver = queryTarget("add");
-if (
-	handedOver &&
-	!isListed(section.value, handedOver) &&
-	!projectOwner(props.config, handedOver)
-) {
-	store(withProject(section.value, handedOver));
-	selected.value = handedOver;
+if (handedOver) {
+	newTarget.value = handedOver;
+	const stop = watch(check.checking, (busy) => {
+		if (busy) return;
+		stop();
+		if (newTarget.value.trim() === handedOver) addProject();
+	});
 }
 
 // The selected project's job models: its own override (#1905), else the

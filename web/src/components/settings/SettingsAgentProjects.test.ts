@@ -473,22 +473,86 @@ describe("SettingsAgentProjects", () => {
 		expect(agent.projects).toEqual([{ target: "acme/mine" }]);
 	});
 
-	it("lists a project handed over with ?add unless another agent owns it", async () => {
+	it("lists a project handed over with ?add once the Add form's check passes", async () => {
+		tools.project_check = (args) => ({
+			target: String(args.target).replace("https://github.com/", ""),
+			kind: "repo",
+			ok: true,
+			checks: [],
+		});
 		const agent = agentEntry();
-		await mountView(agent, { agents: [agent] }, { add: "acme/handed" });
+		await mountView(
+			agent,
+			{ agents: [agent] },
+			{ add: "https://github.com/acme/handed" },
+		);
+		expect(agent.projects).toBeUndefined();
+		expect(byTestId("new-project-check").text()).toBe("Checking…");
+		await vi.advanceTimersByTimeAsync(500);
+		await flushPromises();
+		expect(callTool).toHaveBeenCalledWith(
+			"project_check",
+			expect.objectContaining({ target: "https://github.com/acme/handed" }),
+		);
 		expect(agent.projects).toEqual([{ target: "acme/handed" }]);
 		expect(byTestId("project-scope-panel").attributes("data-target")).toBe(
 			"acme/handed",
 		);
-		wrapper?.unmount();
+		expect((field("new_project").element as HTMLInputElement).value).toBe("");
+	});
+
+	it("explains why a target handed over with ?add is not listed", async () => {
+		tools.project_check = (args) => {
+			const target = String(args.target);
+			if (target.includes(" "))
+				throw new Error(
+					"target must be OWNER/REPO or a GitHub repository/project URL",
+				);
+			return {
+				target: target.replace("https://github.com/", ""),
+				kind: "repo",
+				ok: true,
+				checks: [],
+			};
+		};
+		const handOver = async (
+			add: string,
+			agent: AgentEntry,
+			agents: AgentEntry[],
+		) => {
+			wrapper?.unmount();
+			await mountView(agent, { agents }, { add });
+			await vi.advanceTimersByTimeAsync(500);
+			await flushPromises();
+			return byTestId("new-project-check").text();
+		};
+
+		let agent = agentEntry();
+		expect(await handOver("not a valid target!!", agent, [agent])).toBe(
+			"Can't watch this: target must be OWNER/REPO or a GitHub repository/project URL",
+		);
+		expect(agent.projects).toBeUndefined();
+		expect((field("new_project").element as HTMLInputElement).value).toBe(
+			"not a valid target!!",
+		);
+
+		for (const spelling of ["https://github.com/acme/one", "ACME/ONE/"]) {
+			agent = agentEntry({ projects: [{ target: "acme/one" }] });
+			expect(await handOver(spelling, agent, [agent])).toBe(
+				`bot already owns ${spelling.replace("https://github.com/", "")}.`,
+			);
+			expect(agent.projects).toEqual([{ target: "acme/one" }]);
+		}
 
 		const other = agentEntry({
 			name: "other",
 			projects: [{ target: "acme/taken" }],
 		});
-		const second = agentEntry();
-		await mountView(second, { agents: [second, other] }, { add: "acme/taken" });
-		expect(second.projects).toBeUndefined();
+		agent = agentEntry();
+		expect(await handOver("ACME/Taken/", agent, [agent, other])).toBe(
+			"ACME/Taken/ already belongs to agent other. A project has exactly one agent.",
+		);
+		expect(agent.projects).toBeUndefined();
 	});
 
 	it("shows the agent's job models and overrides them per project", async () => {

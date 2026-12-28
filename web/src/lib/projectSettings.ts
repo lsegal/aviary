@@ -191,7 +191,63 @@ function strings(v: unknown): string[] {
 		: [];
 }
 
+/** Whether repo is OWNER/REPO, as core.ValidRepo checks it. */
+function validRepo(repo: string): boolean {
+	const parts = repo.split("/");
+	return parts.length === 2 && parts.every(Boolean) && !/[ \t\r\n]/.test(repo);
+}
+
+/**
+ * The key two spellings of one watch target share, as core.TargetKey
+ * builds it: OWNER/REPO (with or without a trailing slash), a repository URL
+ * (with or without .git or a trailing slash), and project and discussions
+ * URLs, compared case-insensitively. Empty when value is not a valid target.
+ */
+export function targetKey(value: string): string {
+	const v = value.trim();
+	const repo = v.endsWith("/") ? v.slice(0, -1) : v;
+	const key = (...fields: string[]) => fields.join("\u0000").toLowerCase();
+	if (validRepo(v) || validRepo(repo))
+		return key("repo", validRepo(v) ? v : repo);
+	let u: URL;
+	try {
+		u = new URL(v);
+	} catch {
+		return "";
+	}
+	if (
+		u.protocol !== "https:" ||
+		u.host !== "github.com" ||
+		u.username ||
+		u.password ||
+		v.includes("?") ||
+		v.includes("#")
+	)
+		return "";
+	const p = u.pathname.split("/").filter(Boolean);
+	const full = (...parts: string[]) => parts.every(Boolean);
+	if (p.length === 2)
+		return key("repo", `${p[0]}/${p[1].replace(/\.git$/, "")}`);
+	if (p.length === 4 && p[2] === "projects") {
+		if ((p[0] === "users" || p[0] === "orgs") && full(p[1], p[3]))
+			return key("owner-project", p[0], p[1], p[3]);
+		return key("repo-project", `${p[0]}/${p[1]}`, p[3]);
+	}
+	if (p.length === 3 && p[2] === "discussions")
+		return key("discussions", `${p[0]}/${p[1]}`);
+	if (p.length === 5 && p[2] === "discussions" && p[3] === "categories")
+		return key("discussions", `${p[0]}/${p[1]}`, p[4]);
+	return "";
+}
+
+/**
+ * Whether a and b name the same watch target however each is spelled; a
+ * value that is not a valid target only matches the same text, ignoring case.
+ */
 function sameTarget(a: string | undefined, b: string): boolean {
+	const ka = targetKey(a ?? "");
+	const kb = targetKey(b);
+	if (ka || kb) return ka === kb;
 	return (a ?? "").trim().toLowerCase() === b.trim().toLowerCase();
 }
 
