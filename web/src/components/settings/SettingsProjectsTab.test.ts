@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import {
+	type DOMWrapper,
+	flushPromises,
+	mount,
+	type VueWrapper,
+} from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, reactive, ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
@@ -119,6 +124,12 @@ async function mountTab({
 
 function field(w: VueWrapper, name: string) {
 	return w.find(`[data-field="${name}"]`);
+}
+
+async function change(input: DOMWrapper<Element>, value: string) {
+	(input.element as HTMLInputElement).value = value;
+	await input.trigger("change");
+	await flushPromises();
 }
 
 function select(w: VueWrapper, name: string) {
@@ -355,6 +366,108 @@ describe("SettingsProjectsTab", () => {
 		await field(w, "concurrency").setValue("4");
 		await flushPromises();
 		expect(draft.projects).toEqual({ webhook: "keep", concurrency: 4 });
+	});
+
+	it("rejects a shared limit below every project's reserved slots", async () => {
+		const { w, draft } = await mountTab({
+			draft: makeDraft({
+				agents: [
+					{ name: "alpha", projects: [{ target: "acme/one", reserve: 3 }] },
+					{ name: "beta", projects: [{ target: "acme/two", reserve: 1 }] },
+				],
+				projects: { concurrency: 4 },
+			} as Partial<AppConfig>),
+		});
+		const input = field(w, "concurrency");
+
+		// Below the 4 reserved across every agent: reported, not kept.
+		await change(input, "2");
+		expect(w.find('[data-testid="concurrency-error"]').text()).toBe(
+			"Jobs at once can't be 2: projects reserve 4 slots in total. Lower their Reserved slots first.",
+		);
+		expect(draft.projects).toEqual({ concurrency: 4 });
+
+		// Empty means the default of 3, still below the reserves.
+		await change(input, "");
+		expect(w.find('[data-testid="concurrency-error"]').text()).toContain(
+			"Jobs at once can't be 3: projects reserve 4 slots",
+		);
+		expect(draft.projects).toEqual({ concurrency: 4 });
+
+		await change(input, "0");
+		expect(w.find('[data-testid="concurrency-error"]').text()).toBe(
+			"Jobs at once must be a whole number of at least 1.",
+		);
+		expect(draft.projects).toEqual({ concurrency: 4 });
+
+		// Exactly the reserves, or above them, is kept.
+		await change(input, "4");
+		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(false);
+		await change(input, "6");
+		expect(draft.projects).toEqual({ concurrency: 6 });
+		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(false);
+	});
+
+	it("stores a valid shared limit while typing and reports an invalid one on leaving", async () => {
+		const { w, draft } = await mountTab({
+			draft: makeDraft({
+				agents: [
+					{ name: "alpha", projects: [{ target: "acme/one", reserve: 3 }] },
+				],
+				projects: { concurrency: 4 },
+			} as Partial<AppConfig>),
+		});
+		const input = field(w, "concurrency");
+		const el = input.element as HTMLInputElement;
+		el.value = "5";
+		await input.trigger("input");
+		expect(draft.projects).toEqual({ concurrency: 5 });
+
+		// Cleared or too low while typing: not stored, not reported yet.
+		el.value = "";
+		await input.trigger("input");
+		expect(el.value).toBe("");
+		el.value = "2";
+		await input.trigger("input");
+		expect(draft.projects).toEqual({ concurrency: 5 });
+		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(false);
+
+		await input.trigger("change");
+		expect(w.find('[data-testid="concurrency-error"]').text()).toContain(
+			"Jobs at once can't be 2: projects reserve 3 slots in total.",
+		);
+		expect(draft.projects).toEqual({ concurrency: 5 });
+	});
+
+	it("clears the shared limit to its default when nothing is reserved", async () => {
+		const { w, draft } = await mountTab({
+			draft: makeDraft({ projects: { concurrency: 5 } } as Partial<AppConfig>),
+		});
+		const input = field(w, "concurrency");
+		await change(input, "1");
+		expect(draft.projects).toEqual({ concurrency: 1 });
+		await change(input, "");
+		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(false);
+		expect(draft.projects).toBeUndefined();
+	});
+
+	it("drops the shared limit error when the draft is replaced", async () => {
+		const { w, draft } = await mountTab({
+			draft: makeDraft({
+				agents: [
+					{ name: "alpha", projects: [{ target: "acme/one", reserve: 3 }] },
+				],
+				projects: { concurrency: 4 },
+			} as Partial<AppConfig>),
+		});
+		await change(field(w, "concurrency"), "2");
+		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(true);
+		draft.projects = { concurrency: 5 };
+		await flushPromises();
+		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(false);
+		expect((field(w, "concurrency").element as HTMLInputElement).value).toBe(
+			"5",
+		);
 	});
 
 	it("reports while clones load and when listing them fails", async () => {

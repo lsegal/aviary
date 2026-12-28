@@ -908,10 +908,44 @@ export function reservedByOthers(
 	cfg: JobModelsConfig | null | undefined,
 	target: string,
 ): number {
+	return sumReserves(cfg, target);
+}
+
+/** How many slots every agent's projects reserve together (#3579). */
+export function totalReserved(cfg: JobModelsConfig | null | undefined): number {
+	return sumReserves(cfg);
+}
+
+/**
+ * Parses the shared projects.concurrency field: null for empty (the default
+ * limit), the limit for a whole number of at least 1 that every project's
+ * reserved slots (reserved) still fit under, or an error message (#3579).
+ */
+export function parseGlobalConcurrency(
+	raw: string,
+	reserved: number,
+): { value: number | null } | { error: string } {
+	const text = raw.trim();
+	if (text && (!/^\d+$/.test(text) || Number(text) < 1)) {
+		return { error: "Jobs at once must be a whole number of at least 1." };
+	}
+	const n = text ? Number(text) : DEFAULT_CONCURRENCY;
+	if (reserved > n) {
+		return {
+			error: `Jobs at once can't be ${n}: projects reserve ${reserved} slots in total. Lower their Reserved slots first.`,
+		};
+	}
+	return { value: text ? n : null };
+}
+
+function sumReserves(
+	cfg: JobModelsConfig | null | undefined,
+	skip?: string,
+): number {
 	let total = 0;
 	for (const agent of cfg?.agents ?? []) {
 		for (const p of agent.projects ?? []) {
-			if (sameTarget(p.target, target)) continue;
+			if (skip !== undefined && sameTarget(p.target, skip)) continue;
 			const n = p.reserve;
 			if (typeof n === "number" && Number.isInteger(n) && n > 0) total += n;
 		}
