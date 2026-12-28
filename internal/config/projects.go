@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -277,9 +278,20 @@ func ParseFinishedTTL(value string) (time.Duration, error) {
 	var ttl time.Duration
 	var err error
 	if n := len(value); n > 1 && units[value[n-1:]] > 0 {
-		var count int
-		count, err = strconv.Atoi(value[:n-1])
-		ttl = time.Duration(count) * units[value[n-1:]]
+		unit := units[value[n-1:]]
+		var count int64
+		count, err = strconv.ParseInt(value[:n-1], 10, 64)
+		// A count too large for a Duration would wrap around, to a short
+		// or negative TTL, or a large negative one to a positive TTL, so
+		// check the count before multiplying. ParseInt clamps an out-of-range
+		// count to the int64 limits, so these checks cover it too.
+		if count > int64(math.MaxInt64/unit) {
+			return 0, fmt.Errorf("finished_ttl %s is too long; use 0 to keep finished jobs until cleared", value)
+		}
+		if count < 0 {
+			return 0, fmt.Errorf("invalid finished_ttl %q; it cannot be negative", value)
+		}
+		ttl = time.Duration(count) * unit
 	} else {
 		ttl, err = time.ParseDuration(value)
 	}
