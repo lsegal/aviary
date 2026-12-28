@@ -37,7 +37,8 @@
 				<label class="block">
 					<span :class="LABEL">Jobs at once, across every project <DefaultTag :on="isDefault('concurrency')" /></span>
 					<input :value="form.concurrency" type="number" min="1" step="1" inputmode="numeric" :class="INPUT" data-field="concurrency"
-						@change="setConcurrency(($event.target as HTMLInputElement).value)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
+						@input="setConcurrency(($event.target as HTMLInputElement).value, false)"
+						@change="setConcurrency(($event.target as HTMLInputElement).value, true)" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" />
 					<span v-if="concurrencyError" data-testid="concurrency-error" class="mt-1 block text-sm text-amber-700 dark:text-amber-400">{{ concurrencyError }}</span>
 				</label>
 				<label class="block">
@@ -348,13 +349,16 @@ watch(section, (s) => {
 });
 
 // The shared limit must stay at least every project's reserved slots
-// together (#3579). An invalid entry is reported and kept out of the draft,
-// like the per-project Max running jobs and Reserved slots fields.
+// together (#3579). A valid entry is stored as it is typed; an invalid one is
+// kept out of the draft and reported once the field is left (report), like
+// the per-project Max running jobs and Reserved slots fields.
 const concurrencyError = ref("");
-function setConcurrency(raw: string) {
+function setConcurrency(raw: string, report: boolean) {
+	// Clearing the field while typing must not snap it back to the default.
+	if (!report && !raw.trim()) return;
 	const parsed = parseGlobalConcurrency(raw, totalReserved(settings.draft));
 	if ("error" in parsed) {
-		concurrencyError.value = parsed.error;
+		if (report) concurrencyError.value = parsed.error;
 		return;
 	}
 	concurrencyError.value = "";

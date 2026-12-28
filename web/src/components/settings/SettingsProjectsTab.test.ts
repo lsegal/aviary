@@ -408,6 +408,37 @@ describe("SettingsProjectsTab", () => {
 		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(false);
 	});
 
+	it("stores a valid shared limit while typing and reports an invalid one on leaving", async () => {
+		const { w, draft } = await mountTab({
+			draft: makeDraft({
+				agents: [
+					{ name: "alpha", projects: [{ target: "acme/one", reserve: 3 }] },
+				],
+				projects: { concurrency: 4 },
+			} as Partial<AppConfig>),
+		});
+		const input = field(w, "concurrency");
+		const el = input.element as HTMLInputElement;
+		el.value = "5";
+		await input.trigger("input");
+		expect(draft.projects).toEqual({ concurrency: 5 });
+
+		// Cleared or too low while typing: not stored, not reported yet.
+		el.value = "";
+		await input.trigger("input");
+		expect(el.value).toBe("");
+		el.value = "2";
+		await input.trigger("input");
+		expect(draft.projects).toEqual({ concurrency: 5 });
+		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(false);
+
+		await input.trigger("change");
+		expect(w.find('[data-testid="concurrency-error"]').text()).toContain(
+			"Projects reserve 3 slots in total, above the new limit of 2.",
+		);
+		expect(draft.projects).toEqual({ concurrency: 5 });
+	});
+
 	it("clears the shared limit to its default when nothing is reserved", async () => {
 		const { w, draft } = await mountTab({
 			draft: makeDraft({ projects: { concurrency: 5 } } as Partial<AppConfig>),
