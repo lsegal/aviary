@@ -18,6 +18,7 @@ import (
 	"github.com/lsegal/aviary/internal/cliagent"
 	"github.com/lsegal/aviary/internal/clidefs"
 	"github.com/lsegal/aviary/internal/llm"
+	projectscore "github.com/lsegal/aviary/internal/projects/core"
 	"github.com/lsegal/aviary/internal/schedule"
 )
 
@@ -857,8 +858,6 @@ func (v *validator) checkProjectModels(p ProjectsConfig) {
 	}
 }
 
-// checkProjects rejects a project owned by more than one agent: a project has
-// exactly one parent agent.
 // checkProjectEntryModels checks a project entry's <prefix>model and
 // <prefix>fallbacks, such as merge_model and merge_fallbacks.
 func (v *validator) checkProjectEntryModels(path, prefix string, model ModelList, fallbacks []string) {
@@ -873,13 +872,25 @@ func (v *validator) checkProjectEntryModels(path, prefix string, model ModelList
 	}
 }
 
+// checkProjects rejects a project target that is not OWNER/REPO or a GitHub
+// repository, project or discussions URL, and a project listed more than
+// once: twice under one agent, or owned by more than one agent, since a
+// project has exactly one parent agent. Targets are compared however each is
+// spelled, so acme/one, https://github.com/acme/one and ACME/ONE/ are the
+// same project.
 func (v *validator) checkProjects(agents []AgentConfig) {
-	owners := map[string]string{}
+	type owner struct{ agent, target string }
+	owners := map[string]owner{}
 	for i, agent := range agents {
 		for j, project := range agent.Projects {
 			target := strings.TrimSpace(project.Target)
 			if target == "" {
 				v.errorf(fmt.Sprintf("agents[%d].projects[%d].target", i, j), "a project needs a target")
+				continue
+			}
+			key, err := projectscore.TargetKey(target)
+			if err != nil {
+				v.errorf(fmt.Sprintf("agents[%d].projects[%d].target", i, j), "%q: %v", target, err)
 				continue
 			}
 			if _, err := NormalizeProjectMode(project.Mode); err != nil {
@@ -900,11 +911,15 @@ func (v *validator) checkProjects(agents []AgentConfig) {
 			v.checkProjectEntryModels(path, "discuss_", project.DiscussModel, project.DiscussFallbacks)
 			v.checkModelList(path+".unblock_model", project.UnblockModel, v.checkProjectModel)
 			v.checkModelBalance(path+".model_balance", project.ModelBalance)
-			if owner, ok := owners[target]; ok && owner != agent.Name {
-				v.errorf(fmt.Sprintf("agents[%d].projects[%d]", i, j), "%s is already owned by agent %q; a project belongs to exactly one agent", target, owner)
+			if prev, ok := owners[key]; ok {
+				if prev.agent == agent.Name {
+					v.errorf(fmt.Sprintf("agents[%d].projects[%d].target", i, j), "%s is listed more than once for agent %q (as %s)", target, agent.Name, prev.target)
+				} else {
+					v.errorf(fmt.Sprintf("agents[%d].projects[%d]", i, j), "%s is already owned by agent %q; a project belongs to exactly one agent", target, prev.agent)
+				}
 				continue
 			}
-			owners[target] = agent.Name
+			owners[key] = owner{agent: agent.Name, target: target}
 		}
 	}
 	// A project task runs against a project of its own agent's.
@@ -914,8 +929,12 @@ func (v *validator) checkProjects(agents []AgentConfig) {
 			if project == "" {
 				continue
 			}
-			if owner, ok := owners[project]; ok && owner != agent.Name {
-				v.warnf(fmt.Sprintf("agents[%d].tasks[%d].project", i, j), "%s belongs to agent %q, not %q; its runs use %q's models", project, owner, agent.Name, owner)
+			key, err := projectscore.TargetKey(project)
+			if err != nil {
+				continue
+			}
+			if owner, ok := owners[key]; ok && owner.agent != agent.Name {
+				v.warnf(fmt.Sprintf("agents[%d].tasks[%d].project", i, j), "%s belongs to agent %q, not %q; its runs use %q's models", project, owner.agent, agent.Name, owner.agent)
 			}
 		}
 	}

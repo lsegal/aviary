@@ -39,6 +39,10 @@ func ParseTarget(value string) (Target, error) {
 	if ValidRepo(value) {
 		return Target{Repo: value}, nil
 	}
+	// OWNER/REPO/ is OWNER/REPO, as a repository URL's trailing slash is.
+	if repo, ok := strings.CutSuffix(value, "/"); ok && ValidRepo(repo) {
+		return Target{Repo: repo}, nil
+	}
 	u, err := url.Parse(value)
 	if err != nil || !isBareGitHubURL(u) {
 		return Target{}, fmt.Errorf("target must be OWNER/REPO or a GitHub repository/project URL")
@@ -88,14 +92,25 @@ func SameTarget(a, b string) bool {
 // targetKey is the comparison key SameTarget uses.
 func targetKey(value string) string {
 	value = strings.TrimSpace(value)
-	target, err := ParseTarget(value)
+	key, err := TargetKey(value)
 	if err != nil {
 		return "raw:" + value
+	}
+	return key
+}
+
+// TargetKey validates a watch target and returns the key two spellings of
+// the same target share: SameTarget(a, b) holds for valid a and b exactly
+// when their keys are equal.
+func TargetKey(value string) (string, error) {
+	target, err := ParseTarget(strings.TrimSpace(value))
+	if err != nil {
+		return "", err
 	}
 	return strings.ToLower(strings.Join([]string{
 		target.Repo, target.Owner, target.ProjectID, target.ProjectOwnerType,
 		fmt.Sprint(target.IsProject), fmt.Sprint(target.IsDiscussion), target.DiscussionCategory,
-	}, "\x00"))
+	}, "\x00")), nil
 }
 
 // isBareGitHubURL reports whether u is an https://github.com URL with no
