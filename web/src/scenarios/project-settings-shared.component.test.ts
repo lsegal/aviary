@@ -621,3 +621,46 @@ test("a project's merge, discuss and unblock models override its job model and c
 		{ target: "lsegal/aviary", unblock_model: "claude/sonnet" },
 	]);
 });
+
+test("the shared Jobs at once can't drop below every project's reserved slots", async () => {
+	const calls = setup({
+		config: {
+			...CONFIG,
+			agents: [
+				CONFIG.agents[0],
+				{ ...CONFIG.agents[1], projects: [{ target: "acme/one", reserve: 3 }] },
+			],
+			projects: { ...PROJECTS, concurrency: 4 },
+		},
+	});
+	await renderApp("/projects/settings?agent=coder");
+	const concurrency = page.locator('[data-field="concurrency"]');
+	const error = page.getByTestId("concurrency-error");
+	await expect.element(concurrency).toHaveValue(4);
+
+	// Lowered below the 3 reserved slots and left: reported, not saved (#3579).
+	await concurrency.fill("2");
+	(concurrency.element() as HTMLElement).blur();
+	await expect
+		.element(error)
+		.toHaveTextContent(
+			"Projects reserve 3 slots in total, above the new limit of 2. Lower their Reserved slots first.",
+		);
+	await expect
+		.element(page.getByTestId("project-yaml"))
+		.toMatchTextContent("concurrency: 4");
+	await saveChanges();
+	await expect.poll(() => calls.config_save?.length).toBe(1);
+	expect(savedConfig(calls).projects).toEqual({ ...PROJECTS, concurrency: 4 });
+
+	// A limit the reserves fit under is kept and clears the error.
+	await expect
+		.element(page.getByRole("button", { name: "Save Changes" }))
+		.toBeEnabled();
+	await concurrency.fill("3");
+	(concurrency.element() as HTMLElement).blur();
+	await expect.poll(() => count(error)).toBe(0);
+	await saveChanges();
+	await expect.poll(() => calls.config_save?.length).toBe(2);
+	expect(savedConfig(calls).projects).toEqual({ ...PROJECTS, concurrency: 3 });
+});
