@@ -674,7 +674,8 @@ function setTTL(ttl: string) {
 }
 
 // The selected project's own concurrency limit (#2696), undefined to use
-// only the shared one. An invalid entry is reported and not saved.
+// only the shared one. An invalid entry, or one below the project's reserved
+// slots (#3574), is reported and not saved.
 const selectedConcurrency = computed(() =>
 	projectConcurrency(section.value, selected.value),
 );
@@ -684,7 +685,7 @@ watch(selected, () => {
 	concurrencyError.value = "";
 });
 function setConcurrency(raw: string) {
-	const parsed = parseProjectConcurrency(raw);
+	const parsed = parseProjectConcurrency(raw, selectedReserve.value);
 	if ("error" in parsed) {
 		concurrencyError.value = parsed.error;
 		return;

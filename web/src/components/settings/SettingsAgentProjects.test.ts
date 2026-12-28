@@ -814,6 +814,33 @@ describe("SettingsAgentProjects", () => {
 		expect(agent.projects?.[0].reserve).toBeUndefined();
 	});
 
+	it("keeps max running jobs at or above the reserved slots in either order (#3574)", async () => {
+		const agent = agentEntry({ projects: [{ target: "acme/one" }] });
+		await mountView(agent, { agents: [agent], projects: { concurrency: 4 } });
+
+		// Reserve first, then lower Max running jobs below it.
+		await setField("project_reserve", "3");
+		expect(agent.projects?.[0].reserve).toBe(3);
+		await setField("project_concurrency", "2");
+		expect(byTestId("project-concurrency-error").text()).toContain(
+			"at least this project's Reserved slots (3)",
+		);
+		expect(agent.projects?.[0].concurrency).toBeUndefined();
+		await setField("project_concurrency", "3");
+		expect(byTestId("project-concurrency-error").exists()).toBe(false);
+		expect(agent.projects?.[0].concurrency).toBe(3);
+
+		// Max running jobs first, then a reserve above it.
+		await setField("project_reserve", "");
+		await setField("project_concurrency", "2");
+		expect(agent.projects?.[0].concurrency).toBe(2);
+		await setField("project_reserve", "3");
+		expect(byTestId("project-reserve-error").text()).toContain(
+			"at most this project's Max running jobs (2)",
+		);
+		expect(agent.projects?.[0].reserve).toBeUndefined();
+	});
+
 	it("edits job reports and saves them only while valid", async () => {
 		const agent = agentEntry({
 			projects: [{ target: "acme/one" }],

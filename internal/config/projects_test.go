@@ -2,10 +2,12 @@ package config
 
 import (
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -370,6 +372,35 @@ func TestParseFinishedTTL(t *testing.T) {
 	}
 }
 
+func TestParseFinishedTTLOverflow(t *testing.T) {
+	const day, week = 24 * time.Hour, 7 * 24 * time.Hour
+	maxDays, maxWeeks := int64(math.MaxInt64/day), int64(math.MaxInt64/week)
+	for value, want := range map[string]time.Duration{
+		strconv.FormatInt(maxDays, 10) + "d":  time.Duration(maxDays) * day,
+		strconv.FormatInt(maxWeeks, 10) + "w": time.Duration(maxWeeks) * week,
+	} {
+		if got, err := ParseFinishedTTL(value); err != nil || got != want {
+			t.Errorf("ParseFinishedTTL(%q) = %v, %v; want %v", value, got, err, want)
+		}
+	}
+	for _, long := range []string{
+		strconv.FormatInt(maxDays+1, 10) + "d",
+		strconv.FormatInt(maxWeeks+1, 10) + "w",
+		"213504d", "99999999999d", "106752d", "30500w",
+		"99999999999999999999d",
+	} {
+		_, err := ParseFinishedTTL(long)
+		if err == nil || !strings.Contains(err.Error(), "too long") || !strings.Contains(err.Error(), "use 0") {
+			t.Errorf("ParseFinishedTTL(%q) error = %v; want a too-long error", long, err)
+		}
+	}
+	for _, negative := range []string{"-106752d", "-213504d", "-99999999999999999999d"} {
+		if _, err := ParseFinishedTTL(negative); err == nil || strings.Contains(err.Error(), "too long") {
+			t.Errorf("ParseFinishedTTL(%q) error = %v; want a non-too-long error", negative, err)
+		}
+	}
+}
+
 func TestFinishedTTLFor(t *testing.T) {
 	var shared ProjectsConfig
 	if ttl, source := shared.FinishedTTLFor(""); ttl != DefaultProjectsFinishedTTL || source != ProjectModeSourceGlobal {
@@ -400,6 +431,21 @@ func TestValidateFinishedTTL(t *testing.T) {
 	for _, field := range []string{"agents[0].projects[0].finished_ttl", "projects.finished_ttl"} {
 		if !slices.ContainsFunc(issues, func(issue Issue) bool { return issue.Field == field }) {
 			t.Errorf("an invalid %s passed validation: %+v", field, issues)
+		}
+	}
+
+	// A day count past the Duration range is reported as too long, both for
+	// a project override and for the shared value, instead of wrapping.
+	cfg = Config{
+		Agents:   []AgentConfig{{Name: "coder", Projects: AgentProjectsConfig{{Target: "o/a", FinishedTTL: "213504d"}}}},
+		Projects: ProjectsConfig{FinishedTTL: "30500w"},
+	}
+	issues = Validate(&cfg, nil)
+	for _, field := range []string{"agents[0].projects[0].finished_ttl", "projects.finished_ttl"} {
+		if !slices.ContainsFunc(issues, func(issue Issue) bool {
+			return issue.Field == field && strings.Contains(issue.Message, "too long")
+		}) {
+			t.Errorf("a too-long %s passed validation: %+v", field, issues)
 		}
 	}
 }
