@@ -761,17 +761,25 @@ export function projectConcurrency(
 
 /**
  * Parses a per-project concurrency field: null for empty (use the shared
- * limit), the limit for a positive whole number, or an error message.
+ * limit), the limit for a positive whole number at least the project's own
+ * reserved slots (reserve), or an error message.
  */
 export function parseProjectConcurrency(
 	raw: string,
+	reserve?: number,
 ): { value: number | null } | { error: string } {
 	const text = raw.trim();
 	if (!text) return { value: null };
 	if (!/^\d+$/.test(text) || Number(text) < 1) {
 		return { error: "Max running jobs must be a whole number of at least 1." };
 	}
-	return { value: Number(text) };
+	const n = Number(text);
+	if (reserve !== undefined && n < reserve) {
+		return {
+			error: `Max running jobs must be at least this project's Reserved slots (${reserve}).`,
+		};
+	}
+	return { value: n };
 }
 
 /** The projects with target's concurrency limit set, or removed for null. */
