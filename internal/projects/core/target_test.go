@@ -390,6 +390,7 @@ func TestCanonicalTarget(t *testing.T) {
 		"https://github.com/foo/bar":             "foo/bar",
 		"https://github.com/foo/bar.git":         "foo/bar",
 		"https://github.com/foo/bar/":            "foo/bar",
+		"Foo/Bar/":                               "Foo/Bar",
 		"https://github.com/orgs/o/projects/1":   "https://github.com/orgs/o/projects/1",
 		"https://github.com/foo/bar/discussions": "https://github.com/foo/bar/discussions",
 	}
@@ -399,7 +400,7 @@ func TestCanonicalTarget(t *testing.T) {
 			t.Errorf("CanonicalTarget(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"../../etc", "a b/c;d", "", "foo", "http://github.com/foo/bar", "https://example.com/foo/bar"} {
+	for _, in := range []string{"../../etc", "a b/c;d", "", "foo", "foo/bar//", "/foo/bar", "http://github.com/foo/bar", "https://example.com/foo/bar"} {
 		if got, err := CanonicalTarget(in); err == nil {
 			t.Errorf("CanonicalTarget(%q) = %q, want an error", in, got)
 		}
@@ -413,6 +414,7 @@ func TestSameTarget(t *testing.T) {
 		{"Foo/Bar", "foo/bar"},
 		{"https://github.com/orgs/o/projects/1", "https://github.com/orgs/O/projects/1/"},
 		{"bad target", " bad target "},
+		{"ACME/ONE/", "https://github.com/acme/one"},
 	}
 	for _, pair := range same {
 		if !SameTarget(pair[0], pair[1]) {
@@ -429,5 +431,20 @@ func TestSameTarget(t *testing.T) {
 		if SameTarget(pair[0], pair[1]) {
 			t.Errorf("SameTarget(%q, %q) = true, want false", pair[0], pair[1])
 		}
+	}
+}
+
+func TestTargetKey(t *testing.T) {
+	a, err := TargetKey("acme/one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spelling := range []string{"https://github.com/acme/one", "ACME/ONE/", " https://github.com/Acme/One.git "} {
+		if got, err := TargetKey(spelling); err != nil || got != a {
+			t.Errorf("TargetKey(%q) = %q, %v; want %q", spelling, got, err, a)
+		}
+	}
+	if got, err := TargetKey("not a valid target!!"); err == nil {
+		t.Errorf("TargetKey(invalid) = %q, want an error", got)
 	}
 }

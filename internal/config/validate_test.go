@@ -182,6 +182,47 @@ func TestValidate_ProjectsSettings(t *testing.T) {
 	assert.Empty(t, issueMessages(Validate(&Config{Projects: ProjectsConfig{QuotaLowWater: 100}}, nil), "projects.quota_low_water"))
 }
 
+func TestValidate_ProjectTargetMustParse(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{Name: "bot", Projects: []ProjectConfig{{Target: "not a valid target!!"}, {Target: "https://example.com/acme/one"}}}}}
+	issues := Validate(cfg, nil)
+	assert.Equal(t, []string{`"not a valid target!!": target must be OWNER/REPO or a GitHub repository/project URL`}, issueMessages(issues, "agents[0].projects[0].target"))
+	assert.Equal(t, []string{`"https://example.com/acme/one": target must be OWNER/REPO or a GitHub repository/project URL`}, issueMessages(issues, "agents[0].projects[1].target"))
+}
+
+func TestValidate_ProjectTargetSpellingsAreOneProject(t *testing.T) {
+	spellings := []ProjectConfig{{Target: "acme/one"}, {Target: "https://github.com/acme/one"}, {Target: "ACME/ONE/"}, {Target: "https://github.com/Acme/One.git"}}
+	cfg := &Config{Agents: []AgentConfig{{Name: "bot", Projects: spellings}}}
+	issues := Validate(cfg, nil)
+	assert.Empty(t, issueMessages(issues, "agents[0].projects[0].target"))
+	assert.Equal(t, []string{`https://github.com/acme/one is listed more than once for agent "bot" (as acme/one)`}, issueMessages(issues, "agents[0].projects[1].target"))
+	assert.Equal(t, []string{`ACME/ONE/ is listed more than once for agent "bot" (as acme/one)`}, issueMessages(issues, "agents[0].projects[2].target"))
+	assert.Equal(t, []string{`https://github.com/Acme/One.git is listed more than once for agent "bot" (as acme/one)`}, issueMessages(issues, "agents[0].projects[3].target"))
+
+	for _, spelling := range spellings[1:] {
+		cfg := &Config{Agents: []AgentConfig{
+			{Name: "bot", Projects: []ProjectConfig{{Target: "acme/one"}}},
+			{Name: "other", Projects: []ProjectConfig{spelling}},
+		}}
+		assert.Equal(t, []string{spelling.Target + ` is already owned by agent "bot"; a project belongs to exactly one agent`}, issueMessages(Validate(cfg, nil), "agents[1].projects[0]"), spelling.Target)
+	}
+
+	// Distinct projects of one repository are not duplicates.
+	cfg = &Config{Agents: []AgentConfig{{Name: "bot", Projects: []ProjectConfig{{Target: "acme/one"}, {Target: "https://github.com/acme/one/discussions"}, {Target: "https://github.com/orgs/acme/projects/1"}}}}}
+	for _, issue := range Validate(cfg, nil) {
+		assert.NotContains(t, issue.Field, "projects[", issue.Message)
+	}
+}
+
+func TestValidate_ProjectTaskOwnerMatchesSpellings(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{
+		{Name: "bot", Projects: []ProjectConfig{{Target: "acme/one"}}},
+		{Name: "other", Tasks: []TaskConfig{{Name: "t", Project: "https://github.com/ACME/one"}, {Name: "u", Project: "not valid!"}}},
+	}}
+	issues := Validate(cfg, nil)
+	assert.Equal(t, []string{`https://github.com/ACME/one belongs to agent "bot", not "other"; its runs use "bot"'s models`}, issueMessages(issues, "agents[1].tasks[0].project"))
+	assert.Empty(t, issueMessages(issues, "agents[1].tasks[1].project"))
+}
+
 func TestValidate_ProjectNeedsTarget(t *testing.T) {
 	cfg := &Config{Agents: []AgentConfig{{Name: "bot", Projects: []ProjectConfig{{Target: "  "}}}}}
 	assert.Equal(t, []string{"a project needs a target"}, issueMessages(Validate(cfg, nil), "agents[0].projects[0].target"))

@@ -297,7 +297,7 @@ The related MCP tools are [`workflow_entries`](/reference/mcp/browser-and-channe
 
 ### agents[].projects
 
-The [projects](/guide/projects) this agent owns. A project belongs to exactly one agent: it is listed under that agent, its jobs run on that agent's model and fallbacks unless the project sets its own `model`, and the list is managed on the agent's tab in **Code Loop Settings** (`/projects/settings?agent=<agent>`). Listing the same target under two agents is a validation error. The settings every project runs under are the shared top-level [`projects`](#projects) section, not the agent's.
+The [projects](/guide/projects) this agent owns. A project belongs to exactly one agent: it is listed under that agent, its jobs run on that agent's model and fallbacks unless the project sets its own `model`, and the list is managed on the agent's tab in **Code Loop Settings** (`/projects/settings?agent=<agent>`). Each `target` must be `OWNER/REPO` or a GitHub repository, project or discussions URL; anything else is a validation error. Targets are compared however each is spelled (`acme/one`, `https://github.com/acme/one` and `ACME/ONE/` are one project), so listing the same project twice under one agent, or under two agents, is a validation error. The settings every project runs under are the shared top-level [`projects`](#projects) section, not the agent's.
 
 ```yaml
 agents:
