@@ -434,9 +434,9 @@ describe("SettingsProjectsTab", () => {
 		draft.projects = { concurrency: 5 };
 		await flushPromises();
 		expect(w.find('[data-testid="concurrency-error"]').exists()).toBe(false);
-		expect(
-			(field(w, "concurrency").element as HTMLInputElement).value,
-		).toBe("5");
+		expect((field(w, "concurrency").element as HTMLInputElement).value).toBe(
+			"5",
+		);
 	});
 
 	it("reports while clones load and when listing them fails", async () => {
