@@ -383,14 +383,14 @@ describe("SettingsProjectsTab", () => {
 		// Below the 4 reserved across every agent: reported, not kept.
 		await change(input, "2");
 		expect(w.find('[data-testid="concurrency-error"]').text()).toBe(
-			"Projects reserve 4 slots in total, above the new limit of 2. Lower their Reserved slots first.",
+			"Jobs at once can't be 2: projects reserve 4 slots in total. Lower their Reserved slots first.",
 		);
 		expect(draft.projects).toEqual({ concurrency: 4 });
 
 		// Empty means the default of 3, still below the reserves.
 		await change(input, "");
 		expect(w.find('[data-testid="concurrency-error"]').text()).toContain(
-			"above the new limit of 3",
+			"Jobs at once can't be 3: projects reserve 4 slots",
 		);
 		expect(draft.projects).toEqual({ concurrency: 4 });
 
@@ -434,7 +434,7 @@ describe("SettingsProjectsTab", () => {
 
 		await input.trigger("change");
 		expect(w.find('[data-testid="concurrency-error"]').text()).toContain(
-			"Projects reserve 3 slots in total, above the new limit of 2.",
+			"Jobs at once can't be 2: projects reserve 3 slots in total.",
 		);
 		expect(draft.projects).toEqual({ concurrency: 5 });
 	});

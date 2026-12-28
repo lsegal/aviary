@@ -876,7 +876,7 @@ export function parseGlobalConcurrency(
 	const n = text ? Number(text) : DEFAULT_CONCURRENCY;
 	if (reserved > n) {
 		return {
-			error: `Projects reserve ${reserved} slots in total, above the new limit of ${n}. Lower their Reserved slots first.`,
+			error: `Jobs at once can't be ${n}: projects reserve ${reserved} slots in total. Lower their Reserved slots first.`,
 		};
 	}
 	return { value: text ? n : null };

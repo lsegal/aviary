@@ -644,23 +644,37 @@ test("the shared Jobs at once can't drop below every project's reserved slots", 
 	await expect
 		.element(error)
 		.toHaveTextContent(
-			"Projects reserve 3 slots in total, above the new limit of 2. Lower their Reserved slots first.",
+			"Jobs at once can't be 2: projects reserve 3 slots in total. Lower their Reserved slots first.",
 		);
+	// The field goes back to the limit still in effect.
+	await expect.element(concurrency).toHaveValue(4);
 	await expect
 		.element(page.getByTestId("project-yaml"))
 		.toMatchTextContent("concurrency: 4");
+	// Saved with another change, the old limit goes out.
+	await page
+		.getByRole("switch", { name: "Merge pull requests when CI passes" })
+		.click();
 	await saveChanges();
 	await expect.poll(() => calls.config_save?.length).toBe(1);
-	expect(savedConfig(calls).projects).toEqual({ ...PROJECTS, concurrency: 4 });
+	expect(savedConfig(calls).projects).toEqual({
+		...PROJECTS,
+		concurrency: 4,
+		no_merge: true,
+	});
 
 	// A limit the reserves fit under is kept and clears the error.
 	await expect
 		.element(page.getByRole("button", { name: "Save Changes" }))
 		.toBeEnabled();
-	await concurrency.fill("3");
+	await concurrency.fill("5");
 	(concurrency.element() as HTMLElement).blur();
 	await expect.poll(() => count(error)).toBe(0);
 	await saveChanges();
 	await expect.poll(() => calls.config_save?.length).toBe(2);
-	expect(savedConfig(calls).projects).toEqual({ ...PROJECTS, concurrency: 3 });
+	expect(savedConfig(calls).projects).toEqual({
+		...PROJECTS,
+		concurrency: 5,
+		no_merge: true,
+	});
 });
