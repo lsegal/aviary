@@ -1,10 +1,11 @@
-import { createServer } from "node:net";
 import { expect, type Page } from "@playwright/test";
 import {
 	type AviaryServer,
 	readAviaryYaml,
 	test,
+	unusedPort,
 } from "./helpers/aviaryServer";
+import { agents, credentials, providers } from "./helpers/config";
 import { MCPClient } from "./helpers/mcpClient";
 import { optionLabels } from "./helpers/select";
 import { type StandInModel, startStandInModel } from "./helpers/standInModel";
@@ -16,38 +17,28 @@ import { type StandInModel, startStandInModel } from "./helpers/standInModel";
 
 const MODELS = ["llama3:latest", "qwen3:8b"];
 
-/** models.providers as the server loads it from aviary.yaml. */
-async function providers(
-	mcp: MCPClient,
-): Promise<Record<string, { auth?: string; base_uri?: string }>> {
-	const cfg = JSON.parse(await mcp.callTool("config_get")) as {
-		models?: {
-			providers?: Record<string, { auth?: string; base_uri?: string }>;
-		};
+/**
+ * Starts a stand-in Ollama endpoint serving MODELS around each test of the
+ * enclosing describe. Call the result for the current test's endpoint.
+ */
+function standInOllama(): () => StandInModel {
+	let model: StandInModel | undefined;
+	test.beforeEach(async () => {
+		model = await startStandInModel(60_000, MODELS);
+	});
+	test.afterEach(async () => {
+		await model?.close();
+		model = undefined;
+	});
+	return () => {
+		if (!model) throw new Error("the stand-in model is not running");
+		return model;
 	};
-	return cfg.models?.providers ?? {};
-}
-
-/** The agents configured in aviary.yaml, as the server loads them. */
-async function configuredAgents(
-	mcp: MCPClient,
-): Promise<{ name: string; model: string }[]> {
-	const cfg = JSON.parse(await mcp.callTool("config_get")) as {
-		agents?: { name: string; model: string }[] | null;
-	};
-	return cfg.agents ?? [];
 }
 
 /** A local port nothing listens on, so connecting to it is refused. */
 async function refusedURI(): Promise<string> {
-	const probe = createServer();
-	await new Promise<void>((resolve) =>
-		probe.listen(0, "127.0.0.1", () => resolve()),
-	);
-	const address = probe.address();
-	const port = typeof address === "object" && address ? address.port : 0;
-	await new Promise((resolve) => probe.close(resolve));
-	return `http://127.0.0.1:${port}`;
+	return `http://127.0.0.1:${await unusedPort()}`;
 }
 
 const welcome = (page: Page) =>
@@ -82,6 +73,18 @@ async function connectOllama(page: Page, baseURI: string) {
 	await page.getByTitle("Test endpoint").click();
 	await expect(page.getByText("Connected to Ollama.")).toBeVisible();
 	await expect(page.getByTitle("Endpoint OK")).toBeVisible();
+}
+
+/** Opens the agent step on a model discovered at the Ollama baseURI. */
+async function openAgentStep(
+	page: Page,
+	aviary: AviaryServer,
+	baseURI: string,
+) {
+	await openWizard(page, aviary);
+	await connectOllama(page, baseURI);
+	await continueButton(page).click();
+	await expect(agentHeading(page)).toBeVisible();
 }
 
 /** An error on the agent step: under the name field, or above Create agent. */
@@ -131,26 +134,17 @@ test.describe("on a fresh install", () => {
 	});
 
 	test.describe("with an Ollama endpoint", () => {
-		let model: StandInModel;
-		test.beforeEach(async () => {
-			model = await startStandInModel(60_000, MODELS);
-		});
-		test.afterEach(async () => {
-			await model.close();
-		});
+		const model = standInOllama();
 
 		test("creates an agent on a discovered model and opens its chat", async ({
 			page,
 			aviary,
 		}) => {
 			const mcp = new MCPClient(aviary);
-			await openWizard(page, aviary);
-			await connectOllama(page, model.url);
-
-			await continueButton(page).click();
-			await expect(agentHeading(page)).toBeVisible();
-			expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
-			expect(await readAviaryYaml(aviary)).toContain(`base_uri: ${model.url}`);
+			const { url } = model();
+			await openAgentStep(page, aviary, url);
+			expect((await providers(mcp)).ollama?.base_uri).toBe(url);
+			expect(await readAviaryYaml(aviary)).toContain(`base_uri: ${url}`);
 
 			const picker = page.getByPlaceholder("Select a model...");
 			expect(await optionLabels(picker)).toEqual(
@@ -159,7 +153,7 @@ test.describe("on a fresh install", () => {
 
 			await nameInput(page).fill("helper");
 			expect(await createAgentSettles(page)).toBe("done");
-			expect(await configuredAgents(mcp)).toContainEqual(
+			expect(await agents(mcp)).toContainEqual(
 				expect.objectContaining({
 					name: "helper",
 					model: `ollama/${MODELS[0]}`,
@@ -175,14 +169,12 @@ test.describe("on a fresh install", () => {
 			page,
 			aviary,
 		}) => {
-			await openWizard(page, aviary);
-			await connectOllama(page, model.url);
-			await continueButton(page).click();
-			await expect(agentHeading(page)).toBeVisible();
+			const { url } = model();
+			await openAgentStep(page, aviary, url);
 
 			await page.getByRole("button", { name: "<- Back" }).click();
 			await expect(credentialsHeading(page, "Ollama")).toBeVisible();
-			await expect(baseURIInput(page)).toHaveValue(model.url);
+			await expect(baseURIInput(page)).toHaveValue(url);
 
 			await page.getByRole("button", { name: "<- Back" }).click();
 			await expect(welcome(page)).toBeVisible();
@@ -208,7 +200,7 @@ test("an API key is stored, and the provider skips to the agent step next time",
 	await page.getByPlaceholder("LLM_...").fill("LLM_e2e-key");
 	await continueButton(page).click();
 	await expect(agentHeading(page)).toBeVisible();
-	expect(JSON.parse(await mcp.callTool("auth_list"))).toContain("meta:default");
+	expect(await credentials(mcp)).toContain("meta:default");
 
 	await openWizard(page, aviary);
 	await expect(meta).toContainText("key set");
@@ -221,13 +213,7 @@ test("an API key is stored, and the provider skips to the agent step next time",
 });
 
 test.describe("with a working Ollama endpoint", () => {
-	let model: StandInModel;
-	test.beforeEach(async () => {
-		model = await startStandInModel(60_000, MODELS);
-	});
-	test.afterEach(async () => {
-		await model.close();
-	});
+	const model = standInOllama();
 
 	// #3553
 	test("a refused base URI is reported and not saved", async ({
@@ -235,16 +221,14 @@ test.describe("with a working Ollama endpoint", () => {
 		aviary,
 	}) => {
 		const mcp = new MCPClient(aviary);
-		await openWizard(page, aviary);
-		await connectOllama(page, model.url);
-		await continueButton(page).click();
-		await expect(agentHeading(page)).toBeVisible();
-		expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
+		const { url } = model();
+		await openAgentStep(page, aviary, url);
+		expect((await providers(mcp)).ollama?.base_uri).toBe(url);
 
 		await openWizard(page, aviary);
 		await providerCard(page, "Ollama").click();
 		await continueButton(page).click();
-		await expect(baseURIInput(page)).toHaveValue(model.url);
+		await expect(baseURIInput(page)).toHaveValue(url);
 		const refused = await refusedURI();
 		await baseURIInput(page).fill(refused);
 		await page.getByTitle("Test endpoint").click();
@@ -261,55 +245,49 @@ test.describe("with a working Ollama endpoint", () => {
 			]);
 		}
 		await expect(agentHeading(page)).toHaveCount(0);
-		expect((await providers(mcp)).ollama?.base_uri).toBe(model.url);
+		expect((await providers(mcp)).ollama?.base_uri).toBe(url);
 		expect(await readAviaryYaml(aviary)).not.toContain(refused);
 	});
 
-	test.describe("the agent name", () => {
-		/** Opens the agent step on a discovered Ollama model. */
-		async function openAgentStep(page: Page, aviary: AviaryServer) {
-			await openWizard(page, aviary);
-			await connectOllama(page, model.url);
-			await continueButton(page).click();
-			await expect(agentHeading(page)).toBeVisible();
-		}
-
-		// #3552
-		test("of an existing agent is reported", async ({ page, aviary }) => {
+	// Names the wizard must refuse, and what aviary.yaml's agents must be
+	// afterwards. #3552 covers the existing agent and the broken hint.
+	const refusedNames: {
+		title: string;
+		name: string;
+		saved: (configured: { name: string; model?: string }[]) => void;
+	}[] = [
+		{
+			title: "of an existing agent",
+			name: "bot",
+			saved: (configured) =>
+				expect(configured).toEqual([
+					expect.objectContaining({ name: "bot", model: "vllm/test" }),
+				]),
+		},
+		{
+			title: "with a /",
+			name: "team/helper",
+			saved: (configured) =>
+				expect(configured.map((a) => a.name)).not.toContain("team/helper"),
+		},
+		{
+			title: "that breaks the hint",
+			name: "My Agent",
+			saved: (configured) =>
+				expect(configured.map((a) => a.name)).not.toContain("My Agent"),
+		},
+	];
+	for (const { title, name, saved } of refusedNames) {
+		test(`the agent name ${title} is reported`, async ({ page, aviary }) => {
 			const mcp = new MCPClient(aviary);
-			await openAgentStep(page, aviary);
-			await nameInput(page).fill("bot");
-			expect(await createAgentSettles(page)).toBe("error");
-			await expect(doneHeading(page)).toHaveCount(0);
-			expect(await configuredAgents(mcp)).toEqual([
-				expect.objectContaining({ name: "bot", model: "vllm/test" }),
-			]);
-		});
-
-		test("with a / is reported", async ({ page, aviary }) => {
-			const mcp = new MCPClient(aviary);
-			await openAgentStep(page, aviary);
-			await nameInput(page).fill("team/helper");
-			expect(await createAgentSettles(page)).toBe("error");
-			await expect(doneHeading(page)).toHaveCount(0);
-			expect((await configuredAgents(mcp)).map((a) => a.name)).not.toContain(
-				"team/helper",
-			);
-		});
-
-		// #3552
-		test("that breaks the hint is reported", async ({ page, aviary }) => {
-			const mcp = new MCPClient(aviary);
-			await openAgentStep(page, aviary);
+			await openAgentStep(page, aviary, model().url);
 			await expect(
 				page.getByText("Lowercase letters, numbers, and hyphens only."),
 			).toBeVisible();
-			await nameInput(page).fill("My Agent");
+			await nameInput(page).fill(name);
 			expect(await createAgentSettles(page)).toBe("error");
 			await expect(doneHeading(page)).toHaveCount(0);
-			expect((await configuredAgents(mcp)).map((a) => a.name)).not.toContain(
-				"My Agent",
-			);
+			saved(await agents(mcp));
 		});
-	});
+	}
 });

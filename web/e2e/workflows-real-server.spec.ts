@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect } from "@playwright/test";
 import { type AviaryServer, test } from "./helpers/aviaryServer";
 import { seedConversation } from "./helpers/channels";
+import { agents } from "./helpers/config";
 import { MCPClient } from "./helpers/mcpClient";
 
 // Workflows created, changed, renamed and removed through the MCP tools of a
@@ -44,10 +45,10 @@ const call = (aviary: AviaryServer, tool: string, args: object = {}) =>
 
 /** bot's tasks and workflows as the config on disk holds them. */
 async function tasks(aviary: AviaryServer): Promise<Task[]> {
-	const cfg = JSON.parse(await call(aviary, "config_get")) as {
-		agents?: { name: string; tasks?: Task[] }[];
-	};
-	return cfg.agents?.find((a) => a.name === "bot")?.tasks ?? [];
+	const configured = await agents<{ name: string; tasks?: Task[] }>(
+		new MCPClient(aviary),
+	);
+	return configured.find((a) => a.name === "bot")?.tasks ?? [];
 }
 
 async function task(aviary: AviaryServer, name: string): Promise<Task> {

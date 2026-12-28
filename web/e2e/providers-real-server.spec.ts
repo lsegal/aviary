@@ -4,6 +4,7 @@ import {
 	readAviaryYaml,
 	test,
 } from "./helpers/aviaryServer";
+import { credentials, providers } from "./helpers/config";
 import { MCPClient } from "./helpers/mcpClient";
 
 // Settings → Providers & Authentication against a real server: what the page
@@ -15,26 +16,6 @@ import { MCPClient } from "./helpers/mcpClient";
 
 const BASE_URI = "http://127.0.0.1:11434";
 const TOKEN = "ollama-e2e-token";
-
-interface ProviderConfig {
-	auth?: string;
-	base_uri?: string;
-}
-
-/** models.providers as the server loads it from aviary.yaml. */
-async function providers(
-	mcp: MCPClient,
-): Promise<Record<string, ProviderConfig>> {
-	const cfg = JSON.parse(await mcp.callTool("config_get")) as {
-		models?: { providers?: Record<string, ProviderConfig> };
-	};
-	return cfg.models?.providers ?? {};
-}
-
-/** The credential names the server's store holds. */
-async function credentials(mcp: MCPClient): Promise<string[]> {
-	return (JSON.parse(await mcp.callTool("auth_list")) as string[] | null) ?? [];
-}
 
 async function openProviders(page: Page, aviary: AviaryServer) {
 	await page.goto(`${aviary.url}/system/providers`);
