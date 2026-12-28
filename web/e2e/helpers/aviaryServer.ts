@@ -184,12 +184,27 @@ export interface AviaryServerOptions {
 /** The directories an aviaryPathOnly server keeps on PATH after aviaryPath. */
 const SYSTEM_PATH = [path.dirname(process.execPath), "/usr/bin", "/bin"];
 
-function isFree(port: number): Promise<boolean> {
+/**
+ * Listens on port on 127.0.0.1, port 0 for any free one, and closes again.
+ * Resolves to the port it listened on, or null when port is taken.
+ */
+export function probePort(port = 0): Promise<number | null> {
 	return new Promise((resolve) => {
 		const probe = createServer();
-		probe.once("error", () => resolve(false));
-		probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+		probe.once("error", () => resolve(null));
+		probe.listen(port, "127.0.0.1", () => {
+			const address = probe.address();
+			const bound = typeof address === "object" && address ? address.port : null;
+			probe.close(() => resolve(bound));
+		});
 	});
+}
+
+/** A local port nothing listens on, from the OS, for a server to take. */
+export async function unusedPort(): Promise<number> {
+	const port = await probePort();
+	if (port === null) throw new Error("no free local port");
+	return port;
 }
 
 /**
@@ -202,7 +217,7 @@ async function freePort(worker: number): Promise<number> {
 	const start = Math.floor(Math.random() * 100);
 	for (let i = 0; i < 100; i += 1) {
 		const port = block + ((start + i) % 100);
-		if (await isFree(port)) return port;
+		if ((await probePort(port)) !== null) return port;
 	}
 	throw new Error(`no free port from ${block} to ${block + 99}`);
 }

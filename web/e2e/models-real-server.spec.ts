@@ -1,9 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { type AviaryServer, test as serverTest } from "./helpers/aviaryServer";
+import { startStandInModel } from "./helpers/standInModel";
 
 // System → Models against a real server: the embedded catalog plus the models
 // of a fake opencode CLI (fixtures/opencode) on PATH, which the server probes
@@ -22,37 +21,8 @@ const CLI_MODELS = [
 /** The ids the page shows for CLI_MODELS. */
 const cliIds = (models: string[]) => models.map((m) => `opencode/${m}`);
 
-/** The models a stub Ollama endpoint reports. */
+/** The models the stand-in Ollama endpoint reports. */
 const OLLAMA_MODELS = ["llama3:latest", "qwen3:8b"];
-
-/**
- * A stub Ollama endpoint. models_list reads its OpenAI-compatible /v1/models;
- * it answers Ollama's native /api/tags too.
- */
-async function startOllama(): Promise<Server> {
-	const server = createServer((req, res) => {
-		const url = req.url ?? "";
-		let body: unknown;
-		if (url.startsWith("/v1/models"))
-			body = {
-				object: "list",
-				data: OLLAMA_MODELS.map((id) => ({ id, object: "model" })),
-			};
-		else if (url.startsWith("/api/tags"))
-			body = { models: OLLAMA_MODELS.map((name) => ({ name })) };
-		if (!body) {
-			res.statusCode = 404;
-			res.end();
-			return;
-		}
-		res.setHeader("Content-Type", "application/json");
-		res.end(JSON.stringify(body));
-	});
-	await new Promise<void>((resolve) =>
-		server.listen(0, "127.0.0.1", () => resolve()),
-	);
-	return server;
-}
 
 const test = serverTest.extend<{ ollama: string }>({
 	aviaryPath: [path.resolve("web/e2e/fixtures/opencode")],
@@ -60,10 +30,9 @@ const test = serverTest.extend<{ ollama: string }>({
 	aviaryPathOnly: true,
 	// biome-ignore lint/correctness/noEmptyPattern: Playwright needs the destructuring.
 	ollama: async ({}, use) => {
-		const server = await startOllama();
-		const { port } = server.address() as AddressInfo;
-		await use(`http://127.0.0.1:${port}`);
-		await new Promise((resolve) => server.close(resolve));
+		const model = await startStandInModel(60_000, OLLAMA_MODELS);
+		await use(model.url);
+		await model.close();
 	},
 	aviaryYaml: async ({ ollama }, use) => {
 		await use(`models:

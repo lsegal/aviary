@@ -1,10 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { unusedPort } from "./helpers/aviaryServer";
 
 // The Usage page's date range against a live server, in browser time zones
 // that differ from the server's (#2326). Usage records are seeded near local
@@ -99,21 +99,6 @@ function browserToday(zone: string) {
 
 // ── Live server ──────────────────────────────────────────────────────────────
 
-function freePort() {
-	return new Promise<number>((resolve, reject) => {
-		const srv = createServer();
-		srv.on("error", reject);
-		srv.listen(0, "127.0.0.1", () => {
-			const addr = srv.address();
-			srv.close(() =>
-				typeof addr === "object" && addr
-					? resolve(addr.port)
-					: reject(new Error("no port")),
-			);
-		});
-	});
-}
-
 let server: ChildProcess | undefined;
 let home = "";
 let baseURL = "";
@@ -159,7 +144,7 @@ test.beforeAll(async () => {
 		`${lines.join("\n")}\n`,
 	);
 
-	const port = await freePort();
+	const port = await unusedPort();
 	const config = path.join(home, "aviary.yaml");
 	await writeFile(
 		config,

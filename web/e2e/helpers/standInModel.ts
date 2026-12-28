@@ -44,7 +44,8 @@ async function readBody(req: IncomingMessage): Promise<string> {
 
 /**
  * Starts the stand-in. A prompt with SLOW_MARKER is held until release is
- * called, or slowMs passes, whichever comes first. /v1/models lists models.
+ * called, or slowMs passes, whichever comes first. /v1/models lists models,
+ * and so does Ollama's native /api/tags, so it can stand in for Ollama too.
  */
 export async function startStandInModel(
 	slowMs = 60_000,
@@ -64,6 +65,11 @@ export async function startStandInModel(
 					data: models.map((id) => ({ id, object: "model" })),
 				}),
 			);
+			return;
+		}
+		if (req.method === "GET" && url.startsWith("/api/tags")) {
+			res.setHeader("Content-Type", "application/json");
+			res.end(JSON.stringify({ models: models.map((name) => ({ name })) }));
 			return;
 		}
 		if (req.method !== "POST" || !url.startsWith("/v1/chat/completions")) {
