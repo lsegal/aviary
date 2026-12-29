@@ -40,8 +40,8 @@ describe("firstAgentPermissionsError", () => {
 				{ permissions: { tools: [] } },
 			]),
 		).toMatch(/^bot \/ Restrict tools: Select at least one tool/);
-		expect(firstAgentPermissionsError([{ permissions: { tools: [] } }])).toMatch(
-			/^Agent \/ Restrict tools:/,
-		);
+		expect(
+			firstAgentPermissionsError([{ permissions: { tools: [] } }]),
+		).toMatch(/^Agent \/ Restrict tools:/);
 	});
 });

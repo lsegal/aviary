@@ -2654,7 +2654,7 @@ describe("channels and tasks", () => {
 		expect(a.projects).toBeUndefined();
 		expect(a.permissions).toEqual({
 			preset: "full",
-			tools: [],
+			tools: undefined,
 			disabled_tools: ["exec"],
 			filesystem: { allowed_paths: ["/tmp"] },
 			exec: {
