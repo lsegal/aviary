@@ -364,3 +364,20 @@ func mustTargetKey(t *testing.T, target string) string {
 	require.NoError(t, err)
 	return key
 }
+
+func TestOtherReservedSlotsForNewAgent(t *testing.T) {
+	cfg := &config.Config{Agents: []config.AgentConfig{
+		{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/one", Reserve: new(2)}}},
+	}}
+	m := newAgentMgrModel(cfg, filepath.Join(t.TempDir(), "aviary.yaml"))
+	m.isNew = true
+	m.draft = config.AgentConfig{Name: "new", Projects: config.AgentProjectsConfig{{Target: "o/two", Reserve: new(1)}}}
+	m.projectIdx = len(m.draft.Projects)
+	m.project = config.ProjectConfig{Target: "o/three"}
+	assert.Equal(t, 3, m.otherReservedSlots(), "a new agent's draft counts alongside the saved agents")
+
+	// The project being edited is left out, however its target is spelled.
+	m.projectIdx = 0
+	m.project = config.ProjectConfig{Target: "https://github.com/O/Two"}
+	assert.Equal(t, 2, m.otherReservedSlots())
+}

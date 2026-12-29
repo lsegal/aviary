@@ -431,7 +431,7 @@ func parseProjectConcurrency(value string, reserve *int) (*int, error) {
 		return nil, err
 	}
 	if reserve != nil && limit < *reserve {
-		return nil, fmt.Errorf("Max running jobs must be at least this project's Reserved slots (%d).", *reserve) //nolint:staticcheck // matches the web UI's message
+		return nil, fmt.Errorf("Max running jobs must be at least this project's Reserved slots (%d).", *reserve) //nolint:revive,staticcheck // matches the web UI's message
 	}
 	return &limit, nil
 }
@@ -453,7 +453,7 @@ func parseProjectReserve(value string, concurrency *int, others, global int) (*i
 		return nil, err
 	}
 	if others+reserve > global {
-		return nil, fmt.Errorf("Projects would reserve %d slots in total, above the shared Concurrency of %d.", others+reserve, global) //nolint:staticcheck // matches the web UI's message
+		return nil, fmt.Errorf("Projects would reserve %d slots in total, above the shared Concurrency of %d.", others+reserve, global) //nolint:revive,staticcheck // matches the web UI's message
 	}
 	return &reserve, nil
 }
