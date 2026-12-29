@@ -579,7 +579,7 @@ projects:
 | `all_issues` | bool | `false` | Drop the issue filter and pick up every open issue |
 | `allowed_commenters` | string[] | the `gh` user | GitHub logins whose comments steer jobs |
 | `mode` | string | `watch` | [Mode](/guide/projects#manual-mode) of every project without its own `mode`: `watch` searches for issues, `manual` never does. Changing it applies to the running engine in place |
-| `finished_ttl` | duration | `2w` | How long done and failed jobs stay in the [job history](/guide/projects#job-history) before they expire, for every project without its own: a Go duration, or whole days (`14d`) or weeks (`2w`); `0` keeps them until cleared |
+| `finished_ttl` | duration | `2w` | How long done and failed jobs stay in the [job history](/guide/projects#job-history) before they expire, for every project without its own: a Go duration, or whole days (`14d`) or weeks (`2w`); `0` keeps them until cleared. A day or week count too large for a duration is rejected as too long, and a negative value as invalid |
 | `approval_mode` | string | `approval.mode` | Code Loop's [approval-mode](#approval) override for the CLI runs it launches: `read-only`, `auto`, or `full` |
 | `yolo` | bool | `false` | The `full` approval mode, used when `approval_mode` is unset |
 | `no_merge` | bool | `false` | Leave finished pull requests ready for a human to merge |
