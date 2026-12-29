@@ -115,8 +115,6 @@ for (const otherPreset of ["minimal", "full"]) {
 		});
 
 		test("keeps its preset when bot is saved", async ({ page, aviary }) => {
-			// A preset-only permissions block is dropped on save (#3595).
-			test.fail(true, "#3595: a preset-only permissions block is dropped");
 			await openPermissions(page, aviary);
 			await enter(filesystem(page), "./docs/**");
 			await saveSucceeds(page);
@@ -136,7 +134,6 @@ test("a preset-only change to Minimal saves and reloads", async ({
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#3595: a preset-only permissions block is dropped");
 	await openPermissions(page, aviary);
 	await expectValue(preset(page), "standard");
 	await chooseValue(preset(page), "minimal");
@@ -177,7 +174,6 @@ test("unchecking every Restrict tools group does not unrestrict the agent", asyn
 	page,
 	aviary,
 }) => {
-	test.fail(true, "#3597: unchecking the last tool turns the restriction off");
 	await openPermissions(page, aviary);
 	await restrictTools(page).check();
 	const groups = groupCheckboxes(page);
