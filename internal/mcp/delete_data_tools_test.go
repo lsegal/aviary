@@ -275,3 +275,21 @@ func TestDeletePreviewRejectsUnknownKind(t *testing.T) {
 	_, err := deletePreview(deletePreviewArgs{Kind: "space", Name: "x"})
 	require.EqualError(t, err, "kind must be task, workflow, channel, agent or project")
 }
+
+func TestConfigSaveKeepsExecShellSettingsWithoutAllowedCommands(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	saveWithout(t, d, func(cfg *config.Config) {
+		cfg.Agents[0].Permissions = &config.PermissionsConfig{
+			Exec: &config.ExecPermissionsConfig{ShellInterpolate: true, Shell: "/bin/zsh"},
+		}
+	}, nil)
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	require.NotNil(t, cfg.Agents[0].Permissions)
+	exec := cfg.Agents[0].Permissions.Exec
+	require.NotNil(t, exec, "shell settings survive clearing the allowed commands")
+	assert.True(t, exec.ShellInterpolate)
+	assert.Equal(t, "/bin/zsh", exec.Shell)
+	assert.Empty(t, exec.AllowedCommands)
+}
