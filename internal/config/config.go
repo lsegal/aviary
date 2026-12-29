@@ -1027,6 +1027,8 @@ func normalize(cfg *Config) {
 			cfg.Agents[i].Permissions.Exec = nil
 		}
 		if cfg.Agents[i].Permissions != nil &&
+			cfg.Agents[i].Permissions.Preset == "" &&
+			!cfg.Agents[i].Permissions.CLIBuiltinTools &&
 			len(cfg.Agents[i].Permissions.Tools) == 0 &&
 			len(cfg.Agents[i].Permissions.DisabledTools) == 0 &&
 			cfg.Agents[i].Permissions.Filesystem == nil &&
