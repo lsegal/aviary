@@ -1448,6 +1448,28 @@ func TestValidate_ChannelAuthRef(t *testing.T) {
 		assert.True(t, hasIssue(issues, "permissions.exec requires at least one allowedCommands entry"))
 	})
 
+	t.Run("exec shell settings without allowlist only warn", func(t *testing.T) {
+		for name, exec := range map[string]*ExecPermissionsConfig{
+			"shell_interpolate": {ShellInterpolate: true},
+			"shell":             {Shell: "/bin/zsh"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				cfg := &Config{
+					Agents: []AgentConfig{{
+						Name:        "bot",
+						Model:       Models("anthropic/claude-sonnet-4-5"),
+						Permissions: &PermissionsConfig{Exec: exec},
+					}},
+				}
+				issues := Validate(cfg, nil)
+				for _, issue := range issues {
+					assert.NotEqual(t, LevelError, issue.Level, issue.Message)
+				}
+				assert.True(t, hasIssue(issues, "exec stays unavailable until one is added"))
+			})
+		}
+	})
+
 	t.Run("invalid permissions preset", func(t *testing.T) {
 		cfg := &Config{
 			Agents: []AgentConfig{{
@@ -1576,6 +1598,66 @@ func TestNormalize_PermissionsPresetClampsInaccessibleTools(t *testing.T) {
 	}
 	assert.Equal(t, []string{"task_run"}, cfg.Agents[0].Channels[0].DisabledTools)
 	assert.Equal(t, ToolRestriction{"task_run"}, cfg.Agents[0].Channels[0].AllowFrom[0].RestrictTools)
+}
+
+func TestNormalize_KeepsPresetOnlyPermissions(t *testing.T) {
+	tests := []struct {
+		name  string
+		perms PermissionsConfig
+	}{
+		{"minimal", PermissionsConfig{Preset: PermissionsPresetMinimal}},
+		{"full", PermissionsConfig{Preset: PermissionsPresetFull}},
+		{"full with cli builtin tools", PermissionsConfig{Preset: PermissionsPresetFull, CLIBuiltinTools: true}},
+		{"cli builtin tools only", PermissionsConfig{CLIBuiltinTools: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want := tt.perms
+			perms := tt.perms
+			cfg := &Config{Agents: []AgentConfig{{Name: "bot", Permissions: &perms}}}
+
+			normalize(cfg)
+
+			if assert.NotNil(t, cfg.Agents[0].Permissions) {
+				assert.Equal(t, want.Preset, cfg.Agents[0].Permissions.Preset)
+				assert.Equal(t, want.CLIBuiltinTools, cfg.Agents[0].Permissions.CLIBuiltinTools)
+			}
+		})
+	}
+}
+
+func TestNormalize_DropsStandardOnlyPermissions(t *testing.T) {
+	cfg := &Config{Agents: []AgentConfig{{
+		Name:        "bot",
+		Permissions: &PermissionsConfig{Preset: PermissionsPresetStandard, Tools: []string{}, DisabledTools: []string{}},
+	}}}
+
+	normalize(cfg)
+
+	assert.Nil(t, cfg.Agents[0].Permissions)
+}
+
+func TestSave_PresetOnlyPermissionsRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := Default()
+	cfg.Agents = []AgentConfig{
+		{Name: "bot"},
+		{Name: "min", Permissions: &PermissionsConfig{Preset: PermissionsPresetMinimal, Tools: []string{}, DisabledTools: []string{}}},
+		{Name: "full", Permissions: &PermissionsConfig{Preset: PermissionsPresetFull, CLIBuiltinTools: true}},
+	}
+	require.NoError(t, Save(path, &cfg))
+
+	loaded, err := Load(path)
+	require.NoError(t, err)
+	require.Len(t, loaded.Agents, 3)
+	assert.Nil(t, loaded.Agents[0].Permissions)
+	if assert.NotNil(t, loaded.Agents[1].Permissions) {
+		assert.Equal(t, PermissionsPresetMinimal, loaded.Agents[1].Permissions.Preset)
+	}
+	if assert.NotNil(t, loaded.Agents[2].Permissions) {
+		assert.Equal(t, PermissionsPresetFull, loaded.Agents[2].Permissions.Preset)
+		assert.True(t, loaded.Agents[2].Permissions.CLIBuiltinTools)
+	}
 }
 
 func TestNormalize_RestrictToolsKeepsEmptyRestriction(t *testing.T) {

@@ -119,6 +119,8 @@
 								<p class="pl-6 text-xs leading-5 text-gray-400 dark:text-gray-500">
 									When checked, only the selected tools are visible to this agent.
 								</p>
+								<p v-if="agentToolRestrictionError(agent)" role="alert" class="field-error pl-6"
+									:data-testid="`agent-tool-restriction-error-${agent.name || i}`">{{ agentToolRestrictionError(agent) }}</p>
 							</div>
 
 							<div v-if="hasToolRestriction(agent) && toolGroupEntries.length" class="mt-3 space-y-2">

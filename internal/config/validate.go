@@ -231,7 +231,14 @@ func (v *validator) checkAgents(agents []AgentConfig, models ModelsConfig) {
 			v.errorf(f+".permissions.cli_builtin_tools", "cli_builtin_tools requires the full permissions preset")
 		}
 		if a.Permissions != nil && a.Permissions.Exec != nil && len(a.Permissions.Exec.AllowedCommands) == 0 {
-			v.errorf(f+".permissions.exec.allowedCommands", "permissions.exec requires at least one allowedCommands entry")
+			exec := a.Permissions.Exec
+			if exec.ShellInterpolate || strings.TrimSpace(exec.Shell) != "" {
+				// Shell settings without allow rules are kept so they survive
+				// clearing the command list; exec simply stays unavailable.
+				v.warnf(f+".permissions.exec.allowedCommands", "permissions.exec has no allowedCommands entries; exec stays unavailable until one is added")
+			} else {
+				v.errorf(f+".permissions.exec.allowedCommands", "permissions.exec requires at least one allowedCommands entry")
+			}
 		}
 
 		for j, ch := range a.Channels {

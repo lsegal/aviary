@@ -354,6 +354,10 @@ import {
 	useUnsavedChanges,
 } from "../composables/useUnsavedChanges";
 import { agentPagePath } from "../lib/agentPages";
+import {
+	firstAgentPermissionsError,
+	toolRestrictionError,
+} from "../lib/agentPermissionsValidation";
 import { APPROVAL_MODES } from "../lib/approval";
 import {
 	allowFromError,
@@ -1711,10 +1715,13 @@ function sanitizeAgentToolSelections(agent: AgentEntry) {
 	if (agent.permissions) {
 		agent.permissions.preset =
 			preset === "standard" ? undefined : agentPermissionsPreset(agent);
-		agent.permissions.tools = clampToolNamesForPreset(
-			preset,
-			agent.permissions.tools,
-		);
+		// Only clamp a set restriction; an unset one stays unrestricted.
+		if (agent.permissions.tools) {
+			agent.permissions.tools = clampToolNamesForPreset(
+				preset,
+				agent.permissions.tools,
+			);
+		}
 		agent.permissions.disabled_tools = clampToolNamesForPreset(
 			preset,
 			agent.permissions.disabled_tools,
@@ -3078,8 +3085,15 @@ function toggleEntryCategory(
 	}
 }
 
+// An agent is restricted whenever its tools list is set, including when it is
+// empty, so deselecting the last tool keeps Restrict tools on instead of
+// silently granting every tool (#3597). Save is blocked until a tool is chosen.
 function hasToolRestriction(agent: AgentEntry): boolean {
-	return (agent.permissions?.tools?.length ?? 0) > 0;
+	return Array.isArray(agent.permissions?.tools);
+}
+
+function agentToolRestrictionError(agent: AgentEntry): string | null {
+	return toolRestrictionError(agent.permissions);
 }
 
 function agentFilesystemAllowedPaths(agent: AgentEntry): string {
@@ -3381,7 +3395,9 @@ function normalizedDraftConfig(): AppConfig {
 								: agentPermissionsPreset(agent),
 						cli_builtin_tools:
 							agent.permissions?.cli_builtin_tools === true ? true : undefined,
-						tools: (agent.permissions?.tools ?? []).filter(Boolean),
+						tools: hasToolRestriction(agent)
+							? (agent.permissions?.tools ?? []).filter(Boolean)
+							: undefined,
 						disabled_tools: (agent.permissions?.disabled_tools ?? [])
 							.map((v) => v.trim())
 							.filter(Boolean),
@@ -3467,7 +3483,8 @@ async function saveAll() {
 	okMessage.value = "";
 	const fieldError =
 		firstGeneralFieldError(generalFieldErrors.value) ??
-		firstChannelFieldError(draft.value.agents ?? []);
+		firstChannelFieldError(draft.value.agents ?? []) ??
+		firstAgentPermissionsError(draft.value.agents ?? []);
 	if (fieldError) {
 		errorMessage.value = `Settings not saved. ${fieldError}`;
 		return;
@@ -4118,6 +4135,7 @@ const settingsContext = proxyRefs({
 	missingAgentFile,
 	hasEntryToolRestriction,
 	hasToolRestriction,
+	agentToolRestrictionError,
 	installedSkills,
 	isAgentCategoryAccessible,
 	isAgentToolAccessible,

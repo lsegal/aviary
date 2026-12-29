@@ -134,6 +134,8 @@ function makeCtx(agents: Obj[], over: Obj = {}): Ctx {
 		updateAgentPermissionsPreset: vi.fn(),
 		hasToolRestriction: (a: Obj) => Array.isArray(a.permissions?.tools),
 		setToolRestriction: vi.fn(),
+		agentToolRestrictionError: (a: Obj) =>
+			a.permissions?.tools?.length === 0 ? "Select at least one tool." : null,
 		isAgentCategoryAccessible: (_a: Obj, cat: string) => cat !== "exec",
 		isAgentToolAccessible: (_a: Obj, tool: string) => tool !== "exec",
 		isCategoryFullyEnabled: (_a: Obj, cat: string) => cat === "files",
@@ -405,6 +407,22 @@ describe("permissions", () => {
 		const w = await mountTab(ctx);
 		expect(byStub(w, "AppSelect")[0].attributes("id")).toBe("tool-preset-0");
 		expect(w.text()).not.toContain("Standard tools");
+	});
+
+	it("flags a restriction with no tools selected", async () => {
+		const w = await mountTab(
+			makeCtx([{ name: "alpha", permissions: { tools: [] } }]),
+		);
+		const err = w.get('[data-testid="agent-tool-restriction-error-alpha"]');
+		expect(err.attributes("role")).toBe("alert");
+		expect(err.text()).toBe("Select at least one tool.");
+
+		const ok = await mountTab(
+			makeCtx([{ name: "beta", permissions: { tools: ["file_read"] } }]),
+		);
+		expect(
+			ok.find('[data-testid="agent-tool-restriction-error-beta"]').exists(),
+		).toBe(false);
 	});
 
 	it("restricts and toggles the agent's tools", async () => {

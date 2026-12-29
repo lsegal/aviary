@@ -1,6 +1,41 @@
 package config
 
-import "strings"
+import (
+	_ "embed"
+	"encoding/json"
+	"slices"
+	"strings"
+)
+
+// permissionsPresetsJSON is the tool-group table shared with the web UI
+// (web/src/lib/toolPermissions.ts imports the same file), so the groups a
+// preset blocks cannot drift between the server and the settings page.
+//
+//go:embed permissions_presets.json
+var permissionsPresetsJSON []byte
+
+type permissionsPresetTable struct {
+	BlockedToolGroups map[PermissionsPreset][]string `json:"blockedToolGroups"`
+}
+
+var presetBlockedToolGroups = mustParsePermissionsPresets(permissionsPresetsJSON)
+
+func mustParsePermissionsPresets(data []byte) map[PermissionsPreset][]string {
+	var table permissionsPresetTable
+	if err := json.Unmarshal(data, &table); err != nil {
+		panic("config: invalid permissions_presets.json: " + err.Error())
+	}
+	return table.BlockedToolGroups
+}
+
+// PresetBlockedToolGroups returns the tool groups preset blocks. Unknown
+// presets block nothing; callers normalize through EffectivePermissionsPreset.
+func PresetBlockedToolGroups(preset PermissionsPreset) []string {
+	if preset == "" {
+		preset = PermissionsPresetStandard
+	}
+	return slices.Clone(presetBlockedToolGroups[preset])
+}
 
 // PermissionsPreset defines the maximum tool surface an agent may use.
 type PermissionsPreset string
@@ -72,27 +107,10 @@ func ToolGroup(name string) string {
 
 // IsToolAllowedByPreset reports whether toolName may be enabled for preset.
 func IsToolAllowedByPreset(preset PermissionsPreset, toolName string) bool {
-	group := ToolGroup(toolName)
-	switch preset {
-	case PermissionsPresetFull:
-		return true
-	case PermissionsPresetMinimal:
-		switch group {
-		case "agent", "auth", "exec", "file", "server", "browser", "skills", "usage", "project":
-			return false
-		default:
-			return true
-		}
-	case "", PermissionsPresetStandard:
-		switch group {
-		case "auth", "exec", "file", "server":
-			return false
-		default:
-			return true
-		}
-	default:
-		return true
+	if preset == "" {
+		preset = PermissionsPresetStandard
 	}
+	return !slices.Contains(presetBlockedToolGroups[preset], ToolGroup(toolName))
 }
 
 // ClampToolNamesForPreset filters tool names to those accessible under preset.
