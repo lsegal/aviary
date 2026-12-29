@@ -40,6 +40,13 @@ describe("targetKey", () => {
 			"http://github.com/acme/one",
 			"https://example.com/acme/one",
 			"https://github.com/acme/one?x=1",
+			"https://github.com/acme/one?",
+			"https://github.com/acme/one#readme",
+			"https://github.com/acme/one#",
+			"https://user@github.com/acme/one",
+			"https://user:secret@github.com/acme/one",
+			"https://:secret@github.com/acme/one",
+			"https://github.com:8443/acme/one",
 			"https://github.com/acme/one/issues",
 		])
 			expect(targetKey(bad), bad).toBe("");
