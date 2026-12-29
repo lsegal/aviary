@@ -198,6 +198,17 @@ function validRepo(repo: string): boolean {
 }
 
 /**
+ * Whether u, parsed from raw, is an https://github.com URL with no
+ * credentials, query or fragment, as core.TargetKey requires. raw is checked
+ * too because URL drops an empty "?" or "#".
+ */
+function isPlainGitHubURL(u: URL, raw: string): boolean {
+	const github = u.protocol === "https:" && u.host === "github.com";
+	const anonymous = !u.username && !u.password;
+	return github && anonymous && !/[?#]/.test(raw);
+}
+
+/**
  * The key two spellings of one watch target share, as core.TargetKey
  * builds it: OWNER/REPO (with or without a trailing slash), a repository URL
  * (with or without .git or a trailing slash), and project and discussions
@@ -215,15 +226,7 @@ export function targetKey(value: string): string {
 	} catch {
 		return "";
 	}
-	if (
-		u.protocol !== "https:" ||
-		u.host !== "github.com" ||
-		u.username ||
-		u.password ||
-		v.includes("?") ||
-		v.includes("#")
-	)
-		return "";
+	if (!isPlainGitHubURL(u, v)) return "";
 	const p = u.pathname.split("/").filter(Boolean);
 	const full = (...parts: string[]) => parts.every(Boolean);
 	if (p.length === 2)
