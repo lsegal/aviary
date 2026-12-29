@@ -517,7 +517,12 @@ describe("permissions", () => {
 		);
 
 		const ctx = makeCtx(
-			[{ name: "alpha", permissions: { preset: "full", cli_builtin_tools: true } }],
+			[
+				{
+					name: "alpha",
+					permissions: { preset: "full", cli_builtin_tools: true },
+				},
+			],
 			{ agentPermissionsPreset: vi.fn(() => "full") },
 		);
 		const w = await mountTab(ctx);
