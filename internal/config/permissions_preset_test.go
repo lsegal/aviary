@@ -1,9 +1,14 @@
 package config
 
 import (
+	"encoding/json"
+	"maps"
+	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEffectivePermissionsPreset(t *testing.T) {
@@ -136,4 +141,36 @@ func TestClampToolNamesForPreset(t *testing.T) {
 
 	// The input slice is not modified.
 	assert.Equal(t, []string{"exec", "web_search", "file_write", "memory_append", "auth_set"}, names)
+}
+
+// TestIsToolAllowedByPresetMatchesSharedTable guards the server against
+// drifting from permissions_presets.json, the table the web settings page
+// also reads (#3603).
+func TestIsToolAllowedByPresetMatchesSharedTable(t *testing.T) {
+	var table struct {
+		BlockedToolGroups map[string][]string `json:"blockedToolGroups"`
+	}
+	data, err := os.ReadFile("permissions_presets.json")
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(data, &table))
+	require.ElementsMatch(t, []string{"full", "standard", "minimal"}, slices.Collect(maps.Keys(table.BlockedToolGroups)))
+
+	groups := map[string]string{
+		"agent": "agent_run", "auth": "auth_set", "browser": "browser_open",
+		"exec": "exec", "file": "file_read", "memory": "memory_get",
+		"project": "project_status", "search": "web_search", "server": "ping",
+		"skills": "skill_run", "usage": "usage_get",
+	}
+	for preset, blocked := range table.BlockedToolGroups {
+		assert.ElementsMatch(t, blocked, PresetBlockedToolGroups(PermissionsPreset(preset)), preset)
+		for group, tool := range groups {
+			assert.Equal(t, !slices.Contains(blocked, group), IsToolAllowedByPreset(PermissionsPreset(preset), tool), "%s/%s", preset, tool)
+		}
+	}
+
+	// The groups #3603 found disagreeing between the web and the server.
+	assert.True(t, IsToolAllowedByPreset(PermissionsPresetStandard, "agent_run"))
+	assert.False(t, IsToolAllowedByPreset(PermissionsPresetMinimal, "project_status"))
+	assert.Equal(t, PresetBlockedToolGroups(PermissionsPresetStandard), PresetBlockedToolGroups(""))
+	assert.Empty(t, PresetBlockedToolGroups("yolo"))
 }
