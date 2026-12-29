@@ -1,5 +1,5 @@
-import type { MCPToolInfo } from "../composables/useMCP";
 import permissionsPresets from "../../../internal/config/permissions_presets.json";
+import type { MCPToolInfo } from "../composables/useMCP";
 
 export type PermissionsPreset = "full" | "standard" | "minimal";
 

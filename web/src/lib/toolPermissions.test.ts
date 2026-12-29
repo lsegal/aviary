@@ -109,9 +109,9 @@ describe("preset table parity with the server", () => {
 			"skills",
 			"usage",
 		];
-		for (const [preset, blocked] of Object.entries(
-			permissionsPresets.blockedToolGroups,
-		)) {
+		const table: Record<string, readonly string[]> =
+			permissionsPresets.blockedToolGroups;
+		for (const [preset, blocked] of Object.entries(table)) {
 			for (const group of groups) {
 				expect(isToolGroupAccessibleForPreset(preset, group)).toBe(
 					!blocked.includes(group),
