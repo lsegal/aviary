@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/projects/core"
 )
 
 // The agent editor's Projects list edits the agent's projects: entries, the
@@ -184,14 +185,14 @@ func (m *agentMgrModel) applyProjectTextEdit(value string) bool {
 	case projFieldFinishedTTL:
 		m.project.FinishedTTL = value
 	case projFieldConcurrency:
-		limit, err := parseProjectConcurrency(value)
+		limit, err := parseProjectConcurrency(value, m.project.Reserve)
 		if err != nil {
 			m.err = err.Error()
 			return true
 		}
 		m.project.Concurrency = limit
 	case projFieldReserve:
-		reserve, err := parseProjectReserve(value, m.project.Concurrency)
+		reserve, err := parseProjectReserve(value, m.project.Concurrency, m.otherReservedSlots(), m.cfg.Projects.EffectiveConcurrency())
 		if err != nil {
 			m.err = err.Error()
 			return true
@@ -222,8 +223,13 @@ func (m agentMgrModel) saveEditedProject() (tea.Model, tea.Cmd) {
 		m.err = "A project needs a target"
 		return m, nil
 	}
+	key, err := core.TargetKey(project.Target)
+	if err != nil {
+		m.err = fmt.Sprintf("%q: %v", project.Target, err)
+		return m, nil
+	}
 	for i, other := range m.draft.Projects {
-		if i != m.projectIdx && strings.EqualFold(strings.TrimSpace(other.Target), project.Target) {
+		if i != m.projectIdx && sameTargetKey(other.Target, key) {
 			m.err = fmt.Sprintf("%s is already one of this agent's projects", project.Target)
 			return m, nil
 		}
@@ -233,13 +239,12 @@ func (m agentMgrModel) saveEditedProject() (tea.Model, tea.Cmd) {
 			continue
 		}
 		for _, other := range agent.Projects {
-			if strings.EqualFold(strings.TrimSpace(other.Target), project.Target) {
+			if sameTargetKey(other.Target, key) {
 				m.err = fmt.Sprintf("%s is already owned by agent %q; a project belongs to exactly one agent", project.Target, agent.Name)
 				return m, nil
 			}
 		}
 	}
-	var err error
 	if project.Mode, err = config.NormalizeProjectModeOverride(project.Mode); err != nil {
 		m.err = err.Error()
 		return m, nil
@@ -275,6 +280,58 @@ func (m agentMgrModel) saveEditedProject() (tea.Model, tea.Cmd) {
 	m.err = ""
 	m.mode = agentModeProjects
 	return m, nil
+}
+
+// sameTargetKey reports whether target names the project with key, however
+// it is spelled. A target that cannot be parsed matches nothing.
+func sameTargetKey(target, key string) bool {
+	other, err := core.TargetKey(target)
+	return err == nil && other == key
+}
+
+// otherReservedSlots totals the reserved slots of every project except the
+// one being edited, with the agent draft in place of the saved agent.
+func (m agentMgrModel) otherReservedSlots() int {
+	agents := slices.Clone(m.cfg.Agents)
+	draft := m.draft
+	if m.projectIdx >= 0 && m.projectIdx < len(draft.Projects) {
+		draft.Projects = slices.Delete(slices.Clone(draft.Projects), m.projectIdx, m.projectIdx+1)
+	}
+	if !m.isNew && m.editIdx >= 0 && m.editIdx < len(agents) {
+		agents[m.editIdx] = draft
+	} else {
+		agents = append(agents, draft)
+	}
+	skip := map[string]bool{}
+	if key, err := core.TargetKey(m.project.Target); err == nil {
+		skip[key] = true
+	}
+	return reservedSlots(agents, skip)
+}
+
+// reservedSlots totals the valid reserved slots of the agents' projects,
+// counting each project once however its target is spelled, and leaving out
+// the projects whose keys are in skip.
+func reservedSlots(agents []config.AgentConfig, skip map[string]bool) int {
+	seen := map[string]bool{}
+	total := 0
+	for _, agent := range agents {
+		for _, project := range agent.Projects {
+			if project.Reserve == nil || config.ValidateProjectReserve(project.Reserve, project.Concurrency) != nil {
+				continue
+			}
+			key, err := core.TargetKey(project.Target)
+			if err != nil {
+				key = strings.TrimSpace(project.Target)
+			}
+			if key == "" || seen[key] || skip[key] {
+				continue
+			}
+			seen[key] = true
+			total += *project.Reserve
+		}
+	}
+	return total
 }
 
 // checkedReports validates report settings against the config with the agent
@@ -360,8 +417,8 @@ func projectConcurrencyText(limit *int) string {
 }
 
 // parseProjectConcurrency reads a project's own concurrency: empty for none,
-// else a whole number of at least 1.
-func parseProjectConcurrency(value string) (*int, error) {
+// else a whole number of at least 1 and at least the project's reserve.
+func parseProjectConcurrency(value string, reserve *int) (*int, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil, nil
@@ -373,12 +430,17 @@ func parseProjectConcurrency(value string) (*int, error) {
 	if err := config.ValidateProjectConcurrency(&limit); err != nil {
 		return nil, err
 	}
+	if reserve != nil && limit < *reserve {
+		return nil, fmt.Errorf("Max running jobs must be at least this project's Reserved slots (%d).", *reserve) //nolint:staticcheck // matches the web UI's message
+	}
 	return &limit, nil
 }
 
 // parseProjectReserve reads a project's reserved slots: empty for none, else
-// a whole number of at least 1 and at most its own concurrency.
-func parseProjectReserve(value string, concurrency *int) (*int, error) {
+// a whole number of at least 1, at most its own concurrency, and small
+// enough that others, the other projects' reserved slots, plus it fit under
+// the shared concurrency global.
+func parseProjectReserve(value string, concurrency *int, others, global int) (*int, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil, nil
@@ -389,6 +451,9 @@ func parseProjectReserve(value string, concurrency *int) (*int, error) {
 	}
 	if err := config.ValidateProjectReserve(&reserve, concurrency); err != nil {
 		return nil, err
+	}
+	if others+reserve > global {
+		return nil, fmt.Errorf("Projects would reserve %d slots in total, above the shared Concurrency of %d.", others+reserve, global) //nolint:staticcheck // matches the web UI's message
 	}
 	return &reserve, nil
 }
