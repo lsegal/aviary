@@ -307,7 +307,6 @@ test.describe("shell interpolation", () => {
 		page,
 		aviary,
 	}) => {
-		test.fail(true, "#3604: the server refuses exec without allowed_commands");
 		await openPermissions(page, aviary);
 		await expect(execCommands(page)).toHaveValue("git status");
 		await expect(shellInterpolation(page)).toBeChecked();
@@ -317,6 +316,9 @@ test.describe("shell interpolation", () => {
 		const exec = (await savedPermissions(aviary))?.exec;
 		expect(exec?.shell_interpolate).toBe(true);
 		expect(exec?.allowed_commands ?? []).toEqual([]);
+		expect(await readAviaryYaml(aviary)).toMatch(
+			/\n {6}exec:\n {8}shell_interpolate: true\n/,
+		);
 
 		await page.reload();
 		await expect(shellInterpolation(page)).toBeChecked();
