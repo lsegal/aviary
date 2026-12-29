@@ -1726,6 +1726,8 @@ function sanitizeAgentToolSelections(agent: AgentEntry) {
 			preset,
 			agent.permissions.disabled_tools,
 		);
+		// The CLI's built-in tools require the full preset (#3596).
+		if (preset !== "full") agent.permissions.cli_builtin_tools = undefined;
 	}
 	for (const channel of agent.channels ?? []) {
 		channel.disabled_tools = clampToolNamesForPreset(
@@ -1754,6 +1756,14 @@ function updateAgentPermissionsPreset(agent: AgentEntry, value: unknown) {
 		preset: preset === "standard" ? undefined : preset,
 	};
 	sanitizeAgentToolSelections(agent);
+}
+
+function setAgentCLIBuiltinTools(agent: AgentEntry, enabled: boolean) {
+	agent.permissions = {
+		...(agent.permissions ?? {}),
+		cli_builtin_tools:
+			enabled && agentPermissionsPreset(agent) === "full" ? true : undefined,
+	};
 }
 
 function isAgentToolAccessible(agent: AgentEntry, toolName: string): boolean {
@@ -3370,6 +3380,7 @@ function normalizedDraftConfig(): AppConfig {
 		})),
 		projects: agent.projects?.length ? agent.projects : undefined,
 		permissions:
+			agent.permissions?.cli_builtin_tools === true ||
 			(agent.permissions?.tools?.length ?? 0) > 0 ||
 			(agent.permissions?.disabled_tools?.length ?? 0) > 0 ||
 			(agent.permissions?.filesystem?.allowed_paths?.length ?? 0) > 0 ||
@@ -3382,6 +3393,8 @@ function normalizedDraftConfig(): AppConfig {
 							agentPermissionsPreset(agent) === "standard"
 								? undefined
 								: agentPermissionsPreset(agent),
+						cli_builtin_tools:
+							agent.permissions?.cli_builtin_tools === true ? true : undefined,
 						tools: hasToolRestriction(agent)
 							? (agent.permissions?.tools ?? []).filter(Boolean)
 							: undefined,
@@ -4187,6 +4200,7 @@ const settingsContext = proxyRefs({
 	sessions,
 	setAgentExecAllowedCommands,
 	setAgentExecShell,
+	setAgentCLIBuiltinTools,
 	setAgentExecShellInterpolate,
 	setAgentFilesystemAllowedPaths,
 	setAllowFromEnabled,

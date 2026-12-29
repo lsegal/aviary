@@ -157,7 +157,6 @@ test.describe("cli_builtin_tools", () => {
 	});
 
 	test("survives saving a filesystem rule", async ({ page, aviary }) => {
-		test.fail(true, "#3596: the web save drops cli_builtin_tools");
 		await openPermissions(page, aviary);
 		await enter(filesystem(page), "./src/**");
 		await saveSucceeds(page);

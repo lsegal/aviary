@@ -533,6 +533,38 @@ test("permissions preset disables inaccessible tool groups and tools", async () 
 	await expect.element(taskRun).toBeChecked();
 });
 
+test("CLI built-in tools toggle needs the full preset and saves", async () => {
+	let savedConfig: unknown = null;
+	mockMCP({
+		config_get: CONFIG,
+		config_save: (args?: Args) => {
+			savedConfig = JSON.parse(String(args?.config ?? "{}"));
+			return "ok";
+		},
+		auth_list: ["anthropic:default", "brave_api_key"],
+		session_list: [],
+		agent_list: [ASSISTANT],
+		tool_list: TOOLS,
+		agent_file_list: [],
+	});
+	await openAgentPage("settings/permissions");
+
+	const toggle = page.getByLabelText("CLI built-in tools");
+	await expect.element(toggle).toBeDisabled();
+	await expect.element(toggle).not.toBeChecked();
+
+	await page.locator("#tool-preset-assistant").click();
+	await page.getByRole("option", { name: /^Full/ }).click();
+	await expect.element(toggle).toBeEnabled();
+	await toggle.click();
+	await expect.element(toggle).toBeChecked();
+	await page.getByRole("button", { name: "Save Changes" }).click();
+	await expect.element(page.getByTitle("Settings saved")).toBeVisible();
+	expect(savedConfig).toMatchObject({
+		agents: [{ permissions: { preset: "full", cli_builtin_tools: true } }],
+	});
+});
+
 test("tool permissions inspector shows resolved final tool set", async () => {
 	await openAgentPage("settings/permissions");
 
