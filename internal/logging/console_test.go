@@ -67,3 +67,46 @@ func TestConsoleWriter_FlushGivesUpOnAStalledConsole(_ *testing.T) {
 	c.flush(time.Millisecond) // the request queues but is never reached
 	c.flush(time.Millisecond) // the queue is full
 }
+
+// signalingConsole is a terminal that stops reading until released, then
+// reports every write it completes.
+type signalingConsole struct {
+	release chan struct{}
+	started chan struct{}
+	once    sync.Once
+	wrote   chan string
+}
+
+func (s *signalingConsole) Write(p []byte) (int, error) {
+	s.once.Do(func() { close(s.started) })
+	<-s.release
+	s.wrote <- string(p)
+	return len(p), nil
+}
+
+// Once the console reads again, the drop notice follows the last queued line
+// as soon as the queue runs dry, without waiting for a flush, and appears once.
+func TestConsoleWriter_NotesDroppedLinesWhenQueueDrains(t *testing.T) {
+	console := &signalingConsole{release: make(chan struct{}), started: make(chan struct{}), wrote: make(chan string, 16)}
+	c := newConsoleWriter(console, 2)
+	defer c.close()
+
+	_, _ = c.Write([]byte("a\n"))
+	<-console.started
+	for _, line := range []string{"b\n", "c\n", "d\n", "e\n"} {
+		_, _ = c.Write([]byte(line))
+	}
+	assert.Equal(t, int64(2), c.dropped.Load(), "d and e do not fit the queue")
+
+	close(console.release)
+	for _, want := range []string{"a\n", "b\n", "c\n"} {
+		assert.Equal(t, want, <-console.wrote)
+	}
+	assert.Equal(t, "(2 log lines not shown: the console was not keeping up; see the log file)\n", <-console.wrote)
+	assert.Zero(t, c.dropped.Load())
+
+	_, _ = c.Write([]byte("f\n"))
+	assert.Equal(t, "f\n", <-console.wrote)
+	c.flush(time.Minute)
+	assert.Empty(t, console.wrote, "nothing was dropped since the notice")
+}
