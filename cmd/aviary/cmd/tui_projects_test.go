@@ -313,3 +313,72 @@ func TestProjectsFormRejectsInvalidJobModel(t *testing.T) {
 	_, err := applyProjectsForm(config.ProjectsConfig{}, values)
 	assert.ErrorContains(t, err, "job model:")
 }
+
+// reservingConfig is a config whose projects reserve 4 slots in total.
+func reservingConfig() config.Config {
+	cfg := config.Default()
+	cfg.Projects.Concurrency = 5
+	cfg.Agents = []config.AgentConfig{
+		{Name: "a", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/one", Reserve: new(2)}}},
+		{Name: "b", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/two", Reserve: new(2)}}},
+	}
+	return cfg
+}
+
+func saveProjectsForm(t *testing.T, m projectsFormModel) projectsFormModel {
+	t.Helper()
+	m, cmd := pressKeys(t, m, "ctrl+s")
+	require.NotNil(t, cmd)
+	next, _ := m.Update(cmd())
+	return next.(projectsFormModel)
+}
+
+func TestProjectsFormRefusesConcurrencyBelowReserves(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := reservingConfig()
+	m := newProjectsFormModel(&cfg, path)
+	m = setProjectsText(t, m, projKeyConcurrency, "3")
+	m = saveProjectsForm(t, m)
+	assert.False(t, m.saved)
+	assert.Equal(t, "Jobs at once can't be 3: projects reserve 4 slots in total. Lower their Reserved slots first.", m.err)
+	assert.Equal(t, 5, cfg.Projects.Concurrency, "a refused save leaves the config as it was")
+	_, err := os.Stat(path)
+	assert.True(t, os.IsNotExist(err), "nothing is written")
+
+	// The total itself is allowed.
+	m = setProjectsText(t, m, projKeyConcurrency, "4")
+	m = saveProjectsForm(t, m)
+	assert.True(t, m.saved, m.err)
+	assert.Equal(t, 4, cfg.Projects.Concurrency)
+}
+
+func TestProjectsFormKeepsExistingProblems(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := reservingConfig()
+	cfg.Projects.Concurrency = 2 // already below the reserves
+	require.Error(t, cfg.ReservedTotalError())
+	m := newProjectsFormModel(&cfg, path)
+	m = setProjectsText(t, m, projKeyInterval, "45s")
+	m = saveProjectsForm(t, m)
+	assert.True(t, m.saved, "an unrelated save is not blocked: %s", m.err)
+	assert.Equal(t, "45s", cfg.Projects.Interval)
+
+	// Changing the conflicting value itself is still checked.
+	m = setProjectsText(t, m, projKeyConcurrency, "1")
+	m = saveProjectsForm(t, m)
+	assert.False(t, m.saved)
+	assert.Contains(t, m.err, "Jobs at once can't be 1")
+}
+
+func TestProjectsFormRunsConfigValidate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aviary.yaml")
+	cfg := reservingConfig()
+	m := newProjectsFormModel(&cfg, path)
+	m = setProjectsText(t, m, projKeyModel, "nosuchprovider/model")
+	m = saveProjectsForm(t, m)
+	assert.False(t, m.saved)
+	assert.Contains(t, m.err, "projects.model")
+	assert.True(t, cfg.Projects.Model.Empty(), "a refused save leaves the config as it was")
+	_, err := os.Stat(path)
+	assert.True(t, os.IsNotExist(err), "nothing is written")
+}

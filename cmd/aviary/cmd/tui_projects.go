@@ -228,12 +228,38 @@ func (m projectsFormModel) saveCmd() tea.Cmd {
 		if err != nil {
 			return errMsg(err.Error())
 		}
-		cfg.Projects = next
+		// Check a copy so a refused save leaves cfg as it was. Problems the
+		// config already had before the edit do not block it, as in the
+		// schema forms.
+		updated := *cfg
+		updated.Projects = next
+		if msg := concurrencyReserveError(cfg, &updated); msg != "" {
+			return errMsg(msg)
+		}
+		if msg := newConfigError(config.Validate(cfg, nil), config.Validate(&updated, nil)); msg != "" {
+			return errMsg(msg)
+		}
+		*cfg = updated
 		if err := config.Save(cfgPath, cfg); err != nil {
 			return errMsg(err.Error())
 		}
 		return savedMsg{}
 	}
+}
+
+// concurrencyReserveError refuses a shared concurrency in next that is below
+// the projects' total reserved slots, in the web UI's words. A concurrency
+// left as it was is not refused, so a conflict the config already had does
+// not block an unrelated save.
+func concurrencyReserveError(prev, next *config.Config) string {
+	limit := next.Projects.EffectiveConcurrency()
+	if limit == prev.Projects.EffectiveConcurrency() {
+		return ""
+	}
+	if reserved := reservedSlots(next.Agents, nil); reserved > limit {
+		return fmt.Sprintf("Jobs at once can't be %d: projects reserve %d slots in total. Lower their Reserved slots first.", limit, reserved)
+	}
+	return ""
 }
 
 // applyProjectsForm returns p with the Code Loop form's values applied,
