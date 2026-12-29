@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/projects/core"
 )
 
 // openAgentProjects opens the Projects list of the agent at index.
@@ -119,8 +120,14 @@ func TestAgentProjectsSaveErrors(t *testing.T) {
 		wantErr string
 	}{
 		{"no target", config.ProjectConfig{Target: " "}, "A project needs a target"},
+		{"unparseable", config.ProjectConfig{Target: "not a target"}, `"not a target": `},
 		{"duplicate", config.ProjectConfig{Target: "O/One"}, "already one of this agent's projects"},
+		{"duplicate url", config.ProjectConfig{Target: "https://github.com/o/one"}, "already one of this agent's projects"},
+		{"duplicate trailing slash", config.ProjectConfig{Target: "O/ONE/"}, "already one of this agent's projects"},
+		{"duplicate .git url", config.ProjectConfig{Target: "https://github.com/o/one.git"}, "already one of this agent's projects"},
 		{"other agent", config.ProjectConfig{Target: "o/taken"}, `already owned by agent "other"`},
+		{"other agent url", config.ProjectConfig{Target: "https://github.com/O/Taken"}, `already owned by agent "other"`},
+		{"other agent .git url", config.ProjectConfig{Target: "https://github.com/o/taken.git"}, `already owned by agent "other"`},
 		{"bad ttl", config.ProjectConfig{Target: "o/new", FinishedTTL: "later"}, "invalid finished_ttl"},
 		{"reports without agent", config.ProjectConfig{Target: "o/new", Reports: &config.ProjectReportsConfig{Targets: []string{"session:x"}}}, "reports need an agent"},
 		{"reports unknown channel", config.ProjectConfig{Target: "o/new", Reports: &config.ProjectReportsConfig{Agent: "bot", Targets: []string{"channel:none"}}}, "no channel named"},
@@ -175,35 +182,39 @@ func TestAgentProjectsReportsThroughNewAgent(t *testing.T) {
 }
 
 func TestParseProjectConcurrency(t *testing.T) {
-	limit, err := parseProjectConcurrency(" ")
+	limit, err := parseProjectConcurrency(" ", nil)
 	require.NoError(t, err)
 	assert.Nil(t, limit, "empty uses the shared limit")
-	limit, err = parseProjectConcurrency("3")
+	limit, err = parseProjectConcurrency("3", new(3))
 	require.NoError(t, err)
 	require.NotNil(t, limit)
 	assert.Equal(t, 3, *limit)
 	for _, bad := range []string{"0", "-2", "many"} {
-		_, err := parseProjectConcurrency(bad)
+		_, err := parseProjectConcurrency(bad, nil)
 		assert.Error(t, err, bad)
 	}
+	_, err = parseProjectConcurrency("2", new(3))
+	assert.EqualError(t, err, "Max running jobs must be at least this project's Reserved slots (3).")
 	assert.Equal(t, "", projectConcurrencyText(nil))
 	assert.Equal(t, "5", projectConcurrencyText(new(5)))
 }
 
 func TestParseProjectReserve(t *testing.T) {
-	reserve, err := parseProjectReserve(" ", nil)
+	reserve, err := parseProjectReserve(" ", nil, 0, 3)
 	require.NoError(t, err)
 	assert.Nil(t, reserve, "empty reserves none")
-	reserve, err = parseProjectReserve("2", new(3))
+	reserve, err = parseProjectReserve("2", new(3), 1, 3)
 	require.NoError(t, err)
 	require.NotNil(t, reserve)
 	assert.Equal(t, 2, *reserve)
 	for _, bad := range []string{"0", "-1", "some"} {
-		_, err := parseProjectReserve(bad, nil)
+		_, err := parseProjectReserve(bad, nil, 0, 3)
 		assert.Error(t, err, bad)
 	}
-	_, err = parseProjectReserve("4", new(3))
+	_, err = parseProjectReserve("4", new(3), 0, 10)
 	assert.ErrorContains(t, err, "above the project's own concurrency")
+	_, err = parseProjectReserve("2", nil, 2, 3)
+	assert.EqualError(t, err, "Projects would reserve 4 slots in total, above the shared Concurrency of 3.")
 }
 
 func TestAgentProjectsListKeys(t *testing.T) {
@@ -286,4 +297,70 @@ func TestAgentProjectSaveRejectsBadMode(t *testing.T) {
 	assert.NotEmpty(t, m.err)
 	assert.Contains(t, m.err, "sometimes")
 	assert.Empty(t, m.draft.Projects)
+}
+
+func TestAgentProjectEditChecksReserveAgainstLimits(t *testing.T) {
+	cfg := &config.Config{Agents: []config.AgentConfig{
+		{Name: "bot", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{
+			{Target: "o/one", Reserve: new(2)},
+			{Target: "o/mine", Reserve: new(1)},
+		}},
+		{Name: "other", Model: config.Models("p/m"), Projects: config.AgentProjectsConfig{{Target: "o/taken", Reserve: new(1)}}},
+	}}
+	m := openAgentProjects(t, cfg, 0)
+	m, _ = pressKeys(t, m, "enter")
+	require.Equal(t, agentModeProjectEdit, m.mode)
+
+	// Max running jobs below the project's own reserve is refused.
+	m.fieldCursor = projFieldIdxConcurrency
+	m, _ = pressKeys(t, m, "enter")
+	m = typeAgentText(t, m, "1")
+	assert.Equal(t, "Max running jobs must be at least this project's Reserved slots (2).", m.err)
+	assert.Nil(t, m.project.Concurrency)
+
+	// The other projects reserve 2 of the default 3 slots, so 2 more is
+	// too many, while 1 fits; the project's own old reserve is not counted.
+	m.err = ""
+	m.fieldCursor = projFieldIdxReserve
+	m, _ = pressKeys(t, m, "enter")
+	m = typeAgentText(t, m, "2")
+	assert.Equal(t, "Projects would reserve 4 slots in total, above the shared Concurrency of 3.", m.err)
+	require.NotNil(t, m.project.Reserve)
+	assert.Equal(t, 2, *m.project.Reserve, "a rejected reserve keeps the previous one")
+
+	m.err = ""
+	m.fieldCursor = projFieldIdxReserve
+	m, _ = pressKeys(t, m, "enter")
+	m = typeAgentText(t, m, "1")
+	assert.Empty(t, m.err)
+	assert.Equal(t, 1, *m.project.Reserve)
+
+	// A raised shared limit leaves room.
+	cfg.Projects.Concurrency = 5
+	m.fieldCursor = projFieldIdxReserve
+	m, _ = pressKeys(t, m, "enter")
+	m = typeAgentText(t, m, "3")
+	assert.Empty(t, m.err)
+	assert.Equal(t, 3, *m.project.Reserve)
+}
+
+func TestReservedSlotsCountsEachProjectOnce(t *testing.T) {
+	agents := []config.AgentConfig{
+		{Projects: config.AgentProjectsConfig{
+			{Target: "o/one", Reserve: new(2)},
+			{Target: "https://github.com/O/One", Reserve: new(2)},
+			{Target: "o/bad", Reserve: new(3), Concurrency: new(1)},
+			{Target: "o/none"},
+		}},
+		{Projects: config.AgentProjectsConfig{{Target: "o/two", Reserve: new(1)}, {Target: " ", Reserve: new(4)}}},
+	}
+	assert.Equal(t, 3, reservedSlots(agents, nil))
+	assert.Equal(t, 1, reservedSlots(agents, map[string]bool{mustTargetKey(t, "o/one"): true}))
+}
+
+func mustTargetKey(t *testing.T, target string) string {
+	t.Helper()
+	key, err := core.TargetKey(target)
+	require.NoError(t, err)
+	return key
 }
