@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -173,4 +174,27 @@ func TestIsToolAllowedByPresetMatchesSharedTable(t *testing.T) {
 	assert.False(t, IsToolAllowedByPreset(PermissionsPresetMinimal, "project_status"))
 	assert.Equal(t, PresetBlockedToolGroups(PermissionsPresetStandard), PresetBlockedToolGroups(""))
 	assert.Empty(t, PresetBlockedToolGroups("yolo"))
+}
+
+func TestMustParsePermissionsPresets(t *testing.T) {
+	t.Run("valid table", func(t *testing.T) {
+		got := mustParsePermissionsPresets([]byte(`{"blockedToolGroups":{"standard":["exec","fs"],"minimal":[]}}`))
+		assert.Equal(t, map[PermissionsPreset][]string{
+			PermissionsPresetStandard: {"exec", "fs"},
+			"minimal":                 {},
+		}, got)
+	})
+
+	t.Run("invalid json panics", func(t *testing.T) {
+		defer func() {
+			r := recover()
+			require.NotNil(t, r, "expected a panic for invalid JSON")
+			msg, ok := r.(string)
+			require.True(t, ok, "panic value should be a string, got %T", r)
+			assert.True(t, strings.HasPrefix(msg, "config: invalid permissions_presets.json: "), msg)
+			assert.Greater(t, len(msg), len("config: invalid permissions_presets.json: "))
+		}()
+		mustParsePermissionsPresets([]byte("{"))
+		t.Fatal("mustParsePermissionsPresets returned without panicking")
+	})
 }
