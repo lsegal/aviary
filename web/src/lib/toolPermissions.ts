@@ -1,3 +1,4 @@
+import permissionsPresets from "../../../internal/config/permissions_presets.json";
 import type { MCPToolInfo } from "../composables/useMCP";
 
 export type PermissionsPreset = "full" | "standard" | "minimal";
@@ -77,51 +78,30 @@ export function toolCategoryLabel(category: string): string {
 	);
 }
 
+/**
+ * Tool groups each preset blocks. Shared with the server
+ * (internal/config/permissions_preset.go embeds the same file), so what the
+ * settings page offers matches what the server saves and enforces.
+ */
+export const PRESET_BLOCKED_TOOL_GROUPS: Record<
+	PermissionsPreset,
+	readonly string[]
+> = permissionsPresets.blockedToolGroups;
+
 export function isToolAccessibleForPreset(
 	preset: string | undefined,
 	toolName: string,
 ): boolean {
-	const category = toolCategory(toolName);
-	switch (normalizePermissionsPreset(preset)) {
-		case "full":
-			return true;
-		case "minimal":
-			return ![
-				"agent",
-				"auth",
-				"exec",
-				"file",
-				"server",
-				"browser",
-				"skills",
-				"usage",
-			].includes(category);
-		default:
-			return !["agent", "auth", "exec", "file", "server"].includes(category);
-	}
+	return isToolGroupAccessibleForPreset(preset, toolCategory(toolName));
 }
 
 export function isToolGroupAccessibleForPreset(
 	preset: string | undefined,
 	category: string,
 ): boolean {
-	switch (normalizePermissionsPreset(preset)) {
-		case "full":
-			return true;
-		case "minimal":
-			return ![
-				"agent",
-				"auth",
-				"exec",
-				"file",
-				"server",
-				"browser",
-				"skills",
-				"usage",
-			].includes(category);
-		default:
-			return !["agent", "auth", "exec", "file", "server"].includes(category);
-	}
+	return !PRESET_BLOCKED_TOOL_GROUPS[
+		normalizePermissionsPreset(preset)
+	].includes(category);
 }
 
 export function clampToolNamesForPreset(

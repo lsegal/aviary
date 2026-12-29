@@ -1,0 +1,17 @@
+{
+	"blockedToolGroups": {
+		"full": [],
+		"standard": ["auth", "exec", "file", "server"],
+		"minimal": [
+			"agent",
+			"auth",
+			"exec",
+			"file",
+			"server",
+			"browser",
+			"skills",
+			"usage",
+			"project"
+		]
+	}
+}

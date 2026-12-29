@@ -1448,6 +1448,28 @@ func TestValidate_ChannelAuthRef(t *testing.T) {
 		assert.True(t, hasIssue(issues, "permissions.exec requires at least one allowedCommands entry"))
 	})
 
+	t.Run("exec shell settings without allowlist only warn", func(t *testing.T) {
+		for name, exec := range map[string]*ExecPermissionsConfig{
+			"shell_interpolate": {ShellInterpolate: true},
+			"shell":             {Shell: "/bin/zsh"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				cfg := &Config{
+					Agents: []AgentConfig{{
+						Name:        "bot",
+						Model:       Models("anthropic/claude-sonnet-4-5"),
+						Permissions: &PermissionsConfig{Exec: exec},
+					}},
+				}
+				issues := Validate(cfg, nil)
+				for _, issue := range issues {
+					assert.NotEqual(t, LevelError, issue.Level, issue.Message)
+				}
+				assert.True(t, hasIssue(issues, "exec stays unavailable until one is added"))
+			})
+		}
+	})
+
 	t.Run("invalid permissions preset", func(t *testing.T) {
 		cfg := &Config{
 			Agents: []AgentConfig{{
