@@ -221,7 +221,6 @@ test.describe("preset downgrade", () => {
 		page,
 		aviary,
 	}) => {
-		test.fail(true, "#3603: the web and server preset tables disagree");
 		await openPermissions(page, aviary);
 		await expectValue(preset(page), "full");
 		await restrictTools(page).check();
