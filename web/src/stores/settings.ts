@@ -63,6 +63,8 @@ export interface AgentChannel {
 
 export interface AgentPermissions {
 	preset?: PermissionsPreset;
+	/** Lets a CLI-backed agent use the CLI's own built-in tools; full preset only. */
+	cli_builtin_tools?: boolean;
 	tools?: string[];
 	disabled_tools?: string[];
 	filesystem?: {

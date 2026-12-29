@@ -2308,6 +2308,56 @@ describe("tool permissions", () => {
 		m.wrapper.unmount();
 	});
 
+	it("keeps cli_builtin_tools on save and clears it off the full preset", async () => {
+		const m = await mountSettings(
+			"/system/settings",
+			makeConfig({
+				agents: [
+					agent("alpha", {
+						permissions: {
+							preset: "full",
+							cli_builtin_tools: true,
+							tools: ["memory_search", "exec"],
+							exec: { allowed_commands: ["go test ./..."] },
+						},
+					}),
+					agent("beta", {
+						permissions: { preset: "full", cli_builtin_tools: true },
+					}),
+				],
+			}),
+		);
+		m.ctx.draft.server.port = 1;
+		await buttonByText(m.wrapper, "Save Changes").trigger("click");
+		await m.settle();
+		const [alpha, beta] = fakes.settings.saveConfig.mock.calls[0][0].agents;
+		expect(alpha.permissions).toMatchObject({
+			preset: "full",
+			cli_builtin_tools: true,
+			tools: ["memory_search", "exec"],
+		});
+		expect(beta.permissions).toMatchObject({
+			preset: "full",
+			cli_builtin_tools: true,
+		});
+
+		const a = m.ctx.draft.agents[0];
+		m.ctx.setAgentCLIBuiltinTools(a, false);
+		expect(a.permissions.cli_builtin_tools).toBeUndefined();
+		m.ctx.setAgentCLIBuiltinTools(a, true);
+		expect(a.permissions.cli_builtin_tools).toBe(true);
+		m.ctx.updateAgentPermissionsPreset(a, "standard");
+		expect(a.permissions.cli_builtin_tools).toBeUndefined();
+		m.ctx.setAgentCLIBuiltinTools(a, true);
+		expect(a.permissions.cli_builtin_tools).toBeUndefined();
+		const bare = agent("bare") as never as {
+			permissions?: { cli_builtin_tools?: boolean };
+		};
+		m.ctx.setAgentCLIBuiltinTools(bare, true);
+		expect(bare.permissions?.cli_builtin_tools).toBeUndefined();
+		m.wrapper.unmount();
+	});
+
 	it("edits filesystem and exec permissions", async () => {
 		const m = await mountSettings("/agents/alpha/settings", permsConfig());
 		const a = m.ctx.draft.agents[0];

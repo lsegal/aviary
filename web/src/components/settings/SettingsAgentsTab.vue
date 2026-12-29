@@ -94,6 +94,19 @@
 										{{ permissionPresetDescription(agent) }}
 									</p>
 								</div>
+								<div class="space-y-1.5">
+									<label class="inline-flex items-center gap-2"
+										:class="agentPermissionsPreset(agent) === 'full' ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'">
+										<input type="checkbox" :checked="Boolean(agent.permissions?.cli_builtin_tools)"
+											:disabled="agentPermissionsPreset(agent) !== 'full'"
+											class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800"
+											@change="setAgentCLIBuiltinTools(agent, ($event.target as HTMLInputElement).checked)" autocomplete="off" />
+										<span class="text-sm font-medium text-gray-700 dark:text-gray-300">CLI built-in tools</span>
+									</label>
+									<p class="pl-6 text-xs leading-5 text-gray-400 dark:text-gray-500">
+										Lets a <code>cli/claude</code> or <code>cli/codex</code> agent use the CLI's own shell, file-edit and web tools. They run outside Aviary's exec and filesystem policies, so leave this off for agents reachable from Slack, Discord or Signal. Requires the Full preset.
+									</p>
+								</div>
 							</div>
 
 							<div class="mt-4 space-y-1.5">

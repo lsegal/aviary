@@ -156,6 +156,7 @@ function makeCtx(agents: Obj[], over: Obj = {}): Ctx {
 		setAgentExecAllowedCommands: vi.fn(),
 		setAgentExecShell: vi.fn(),
 		setAgentExecShellInterpolate: vi.fn(),
+		setAgentCLIBuiltinTools: vi.fn(),
 		selectedChannel: null,
 		selectedChannelIdx: 0,
 		channelNotFound: false,
@@ -503,6 +504,30 @@ describe("permissions", () => {
 		expect(ctx.setAgentExecShellInterpolate).toHaveBeenCalledWith(
 			ctx.draft.agents[0],
 			true,
+		);
+	});
+
+	it("offers CLI built-in tools only with the full preset", async () => {
+		const standard = await mountTab(makeCtx([{ name: "alpha" }]));
+		const off = checkboxByLabel(standard, "CLI built-in tools");
+		expect((off.element as HTMLInputElement).disabled).toBe(true);
+		expect((off.element as HTMLInputElement).checked).toBe(false);
+		expect(standard.text()).toContain(
+			"outside Aviary's exec and filesystem policies",
+		);
+
+		const ctx = makeCtx(
+			[{ name: "alpha", permissions: { preset: "full", cli_builtin_tools: true } }],
+			{ agentPermissionsPreset: vi.fn(() => "full") },
+		);
+		const w = await mountTab(ctx);
+		const on = checkboxByLabel(w, "CLI built-in tools");
+		expect((on.element as HTMLInputElement).disabled).toBe(false);
+		expect((on.element as HTMLInputElement).checked).toBe(true);
+		await on.setValue(false);
+		expect(ctx.setAgentCLIBuiltinTools).toHaveBeenCalledWith(
+			ctx.draft.agents[0],
+			false,
 		);
 	});
 
