@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import permissionsPresets from "../../../internal/config/permissions_presets.json";
 import type { MCPToolInfo } from "../composables/useMCP";
 import {
 	groupTools,
 	isToolAccessibleForPreset,
 	isToolGroupAccessibleForPreset,
 	normalizePermissionsPreset,
+	PRESET_BLOCKED_TOOL_GROUPS,
 	resolveToolPermissions,
 	toolCategory,
 	toolCategoryLabel,
@@ -59,6 +61,7 @@ describe("isToolGroupAccessibleForPreset", () => {
 			"browser",
 			"skills",
 			"usage",
+			"project",
 		]) {
 			expect(isToolGroupAccessibleForPreset("minimal", group)).toBe(false);
 		}
@@ -71,6 +74,50 @@ describe("isToolGroupAccessibleForPreset", () => {
 		expect(isToolGroupAccessibleForPreset("standard", "browser")).toBe(true);
 		expect(isToolGroupAccessibleForPreset(undefined, "exec")).toBe(false);
 		expect(isToolGroupAccessibleForPreset("bogus", "skills")).toBe(true);
+	});
+});
+
+describe("preset table parity with the server", () => {
+	// internal/config/permissions_preset.go enforces the same file; these
+	// cases are the ones #3603 found disagreeing.
+	it("reads the table the server enforces", () => {
+		expect(PRESET_BLOCKED_TOOL_GROUPS).toEqual(
+			permissionsPresets.blockedToolGroups,
+		);
+	});
+
+	it("allows agent tools under standard and blocks project tools under minimal", () => {
+		expect(isToolAccessibleForPreset("standard", "agent_run")).toBe(true);
+		expect(isToolGroupAccessibleForPreset("standard", "agent")).toBe(true);
+		expect(isToolAccessibleForPreset("minimal", "agent_run")).toBe(false);
+		expect(isToolAccessibleForPreset("minimal", "project_status")).toBe(false);
+		expect(isToolGroupAccessibleForPreset("minimal", "project")).toBe(false);
+		expect(isToolAccessibleForPreset("standard", "project_status")).toBe(true);
+	});
+
+	it("blocks exactly the listed groups for every preset", () => {
+		const groups = [
+			"agent",
+			"auth",
+			"browser",
+			"exec",
+			"file",
+			"memory",
+			"project",
+			"search",
+			"server",
+			"skills",
+			"usage",
+		];
+		for (const [preset, blocked] of Object.entries(
+			permissionsPresets.blockedToolGroups,
+		)) {
+			for (const group of groups) {
+				expect(isToolGroupAccessibleForPreset(preset, group)).toBe(
+					!blocked.includes(group),
+				);
+			}
+		}
 	});
 });
 
