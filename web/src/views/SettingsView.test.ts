@@ -2190,6 +2190,50 @@ describe("tool permissions", () => {
 		m.wrapper.unmount();
 	});
 
+	it("keeps the agent restricted when its last tool is unchecked", async () => {
+		fakes.listTools.mockResolvedValue(tools);
+		const cfg = makeConfig({ agents: [agent("alpha"), agent("beta")] });
+		const m = await mountSettings("/agents/alpha/settings/permissions", cfg);
+		const [a, b] = m.ctx.draft.agents;
+		m.ctx.setToolRestriction(a, true);
+		for (const cat of ["browser", "memory"]) {
+			m.ctx.toggleCategory(a, cat, false);
+		}
+		expect(a.permissions.tools).toEqual([]);
+		expect(m.ctx.hasToolRestriction(a)).toBe(true);
+		expect(m.ctx.isToolEnabled(a, "memory_get")).toBe(false);
+		expect(m.ctx.agentToolRestrictionError(a)).toContain(
+			"Select at least one tool",
+		);
+		expect(m.ctx.hasToolRestriction(b)).toBe(false);
+		expect(m.ctx.agentToolRestrictionError(b)).toBeNull();
+
+		// A preset change keeps the empty restriction and leaves the
+		// unrestricted agent unrestricted.
+		m.ctx.updateAgentPermissionsPreset(a, "full");
+		m.ctx.updateAgentPermissionsPreset(b, "minimal");
+		expect(a.permissions.tools).toEqual([]);
+		expect(b.permissions.tools).toBeUndefined();
+
+		// Save is refused rather than widening the agent to every tool.
+		const save = () => buttonByText(m.wrapper, "Save Changes").trigger("click");
+		await save();
+		await m.settle();
+		expect(fakes.settings.saveConfig).not.toHaveBeenCalled();
+		expect(m.wrapper.text()).toContain(
+			"Settings not saved. alpha / Restrict tools: Select at least one tool",
+		);
+
+		m.ctx.toggleTool(a, "memory_get", true);
+		await save();
+		await m.settle();
+		const saved = fakes.settings.saveConfig.mock.calls[0][0];
+		expect(saved.agents[0].permissions.tools).toEqual(["memory_get"]);
+		expect(saved.agents[1].permissions.tools).toBeUndefined();
+		expect(m.ctx.hasToolRestriction(m.ctx.draft.agents[1])).toBe(false);
+		m.wrapper.unmount();
+	});
+
 	it("keeps a sender restricted to no tools when every tool is unchecked", async () => {
 		fakes.listTools.mockResolvedValue(tools);
 		const cfg = permsConfig();
@@ -2610,7 +2654,7 @@ describe("channels and tasks", () => {
 		expect(a.projects).toBeUndefined();
 		expect(a.permissions).toEqual({
 			preset: "full",
-			tools: [],
+			tools: undefined,
 			disabled_tools: ["exec"],
 			filesystem: { allowed_paths: ["/tmp"] },
 			exec: {
