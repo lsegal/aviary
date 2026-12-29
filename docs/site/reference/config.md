@@ -317,7 +317,7 @@ agents:
 | --- | --- | --- | --- |
 | `[].target` | string | | `owner/repo`, a repository URL, a Project board, or a Discussions board. The agent's model and fallbacks are its jobs' provider and model defaults, in fallback order: a `<cli>/<model>` (or `cli/<cli>/<model>`) model runs jobs on that CLI provider; any other model runs them on the agent itself |
 | `[].filter` | string[] | the shared `projects.filter` | This project's own [issue filter](/guide/projects#issue-filter), replacing the shared `filter` (and `all_issues`) for it alone. Changing it applies to the running engine in place |
-| `[].finished_ttl` | duration | the shared `projects.finished_ttl` | How long this project's done and failed jobs are kept in the [job history](/guide/projects#job-history), overriding the shared value; `inherit` or unset follows it |
+| `[].finished_ttl` | duration | the shared `projects.finished_ttl` | How long this project's done and failed jobs are kept in the [job history](/guide/projects#job-history), overriding the shared value; `inherit` or unset follows it. The same format and limits as the shared value: no negative day or week counts, and at most `106751d` or `15250w` |
 | `[].concurrency` | int | the shared `projects.concurrency` | Caps how many of this project's jobs run at once, under the shared `projects.concurrency`, which stays the ceiling across all projects (a value above it acts as it). Fix, merge (`gh-safe-merge`), discuss (`gh-discuss`) and scheduled-task runs all count toward it. At least `1`; unset uses only the shared limit ([Per-project concurrency](/guide/projects#per-project-concurrency)) |
 | `[].reserve` | int | none | Keeps this many of the shared `projects.concurrency` slots for this project alone: other projects never take them, even while it is idle. At least `1` and at most the project's own `concurrency`; every project's `reserve` together must fit under `projects.concurrency` ([Reserved slots](/guide/projects#reserved-slots)) |
 | `[].model` | string or list | the shared `projects.model`, else the agent's model | This project's own job model, or a list of primaries new jobs are balanced across ([Several primary models](/guide/projects#several-primary-models)), a CLI provider model such as `codex/gpt-5`, overriding the shared `projects.model` and the agent's model for all of its jobs ([Per-project job models](/guide/projects#per-project-job-models)). The CLI must be installed. Unset inherits |
@@ -571,7 +571,7 @@ projects:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `concurrency` | int | `3` | Jobs that run at once across every project |
+| `concurrency` | int | `3` | Jobs that run at once across every project. Can't be below every project's `reserve` together, whether set or left at the default; config validation and the **Jobs at once** field on **Code Loop Settings** both reject a lower value ([Reserved slots](/guide/projects#reserved-slots)) |
 | `interval` | duration | `30s` | Time between GitHub polls |
 | `delivery` | string | `poll` | `poll` or `webhook` (ngrok tunnel and repository webhooks) |
 | `ready_state` | string | `Todo` or `Ready` | Project board status that marks an item ready |
@@ -579,7 +579,7 @@ projects:
 | `all_issues` | bool | `false` | Drop the issue filter and pick up every open issue |
 | `allowed_commenters` | string[] | the `gh` user | GitHub logins whose comments steer jobs |
 | `mode` | string | `watch` | [Mode](/guide/projects#manual-mode) of every project without its own `mode`: `watch` searches for issues, `manual` never does. Changing it applies to the running engine in place |
-| `finished_ttl` | duration | `2w` | How long done and failed jobs stay in the [job history](/guide/projects#job-history) before they expire, for every project without its own: a Go duration, or whole days (`14d`) or weeks (`2w`); `0` keeps them until cleared |
+| `finished_ttl` | duration | `2w` | How long done and failed jobs stay in the [job history](/guide/projects#job-history) before they expire, for every project without its own: a Go duration, or whole days (`14d`) or weeks (`2w`); `0` keeps them until cleared. Negative day or week counts are rejected, and so is a count over `106751d` or `15250w`, with `finished_ttl <value> is too long; use 0 to keep finished jobs until cleared` |
 | `approval_mode` | string | `approval.mode` | Code Loop's [approval-mode](#approval) override for the CLI runs it launches: `read-only`, `auto`, or `full` |
 | `yolo` | bool | `false` | The `full` approval mode, used when `approval_mode` is unset |
 | `no_merge` | bool | `false` | Leave finished pull requests ready for a human to merge |
