@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
 	type AviaryServer,
+	enter,
 	readAviaryYaml,
 	saveRefused,
 	saveSettles,
@@ -250,10 +251,8 @@ test.describe("Allow From entries", () => {
 		await openSettings(page, aviary, "Team");
 		const mention = field(page, "Mention Prefixes");
 		const exclude = field(page, "Exclude Prefixes");
-		await mention.fill(" @Bot , , !Help ");
-		await mention.press("Tab");
-		await exclude.fill("!, /, !");
-		await exclude.press("Tab");
+		await enter(mention, " @Bot , , !Help ");
+		await enter(exclude, "!, /, !");
 		await saveSucceeds(page);
 
 		await expect

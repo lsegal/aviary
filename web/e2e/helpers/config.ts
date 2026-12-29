@@ -10,14 +10,34 @@ export interface ProviderConfig {
 	base_uri?: string;
 }
 
+/** A project under an agent's projects: list. */
+export interface ProjectConfig {
+	target: string;
+	concurrency?: number;
+	reserve?: number;
+	finished_ttl?: string;
+}
+
 /** An agent in aviary.yaml. Specs add the fields they read, such as tasks. */
 export interface AgentConfig {
 	name: string;
 	model?: string;
+	projects?: ProjectConfig[];
+}
+
+/**
+ * aviary.yaml's top-level settings sections the specs read. Fields hold only
+ * what the file sets, or the server's defaults where it fills them in.
+ */
+export interface Settings {
+	server?: { port?: number };
+	scheduler?: { concurrency?: number | string };
+	browser?: { cdp_port?: number; headless?: boolean };
+	projects?: { concurrency?: number };
 }
 
 /** The parts of config_get's answer the specs read. */
-interface Config {
+interface Config extends Settings {
 	models?: { providers?: Record<string, ProviderConfig> | null } | null;
 	agents?: AgentConfig[] | null;
 }
@@ -42,6 +62,25 @@ export async function agents<A extends AgentConfig = AgentConfig>(
 	mcp: MCPClient,
 ): Promise<A[]> {
 	return ((await config(mcp)).agents ?? []) as A[];
+}
+
+/** The top-level settings sections in aviary.yaml, as the server loads them. */
+export async function settings(mcp: MCPClient): Promise<Settings> {
+	return config(mcp);
+}
+
+/**
+ * agent's projects, keyed by target in list order, as the server loads them
+ * from aviary.yaml.
+ */
+export async function projects(
+	mcp: MCPClient,
+	agent: string,
+): Promise<Record<string, ProjectConfig>> {
+	const owner = (await agents(mcp)).find((a) => a.name === agent);
+	return Object.fromEntries(
+		(owner?.projects ?? []).map((p) => [p.target, p] as const),
+	);
 }
 
 /** The credential names the server's store holds, through auth_list. */
