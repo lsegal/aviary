@@ -4,15 +4,22 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test as base, expect, type Page, type Route } from "@playwright/test";
+import {
+	test as base,
+	expect,
+	type Locator,
+	type Page,
+	type Route,
+} from "@playwright/test";
 
 // A real `aviary serve` with its own config home, for specs that check what
 // the app does to files on disk. Everything else mocks the server (mockMCP).
 //
 // Specs talk to the server through the helpers here rather than their own
 // copies: api and apiJSON for REST calls, authHeaders for page.request,
-// readAviaryYaml for the config on disk, saveSucceeds and saveRefused for a
-// Settings page's Save Changes, and helpers/mcpClient.ts for MCP.
+// readAviaryYaml for the config on disk (helpers/config.ts reads it as the
+// server loads it), enter for a Settings field, saveSucceeds and saveRefused
+// for a Settings page's Save Changes, and helpers/mcpClient.ts for MCP.
 
 /** The binary CI builds before the specs, with the web UI embedded. */
 const BINARY = path.resolve("aviary");
@@ -81,6 +88,30 @@ export async function apiJSON<T = unknown>(
 /** The server's aviary.yaml as it is on disk. */
 export function readAviaryYaml(aviary: AviaryServer): Promise<string> {
 	return readFile(path.join(aviary.dataDir, "aviary.yaml"), "utf8");
+}
+
+/** Types value into a Settings field and commits it with Tab. */
+export async function enter(field: Locator, value: string) {
+	await field.fill(value);
+	await field.press("Tab");
+}
+
+/**
+ * A scalar key's raw text inside a top-level aviary.yaml section, or
+ * undefined. For checks on the file itself, such as a key a save removed;
+ * helpers/config.ts reads values as the server loads them.
+ */
+export function yamlValue(
+	yaml: string,
+	section: string,
+	key: string,
+): string | undefined {
+	const block = new RegExp(`^${section}:\\n((?:[ \\t]+.*\\n?)*)`, "m").exec(
+		yaml,
+	)?.[1];
+	return new RegExp(`^[ \\t]+${key}:[ \\t]*(.*)$`, "m")
+		.exec(block ?? "")?.[1]
+		.trim();
 }
 
 const isConfigSave = (body: string) => body.includes('"config_save"');

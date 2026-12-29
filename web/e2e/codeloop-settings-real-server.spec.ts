@@ -1,11 +1,14 @@
 import { expect, type Page } from "@playwright/test";
 import {
 	type AviaryServer,
+	enter,
 	readAviaryYaml,
 	saveSettles,
 	saveSucceeds,
 	test,
 } from "./helpers/aviaryServer";
+import { projects, settings } from "./helpers/config";
+import { MCPClient } from "./helpers/mcpClient";
 
 // Code Loop Settings' per-project cards against a real server (#3575): each
 // case clicks Save Changes and reads aviary.yaml, which a mocked config_save
@@ -22,28 +25,13 @@ projects:
 `,
 });
 
-/** bot's project entries in aviary.yaml, one string per `- target:` item. */
-function projectEntries(yaml: string): Record<string, string> {
-	const agents = /^agents:\n((?:[ \t]+.*\n?)*)/m.exec(yaml)?.[1] ?? "";
-	const list = /^ {4}projects:\n((?: {6}.*\n?)*)/m.exec(agents)?.[1] ?? "";
-	const entries: Record<string, string> = {};
-	for (const item of list.split(/^ {6}- /m).slice(1)) {
-		const target = /target:\s*(\S+)/.exec(item)?.[1];
-		if (target) entries[target] = item;
-	}
-	return entries;
-}
+/** bot's projects as the server loads them from aviary.yaml, by target. */
+const botProjects = (aviary: AviaryServer) =>
+	projects(new MCPClient(aviary), "bot");
 
-/** A key's value inside a project entry, or undefined. */
-function entryValue(entry: string | undefined, key: string) {
-	return new RegExp(`^\\s*${key}:\\s*(.*)$`, "m").exec(entry ?? "")?.[1].trim();
-}
-
-/** projects.concurrency in aviary.yaml, or undefined. */
-function sharedConcurrency(yaml: string) {
-	const block = /^projects:\n((?:[ \t]+.*\n?)*)/m.exec(yaml)?.[1] ?? "";
-	return /^ {2}concurrency:\s*(\d+)/m.exec(block)?.[1];
-}
+/** projects.concurrency as the server loads it from aviary.yaml. */
+const sharedConcurrency = async (aviary: AviaryServer) =>
+	(await settings(new MCPClient(aviary))).projects?.concurrency;
 
 async function open(page: Page, aviary: AviaryServer, query: string) {
 	await page.goto(`${aviary.url}/projects/settings?agent=bot&${query}`);
@@ -63,12 +51,6 @@ const reserve = (page: Page) => page.locator('[data-field="project_reserve"]');
 const ttlCard = (page: Page) => page.getByTestId("agent-project-finished-ttl");
 const shared = (page: Page) =>
 	page.getByTestId("project-settings").locator('[data-field="concurrency"]');
-
-/** Types value into a number or text field and commits it with Tab. */
-async function enter(field: ReturnType<Page["locator"]>, value: string) {
-	await field.fill(value);
-	await field.press("Tab");
-}
 
 test.describe("?add= handoff", () => {
 	for (const target of [
@@ -92,9 +74,8 @@ test.describe("?add= handoff", () => {
 			await expect(
 				page.getByText("Settings already up to date."),
 			).toBeVisible();
-			const after = await readAviaryYaml(aviary);
-			expect(after).toBe(before);
-			expect(Object.keys(projectEntries(after))).toEqual([
+			expect(await readAviaryYaml(aviary)).toBe(before);
+			expect(Object.keys(await botProjects(aviary))).toEqual([
 				"acme/one",
 				"acme/two",
 			]);
@@ -118,9 +99,9 @@ test.describe("Reserved slots and Max running jobs", () => {
 		await expect(preview(page)).not.toContainText("concurrency: 2");
 
 		await saveSucceeds(page, "Saved settings for acme/one");
-		const one = projectEntries(await readAviaryYaml(aviary))["acme/one"];
-		expect(entryValue(one, "reserve")).toBe("3");
-		expect(entryValue(one, "concurrency")).toBeUndefined();
+		const one = (await botProjects(aviary))["acme/one"];
+		expect(one.reserve).toBe(3);
+		expect(one.concurrency).toBeUndefined();
 	});
 
 	test("a reserve above the limit is refused inline", async ({
@@ -138,9 +119,9 @@ test.describe("Reserved slots and Max running jobs", () => {
 		await expect(preview(page)).not.toContainText("reserve: 3");
 
 		await saveSucceeds(page, "Saved settings for acme/one");
-		const one = projectEntries(await readAviaryYaml(aviary))["acme/one"];
-		expect(entryValue(one, "concurrency")).toBe("2");
-		expect(entryValue(one, "reserve")).toBeUndefined();
+		const one = (await botProjects(aviary))["acme/one"];
+		expect(one.concurrency).toBe(2);
+		expect(one.reserve).toBeUndefined();
 	});
 });
 
@@ -153,8 +134,8 @@ test.describe("Finished jobs TTL", () => {
 		);
 		await saveSucceeds(page, "Saved finished jobs for acme/two");
 
-		const two = projectEntries(await readAviaryYaml(aviary))["acme/two"];
-		expect(entryValue(two, "finished_ttl")).toBe("14d");
+		const two = (await botProjects(aviary))["acme/two"];
+		expect(two.finished_ttl).toBe("14d");
 		await page.reload();
 		await expect(page.getByTestId("project-finished-ttl-source")).toContainText(
 			"Overridden for this project: 14d",
@@ -196,20 +177,17 @@ test("deleting a project keeps unsaved edits for a later save", async ({
 
 	// The delete rewrote aviary.yaml without acme/one and without the edits.
 	await expect
-		.poll(async () => Object.keys(projectEntries(await readAviaryYaml(aviary))))
+		.poll(async () => Object.keys(await botProjects(aviary)))
 		.toEqual(["acme/two"]);
-	let yaml = await readAviaryYaml(aviary);
-	expect(
-		entryValue(projectEntries(yaml)["acme/two"], "reserve"),
-	).toBeUndefined();
-	expect(sharedConcurrency(yaml)).toBe("4");
+	expect((await botProjects(aviary))["acme/two"].reserve).toBeUndefined();
+	expect(await sharedConcurrency(aviary)).toBe(4);
 
 	// The edits are still in the form, and Save Changes writes them.
 	await expect(reserve(page)).toHaveValue("2");
 	await expect(shared(page)).toHaveValue("6");
 	await saveSucceeds(page, "Settings saved, with settings for acme/two");
-	yaml = await readAviaryYaml(aviary);
-	expect(Object.keys(projectEntries(yaml))).toEqual(["acme/two"]);
-	expect(entryValue(projectEntries(yaml)["acme/two"], "reserve")).toBe("2");
-	expect(sharedConcurrency(yaml)).toBe("6");
+	const saved = await botProjects(aviary);
+	expect(Object.keys(saved)).toEqual(["acme/two"]);
+	expect(saved["acme/two"].reserve).toBe(2);
+	expect(await sharedConcurrency(aviary)).toBe(6);
 });
