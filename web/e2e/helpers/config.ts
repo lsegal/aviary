@@ -90,7 +90,9 @@ export async function projects(
 	name: string,
 ): Promise<Record<string, ProjectConfig>> {
 	return Object.fromEntries(
-		((await agent(mcp, name))?.projects ?? []).map((p) => [p.target, p] as const),
+		((await agent(mcp, name))?.projects ?? []).map(
+			(p) => [p.target, p] as const,
+		),
 	);
 }
 
