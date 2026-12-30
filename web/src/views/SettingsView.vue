@@ -358,7 +358,7 @@ import {
 	firstAgentPermissionsError,
 	toolRestrictionError,
 } from "../lib/agentPermissionsValidation";
-import { agentRenames } from "../lib/agentRenames";
+import { type AgentRename, agentRenames } from "../lib/agentRenames";
 import { APPROVAL_MODES } from "../lib/approval";
 import {
 	allowFromError,
@@ -2599,21 +2599,27 @@ async function saveAgentListChange(
 	name: string,
 	change: (agents: AgentEntry[], idx: number) => void,
 	deleteData: DataOwner[] = [],
+	renamedAgents: AgentRename[] = [],
 ) {
 	const saved = JSON.parse(lastSavedSnapshot.value) as AppConfig;
 	const idx = name ? saved.agents.findIndex((a) => a.name === name) : -1;
 	if (idx < 0) return;
 	change(saved.agents, idx);
-	await store.saveConfig(saved, deleteData);
+	await store.saveConfig(saved, deleteData, renamedAgents);
 	lastSavedSnapshot.value = JSON.stringify(saved);
 }
 
 async function renameAgentEntry(index: number, name: string) {
 	const entry = draft.value.agents[index];
 	if (!entry) return;
-	await saveAgentListChange(entry.name, (agents, idx) => {
-		agents[idx].name = name;
-	});
+	await saveAgentListChange(
+		entry.name,
+		(agents, idx) => {
+			agents[idx].name = name;
+		},
+		[],
+		[{ from: entry.name, to: name }],
+	);
 	entry.name = name;
 }
 
