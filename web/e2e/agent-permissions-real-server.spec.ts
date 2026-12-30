@@ -6,7 +6,7 @@ import {
 	saveSucceeds,
 	test,
 } from "./helpers/aviaryServer";
-import { agents } from "./helpers/config";
+import { agent } from "./helpers/config";
 import { MCPClient } from "./helpers/mcpClient";
 import { chooseValue, expectValue, listbox } from "./helpers/select";
 
@@ -42,16 +42,16 @@ interface Resolution {
 	effectiveDisabledTools: string[];
 }
 
-/** agent's permissions as aviary.yaml holds them, through config_get. */
+/** name's permissions as aviary.yaml holds them, through config_get. */
 async function savedPermissions(
 	aviary: AviaryServer,
-	agent = "bot",
+	name = "bot",
 ): Promise<Permissions | undefined> {
-	const configured = await agents<{ name: string; permissions?: Permissions }>(
+	const found = await agent<{ name: string; permissions?: Permissions }>(
 		new MCPClient(aviary),
+		name,
 	);
-	const found = configured.find((a) => a.name === agent);
-	expect(found, `${agent} is configured`).toBeDefined();
+	expect(found, `${name} is configured`).toBeDefined();
 	return found?.permissions;
 }
 
@@ -60,13 +60,13 @@ async function savedPermissions(
  * permissions YAML lines given, indented under the agent.
  */
 function agentsYaml(bot: string[], other?: string[]): string {
-	const agent = (name: string, perms: string[]) =>
+	const entry = (name: string, perms: string[]) =>
 		`  - name: ${name}\n    model: vllm/test\n${
 			perms.length
 				? `    permissions:\n${perms.map((l) => `      ${l}\n`).join("")}`
 				: ""
 		}`;
-	return `agents:\n${agent("bot", bot)}${other ? agent("other", other) : ""}`;
+	return `agents:\n${entry("bot", bot)}${other ? entry("other", other) : ""}`;
 }
 
 const section = (page: Page) => page.locator("#agent-settings-permissions");
