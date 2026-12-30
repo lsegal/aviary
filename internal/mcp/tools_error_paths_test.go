@@ -438,7 +438,7 @@ func TestRenameTaskErrors(t *testing.T) {
 		}}})
 	}
 	renameErr := func(string, string, string) error { return errInjected }
-	failing := func(*config.Config, *config.Config) error { return errInjected }
+	failing := func(*config.Config, *config.Config, []store.AgentRename) error { return errInjected }
 
 	t.Run("file session", func(t *testing.T) {
 		d := fileCfg(t)
@@ -466,7 +466,7 @@ func TestRenameTaskErrors(t *testing.T) {
 	})
 	t.Run("inline follow-up", func(t *testing.T) {
 		d := inlineCfg(t)
-		stubSeam(t, &renameMatchingAgentDirs, func(*config.Config, *config.Config, []store.AgentRename) error { return errInjected })
+		stubSeam(t, &renameMatchingAgentDirs, failing)
 		out := tcCall(t, d, "config_task_rename", map[string]any{"agent": "bot", "task": "inline", "new_name": "moved"})
 		assert.Contains(t, out, errInjected.Error())
 	})
