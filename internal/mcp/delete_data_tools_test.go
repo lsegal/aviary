@@ -293,3 +293,40 @@ func TestConfigSaveKeepsExecShellSettingsWithoutAllowedCommands(t *testing.T) {
 	assert.Equal(t, "/bin/zsh", exec.Shell)
 	assert.Empty(t, exec.AllowedCommands)
 }
+
+// TestConfigSaveRenamedAgentKeepsData covers #3619: a rename sent with
+// another edit to the agent moves its data, and delete_data naming its old
+// name does not delete it.
+func TestConfigSaveRenamedAgentKeepsData(t *testing.T) {
+	d, _ := setupDispatcherWithScheduler(t)
+	t.Setenv("AVIARY_CONFIG_BASE_DIR", store.DataDir())
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	cfg.Agents = append(cfg.Agents, config.AgentConfig{Name: "mover", Model: config.Models("test/x")})
+	require.NoError(t, config.Save("", cfg))
+	require.NoError(t, os.MkdirAll(store.AgentDir("mover"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(store.AgentDir("mover"), "MEMORY.md"), []byte("secret memory"), 0o600))
+
+	cfg, err = config.Load("")
+	require.NoError(t, err)
+	for i := range cfg.Agents {
+		cfg.Agents[i].Model = config.Models("anthropic/claude-sonnet-5-5")
+		if cfg.Agents[i].Name == "mover" {
+			cfg.Agents[i].Name = "moved"
+			cfg.Agents[i].WorkingDir = t.TempDir()
+		}
+	}
+	raw, err := json.Marshal(cfg)
+	require.NoError(t, err)
+	out := callText(t, d, "config_save", map[string]any{
+		"config":         string(raw),
+		"renamed_agents": []map[string]any{{"from": "mover", "to": "moved"}},
+		"delete_data":    []map[string]any{{"kind": "agent", "name": "mover"}},
+	})
+	require.Equal(t, "config saved", out)
+
+	content, err := os.ReadFile(filepath.Join(store.AgentDir("moved"), "MEMORY.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "secret memory", string(content))
+	assert.NoDirExists(t, store.AgentDir("mover"))
+}

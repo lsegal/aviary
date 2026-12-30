@@ -349,9 +349,10 @@ func TestConfigSaveWithCorruptPreviousConfig(t *testing.T) {
 func TestConfigSaveFollowUpErrors(t *testing.T) {
 	saved := `{"agents":[{"name":"bot","model":"anthropic/claude-sonnet-5-5"}]}`
 	failing := func(*config.Config, *config.Config) error { return errInjected }
+	failingRename := func(*config.Config, *config.Config, []store.AgentRename) error { return errInjected }
 	cases := map[string]func(t *testing.T){
 		"save":      func(t *testing.T) { failSaveConfig(t, 0) },
-		"rename":    func(t *testing.T) { stubSeam(t, &renameMatchingAgentDirs, failing) },
+		"rename":    func(t *testing.T) { stubSeam(t, &renameMatchingAgentDirs, failingRename) },
 		"templates": func(t *testing.T) { stubSeam(t, &ensureNewAgentTemplates, failing) },
 		"channels": func(t *testing.T) {
 			stubSeam(t, &updateChannelMetadata, func(*config.Config, *config.Config, time.Time) error { return errInjected })
@@ -437,7 +438,7 @@ func TestRenameTaskErrors(t *testing.T) {
 		}}})
 	}
 	renameErr := func(string, string, string) error { return errInjected }
-	failing := func(*config.Config, *config.Config) error { return errInjected }
+	failing := func(*config.Config, *config.Config, []store.AgentRename) error { return errInjected }
 
 	t.Run("file session", func(t *testing.T) {
 		d := fileCfg(t)
@@ -477,11 +478,11 @@ func TestApplySavedAgentChangesErrors(t *testing.T) {
 	failing := func(*config.Config, *config.Config) error { return errInjected }
 
 	stubSeam(t, &ensureNewAgentTemplates, failing)
-	assert.ErrorIs(t, applySavedAgentChanges(prev, cfg), errInjected)
+	assert.ErrorIs(t, applySavedAgentChanges(prev, cfg, nil), errInjected)
 
 	stubSeam(t, &ensureNewAgentTemplates, func(*config.Config, *config.Config) error { return nil })
 	stubSeam(t, &updateChannelMetadata, func(*config.Config, *config.Config, time.Time) error { return errInjected })
-	assert.ErrorIs(t, applySavedAgentChanges(prev, cfg), errInjected)
+	assert.ErrorIs(t, applySavedAgentChanges(prev, cfg, nil), errInjected)
 }
 
 func TestFindTaskFileSkipsOtherEntries(t *testing.T) {

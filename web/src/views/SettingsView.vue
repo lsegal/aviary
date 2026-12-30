@@ -358,6 +358,7 @@ import {
 	firstAgentPermissionsError,
 	toolRestrictionError,
 } from "../lib/agentPermissionsValidation";
+import { type AgentRename, agentRenames } from "../lib/agentRenames";
 import { APPROVAL_MODES } from "../lib/approval";
 import {
 	allowFromError,
@@ -2619,22 +2620,33 @@ async function saveAgentListChange(
 	index: number,
 	change: (agents: AgentEntry[], idx: number) => void,
 	deleteData: (savedName: string) => DataOwner[] = () => [],
+	renamedAgents: (savedName: string) => AgentRename[] = () => [],
 ) {
 	const saved = JSON.parse(lastSavedSnapshot.value) as AppConfig;
 	const idx = savedAgentIndex(saved, index);
 	if (idx < 0) return;
 	const savedName = saved.agents[idx].name;
 	change(saved.agents, idx);
-	await store.saveConfig(saved, deleteData(savedName));
+	await store.saveConfig(
+		saved,
+		deleteData(savedName),
+		renamedAgents(savedName),
+	);
 	lastSavedSnapshot.value = JSON.stringify(saved);
 }
 
 async function renameAgentEntry(index: number, name: string) {
 	const entry = draft.value.agents[index];
 	if (!entry) return;
-	await saveAgentListChange(index, (agents, idx) => {
-		agents[idx].name = name;
-	});
+	// Name the rename so the agent's data moves with it (#3619).
+	await saveAgentListChange(
+		index,
+		(agents, idx) => {
+			agents[idx].name = name;
+		},
+		() => [],
+		(savedName) => (savedName ? [{ from: savedName, to: name }] : []),
+	);
 	entry.name = name;
 }
 
@@ -3531,7 +3543,15 @@ async function persistDraftConfig() {
 		return;
 	}
 
-	await store.saveConfig(normalized);
+	// Name renamed agents so their data moves even when other settings
+	// changed in the same save (#3619).
+	const renames = lastSavedSnapshot.value
+		? agentRenames(
+				(JSON.parse(lastSavedSnapshot.value) as AppConfig).agents ?? [],
+				normalized.agents ?? [],
+			)
+		: [];
+	await store.saveConfig(normalized, [], renames);
 	// The notice names the projects whose own settings changed (#2104).
 	const notice = projectSaveNotice(
 		lastSavedSnapshot.value ? JSON.parse(lastSavedSnapshot.value) : null,

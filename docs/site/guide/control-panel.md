@@ -123,10 +123,7 @@ The agent's own settings, as sections on one scrolling page. **Save Changes** sa
 
 An agent's data lives in its data directory, `agents/<name>/` under Aviary's data directory (`~/.config/aviary` by default): `AGENTS.md`, `MEMORY.md`, `memory/`, `notes/`, its sessions and chats, and its run history. Changing **Name** and clicking **Save Changes** renames that directory to the new name, so the agent keeps its memory, chats and run history.
 
-The directory is moved only when Aviary can tell that the saved agent is the old one under a new name. For now that means:
-
-- **Rename in a save of its own.** The directory moves only when nothing else that identifies the agent changes in the same save: its model, model balance, fallbacks, memory settings, working directory, rules, permissions, channels or tasks. Save the new name first, then make the other changes. If you change both at once, the renamed agent starts with a fresh directory and the old data stays under the old name. Renaming two agents with identical settings in one save moves neither.
-- **The new name must be free.** If a directory already exists under the new name and holds anything beyond the starting template files, the move is skipped and the agent uses the existing directory.
+The directory moves even when the same save changes the agent's other settings too, such as its model or working directory, and when several agents are renamed in one save. If a directory already exists under the new name and holds anything beyond the starting template files, the move is skipped and the agent uses the existing directory.
 
 Editing `name` in `aviary.yaml` by hand does not move the directory: the server reloads the file, and the renamed agent starts with a fresh directory. Rename in the control panel instead, or stop the server and rename `agents/<old>/` to `agents/<new>/` yourself before starting it again.
 

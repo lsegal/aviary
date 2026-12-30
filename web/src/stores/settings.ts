@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import type { RouteLocationNormalizedLoaded } from "vue-router";
 import { useMCP } from "../composables/useMCP";
+import type { AgentRename } from "../lib/agentRenames";
 import type { DataOwner } from "../lib/deleteData";
 import type { ModelListValue } from "../lib/modelList";
 import type {
@@ -402,11 +403,13 @@ export const useSettingsStore = defineStore("settings", () => {
 
 	/**
 	 * Saves updated. Tasks and agents it removes keep their data unless
-	 * deleteData names them.
+	 * deleteData names them; agents renamedAgents names keep theirs under
+	 * the new name.
 	 */
 	async function saveConfig(
 		updated: AppConfig,
 		deleteData: DataOwner[] = [],
+		renamedAgents: AgentRename[] = [],
 	): Promise<void> {
 		saving.value = true;
 		error.value = null;
@@ -414,6 +417,7 @@ export const useSettingsStore = defineStore("settings", () => {
 			await callTool("config_save", {
 				config: JSON.stringify(updated),
 				...(deleteData.length ? { delete_data: deleteData } : {}),
+				...(renamedAgents.length ? { renamed_agents: renamedAgents } : {}),
 			});
 			config.value = updated;
 		} catch (e) {
