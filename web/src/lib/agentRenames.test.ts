@@ -11,9 +11,7 @@ describe("agentRenames", () => {
 	});
 
 	it("finds several renames and ignores appended agents", () => {
-		expect(
-			agentRenames(named("a", "b"), named("a2", "b2", "new")),
-		).toEqual([
+		expect(agentRenames(named("a", "b"), named("a2", "b2", "new"))).toEqual([
 			{ from: "a", to: "a2" },
 			{ from: "b", to: "b2" },
 		]);

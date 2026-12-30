@@ -358,6 +358,7 @@ import {
 	firstAgentPermissionsError,
 	toolRestrictionError,
 } from "../lib/agentPermissionsValidation";
+import { agentRenames } from "../lib/agentRenames";
 import { APPROVAL_MODES } from "../lib/approval";
 import {
 	allowFromError,
@@ -370,7 +371,6 @@ import {
 	channelTarget,
 	channelTargetName,
 } from "../lib/channels";
-import { agentRenames } from "../lib/agentRenames";
 import type { DataOwner } from "../lib/deleteData";
 import {
 	firstGeneralFieldError,
