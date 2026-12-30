@@ -69,9 +69,11 @@ Aviary's strongest built-in security controls are the per-agent permission setti
 
 Each agent starts from a preset:
 
-- `minimal`: only session and memory tools
-- `standard`: general-purpose tools such as memory, browser, scheduler, search, and skills, but no high-risk local mutation tools
-- `full`: full tool access, including filesystem writes, exec, auth, and server configuration tools
+- `minimal`: blocks the `agent`, `auth`, `exec`, `file`, `server`, `browser`, `skills`, `usage` and `project` tool groups and allows every other group, such as `session`, `memory`, `search` and `job`
+- `standard`: blocks the `auth`, `exec`, `file` and `server` groups, so it allows `agent_*`, browser, skills, search and the other general-purpose tools, but no high-risk local mutation tools
+- `full`: blocks nothing, including filesystem writes, exec, auth, and server configuration tools
+
+Presets block whole tool groups. A tool's group is the part of its name before the first `_`, such as `memory` for `memory_search` or `agent` for `agent_run`, with a few exceptions: `ping`, `server_*`, `config_*` and `coding_skills_*` are in `server`; `web_*` is in `search`; `skills_list` and `skill_*` are in `skills`; and `exec` and `exec_*` are in `exec`. A tool named without an `_` is its own group. The server and the control panel read the same preset table, `internal/config/permissions_presets.json`, so the tool picker offers exactly the tools the preset allows.
 
 Recommended usage:
 

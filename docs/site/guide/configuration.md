@@ -163,6 +163,8 @@ permissions:
 
 `allowed_commands` patterns are matched against the raw command string. Deny rules (prefix `!`) are processed in order with allow rules. `shell_interpolate: false` prevents the agent from using shell variables or subshells in commands, even when a shell is configured.
 
+Exec stays unavailable until `allowed_commands` has at least one entry. An `exec` block that sets only `shell_interpolate` or `shell`, with no `allowed_commands`, still saves, with the warning "permissions.exec has no allowedCommands entries; exec stays unavailable until one is added", so clearing the command list keeps your shell settings. An `exec` block with none of these fields is an error.
+
 ### Channel and Sender Overrides
 
 Permissions can be narrowed further at the channel level via `disabled_tools`, and at the sender level via `restrict_tools`. These only restrict - they cannot grant tools the agent-level preset does not allow.

@@ -124,21 +124,23 @@ permissions:
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `preset` | string | `"standard"` | Base tool surface: `"full"`, `"standard"`, or `"minimal"` |
-| `tools` | []string | | Explicit tool allowlist. When non-empty, only the listed tools are offered. |
+| `tools` | []string | | Explicit tool allowlist. When non-empty, only the listed tools are offered. An empty or missing list means unrestricted: every tool the preset allows. |
 | `disabled_tools` | []string | | Tools to remove from the available set regardless of preset |
 | `filesystem.allowed_paths` | []string | | Ordered allow/deny glob rules for `file_*` tools. Rules use gitignore-style globbing; prefix with `!` to deny. On a case-insensitive filesystem, such as the macOS default, deny rules cover a path in any letter case. Relative paths resolve to the agent's data directory. |
-| `exec.allowed_commands` | []string | | Ordered glob rules matched against the raw command string. Prefix with `!` to deny. |
+| `exec.allowed_commands` | []string | | Ordered glob rules matched against the raw command string. Prefix with `!` to deny. An `exec` block with only `shell_interpolate` and/or `shell` and no `allowed_commands` passes validation with a warning and saves, but exec stays unavailable until a command is allowed. A fully empty `exec` block is an error. |
 | `exec.shell_interpolate` | bool | `false` | Allow shell variable interpolation in commands |
 | `cli_builtin_tools` | bool | `false` | For `cli/...` models, let the Claude Code or Codex CLI use its own shell, file-edit and web tools. Requires `preset: full`. |
 | `exec.shell` | string | | Shell binary to use for command execution |
 
 **Preset levels:**
 
-| Preset | Description |
+| Preset | Blocked tool groups |
 | --- | --- |
-| `"standard"` _(default)_ | Blocks higher-risk local and server tools (filesystem writes, exec, config mutations) |
-| `"full"` | All tools available |
-| `"minimal"` | Only the smallest safe subset of tools |
+| `"standard"` _(default)_ | `auth`, `exec`, `file`, `server`. `agent_*`, browser, skills and the other groups stay available. |
+| `"full"` | None: all tools available |
+| `"minimal"` | `agent`, `auth`, `exec`, `file`, `server`, `browser`, `skills`, `usage`, `project`. Every other group, such as `session`, `memory`, `search` and `job`, stays available. |
+
+A tool's group is the part of its name before the first `_` (`memory_search` is in `memory`), except that `ping`, `server_*`, `config_*` and `coding_skills_*` are in `server`, `web_*` is in `search`, `skills_list` and `skill_*` are in `skills`, and `exec_*` is in `exec`. The server and the web UI both read this table from `internal/config/permissions_presets.json`. See [Permission Presets](/guide/security-permissions#permission-presets).
 
 **Path prefix shortcuts** for `allowed_paths`:
 
