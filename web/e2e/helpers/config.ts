@@ -64,22 +64,33 @@ export async function agents<A extends AgentConfig = AgentConfig>(
 	return ((await config(mcp)).agents ?? []) as A[];
 }
 
+/**
+ * The agent called name in aviary.yaml, as the server loads it, or undefined
+ * when none is configured. A spec that reads more of it names those fields in
+ * A.
+ */
+export async function agent<A extends AgentConfig = AgentConfig>(
+	mcp: MCPClient,
+	name: string,
+): Promise<A | undefined> {
+	return (await agents<A>(mcp)).find((a) => a.name === name);
+}
+
 /** The top-level settings sections in aviary.yaml, as the server loads them. */
 export async function settings(mcp: MCPClient): Promise<Settings> {
 	return config(mcp);
 }
 
 /**
- * agent's projects, keyed by target in list order, as the server loads them
+ * name's projects, keyed by target in list order, as the server loads them
  * from aviary.yaml.
  */
 export async function projects(
 	mcp: MCPClient,
-	agent: string,
+	name: string,
 ): Promise<Record<string, ProjectConfig>> {
-	const owner = (await agents(mcp)).find((a) => a.name === agent);
 	return Object.fromEntries(
-		(owner?.projects ?? []).map((p) => [p.target, p] as const),
+		((await agent(mcp, name))?.projects ?? []).map((p) => [p.target, p] as const),
 	);
 }
 

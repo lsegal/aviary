@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import type { AviaryServer } from "./aviaryServer";
-import { agents } from "./config";
+import { agent } from "./config";
 import { MCPClient } from "./mcpClient";
 
 // bot's channels against a real server (aviaryServer.ts): what aviary.yaml
@@ -42,10 +42,11 @@ export interface ChannelSession {
 
 /** bot's channels as aviary.yaml holds them, through config_get. */
 export async function savedChannels(aviary: AviaryServer): Promise<Channel[]> {
-	const configured = await agents<{ name: string; channels?: Channel[] }>(
+	const bot = await agent<{ name: string; channels?: Channel[] }>(
 		new MCPClient(aviary),
+		"bot",
 	);
-	return configured.find((a) => a.name === "bot")?.channels ?? [];
+	return bot?.channels ?? [];
 }
 
 /** bot's saved channel called name, or with ID name when it has no name. */
