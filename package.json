@@ -1,6 +1,6 @@
 {
 	"name": "aviary",
-	"version": "1.0.357",
+	"version": "1.0.358",
 	"private": true,
 	"packageManager": "pnpm@8.15.9",
 	"type": "module",
