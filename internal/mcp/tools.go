@@ -2658,8 +2658,9 @@ func registerServerTools(s *sdkmcp.Server) {
 	})
 
 	type configSaveArgs struct {
-		Config     string      `json:"config"`
-		DeleteData []dataOwner `json:"delete_data,omitempty" jsonschema:"Tasks and agents this save removes whose data to delete too: a task's session and run history, an agent's data directory. Every other removed task's session is kept as a regular chat, and every other removed agent's data stays on disk"`
+		Config        string              `json:"config"`
+		DeleteData    []dataOwner         `json:"delete_data,omitempty" jsonschema:"Tasks and agents this save removes whose data to delete too: a task's session and run history, an agent's data directory. Every other removed task's session is kept as a regular chat, and every other removed agent's data stays on disk"`
+		RenamedAgents []store.AgentRename `json:"renamed_agents,omitempty" jsonschema:"Agents this save renames, from their old name to their new one. Each one's data directory (memory, chats, notes) moves to the new name even when the save changes its other settings too. Without this, a removed and an added agent are only treated as a rename when nothing but the name differs"`
 	}
 
 	type modelsListArgs struct {
@@ -2687,7 +2688,8 @@ func registerServerTools(s *sdkmcp.Server) {
 				return nil, struct{}{}, fmt.Errorf("validation: [%s] %s: %s", issue.Level, issue.Field, issue.Message)
 			}
 		}
-		removed := removedDataOwners(prevCfg, &cfg)
+		renames := store.ExplicitAgentRenames(prevCfg, &cfg, args.RenamedAgents)
+		removed := removedDataOwners(prevCfg, &cfg, renames)
 		// Handle task files: detect tasks that were previously defined in
 		// markdown but are now removed from the incoming config and delete
 		// their files; then write any tasks marked FromFile in the incoming
@@ -2699,7 +2701,7 @@ func registerServerTools(s *sdkmcp.Server) {
 		if err := saveConfig("", &cfg); err != nil {
 			return nil, struct{}{}, err
 		}
-		if err := applySavedAgentChanges(prevCfg, &cfg); err != nil {
+		if err := applySavedAgentChanges(prevCfg, &cfg, renames); err != nil {
 			return nil, struct{}{}, err
 		}
 		if err := rekeyChannelSessions(prevCfg, &cfg); err != nil {
@@ -3352,7 +3354,7 @@ func renameTask(_ context.Context, _ *sdkmcp.CallToolRequest, args configTaskRen
 	if err := saveConfig("", cfg); err != nil {
 		return nil, struct{}{}, err
 	}
-	if err := applySavedAgentChanges(&prevCfg, cfg); err != nil {
+	if err := applySavedAgentChanges(&prevCfg, cfg, nil); err != nil {
 		return nil, struct{}{}, err
 	}
 	return text(fmt.Sprintf("task %q renamed to %q", args.Task, args.NewName))
@@ -3387,8 +3389,10 @@ func findTaskFile(tasksDir, name string) (string, config.TaskConfig) {
 
 // applySavedAgentChanges brings agent directories, templates and channel
 // metadata in line with a config saved over prev, as config_save does.
-func applySavedAgentChanges(prev, cfg *config.Config) error {
-	if err := renameMatchingAgentDirs(prev, cfg); err != nil {
+// renames names agents the save renamed, whose directories move to the new
+// name whatever else changed.
+func applySavedAgentChanges(prev, cfg *config.Config, renames []store.AgentRename) error {
+	if err := renameMatchingAgentDirs(prev, cfg, renames); err != nil {
 		return err
 	}
 	if err := ensureNewAgentTemplates(prev, cfg); err != nil {
