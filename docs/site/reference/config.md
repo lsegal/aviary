@@ -85,7 +85,7 @@ agents:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `name` | string | _(required)_ | Unique agent name |
+| `name` | string | _(required)_ | Unique agent name. Also names the agent's data directory, `agents/<name>/`; see [Renaming an agent](/guide/control-panel#renaming-an-agent) for when a rename moves it. |
 | `model` | string or list | | Model ID (e.g. `anthropic/claude-sonnet-4-6`), or a list of interchangeable primary models that prompts are balanced across by `model_balance`; an entry may be `{model, weight}`. See [Model lists](#model-lists). Falls back to `models.defaults.model`. |
 | `model_balance` | string | `round_robin` | How a `model` list is balanced: `round_robin` or `random` |
 | `fallbacks` | []string | | Ordered fallback model IDs, tried only once every primary model is unavailable |

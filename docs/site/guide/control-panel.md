@@ -115,9 +115,17 @@ The agent's Slack, Discord and Signal channels, listed in the sidebar below **Co
 
 The agent's own settings, as sections on one scrolling page. **Save Changes** saves every section at once, and **Reload** discards unsaved edits. A section's URL opens the page scrolled to it.
 
-- **General** — name, model, fallbacks, working directory, and verbose mode. The model picker takes one model or several interchangeable primaries; once two or more are picked it shows a **Balance across them** choice, and chats pick one per prompt. Fallbacks are used only once every primary is out of quota or failing. See [Model lists](/reference/config#model-lists).
+- **General** — name, model, fallbacks, working directory, and verbose mode. Saving a new name moves the agent's data with it; see [Renaming an agent](#renaming-an-agent). The model picker takes one model or several interchangeable primaries; once two or more are picked it shows a **Balance across them** choice, and chats pick one per prompt. Fallbacks are used only once every primary is out of quota or failing. See [Model lists](/reference/config#model-lists).
 - **Permissions** (`/agents/<agent>/settings/permissions`) — preset selector, the **CLI built-in tools** toggle (Full preset only), tool allow/blocklist, filesystem paths, and exec rules. With **Restrict tools** unchecked the agent gets every tool its preset allows, which is what an empty `tools` list means in `aviary.yaml`. Unchecking every tool leaves **Restrict tools** checked and shows "Select at least one tool, or uncheck Restrict tools. To block more tools, switch the preset to Minimal." **Save Changes** then refuses to save, with `Settings not saved. <agent> / Restrict tools: …`, until you select a tool or uncheck **Restrict tools**.
-- **Danger Zone** — **Remove Agent** deletes the agent, after a confirmation.
+- **Danger Zone** — **Remove Agent** deletes the agent, after a confirmation. It acts on the saved agent, so save or revert an unsaved **Name** change before removing the agent; otherwise the agent is not removed.
+
+#### Renaming an agent
+
+An agent's data lives in its data directory, `agents/<name>/` under Aviary's data directory (`~/.config/aviary` by default): `AGENTS.md`, `MEMORY.md`, `memory/`, `notes/`, its sessions and chats, and its run history. Changing **Name** and clicking **Save Changes** renames that directory to the new name, so the agent keeps its memory, chats and run history.
+
+The directory moves even when the same save changes the agent's other settings too, such as its model or working directory, and when several agents are renamed in one save. If a directory already exists under the new name and holds anything beyond the starting template files, the move is skipped and the agent uses the existing directory.
+
+Editing `name` in `aviary.yaml` by hand does not move the directory: the server reloads the file, and the renamed agent starts with a fresh directory. Rename in the control panel instead, or stop the server and rename `agents/<old>/` to `agents/<new>/` yourself before starting it again.
 
 ### Deleting data with an object
 

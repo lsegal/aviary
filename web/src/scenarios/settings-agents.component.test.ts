@@ -26,6 +26,7 @@ function mockConfig(initial: MockConfig) {
 		config: initial,
 		saves: [] as MockConfig[],
 		deleteData: [] as unknown[],
+		renamedAgents: [] as unknown[],
 	};
 	mockMCP({
 		agent_list: [],
@@ -40,6 +41,7 @@ function mockConfig(initial: MockConfig) {
 			state.config = JSON.parse(String(args?.config ?? "{}"));
 			state.saves.push(state.config);
 			if (args?.delete_data) state.deleteData.push(args.delete_data);
+			if (args?.renamed_agents) state.renamedAgents.push(args.renamed_agents);
 			return "saved";
 		},
 	});
@@ -182,6 +184,8 @@ test("Rename rejects empty and duplicate names and saves the new name", async ()
 
 	// Only the name changed; its projects and tasks moved with it.
 	expect(state.saves).toHaveLength(1);
+	// The save names the rename, so the agent's data moves with it (#3619).
+	expect(state.renamedAgents).toEqual([[{ from: "assistant", to: "atlas" }]]);
 	const renamed = state.saves[0].agents[0];
 	expect(renamed.name).toBe("atlas");
 	expect(renamed.projects).toEqual([{ target: "lsegal/aviary" }]);

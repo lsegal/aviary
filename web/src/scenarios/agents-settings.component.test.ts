@@ -690,6 +690,38 @@ test("Save Changes saves every settings section at once", async () => {
 		});
 });
 
+test("renaming an agent with another edit names the rename (#3619)", async () => {
+	let saveArgs: Args | undefined;
+	mockMCP({
+		config_get: CONFIG,
+		config_save: (args?: Args) => {
+			saveArgs = args;
+			return "ok";
+		},
+		auth_list: ["anthropic:default", "brave_api_key"],
+		session_list: [],
+		agent_list: [{ id: "a1", name: "assistant", state: "idle" }],
+		tool_list: TOOLS.slice(0, 1),
+		agent_file_list: [],
+	});
+	await openAgentPage("settings");
+
+	await page.getByPlaceholder("assistant", { exact: true }).fill("helper");
+	await page
+		.getByPlaceholder("Default: process working directory", { exact: false })
+		.fill("/srv/helper");
+	await page.getByRole("button", { name: "Save Changes" }).click();
+
+	// The page follows the agent to its new name, so wait on the save itself.
+	await expect.poll(() => saveArgs).toBeDefined();
+	expect(JSON.parse(String(saveArgs?.config ?? "{}"))).toMatchObject({
+		agents: [{ name: "helper", working_dir: "/srv/helper" }],
+	});
+	expect(saveArgs?.renamed_agents).toEqual([
+		{ from: "assistant", to: "helper" },
+	]);
+});
+
 test("Remove Agent sits in the danger zone and asks for confirmation", async () => {
 	await openAgentPage("settings");
 	const dangerZone = page.getByTestId("agent-danger-zone");

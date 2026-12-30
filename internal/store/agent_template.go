@@ -169,10 +169,20 @@ func EnsureNewAgentTemplates(prev, next *config.Config) error {
 	return nil
 }
 
-// RenameMatchingAgentDirs renames on-disk agent directories for agents whose
-// config changed only by name between prev and next. Ambiguous matches are
-// ignored, and genuinely new agents are left for template sync.
-func RenameMatchingAgentDirs(prev, next *config.Config) error {
+// AgentRename names an agent a config save renames: the name it had in the
+// previous config and the name it has in the next.
+type AgentRename struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// RenameMatchingAgentDirs renames on-disk agent directories for agents a
+// config save renamed. Each rename in renames whose From is an agent only prev
+// has and whose To is one only next has is applied whatever else changed
+// (#3619). The remaining removed and added agents are paired when their
+// configs differ only by name; ambiguous matches are ignored, and genuinely
+// new agents are left for template sync.
+func RenameMatchingAgentDirs(prev, next *config.Config, renames []AgentRename) error {
 	if prev == nil || next == nil {
 		return nil
 	}
@@ -186,24 +196,31 @@ func RenameMatchingAgentDirs(prev, next *config.Config) error {
 		nextByName[agent.Name] = agent
 	}
 
+	pairs := ExplicitAgentRenames(prev, next, renames)
+	renamedFrom := make(map[string]struct{}, len(pairs))
+	renamedTo := make(map[string]struct{}, len(pairs))
+	for _, rename := range pairs {
+		renamedFrom[rename.From] = struct{}{}
+		renamedTo[rename.To] = struct{}{}
+	}
+
 	removed := make([]config.AgentConfig, 0)
 	added := make([]config.AgentConfig, 0)
 	for _, agent := range prev.Agents {
-		if _, ok := nextByName[agent.Name]; !ok {
+		_, kept := nextByName[agent.Name]
+		_, explicit := renamedFrom[agent.Name]
+		if !kept && !explicit {
 			removed = append(removed, agent)
 		}
 	}
 	for _, agent := range next.Agents {
-		if _, ok := prevByName[agent.Name]; !ok {
+		_, existed := prevByName[agent.Name]
+		_, explicit := renamedTo[agent.Name]
+		if !existed && !explicit {
 			added = append(added, agent)
 		}
 	}
 
-	type pair struct {
-		from string
-		to   string
-	}
-	pairs := make([]pair, 0)
 	usedAdded := make(map[int]struct{})
 	for _, oldAgent := range removed {
 		matchIdx := -1
@@ -225,47 +242,87 @@ func RenameMatchingAgentDirs(prev, next *config.Config) error {
 			continue
 		}
 		usedAdded[matchIdx] = struct{}{}
-		pairs = append(pairs, pair{from: oldAgent.Name, to: added[matchIdx].Name})
+		pairs = append(pairs, AgentRename{From: oldAgent.Name, To: added[matchIdx].Name})
 	}
 
 	for _, rename := range pairs {
-		oldDir := AgentDir(rename.from)
-		newDir := AgentDir(rename.to)
-		if oldDir == newDir {
-			continue
-		}
-
-		if _, err := os.Stat(oldDir); err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return fmt.Errorf("stat old agent dir for %q: %w", rename.from, err)
-		}
-		if _, err := os.Stat(newDir); err == nil {
-			// If the target exists but appears to contain only scaffold/template
-			// files (i.e. it was created by SyncAgentTemplate rather than
-			// containing real user data), remove it so we can perform the
-			// rename. If it contains any non-template files, skip the rename.
-			isTemplateOnly, tErr := isTemplateOnlyDir(newDir)
-			if tErr != nil {
-				return fmt.Errorf("stat new agent dir for %q: %w", rename.to, tErr)
-			}
-			if !isTemplateOnly {
-				continue
-			}
-			if err := os.RemoveAll(newDir); err != nil {
-				return fmt.Errorf("remove template dir %q: %w", newDir, err)
-			}
-		} else if !os.IsNotExist(err) {
-			return fmt.Errorf("stat new agent dir for %q: %w", rename.to, err)
-		}
-		// oldDir exists and agent directory names are single path components,
-		// so newDir's parent (the agents directory) already exists.
-		if err := os.Rename(oldDir, newDir); err != nil {
-			return fmt.Errorf("rename agent dir %q -> %q: %w", rename.from, rename.to, err)
+		if err := renameAgentDir(rename.From, rename.To); err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+// ExplicitAgentRenames returns the renames that rename an agent only prev
+// has to one only next has, each agent at most once, in order.
+func ExplicitAgentRenames(prev, next *config.Config, renames []AgentRename) []AgentRename {
+	if prev == nil || next == nil {
+		return nil
+	}
+	inPrev := make(map[string]bool, len(prev.Agents))
+	inNext := make(map[string]bool, len(next.Agents))
+	for _, agent := range prev.Agents {
+		inPrev[agent.Name] = true
+	}
+	for _, agent := range next.Agents {
+		inNext[agent.Name] = true
+	}
+	usedFrom := make(map[string]bool, len(renames))
+	usedTo := make(map[string]bool, len(renames))
+	out := make([]AgentRename, 0, len(renames))
+	for _, rename := range renames {
+		from, to := strings.TrimSpace(rename.From), strings.TrimSpace(rename.To)
+		if !inPrev[from] || inNext[from] || !inNext[to] || inPrev[to] {
+			continue
+		}
+		if usedFrom[from] || usedTo[to] {
+			continue
+		}
+		usedFrom[from], usedTo[to] = true, true
+		out = append(out, AgentRename{From: from, To: to})
+	}
+	return out
+}
+
+// renameAgentDir moves agent from's data directory to agent to's. A missing
+// source is skipped, and a target holding more than the template is kept.
+func renameAgentDir(from, to string) error {
+	oldDir := AgentDir(from)
+	newDir := AgentDir(to)
+	if oldDir == newDir {
+		return nil
+	}
+
+	if _, err := os.Stat(oldDir); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("stat old agent dir for %q: %w", from, err)
+	}
+	if _, err := os.Stat(newDir); err == nil {
+		// If the target exists but appears to contain only scaffold/template
+		// files (i.e. it was created by SyncAgentTemplate rather than
+		// containing real user data), remove it so we can perform the
+		// rename. If it contains any non-template files, skip the rename.
+		isTemplateOnly, tErr := isTemplateOnlyDir(newDir)
+		if tErr != nil {
+			return fmt.Errorf("stat new agent dir for %q: %w", to, tErr)
+		}
+		if !isTemplateOnly {
+			return nil
+		}
+		if err := os.RemoveAll(newDir); err != nil {
+			return fmt.Errorf("remove template dir %q: %w", newDir, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat new agent dir for %q: %w", to, err)
+	}
+	// oldDir exists and agent directory names are single path components,
+	// so newDir's parent (the agents directory) already exists.
+	if err := os.Rename(oldDir, newDir); err != nil {
+		return fmt.Errorf("rename agent dir %q -> %q: %w", from, to, err)
+	}
 	return nil
 }
 

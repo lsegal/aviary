@@ -125,6 +125,7 @@ Save an updated configuration. The full config object must be provided as a JSON
 | --- | --- | --- | --- |
 | `config` | string | yes | Full JSON-encoded `Config` object |
 | `delete_data` | array | no | Tasks and agents this save removes whose data to delete too, as `{ "kind": "task", "agent", "name" }` or `{ "kind": "agent", "name" }` |
+| `renamed_agents` | array | no | Agents this save renames, as `{ "from": "<old name>", "to": "<new name>" }` |
 
 **Returns:** Text confirmation.
 
@@ -132,6 +133,7 @@ Save an updated configuration. The full config object must be provided as a JSON
 - Validates the config; returns an error for invalid configurations.
 - Rotates a backup copy of the previous `aviary.yaml`.
 - Writes the new `aviary.yaml`.
+- Moves a renamed agent's data directory (memory, chats, notes) to its new name. An agent named in `renamed_agents` moves whatever else the save changes about it, and its old name is never treated as a removed agent. Without it, a removed and an added agent count as a rename only when nothing but the name differs.
 - Creates agent data directories for any new agents.
 - Updates channel metadata and session targets.
 - Releases the data of removed tasks and agents. A removed task named in `delete_data` loses its session and run history; any other removed task's session becomes a regular chat titled `<task> (archived)`. A removed agent named in `delete_data` loses its data directory; any other removed agent's data stays on disk.

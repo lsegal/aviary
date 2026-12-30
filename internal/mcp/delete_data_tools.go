@@ -9,6 +9,7 @@ import (
 
 	"github.com/lsegal/aviary/internal/config"
 	"github.com/lsegal/aviary/internal/sessiontarget"
+	"github.com/lsegal/aviary/internal/store"
 )
 
 type deletePreviewArgs struct {
@@ -85,10 +86,18 @@ type removedOwner struct {
 
 // removedDataOwners lists the tasks and agents in prev that next drops. A
 // task counts only when its agent stays, since an agent that goes takes its
-// tasks along.
-func removedDataOwners(prev, next *config.Config) []removedOwner {
+// tasks along. An agent renames names is renamed, not dropped, so its data
+// is never deleted.
+func removedDataOwners(prev, next *config.Config, renames []store.AgentRename) []removedOwner {
+	renamed := make(map[string]bool, len(renames))
+	for _, r := range renames {
+		renamed[r.From] = true
+	}
 	var out []removedOwner
 	for _, pa := range prev.Agents {
+		if renamed[pa.Name] {
+			continue
+		}
 		ni := agentIndex(next, pa.Name)
 		if ni < 0 {
 			out = append(out, removedOwner{dataOwner{Kind: "agent", Name: pa.Name}, pa})

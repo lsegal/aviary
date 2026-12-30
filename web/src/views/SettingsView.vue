@@ -185,11 +185,11 @@
 		<p>
 			This will remove
 			<span
-				class="font-medium text-gray-900 dark:text-white">{{ removeAgentTarget !== null ? (draft?.agents[removeAgentTarget]?.name || 'this agent') : '' }}</span>
+				class="font-medium text-gray-900 dark:text-white">{{ removeAgentTarget !== null ? (savedAgentName(removeAgentTarget) || draft?.agents[removeAgentTarget]?.name || 'this agent') : '' }}</span>
 			from the configuration. This cannot be undone.
 		</p>
 		<DeleteDataOption v-model="removeAgentData" kind="agent"
-			:name="removeAgentOpen && removeAgentTarget !== null ? (draft?.agents[removeAgentTarget]?.name ?? '') : ''"
+			:name="removeAgentOpen && removeAgentTarget !== null ? (savedAgentName(removeAgentTarget) || (draft?.agents[removeAgentTarget]?.name ?? '')) : ''"
 			test-id="remove-agent-data" />
 	</ConfirmDialog>
 
@@ -358,6 +358,7 @@ import {
 	firstAgentPermissionsError,
 	toolRestrictionError,
 } from "../lib/agentPermissionsValidation";
+import { type AgentRename, agentRenames } from "../lib/agentRenames";
 import { APPROVAL_MODES } from "../lib/approval";
 import {
 	allowFromError,
@@ -2591,28 +2592,61 @@ async function confirmRemoveAgent() {
 	}
 }
 
+// The saved agent a draft entry stands for, as its index in the saved
+// config, or -1 for an agent that was never saved. A draft entry whose name
+// was edited but not saved (#3620) keeps its place: the draft lists the saved
+// agents in their saved order, with new agents after them, so it is the saved
+// agent at the same index, unless that agent's name is still in the draft.
+function savedAgentIndex(saved: AppConfig, index: number): number {
+	const name = draft.value.agents[index]?.name;
+	const byName = name ? saved.agents.findIndex((a) => a.name === name) : -1;
+	if (byName >= 0) return byName;
+	const atIndex = saved.agents[index];
+	if (!atIndex) return -1;
+	return draft.value.agents.some((a) => a.name === atIndex.name) ? -1 : index;
+}
+
+/** The saved name of the agent at index in the draft, or "" if never saved. */
+function savedAgentName(index: number): string {
+	if (!lastSavedSnapshot.value) return "";
+	const saved = JSON.parse(lastSavedSnapshot.value) as AppConfig;
+	return saved.agents[savedAgentIndex(saved, index)]?.name ?? "";
+}
+
 // System → Settings' Agents list renames and deletes an agent straight away.
 // Only that change is saved; other unsaved edits stay in the draft. An agent
 // that was never saved only changes in the draft.
 async function saveAgentListChange(
-	name: string,
+	index: number,
 	change: (agents: AgentEntry[], idx: number) => void,
-	deleteData: DataOwner[] = [],
+	deleteData: (savedName: string) => DataOwner[] = () => [],
+	renamedAgents: (savedName: string) => AgentRename[] = () => [],
 ) {
 	const saved = JSON.parse(lastSavedSnapshot.value) as AppConfig;
-	const idx = name ? saved.agents.findIndex((a) => a.name === name) : -1;
+	const idx = savedAgentIndex(saved, index);
 	if (idx < 0) return;
+	const savedName = saved.agents[idx].name;
 	change(saved.agents, idx);
-	await store.saveConfig(saved, deleteData);
+	await store.saveConfig(
+		saved,
+		deleteData(savedName),
+		renamedAgents(savedName),
+	);
 	lastSavedSnapshot.value = JSON.stringify(saved);
 }
 
 async function renameAgentEntry(index: number, name: string) {
 	const entry = draft.value.agents[index];
 	if (!entry) return;
-	await saveAgentListChange(entry.name, (agents, idx) => {
-		agents[idx].name = name;
-	});
+	// Name the rename so the agent's data moves with it (#3619).
+	await saveAgentListChange(
+		index,
+		(agents, idx) => {
+			agents[idx].name = name;
+		},
+		() => [],
+		(savedName) => (savedName ? [{ from: savedName, to: name }] : []),
+	);
 	entry.name = name;
 }
 
@@ -2621,11 +2655,12 @@ async function deleteAgentEntry(index: number, deleteData = false) {
 	const entry = draft.value.agents[index];
 	if (!entry) return;
 	await saveAgentListChange(
-		entry.name,
+		index,
 		(agents, idx) => {
 			agents.splice(idx, 1);
 		},
-		deleteData && entry.name ? [{ kind: "agent", name: entry.name }] : [],
+		(savedName) =>
+			deleteData && savedName ? [{ kind: "agent", name: savedName }] : [],
 	);
 	draft.value.agents.splice(index, 1);
 }
@@ -3508,7 +3543,15 @@ async function persistDraftConfig() {
 		return;
 	}
 
-	await store.saveConfig(normalized);
+	// Name renamed agents so their data moves even when other settings
+	// changed in the same save (#3619).
+	const renames = lastSavedSnapshot.value
+		? agentRenames(
+				(JSON.parse(lastSavedSnapshot.value) as AppConfig).agents ?? [],
+				normalized.agents ?? [],
+			)
+		: [];
+	await store.saveConfig(normalized, [], renames);
 	// The notice names the projects whose own settings changed (#2104).
 	const notice = projectSaveNotice(
 		lastSavedSnapshot.value ? JSON.parse(lastSavedSnapshot.value) : null,
