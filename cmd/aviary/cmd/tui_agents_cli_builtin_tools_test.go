@@ -100,6 +100,7 @@ func TestAgentMgrPresetChangeClearsCLIBuiltinTools(t *testing.T) {
 			m, cmd := pressKeys(t, m, "enter")
 			require.NotNil(t, cmd)
 			assert.Empty(t, m.err, "the save passes config.Validate")
+			assert.Equal(t, savedMsg{}, cmd())
 			loaded, err := config.Load(cfgPath)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, loaded.Agents[0].Permissions)
@@ -122,6 +123,7 @@ func TestAgentMgrCLIBuiltinToolsSaveRoundTrip(t *testing.T) {
 		m, cmd := pressKeys(t, m, "enter")
 		require.NotNil(t, cmd)
 		require.Empty(t, m.err)
+		require.Equal(t, savedMsg{}, cmd())
 		loaded, err := config.Load(cfgPath)
 		require.NoError(t, err)
 		return m, loaded.Agents[0].Permissions
