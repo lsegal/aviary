@@ -262,12 +262,8 @@ test.describe("Remove Agent", () => {
 		await expect(workingDir(page)).toHaveValue(aviary.home);
 		await saveSucceeds(page);
 		expect(
-			(
-				await agent<AgentConfig & { working_dir?: string }>(
-					seeded.mcp,
-					"other",
-				)
-			)?.working_dir,
+			(await agent<AgentConfig & { working_dir?: string }>(seeded.mcp, "other"))
+				?.working_dir,
 		).toBe(aviary.home);
 	});
 });
