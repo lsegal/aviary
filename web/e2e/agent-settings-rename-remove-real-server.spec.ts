@@ -82,8 +82,20 @@ const workingDir = (page: Page) =>
 	general(page).getByPlaceholder(/^Default: process working directory/);
 
 async function openGeneral(page: Page, aviary: AviaryServer, name = "bot") {
-	await page.goto(`${aviary.url}/agents/${name}/settings/general`);
+	await page.goto(`${aviary.url}/agents/${name}/settings`);
 	await expect(nameField(page)).toHaveValue(name);
+}
+
+/**
+ * Opens pathname in the running app, as its own links do, so the unsaved
+ * settings draft survives; page.goto would reload the app and drop it.
+ */
+async function navigate(page: Page, pathname: string) {
+	await page.evaluate((to) => {
+		history.pushState({}, "", to);
+		dispatchEvent(new PopStateEvent("popstate"));
+	}, pathname);
+	await expect(page).toHaveURL(new RegExp(`${pathname}$`));
 }
 
 /** Renames the open agent in General and saves. */
@@ -231,7 +243,7 @@ test.describe("Remove Agent", () => {
 		await openGeneral(page, aviary, "other");
 		await enter(workingDir(page), aviary.home);
 
-		await page.goto(`${aviary.url}/agents/bot/settings/general`);
+		await navigate(page, "/agents/bot/settings");
 		await expect(nameField(page)).toHaveValue("bot");
 		await removeAgent(page, false);
 
@@ -246,7 +258,7 @@ test.describe("Remove Agent", () => {
 		expect(await readAviaryYaml(aviary)).not.toContain("working_dir");
 
 		// The edit is still in the draft, unsaved, until Save Changes.
-		await page.goto(`${aviary.url}/agents/other/settings/general`);
+		await navigate(page, "/agents/other/settings");
 		await expect(workingDir(page)).toHaveValue(aviary.home);
 		await saveSucceeds(page);
 		expect(
