@@ -96,6 +96,7 @@ const (
 	editItemWorkingDir
 	editItemVerbose
 	editItemPermissionsPreset
+	editItemCLIBuiltinTools
 	editItemAllowedTools
 	editItemDisabledTools
 	editItemFilesystemPaths
@@ -348,8 +349,13 @@ func (m agentMgrModel) activateAgentFieldItem() (tea.Model, tea.Cmd) {
 }
 
 // activatePermissionsItem handles the permissions fields of the edit menu:
-// Exec interpolate toggles, the rest open the text editor.
+// Exec interpolate and CLI built-in tools toggle, the rest open the text
+// editor.
 func (m agentMgrModel) activatePermissionsItem() (tea.Model, tea.Cmd) {
+	if m.editCursor == editItemCLIBuiltinTools {
+		m.toggleCLIBuiltinTools()
+		return m, nil
+	}
 	if m.editCursor == editItemExecInterpolate {
 		perms := m.ensureDraftPermissions()
 		if perms.Exec == nil {
@@ -552,7 +558,36 @@ func (m *agentMgrModel) applyPermissionsPreset(value string) {
 	} else {
 		m.ensureDraftPermissions().Preset = config.PermissionsPreset(value)
 	}
+	if m.draft.Permissions != nil && config.EffectivePermissionsPreset(m.draft.Permissions) != config.PermissionsPresetFull {
+		m.draft.Permissions.CLIBuiltinTools = false
+	}
 	m.compactDraftPermissions()
+}
+
+// cliBuiltinToolsRequiresFull is shown when CLI built-in tools cannot be
+// turned on because the effective preset is not Full.
+const cliBuiltinToolsRequiresFull = "CLI built-in tools requires the Full permissions preset"
+
+// cliBuiltinToolsHint matches the web Settings warning for the toggle.
+const cliBuiltinToolsHint = "Lets a cli/claude or cli/codex agent use the CLI's own shell, file-edit and web tools. " +
+	"They run outside Aviary's exec and filesystem policies, so leave this off for agents reachable from Slack, Discord or Signal. " +
+	"Requires the Full preset."
+
+// toggleCLIBuiltinTools flips the draft's cli_builtin_tools opt-in. It can
+// only be turned on under the Full preset; turning it off always works.
+func (m *agentMgrModel) toggleCLIBuiltinTools() {
+	if m.draft.Permissions != nil && m.draft.Permissions.CLIBuiltinTools {
+		m.draft.Permissions.CLIBuiltinTools = false
+		m.err = ""
+		m.compactDraftPermissions()
+		return
+	}
+	if m.draft.Permissions == nil || config.EffectivePermissionsPreset(m.draft.Permissions) != config.PermissionsPresetFull {
+		m.err = cliBuiltinToolsRequiresFull
+		return
+	}
+	m.draft.Permissions.CLIBuiltinTools = true
+	m.err = ""
 }
 
 func (m *agentMgrModel) applyExecAllowedCommands(allowedCommands []string) {
@@ -909,6 +944,9 @@ func (m agentMgrModel) viewEditMenu() string {
 		}
 		b.WriteString(tuiCursor(i == m.editCursor) + " " + label + "  " + value + "\n")
 	}
+	if m.editCursor == editItemCLIBuiltinTools {
+		b.WriteString("\n" + tuiHelpStyle.Render(cliBuiltinToolsHint) + "\n")
+	}
 	b.WriteString("\n" + tuiHelpStyle.Render("Enter select · ↑/↓ navigate · Esc back"))
 	return b.String()
 }
@@ -983,8 +1021,12 @@ func (m agentMgrModel) editMenuItems() [][2]string {
 	execAllowedCommands := ""
 	execShellInterpolate := boolLabel(false)
 	execShell := ""
+	cliBuiltinTools := "off (requires Full preset)"
 	if m.draft.Permissions != nil {
 		preset = string(config.EffectivePermissionsPreset(m.draft.Permissions))
+		if preset == string(config.PermissionsPresetFull) {
+			cliBuiltinTools = boolLabel(m.draft.Permissions.CLIBuiltinTools)
+		}
 		perms = strings.Join(m.draft.Permissions.Tools, ", ")
 		disabledTools = strings.Join(m.draft.Permissions.DisabledTools, ", ")
 		if m.draft.Permissions.Filesystem != nil {
@@ -1008,6 +1050,7 @@ func (m agentMgrModel) editMenuItems() [][2]string {
 		{"Working dir", m.draft.WorkingDir},
 		{"Verbose", boolLabel(config.BoolOr(m.draft.Verbose, false))},
 		{"Permissions preset", preset},
+		{"CLI built-in tools", cliBuiltinTools},
 		{"Allowed tools", perms},
 		{"Disabled tools", disabledTools},
 		{"Filesystem paths", filesystemAllowedPaths},
@@ -1071,7 +1114,7 @@ func execPermissionsEmpty(exec *config.ExecPermissionsConfig) bool {
 func permissionsEmpty(perms *config.PermissionsConfig) bool {
 	noToolLists := len(perms.Tools) == 0 && len(perms.DisabledTools) == 0
 	noSandbox := perms.Filesystem == nil && perms.Exec == nil
-	return noToolLists && noSandbox && perms.Preset == ""
+	return noToolLists && noSandbox && perms.Preset == "" && !perms.CLIBuiltinTools
 }
 
 func (m agentMgrModel) channelFieldLabels() []string {
