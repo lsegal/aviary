@@ -496,3 +496,81 @@ func TestRenameMatchingAgentDirs_RenameErrorIsReturned(t *testing.T) {
 	assert.FileExists(t, filepath.Join(AgentDir("old"), "sessions", "s.jsonl"))
 	assert.NoDirExists(t, AgentDir("new"))
 }
+
+func TestRenameMatchingAgentDirs_ExplicitRenameMovesChangedAgent(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	writeTestFile(t, filepath.Join(AgentDir("bot"), "MEMORY.md"), "secret")
+
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "bot2", Model: config.Models("m"), WorkingDir: "/tmp"}}}
+
+	assert.NoError(t, RenameMatchingAgentDirs(prev, next, []AgentRename{{From: " bot ", To: "bot2"}}))
+	content, err := os.ReadFile(filepath.Join(AgentDir("bot2"), "MEMORY.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "secret", string(content))
+	assert.NoDirExists(t, AgentDir("bot"))
+}
+
+func TestRenameMatchingAgentDirs_ExplicitRenamesResolveIdenticalConfigs(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	writeTestFile(t, filepath.Join(AgentDir("a"), "MEMORY.md"), "a")
+	writeTestFile(t, filepath.Join(AgentDir("b"), "MEMORY.md"), "b")
+
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "a", Model: config.Models("m")}, {Name: "b", Model: config.Models("m")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "a2", Model: config.Models("m")}, {Name: "b2", Model: config.Models("m")}}}
+
+	renames := []AgentRename{{From: "a", To: "a2"}, {From: "b", To: "b2"}}
+	assert.NoError(t, RenameMatchingAgentDirs(prev, next, renames))
+	for name, want := range map[string]string{"a2": "a", "b2": "b"} {
+		content, err := os.ReadFile(filepath.Join(AgentDir(name), "MEMORY.md"))
+		require.NoError(t, err)
+		assert.Equal(t, want, string(content))
+	}
+}
+
+func TestRenameMatchingAgentDirs_ExplicitRenameKeepsHeuristicForOthers(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	writeTestFile(t, filepath.Join(AgentDir("a"), "MEMORY.md"), "a")
+	writeTestFile(t, filepath.Join(AgentDir("b"), "MEMORY.md"), "b")
+
+	// a is renamed explicitly with a model change; b is renamed by name only,
+	// and its config matches a2's, which must not be paired with it.
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "a", Model: config.Models("m1")}, {Name: "b", Model: config.Models("m2")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "a2", Model: config.Models("m2")}, {Name: "b2", Model: config.Models("m2")}}}
+
+	assert.NoError(t, RenameMatchingAgentDirs(prev, next, []AgentRename{{From: "a", To: "a2"}}))
+	for name, want := range map[string]string{"a2": "a", "b2": "b"} {
+		content, err := os.ReadFile(filepath.Join(AgentDir(name), "MEMORY.md"))
+		require.NoError(t, err)
+		assert.Equal(t, want, string(content))
+	}
+}
+
+func TestRenameMatchingAgentDirs_ExplicitRenameKeepsTargetWithUserData(t *testing.T) {
+	setupAgentTemplateDataDir(t)
+	require.NoError(t, os.MkdirAll(AgentDir("old"), 0o700))
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "old", Model: config.Models("m1")}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "new", Model: config.Models("m2")}}}
+	writeTestFile(t, filepath.Join(AgentDir("new"), "notes.md"), "user data")
+
+	assert.NoError(t, RenameMatchingAgentDirs(prev, next, []AgentRename{{From: "old", To: "new"}}))
+	assert.DirExists(t, AgentDir("old"), "a target holding user data is never overwritten")
+}
+
+func TestExplicitAgentRenames(t *testing.T) {
+	prev := &config.Config{Agents: []config.AgentConfig{{Name: "a"}, {Name: "b"}, {Name: "keep"}}}
+	next := &config.Config{Agents: []config.AgentConfig{{Name: "a2"}, {Name: "b2"}, {Name: "keep"}}}
+
+	got := ExplicitAgentRenames(prev, next, []AgentRename{
+		{From: "a", To: "a2"},
+		{From: "a", To: "b2"},    // a already renamed
+		{From: "b", To: "a2"},    // a2 already taken
+		{From: "keep", To: "b2"}, // keep stays in next
+		{From: "b", To: "keep"},  // keep was already in prev
+		{From: "gone", To: "b2"}, // gone was never in prev
+		{From: "b", To: "b2"},
+	})
+	assert.Equal(t, []AgentRename{{From: "a", To: "a2"}, {From: "b", To: "b2"}}, got)
+	assert.Nil(t, ExplicitAgentRenames(nil, next, nil))
+	assert.Nil(t, ExplicitAgentRenames(prev, nil, nil))
+}

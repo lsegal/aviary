@@ -370,6 +370,7 @@ import {
 	channelTarget,
 	channelTargetName,
 } from "../lib/channels";
+import { agentRenames } from "../lib/agentRenames";
 import type { DataOwner } from "../lib/deleteData";
 import {
 	firstGeneralFieldError,
@@ -3508,7 +3509,15 @@ async function persistDraftConfig() {
 		return;
 	}
 
-	await store.saveConfig(normalized);
+	// Name renamed agents so their data moves even when other settings
+	// changed in the same save (#3619).
+	const renames = lastSavedSnapshot.value
+		? agentRenames(
+				(JSON.parse(lastSavedSnapshot.value) as AppConfig).agents ?? [],
+				normalized.agents ?? [],
+			)
+		: [];
+	await store.saveConfig(normalized, [], renames);
 	// The notice names the projects whose own settings changed (#2104).
 	const notice = projectSaveNotice(
 		lastSavedSnapshot.value ? JSON.parse(lastSavedSnapshot.value) : null,
