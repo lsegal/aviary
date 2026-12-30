@@ -1749,6 +1749,50 @@ describe("agent pages", () => {
 		m.wrapper.unmount();
 	});
 
+	it("removes the saved agent after an unsaved name edit (#3620)", async () => {
+		const m = await mountSettings("/agents/beta/settings", twoAgents());
+		m.ctx.draft.agents[1].name = "zzz";
+		m.ctx.removeAgent(1);
+		await m.settle();
+		// The dialog names the agent that is removed.
+		expect(m.wrapper.text()).toContain("This will remove beta");
+		await (dialog(m, "remove-agent-dialog").action as () => Promise<void>)();
+		await m.settle();
+		const [saved, owners] = fakes.settings.saveConfig.mock.calls[0];
+		expect(saved.agents.map((a: { name: string }) => a.name)).toEqual([
+			"alpha",
+		]);
+		expect(owners).toEqual([{ kind: "agent", name: "beta" }]);
+		expect(m.ctx.draft.agents).toHaveLength(1);
+		m.wrapper.unmount();
+	});
+
+	it("renames the saved agent after an unsaved name edit (#3620)", async () => {
+		const m = await mountSettings("/system/settings", twoAgents());
+		m.ctx.draft.agents[0].name = "edited";
+		await m.ctx.renameAgentEntry(0, "renamed");
+		const saved = fakes.settings.saveConfig.mock.calls[0][0];
+		expect(saved.agents.map((a: { name: string }) => a.name)).toEqual([
+			"renamed",
+			"beta",
+		]);
+		expect(m.ctx.draft.agents[0].name).toBe("renamed");
+		m.wrapper.unmount();
+	});
+
+	it("only drops a never-saved agent from the draft beside an unsaved rename", async () => {
+		const m = await mountSettings("/system/settings", twoAgents());
+		m.ctx.draft.agents[1].name = "zzz";
+		m.ctx.draft.agents.push(agent("gamma"));
+		await m.ctx.deleteAgentEntry(2, true);
+		expect(fakes.settings.saveConfig).not.toHaveBeenCalled();
+		expect(m.ctx.draft.agents.map((a: { name: string }) => a.name)).toEqual([
+			"alpha",
+			"zzz",
+		]);
+		m.wrapper.unmount();
+	});
+
 	it("keeps the slot's address when removing an earlier agent", async () => {
 		const cfg = twoAgents();
 		cfg.agents.push(agent("gamma") as never);
