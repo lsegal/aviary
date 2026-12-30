@@ -56,9 +56,11 @@ agents:
 
 While the project runs fewer jobs than it reserves, the difference stays free for it alone: other projects never take those slots, even while it is idle, so its next job starts at once instead of waiting for another project's job to finish. Past its reservation it shares the remaining slots like any other project. With the example above, `owner/busy` runs at most 3 jobs while `owner/quiet` runs none, and `owner/quiet` can still use all 4 when `owner/busy` has nothing to do.
 
-A reserve must be at least `1` and at most the project's own `concurrency` when it has one. Every project's reserve together must fit under the shared `projects.concurrency`: config validation rejects a larger total, and so do the settings card and `project_update`.
+A reserve must be at least `1` and at most the project's own `concurrency` when it has one. Every project's reserve together must fit under the shared `projects.concurrency`: config validation rejects a larger total, and so do the settings card, `project_update` and [`aviary configure`](/reference/cli#aviary-configure).
 
 The checks hold in both directions, so a limit can't be lowered under the reserves either. On the project's **Concurrency** card, **Max running jobs** can't go below the project's **Reserved slots**: the card shows "Max running jobs must be at least this project's Reserved slots (N)." and doesn't store the value. On **Code Loop Settings**, the shared **Jobs at once, across every project** field can't go below the total **Reserved slots** of every agent's projects. An empty field means the default limit of 3, and that default is checked against the reserves too. When the field loses focus with a value that's too low, it shows an error such as "Jobs at once can't be 2: projects reserve 3 slots in total. Lower their Reserved slots first." and goes back to the limit still in effect. Lower the reserves first, then the limit.
+
+`aviary configure` enforces the same checks. Its Code Loop form refuses a Concurrency below the total Reserved slots with the same message as the web, and its agent project editor shows the web's inline errors for a **Max running jobs** below the project's Reserve and for a Reserve that pushes the total over the shared Concurrency. The project editor also rejects a target it can't parse, and a target another project already uses under this agent or another one, comparing them as the same project whatever their URL, letter case, trailing slash or `.git` URL spelling.
 
 A project without `reserve` behaves exactly as before.
 

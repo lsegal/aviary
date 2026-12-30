@@ -116,7 +116,7 @@ The agent's Slack, Discord and Signal channels, listed in the sidebar below **Co
 The agent's own settings, as sections on one scrolling page. **Save Changes** saves every section at once, and **Reload** discards unsaved edits. A section's URL opens the page scrolled to it.
 
 - **General** — name, model, fallbacks, working directory, and verbose mode. The model picker takes one model or several interchangeable primaries; once two or more are picked it shows a **Balance across them** choice, and chats pick one per prompt. Fallbacks are used only once every primary is out of quota or failing. See [Model lists](/reference/config#model-lists).
-- **Permissions** (`/agents/<agent>/settings/permissions`) — preset selector, the **CLI built-in tools** toggle (Full preset only), tool allow/blocklist, filesystem paths, and exec rules.
+- **Permissions** (`/agents/<agent>/settings/permissions`) — preset selector, the **CLI built-in tools** toggle (Full preset only), tool allow/blocklist, filesystem paths, and exec rules. With **Restrict tools** unchecked the agent gets every tool its preset allows, which is what an empty `tools` list means in `aviary.yaml`. Unchecking every tool leaves **Restrict tools** checked and shows "Select at least one tool, or uncheck Restrict tools. To block more tools, switch the preset to Minimal." **Save Changes** then refuses to save, with `Settings not saved. <agent> / Restrict tools: …`, until you select a tool or uncheck **Restrict tools**.
 - **Danger Zone** — **Remove Agent** deletes the agent, after a confirmation.
 
 ### Deleting data with an object
