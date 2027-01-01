@@ -151,12 +151,7 @@ export function errorLine(text = ""): number {
 }
 
 export type LuaTokenKind =
-	| "keyword"
-	| "string"
-	| "comment"
-	| "number"
-	| "builtin"
-	| "text";
+	"keyword" | "string" | "comment" | "number" | "builtin" | "text";
 
 export interface LuaToken {
 	kind: LuaTokenKind;

@@ -238,11 +238,7 @@ export function normalizeNotificationPrefs(raw: unknown): NotificationPrefs {
 
 /** Why the browser can or can't show system notifications. */
 export type SystemPermission =
-	| "granted"
-	| "denied"
-	| "default"
-	| "unsupported"
-	| "insecure";
+	"granted" | "denied" | "default" | "unsupported" | "insecure";
 
 export function systemPermission(): SystemPermission {
 	if (!window.isSecureContext) return "insecure";

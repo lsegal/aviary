@@ -1,9 +1,6 @@
 /** The verdicts task_analyze gives a task as it is edited. */
 export type TaskVerdict =
-	| "deterministic"
-	| "partial"
-	| "nondeterministic"
-	| "script";
+	"deterministic" | "partial" | "nondeterministic" | "script";
 
 /** One run's estimated token use, and cost when the model's pricing is known. */
 export interface TaskRunEstimate {

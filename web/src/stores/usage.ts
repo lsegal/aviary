@@ -75,12 +75,7 @@ interface UsageSessionsPage {
 }
 
 export type SessionSort =
-	| "name"
-	| "agent"
-	| "model"
-	| "tokens"
-	| "tools"
-	| "last";
+	"name" | "agent" | "model" | "tokens" | "tools" | "last";
 export type SortOrder = "asc" | "desc";
 export type StatusFilter = "" | "ok" | "error";
 export type DeletedFilter = "include" | "exclude" | "only";
