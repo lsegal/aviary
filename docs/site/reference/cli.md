@@ -324,7 +324,13 @@ The General, Server, Browser, Chat and Scheduler forms check their values before
 
 Add, view, or remove agents interactively. The agent editor edits:
 
-- **Agent settings**: the agent's `working_dir` and `verbose`.
+- **Agent settings**, in this order: **Name**, **Model**, **Model balance**, **Fallbacks** (comma-separated), **Memory**, **Memory tokens**, **Compact keep**, **Rules**, **Working dir** (`working_dir`) and **Verbose**.
+- **Permissions**: the agent's `permissions` block. See [Security & Permissions](/guide/security-permissions#agent-access-permissions) for what each field does.
+  - **Permissions preset**.
+  - **CLI built-in tools** (`cli_builtin_tools`). It can only be turned on with the Full preset, and switching the preset away from Full clears it, as in the web UI. With any other preset the row shows "off (requires Full preset)", and turning it on shows "CLI built-in tools requires the Full permissions preset".
+  - **Allowed tools** and **Disabled tools**, comma-separated.
+  - **Filesystem paths**: the filesystem allowed paths, comma-separated.
+  - **Exec commands**, **Exec interpolate** and **Exec shell**: the exec allowed commands, shell interpolation and shell.
 - **Channels**: every channel setting, including enabled, `deliver_to`, primary, sessions, history and disabled tools, and the allow-from entries as a list, each with its groups, prefixes, `restrict_tools` and model.
   - Each allow-from entry has a **Restrict tools** on/off toggle and a separate **Allowed tools** list (comma-separated). An unrestricted entry shows "all tools". A restricted entry with an empty list saves `restrict_tools: []` and shows as "No tools". Confirming an empty **Allowed tools** list leaves the entry's restriction as it was: an unrestricted entry stays unrestricted, and a restricted one is left with no tools.
   - New allow-from entries start with `respond_to_mentions` on.
