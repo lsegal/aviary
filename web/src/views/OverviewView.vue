@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <template #header-actions>
-      <button type="button" data-testid="overview-refresh" :class="HEADER_ACTION_CLS" :disabled="store.loading"
+      <button type="button" data-testid="overview-refresh" :class="HEADER_ACTION_CLS" :disabled="busy"
         @click="store.fetchAll()">
         <ArrowPathIcon aria-hidden="true" class="h-4 w-4" :class="{ 'animate-spin': store.loading }" />
         {{ store.loading ? 'Loading…' : 'Refresh' }}
@@ -33,9 +33,9 @@
 
     <div v-else class="px-6 py-6">
 
-      <div v-if="store.error"
+      <div v-if="store.errorMessages.length" role="alert" data-testid="overview-errors"
         class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-400">
-        {{ store.error }}
+        <p v-for="message in store.errorMessages" :key="message">{{ message }}</p>
       </div>
 
       <!-- Stat cards -->
@@ -45,11 +45,17 @@
           class="flex flex-col rounded-xl border border-gray-200 bg-white p-4 hover:border-blue-300 hover:shadow-sm dark:border-gray-800 dark:bg-gray-900 dark:hover:border-blue-700">
           <span
             class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">Agents</span>
+          <template v-if="store.errors.agents">
+            <span class="text-2xl font-bold text-gray-900 dark:text-white">—</span>
+            <span class="mt-1.5 text-xs text-red-600 dark:text-red-400">couldn't load agents</span>
+          </template>
+          <div v-else class="contents">
           <span class="text-2xl font-bold text-gray-900 dark:text-white">{{ configuredAgents.length }}</span>
           <div class="mt-1.5 flex flex-wrap gap-1">
             <span v-for="(count, state) in agentStateCounts" :key="state" :class="agentStateBadge(state)"
               class="rounded-full px-2 py-0.5 text-xs font-medium">{{ count }} {{ state }}</span>
             <span v-if="!configuredAgents.length" class="text-xs text-gray-400 dark:text-gray-500">none configured</span>
+          </div>
           </div>
         </router-link>
 
@@ -58,6 +64,11 @@
         <div data-testid="overview-jobs-card"
           class="flex flex-col rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
           <span class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">Jobs</span>
+          <template v-if="store.errors.jobs">
+            <span class="text-2xl font-bold text-gray-900 dark:text-white">—</span>
+            <span class="mt-1.5 text-xs text-red-600 dark:text-red-400">couldn't load jobs</span>
+          </template>
+          <div v-else class="contents">
           <span class="text-2xl font-bold text-gray-900 dark:text-white">{{ store.jobs.length }}</span>
           <div class="mt-1.5 flex flex-wrap gap-1">
             <span v-if="inProgressJobs > 0"
@@ -75,6 +86,7 @@
                 }}: {{ entry.count }}</span>
             </template>
           </div>
+          </div>
         </div>
 
         <!-- Sessions -->
@@ -91,7 +103,7 @@
           <span class="mb-2 text-xs font-semibold uppercase tracking-wide" :class="healthLabelClass">Config
             Health</span>
           <div class="flex items-center gap-2">
-            <svg v-if="errorCount > 0 || warnCount > 0" class="h-4 w-4 shrink-0" :class="healthTextClass" fill="none"
+            <svg v-if="configFailed || errorCount > 0 || warnCount > 0" class="h-4 w-4 shrink-0" :class="healthTextClass" fill="none"
               viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
               <path stroke-linecap="round" stroke-linejoin="round"
                 d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
@@ -103,7 +115,8 @@
             <span class="text-base font-bold" :class="healthTextClass">{{ healthLabel }}</span>
           </div>
           <p class="mt-1.5 text-xs" :class="healthSubClass">
-            <template v-if="errorCount > 0 || warnCount > 0">
+            <template v-if="configFailed">couldn't run checks</template>
+            <template v-else-if="errorCount > 0 || warnCount > 0">
               <span v-if="errorCount > 0">{{ errorCount }} error{{ errorCount !== 1 ? 's' : '' }}</span>
               <span v-if="errorCount > 0 && warnCount > 0">, </span>
               <span v-if="warnCount > 0">{{ warnCount }} warning{{ warnCount !== 1 ? 's' : '' }}</span>
@@ -124,24 +137,38 @@
             </span>
             <button
               class="flex items-center gap-1.5 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-              :disabled="store.loading" @click="store.recheck()">
-              <svg class="h-3 w-3" :class="{ 'animate-spin': store.loading }" fill="none" viewBox="0 0 24 24"
+              :disabled="busy" data-testid="overview-recheck" @click="store.recheck()">
+              <svg class="h-3 w-3" :class="{ 'animate-spin': busy }" fill="none" viewBox="0 0 24 24"
                 stroke="currentColor" stroke-width="2.5">
                 <path stroke-linecap="round" stroke-linejoin="round"
                   d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
-              Re-check
+              {{ store.checking ? 'Running checks…' : 'Re-check' }}
             </button>
           </div>
         </div>
 
         <!-- Loading -->
-        <div v-if="store.loading" class="flex items-center gap-3 px-5 py-8 text-sm text-gray-400 dark:text-gray-500">
+        <div v-if="busy" class="flex items-center gap-3 px-5 py-8 text-sm text-gray-400 dark:text-gray-500">
           <svg class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round"
               d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
           </svg>
           Running checks…
+        </div>
+
+        <!-- Checks failed -->
+        <div v-else-if="configFailed" data-testid="overview-config-failed" class="flex items-center gap-3 px-5 py-8">
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/40">
+            <svg class="h-4 w-4 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+              stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-gray-900 dark:text-white">Couldn't run checks</p>
+            <p class="break-words text-xs text-gray-500 dark:text-gray-400">{{ store.errors.config }}</p>
+          </div>
         </div>
 
         <!-- All clear -->
@@ -322,13 +349,19 @@ const warnCount = computed(
 	() => store.issues.filter((i) => i.level === "WARN").length,
 );
 
+const configFailed = computed(() => Boolean(store.errors.config));
+const busy = computed(() => store.loading || store.checking);
+
 const healthLabel = computed(() => {
+	if (configFailed.value) return "Unknown";
 	if (errorCount.value > 0) return "Errors";
 	if (warnCount.value > 0) return "Warnings";
 	return "Healthy";
 });
 
 const healthCardClass = computed(() => {
+	if (configFailed.value)
+		return "border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900";
 	if (errorCount.value > 0)
 		return "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30";
 	if (warnCount.value > 0)
@@ -337,18 +370,21 @@ const healthCardClass = computed(() => {
 });
 
 const healthLabelClass = computed(() => {
+	if (configFailed.value) return "text-gray-500 dark:text-gray-400";
 	if (errorCount.value > 0) return "text-red-500 dark:text-red-400";
 	if (warnCount.value > 0) return "text-yellow-600 dark:text-yellow-400";
 	return "text-green-600 dark:text-green-400";
 });
 
 const healthTextClass = computed(() => {
+	if (configFailed.value) return "text-gray-700 dark:text-gray-300";
 	if (errorCount.value > 0) return "text-red-700 dark:text-red-300";
 	if (warnCount.value > 0) return "text-yellow-700 dark:text-yellow-300";
 	return "text-green-700 dark:text-green-300";
 });
 
 const healthSubClass = computed(() => {
+	if (configFailed.value) return "text-red-600 dark:text-red-400";
 	if (errorCount.value > 0) return "text-red-500 dark:text-red-400";
 	if (warnCount.value > 0) return "text-yellow-600 dark:text-yellow-400";
 	return "text-green-600 dark:text-green-500";

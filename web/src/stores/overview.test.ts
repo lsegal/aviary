@@ -63,7 +63,9 @@ describe("overview store", () => {
 		expect(store.issues).toEqual([]);
 		expect(store.loading).toBe(false);
 		expect(store.fetched).toBe(false);
-		expect(store.error).toBeNull();
+		expect(store.checking).toBe(false);
+		expect(store.errors).toEqual({});
+		expect(store.errorMessages).toEqual([]);
 		expect(store.lastChecked).toBeNull();
 	});
 
@@ -91,7 +93,7 @@ describe("overview store", () => {
 		expect(store.agents).toEqual([agent]);
 		expect(store.jobs).toEqual([job]);
 		expect(store.issues).toEqual([issue]);
-		expect(store.error).toBeNull();
+		expect(store.errors).toEqual({});
 		expect(store.lastChecked).toEqual(now);
 	});
 
@@ -129,7 +131,7 @@ describe("overview store", () => {
 		expect(store.agents).toEqual([]);
 		expect(store.jobs).toEqual([]);
 		expect(store.issues).toEqual([]);
-		expect(store.error).toBeNull();
+		expect(store.errors).toEqual({});
 		expect(store.lastChecked).toEqual(now);
 	});
 
@@ -143,38 +145,35 @@ describe("overview store", () => {
 
 		await store.fetchAll();
 
-		expect(store.error).toBe("job store offline");
+		expect(store.errors).toEqual({ jobs: "job store offline" });
+		expect(store.errorMessages).toEqual(["job_list: job store offline"]);
 		expect(store.agents).toEqual([agent]);
-		expect(store.jobs).toEqual([]);
 		expect(store.issues).toEqual([issue]);
 		expect(store.lastChecked).toEqual(now);
 		expect(store.loading).toBe(false);
 		expect(store.fetched).toBe(true);
 	});
 
-	it("fetchAll reports non-Error failures and invalid JSON", async () => {
+	it("fetchAll reports every failing section, not only the last", async () => {
 		respond({
 			agent_list: () => Promise.reject("socket closed"),
-			job_list: [job],
+			job_list: () => Promise.reject(new Error("job store offline")),
 			config_validate: () => Promise.resolve("not json"),
 		});
 		const store = useOverviewStore();
+		store.issues = [issue];
 
 		await store.fetchAll();
 
-		// The last failing section's message wins.
-		expect(store.error).toMatch(/JSON/);
-		expect(store.agents).toEqual([]);
-		expect(store.jobs).toEqual([job]);
+		expect(store.errors.agents).toBe("socket closed");
+		expect(store.errors.jobs).toBe("job store offline");
+		expect(store.errors.config).toMatch(/JSON/);
+		expect(store.errorMessages).toHaveLength(3);
+		expect(store.errorMessages[0]).toBe("agent_list: socket closed");
+		expect(store.errorMessages[1]).toBe("job_list: job store offline");
+		// Failed validation leaves no issues to read as a clean bill of health.
+		expect(store.issues).toEqual([]);
 		expect(store.lastChecked).toBeNull();
-
-		respond({
-			agent_list: () => Promise.reject("socket closed"),
-			job_list: [],
-			config_validate: [],
-		});
-		await store.fetchAll();
-		expect(store.error).toBe("socket closed");
 	});
 
 	it("fetchAll clears an earlier error", async () => {
@@ -185,12 +184,34 @@ describe("overview store", () => {
 		});
 		const store = useOverviewStore();
 		await store.fetchAll();
-		expect(store.error).toBe("boom");
+		expect(store.errors).toEqual({ agents: "boom" });
 
 		respond({ agent_list: [agent], job_list: [], config_validate: [] });
 		await store.fetchAll();
-		expect(store.error).toBeNull();
+		expect(store.errors).toEqual({});
+		expect(store.errorMessages).toEqual([]);
 		expect(store.agents).toEqual([agent]);
+	});
+
+	it("fetchAll ignores a second call while one is running", async () => {
+		let release: (value: string) => void = () => {};
+		respond({
+			agent_list: () =>
+				new Promise<string>((resolve) => {
+					release = resolve;
+				}),
+			job_list: [],
+			config_validate: [],
+		});
+		const store = useOverviewStore();
+
+		const first = store.fetchAll();
+		await store.fetchAll();
+		await store.recheck();
+		release("[]");
+		await first;
+
+		expect(callTool).toHaveBeenCalledTimes(3);
 	});
 
 	it("recheck reloads config issues and updates lastChecked", async () => {
@@ -203,7 +224,7 @@ describe("overview store", () => {
 		expect(callTool).toHaveBeenCalledWith("config_validate");
 		expect(store.issues).toEqual([issue]);
 		expect(store.lastChecked).toEqual(now);
-		expect(store.error).toBeNull();
+		expect(store.errors).toEqual({});
 
 		respond({ config_validate: null });
 		const later = new Date("2026-11-29T12:05:00Z");
@@ -213,7 +234,28 @@ describe("overview store", () => {
 		expect(store.lastChecked).toEqual(later);
 	});
 
-	it("recheck sets error and keeps previous issues on failure", async () => {
+	it("recheck sets checking while running and ignores repeat clicks", async () => {
+		let release: (value: string) => void = () => {};
+		respond({
+			config_validate: () =>
+				new Promise<string>((resolve) => {
+					release = resolve;
+				}),
+		});
+		const store = useOverviewStore();
+
+		const pending = store.recheck();
+		expect(store.checking).toBe(true);
+		await store.recheck();
+		await store.fetchAll();
+		release("[]");
+		await pending;
+
+		expect(callTool).toHaveBeenCalledTimes(1);
+		expect(store.checking).toBe(false);
+	});
+
+	it("recheck records a config failure and clears it on success", async () => {
 		respond({ config_validate: [issue] });
 		const store = useOverviewStore();
 		await store.recheck();
@@ -224,12 +266,34 @@ describe("overview store", () => {
 		vi.setSystemTime(new Date("2026-11-29T12:05:00Z"));
 		await store.recheck();
 
-		expect(store.error).toBe("validate failed");
-		expect(store.issues).toEqual([issue]);
+		expect(store.errors).toEqual({ config: "validate failed" });
+		expect(store.errorMessages).toEqual(["config_validate: validate failed"]);
+		expect(store.issues).toEqual([]);
 		expect(store.lastChecked).toEqual(now);
+		expect(store.checking).toBe(false);
 
 		respond({ config_validate: () => Promise.reject(42) });
 		await store.recheck();
-		expect(store.error).toBe("42");
+		expect(store.errors.config).toBe("42");
+
+		respond({ config_validate: [] });
+		await store.recheck();
+		expect(store.errors).toEqual({});
+		expect(store.errorMessages).toEqual([]);
+	});
+
+	it("recheck keeps other sections' errors", async () => {
+		respond({
+			agent_list: () => Promise.reject(new Error("agents down")),
+			job_list: [],
+			config_validate: () => Promise.reject(new Error("validate failed")),
+		});
+		const store = useOverviewStore();
+		await store.fetchAll();
+
+		respond({ config_validate: [] });
+		await store.recheck();
+
+		expect(store.errors).toEqual({ agents: "agents down" });
 	});
 });

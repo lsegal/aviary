@@ -167,6 +167,50 @@ test("re-check button refreshes doctor status", async () => {
 	await expect.element(page.getByText("No issues found")).toBeVisible();
 });
 
+test("failed checks show an unknown health state until a Re-check succeeds (#3642)", async () => {
+	let validateFails = true;
+	mockMCP({
+		agent_list: AGENTS,
+		job_list: () => {
+			throw new Error("job_list exploded");
+		},
+		config_validate: () => {
+			if (validateFails) throw new Error("config_validate exploded");
+			return [];
+		},
+	});
+	await renderApp("/system/overview");
+
+	const banner = page.getByTestId("overview-errors");
+	await expect
+		.poll(() => texts(banner.locator("p")))
+		.toEqual([
+			"job_list: job_list exploded",
+			"config_validate: config_validate exploded",
+		]);
+	const cards = page.getByTestId("overview-stat-cards");
+	await expect.element(cards.getByText("Unknown")).toBeVisible();
+	await expect.element(cards.getByText("couldn't run checks")).toBeVisible();
+	await expect.element(cards.getByText("couldn't load jobs")).toBeVisible();
+	expect(count(page.getByText("Healthy"))).toBe(0);
+	expect(count(page.getByText("no jobs yet"))).toBe(0);
+	const failed = page.getByTestId("overview-config-failed");
+	await expect.element(failed.getByText("Couldn't run checks")).toBeVisible();
+	await expect
+		.element(failed.getByText("config_validate exploded"))
+		.toBeVisible();
+	expect(count(page.getByText("No issues found"))).toBe(0);
+
+	validateFails = false;
+	await page.getByTestId("overview-recheck").click();
+
+	await expect.element(page.getByText("No issues found")).toBeVisible();
+	await expect.element(cards.getByText("Healthy")).toBeVisible();
+	await expect
+		.poll(() => texts(banner.locator("p")))
+		.toEqual(["job_list: job_list exploded"]);
+});
+
 test("stat cards link to their detail views", async () => {
 	mockMCP({
 		agent_list: [{ name: "bot", state: "idle" }],
