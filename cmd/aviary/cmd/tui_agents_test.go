@@ -325,6 +325,9 @@ func TestAgentMgrDeleteAgent(t *testing.T) {
 			m := newAgentMgrModel(cfg, cfgPath)
 			m.cursor = tc.cursor
 			m, cmd := pressKeys(t, m, tc.key)
+			assert.Nil(t, cmd, "delete asks for confirmation first")
+			require.Equal(t, agentModeRemoveConfirm, m.mode)
+			m, cmd = pressKeys(t, m, "enter")
 			require.NotNil(t, cmd)
 			assert.Equal(t, tc.wantCursor, m.cursor)
 			assert.Equal(t, savedMsg{}, cmd())
@@ -348,7 +351,7 @@ func TestAgentMgrSaveConfigErrors(t *testing.T) {
 	t.Run("config path under a file", func(t *testing.T) {
 		m := newAgentMgrModel(&config.Config{Agents: []config.AgentConfig{{Name: "a", Model: config.Models("p/a")}}},
 			filepath.Join(blocker, "aviary.yaml"))
-		_, cmd := pressKeys(t, m, "d")
+		_, cmd := pressKeys(t, m, "d", "enter")
 		require.NotNil(t, cmd)
 		msg, ok := cmd().(errMsg)
 		require.True(t, ok)
