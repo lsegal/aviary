@@ -144,12 +144,18 @@ The System section groups the instance's settings and operational dashboards.
 
 ### Overview (`/system/overview`)
 
-The home screen. It shows:
+The home screen. The header has a **Refresh** button that reloads the whole page: agents, jobs and config validation. The page shows:
 
-- **Agent health** — count of configured agents and their current state (idle, running, error).
-- **Job summary** — count of recent jobs, in-progress indicators, and failure flags.
-- **Config validation** — any errors or warnings in `aviary.yaml`, refreshed on each load.
-- **Setup wizard** — while no agent of your own is configured, every page opens the wizard first, even when a provider such as an installed CLI is already detected. The built-in Code Loop agent (`projects`) does not count, but a `projects` agent defined in `aviary.yaml` does. Walks through provider auth and first-agent creation (see [Getting Started](/guide/getting-started#create-your-first-agent)); **Skip for now** opens the control panel without an agent for the rest of the browser session.
+- **Agents** card — the number of agents and a badge per state: `idle`, `running` or `stopped`. The count includes the built-in Code Loop agent (`projects`). The card links to Agents.
+- **Jobs** card — the number of jobs in the whole job history (every job `job_list` returns, not only recent ones). Only two badges appear: **running** for in-progress jobs and **failed** for failed ones; pending, canceled and completed jobs have no badge. "no jobs yet" shows when there are none. The card links to the Tasks page of the first agent in the list, or to Agents when there are no agents.
+- **Sessions** card — a placeholder "—" with "history available in Sessions"; it links to [Sessions](#sessions-system-sessions) and shows no count.
+- **Config Health** card — **Healthy**, **Warnings** or **Errors**, with the number of errors and warnings, or "all checks passed".
+- **Config Validation** — the errors and warnings `config_validate` returns for `aviary.yaml` and stored credentials, grouped by level, each with its config field. It runs on each load. The "checked Xs ago" time shows when it last ran, and **Re-check** runs only the validation again. Provider connectivity results arrive on a later check (see [Provider Health](/guide/operations#provider-health)).
+- **System** — a card for every System page, as in the sidebar's System section, plus a **Watch: owner/repo** card for each runtime watch that no agent owns.
+
+### Setup wizard (`/onboarding`)
+
+The setup wizard is its own route, not part of the Overview. While no agent of your own is configured, every page opens the wizard first, even when a provider such as an installed CLI is already detected. The built-in Code Loop agent (`projects`) does not count, but a `projects` agent defined in `aviary.yaml` does. It walks through provider auth and first-agent creation (see [Getting Started](/guide/getting-started#create-your-first-agent)); **Skip for now** opens the control panel without an agent for the rest of the browser session.
 
 ### Settings (`/system/settings`)
 

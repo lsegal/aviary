@@ -22,7 +22,7 @@ Each agent's pages, in sidebar order:
 
 | Page | Route | Exposed Functionality |
 | --- | --- | --- |
-| Overview | `/system/overview` | Health, counts, validation, initial setup, and a card for every System page. |
+| Overview | `/system/overview` | Agent and job counts, config health and validation, and a card for every System page and unowned watch. |
 | Usage | `/system/usage` | Token and session analytics. |
 | Tools | `/system/tools` | MCP tool catalog and direct invocation. |
 | Skills | `/system/skills` | Every installed skill on one page: the installed version of each skill Aviary ships in each provider's CLI, and search, filtering, activation and per-skill settings for the skills Aviary agents use. |
