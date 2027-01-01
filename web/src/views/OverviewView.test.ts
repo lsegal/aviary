@@ -44,10 +44,10 @@ const agent = (name: string, state: string): Agent => ({
 	fallbacks: [],
 	state,
 });
-const job = (id: string, status: string): Job => ({
+const job = (id: string, status: string, agentId = "a"): Job => ({
 	id,
 	task_id: "t",
-	agent_id: "a",
+	agent_id: agentId,
 	status,
 	attempts: 1,
 	created_at: "",
@@ -139,7 +139,7 @@ describe("OverviewView", () => {
 		expect(cards.text()).toContain("no jobs yet");
 		expect(cards.text()).toContain("—");
 		const links = cards.findAll("a").map((a) => a.attributes("href"));
-		expect(links).toEqual(["/agents", "/agents", "/system/sessions"]);
+		expect(links).toEqual(["/agents", "/system/sessions"]);
 		expect(healthCard(w).text()).toContain("Healthy");
 		expect(healthCard(w).text()).toContain("all checks passed");
 		expect(healthCard(w).classes()).toContain("border-green-200");
@@ -167,10 +167,52 @@ describe("OverviewView", () => {
 		expect(badges[0].classes()).toContain("bg-green-100");
 		expect(badges[1].classes()).toContain("bg-yellow-100");
 		expect(badges[2].classes()).toContain("bg-gray-100");
-		// The Jobs card links to the first agent's tasks.
-		expect(cards.findAll("a")[1].attributes("href")).toBe(
+	});
+
+	// #3644: the sidebar hides the built-in Code Loop agent, so the card does too.
+	it("does not count the built-in agent", async () => {
+		store.agents = [
+			agent("alpha", "idle"),
+			agent("beta", "idle"),
+			{ ...agent("projects", "idle"), builtin: true },
+		];
+		const w = await mountView();
+		const agentsCard = statCards(w).findAll("a")[0];
+		expect(agentsCard.get("span.text-2xl").text()).toBe("2");
+		expect(
+			agentsCard.findAll("span.rounded-full").map((b) => b.text()),
+		).toEqual(["2 idle"]);
+	});
+
+	// #3644: every counted job is reachable from the Jobs card, not only the
+	// first agent's.
+	it("links each agent's jobs to its task runs", async () => {
+		store.agents = [
+			agent("alpha", "idle"),
+			agent("beta", "idle"),
+			agent("gamma", "idle"),
+			{ ...agent("projects", "idle"), builtin: true },
+		];
+		store.jobs = [
+			job("1", "completed", "beta"),
+			job("2", "completed", "alpha"),
+			job("3", "failed", "beta"),
+			job("4", "completed", "projects"),
+		];
+		const w = await mountView();
+		const card = w.get('[data-testid="overview-jobs-card"]');
+		expect(card.get("span.text-2xl").text()).toBe("4");
+		const entries = card.findAll('[data-testid="overview-jobs-agent"]');
+		expect(entries.map((e) => e.text())).toEqual([
+			"alpha: 1",
+			"beta: 2",
+			"projects: 1",
+		]);
+		expect(entries.map((e) => e.attributes("href"))).toEqual([
 			"/agents/alpha/tasks",
-		);
+			"/agents/beta/tasks",
+			undefined,
+		]);
 	});
 
 	it("counts running and failed jobs", async () => {
@@ -181,7 +223,7 @@ describe("OverviewView", () => {
 			job("4", "completed"),
 		];
 		const w = await mountView();
-		const jobsCard = statCards(w).findAll("a")[1];
+		const jobsCard = w.get('[data-testid="overview-jobs-card"]');
 		expect(jobsCard.text()).toContain("4");
 		expect(jobsCard.text()).toMatch(/2\s+running/);
 		expect(jobsCard.text()).toMatch(/1\s+failed/);
@@ -277,7 +319,8 @@ describe("OverviewView", () => {
 		store.agents = [agent("alpha", "idle")];
 		store.errors = { agents: "down", jobs: "offline" };
 		const w = await mountView();
-		const [agentsCard, jobsCard] = statCards(w).findAll("a");
+		const agentsCard = statCards(w).findAll("a")[0];
+		const jobsCard = w.get('[data-testid="overview-jobs-card"]');
 		expect(agentsCard.text()).toContain("couldn't load agents");
 		expect(agentsCard.text()).not.toContain("1 idle");
 		expect(jobsCard.text()).toContain("—");

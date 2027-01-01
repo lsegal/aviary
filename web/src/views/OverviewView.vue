@@ -50,18 +50,19 @@
             <span class="mt-1.5 text-xs text-red-600 dark:text-red-400">couldn't load agents</span>
           </template>
           <div v-else class="contents">
-          <span class="text-2xl font-bold text-gray-900 dark:text-white">{{ store.agents.length }}</span>
+          <span class="text-2xl font-bold text-gray-900 dark:text-white">{{ configuredAgents.length }}</span>
           <div class="mt-1.5 flex flex-wrap gap-1">
             <span v-for="(count, state) in agentStateCounts" :key="state" :class="agentStateBadge(state)"
               class="rounded-full px-2 py-0.5 text-xs font-medium">{{ count }} {{ state }}</span>
-            <span v-if="!store.agents.length" class="text-xs text-gray-400 dark:text-gray-500">none configured</span>
+            <span v-if="!configuredAgents.length" class="text-xs text-gray-400 dark:text-gray-500">none configured</span>
           </div>
           </div>
         </router-link>
 
-        <!-- Jobs -->
-        <router-link :to="store.agents[0] ? agentTaskPath(store.agents[0].name) : '/agents'"
-          class="flex flex-col rounded-xl border border-gray-200 bg-white p-4 hover:border-blue-300 hover:shadow-sm dark:border-gray-800 dark:bg-gray-900 dark:hover:border-blue-700">
+        <!-- Jobs: no page lists every agent's jobs, so each agent with jobs
+             links to its own task runs. -->
+        <div data-testid="overview-jobs-card"
+          class="flex flex-col rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
           <span class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">Jobs</span>
           <template v-if="store.errors.jobs">
             <span class="text-2xl font-bold text-gray-900 dark:text-white">—</span>
@@ -77,9 +78,16 @@
               class="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900 dark:text-red-300">{{ failedJobs }}
               failed</span>
             <span v-if="store.jobs.length === 0" class="text-xs text-gray-400 dark:text-gray-500">no jobs yet</span>
+            <template v-for="entry in jobsByAgent" :key="entry.agent">
+              <router-link v-if="entry.linked" :to="agentTaskPath(entry.agent)" data-testid="overview-jobs-agent"
+                class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-gray-800 dark:text-blue-300 dark:hover:bg-blue-900">{{ entry.agent }}: {{ entry.count }}</router-link>
+              <span v-else data-testid="overview-jobs-agent"
+                class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-400">{{ entry.agent
+                }}: {{ entry.count }}</span>
+            </template>
           </div>
           </div>
-        </router-link>
+        </div>
 
         <!-- Sessions -->
         <router-link to="/system/sessions"
@@ -285,9 +293,13 @@ const systemPages = computed<SystemPage[]>(() => [
 onMounted(() => store.fetchAll());
 
 // --- Agents ---
+// The agents the sidebar lists: Aviary's built-in Code Loop agent is hidden
+// there, so it is not counted here either.
+const configuredAgents = computed(() => store.agents.filter((a) => !a.builtin));
+
 const agentStateCounts = computed(() => {
 	const counts: Record<string, number> = {};
-	for (const a of store.agents) {
+	for (const a of configuredAgents.value) {
 		counts[a.state] = (counts[a.state] ?? 0) + 1;
 	}
 	return counts;
@@ -305,6 +317,26 @@ function agentStateBadge(state: string) {
 const inProgressJobs = computed(
 	() => store.jobs.filter((j) => j.status === "in_progress").length,
 );
+// Job counts per agent, in sidebar order, then any other agent (such as the
+// built-in one) unlinked, as it has no task page in the sidebar.
+const jobsByAgent = computed(() => {
+	const counts = new Map<string, number>();
+	for (const j of store.jobs) {
+		counts.set(j.agent_id, (counts.get(j.agent_id) ?? 0) + 1);
+	}
+	const linked = configuredAgents.value
+		.filter((a) => counts.has(a.name))
+		.map((a) => ({
+			agent: a.name,
+			count: counts.get(a.name) ?? 0,
+			linked: true,
+		}));
+	const seen = new Set(linked.map((e) => e.agent));
+	const others = [...counts]
+		.filter(([agent]) => !seen.has(agent))
+		.map(([agent, count]) => ({ agent, count, linked: false }));
+	return [...linked, ...others];
+});
 const failedJobs = computed(
 	() => store.jobs.filter((j) => j.status === "failed").length,
 );
