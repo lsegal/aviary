@@ -67,12 +67,11 @@
               class="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900 dark:text-red-300">{{ failedJobs }}
               failed</span>
             <span v-if="store.jobs.length === 0" class="text-xs text-gray-400 dark:text-gray-500">no jobs yet</span>
-          </div>
-          <div v-if="jobsByAgent.length" class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
             <template v-for="entry in jobsByAgent" :key="entry.agent">
               <router-link v-if="entry.linked" :to="agentTaskPath(entry.agent)" data-testid="overview-jobs-agent"
-                class="text-blue-600 hover:underline dark:text-blue-400">{{ entry.agent }}: {{ entry.count }}</router-link>
-              <span v-else data-testid="overview-jobs-agent" class="text-gray-500 dark:text-gray-400">{{ entry.agent
+                class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-gray-800 dark:text-blue-300 dark:hover:bg-blue-900">{{ entry.agent }}: {{ entry.count }}</router-link>
+              <span v-else data-testid="overview-jobs-agent"
+                class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-400">{{ entry.agent
                 }}: {{ entry.count }}</span>
             </template>
           </div>

@@ -41,6 +41,37 @@ test("shows agent and job counts", async () => {
 	await expect.element(jobsCard.getByText("1 running")).toBeVisible();
 });
 
+test("Jobs card links every agent's jobs, not only the first agent's (#3644)", async () => {
+	mockMCP({
+		agent_list: [
+			...AGENTS,
+			{
+				id: "projects",
+				name: "projects",
+				model: "",
+				fallbacks: [],
+				state: "idle",
+				builtin: true,
+			},
+		],
+		job_list: JOBS,
+		config_validate: [],
+	});
+	await renderApp("/system/overview");
+
+	const cards = page.getByTestId("overview-stat-cards").locator(":scope > *");
+	// The built-in Code Loop agent is hidden in the sidebar and not counted.
+	await expect
+		.element(cards.first().getByText("2", { exact: true }))
+		.toBeVisible();
+	const jobsCard = page.getByTestId("overview-jobs-card");
+	await expect
+		.element(jobsCard.getByRole("link", { name: "assistant: 1" }))
+		.toBeVisible();
+	await jobsCard.getByRole("link", { name: "coder: 1" }).click();
+	await expect.poll(currentURL).toBe("/agents/coder/tasks");
+});
+
 test("health card is green when no config issues", async () => {
 	mockMCP({
 		agent_list: AGENTS,
@@ -331,7 +362,9 @@ test("loading skeleton matches the compact status cards (#925)", async () => {
 	});
 	mockMCP({
 		agent_list: AGENTS,
-		job_list: JOBS,
+		// One agent's jobs keep the Jobs card's badges on one line; each more
+		// agent with jobs adds a link that can wrap the card taller (#3644).
+		job_list: JOBS.filter((j) => j.agent_id === "coder"),
 		config_validate: [],
 	});
 	route("/mcp", async (r) => {
