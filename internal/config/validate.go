@@ -223,6 +223,9 @@ func (v *validator) checkAgents(agents []AgentConfig, models ModelsConfig) {
 		} else {
 			v.checkModelList(f+".model", effectiveModel, v.checkModel)
 		}
+		for j, fb := range a.Fallbacks {
+			v.checkModel(fmt.Sprintf("%s.fallbacks[%d]", f, j), fb)
+		}
 		v.checkModelBalance(f+".model_balance", a.ModelBalance)
 		if a.Permissions != nil && !IsValidPermissionsPreset(a.Permissions.Preset) {
 			v.errorf(f+".permissions.preset", "invalid permissions preset %q; must be full, standard, or minimal", a.Permissions.Preset)
@@ -791,6 +794,16 @@ func validAuthRef(ref string) bool {
 		return false
 	}
 	return strings.TrimSpace(strings.TrimPrefix(ref, "auth:")) != ""
+}
+
+// ModelIssues returns the issues Validate reports for a single model string:
+// a malformed name, an unknown provider, or a missing provider credential.
+// Callers that probe providers use it to skip a provider whose problem the
+// synchronous validation already reports on the field that uses it.
+func ModelIssues(cfg *Config, model string, authGet func(key string) (string, error)) []Issue {
+	v := &validator{authGet: authGet, checkedAuth: map[string]bool{}, models: cfg.Models}
+	v.checkModel("", model)
+	return v.issues
 }
 
 // UniqueProviderModels returns a map of provider name → one representative
