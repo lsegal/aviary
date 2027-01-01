@@ -1011,7 +1011,7 @@ func (m agentMgrModel) viewRemoveConfirm() string {
 	if m.cursor >= 0 && m.cursor < len(m.cfg.Agents) {
 		name = m.cfg.Agents[m.cursor].Name
 	}
-	b.WriteString(fmt.Sprintf("Remove agent %q?\n\n", name))
+	fmt.Fprintf(&b, "Remove agent %q?\n\n", name)
 	check := "[ ]"
 	if m.removeData {
 		check = "[x]"

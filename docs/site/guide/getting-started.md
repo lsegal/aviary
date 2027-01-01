@@ -180,6 +180,8 @@ aviary configure agents
 
 Choose **Add agent**, enter a name and model, and save. The wizard writes the agent to `aviary.yaml` immediately.
 
+Renaming an agent there moves its data directory (`agents/<name>/`, with its memory, chats and notes) to the new name, as the control panel does. Pressing `d` on an agent asks for confirmation first; Space toggles **Delete session data and files**, which is off by default, so the agent's data stays on disk unless you turn it on.
+
 **Option 2 — Control panel**
 
 Until you have configured an agent of your own, the control panel opens the setup wizard first, whichever page you land on. The built-in Code Loop agent (`projects`) does not count. **Skip for now** on the first screen opens the control panel without an agent for the rest of the browser session.
