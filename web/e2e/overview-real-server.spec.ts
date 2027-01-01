@@ -54,18 +54,16 @@ const statCards = (page: Page) =>
 	page.getByTestId("overview-stat-cards").locator(":scope > *");
 const agentsCard = (page: Page) =>
 	statCards(page).filter({ hasText: /^\s*Agents/ });
-const jobsCard = (page: Page) => statCards(page).filter({ hasText: /^\s*Jobs/ });
+const jobsCard = (page: Page) =>
+	statCards(page).filter({ hasText: /^\s*Jobs/ });
 const sessionsCard = (page: Page) =>
 	statCards(page).filter({ hasText: /^\s*Sessions/ });
 const healthCard = (page: Page) =>
 	statCards(page).filter({ hasText: /^\s*Config\s+Health/ });
 const validationPanel = (page: Page) =>
-	page
-		.locator("div")
-		.filter({
-			has: page.getByRole("heading", { name: "Config Validation" }),
-		})
-		.last();
+	page.locator("div.rounded-xl").filter({
+		has: page.getByRole("heading", { name: "Config Validation" }),
+	});
 const recheck = (page: Page) =>
 	page.getByRole("button", { name: "Re-check", exact: true });
 const refresh = (page: Page) => page.getByTestId("overview-refresh");
@@ -334,7 +332,8 @@ test("each stat card and System page card opens its page", async ({
 }) => {
 	await page.goto(overviewURL(aviary));
 	const cards: { name: string; card: () => Locator; url: RegExp }[] = [
-		{ name: "Agents", card: () => agentsCard(page), url: /\/agents$/ },
+		// /agents opens the first agent.
+		{ name: "Agents", card: () => agentsCard(page), url: /\/agents(\/|$)/ },
 		{
 			name: "Sessions",
 			card: () => sessionsCard(page),
@@ -357,6 +356,7 @@ test("each stat card and System page card opens its page", async ({
 	const systemCards = page
 		.getByTestId("overview-system-pages")
 		.locator('a[data-testid^="overview-system-card-"]');
+	await expect(systemCards.first()).toBeVisible();
 	const total = await systemCards.count();
 	expect(total).toBeGreaterThan(0);
 	for (let i = 0; i < total; i += 1) {
