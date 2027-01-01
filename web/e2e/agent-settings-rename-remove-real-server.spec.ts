@@ -198,9 +198,7 @@ test.describe("Remove Agent", () => {
 			.poll(async () => (await agents(seeded.mcp)).map((a) => a.name))
 			.toEqual(["other"]);
 		expect(await readAviaryYaml(aviary)).not.toContain("name: bot");
-		expect(existsSync(path.join(aviary.agentDir, "MEMORY.md"))).toBe(
-			true,
-		);
+		expect(existsSync(path.join(aviary.agentDir, "MEMORY.md"))).toBe(true);
 	});
 
 	test("after an unsaved name edit, removes the saved agent or changes nothing", async ({
@@ -225,7 +223,9 @@ test.describe("Remove Agent", () => {
 		await expect.poll(names).toEqual(["other"]);
 		expect(await readAviaryYaml(aviary)).not.toMatch(/name: (bot|renamed)\b/);
 		await expect.poll(() => existsSync(aviary.agentDir)).toBe(false);
-		expect(existsSync(path.join(aviary.dataDir, "agents", "renamed"))).toBe(false);
+		expect(existsSync(path.join(aviary.dataDir, "agents", "renamed"))).toBe(
+			false,
+		);
 
 		// The page agrees with the server: the removed agent is not offered.
 		await page.reload();
