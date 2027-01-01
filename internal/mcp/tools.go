@@ -2799,7 +2799,7 @@ func registerServerTools(s *sdkmcp.Server) {
 
 	addTool(s, &sdkmcp.Tool{
 		Name:        "config_validate",
-		Description: "Validate the current configuration and credentials, returning all issues. Provider connectivity is checked asynchronously; results appear on subsequent calls.",
+		Description: "Validate the current configuration and credentials, returning all issues. Provider connectivity is checked asynchronously: a \"provider connectivity check pending\" warning is returned until the result is available on a subsequent call.",
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, struct{}, error) {
 		slog.Info("mcp: tool call", "component", "settings", "tool", "config_validate")
 		cfg, err := config.Load("")
@@ -2828,11 +2828,20 @@ func registerServerTools(s *sdkmcp.Server) {
 			return authGet(strings.TrimPrefix(ref, "auth:"))
 		}, cfg.ProviderOptions)
 		for provider, model := range config.UniqueProviderModels(cfg) {
+			// A malformed model, unknown provider, or missing credential is
+			// already reported on the field that uses it; pinging would only
+			// repeat it under models.<provider> at a different level.
+			if len(config.ModelIssues(cfg, model, authGet)) > 0 {
+				continue
+			}
 			startProviderPingIfStale(provider, model, pingFactory)
 			providerPingMu.RLock()
 			entry, cached := providerPingCache[provider]
 			providerPingMu.RUnlock()
-			if cached && !entry.ok {
+			switch {
+			case !cached:
+				out = append(out, issueDTO{Level: string(config.LevelWarning), Field: "models." + provider, Message: "provider connectivity check pending"})
+			case !entry.ok:
 				out = append(out, issueDTO{Level: string(config.LevelError), Field: "models." + provider, Message: entry.errMsg})
 			}
 		}

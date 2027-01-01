@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, reactive, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { Agent } from "../stores/agents";
-import type { DoctorIssue, Job } from "../stores/overview";
+import type { DoctorIssue, Job, OverviewSection } from "../stores/overview";
 import type { AppConfig } from "../stores/settings";
 import OverviewView from "./OverviewView.vue";
 import { AppLayoutStub } from "./viewTestStubs";
@@ -17,8 +17,10 @@ const store = reactive({
 	jobs: [] as Job[],
 	issues: [] as DoctorIssue[],
 	loading: false,
+	checking: false,
 	fetched: true,
-	error: null as string | null,
+	errors: {} as Partial<Record<OverviewSection, string>>,
+	errorMessages: [] as string[],
 	lastChecked: null as Date | null,
 	fetchAll: vi.fn(),
 	recheck: vi.fn(),
@@ -90,8 +92,10 @@ beforeEach(() => {
 		jobs: [],
 		issues: [],
 		loading: false,
+		checking: false,
 		fetched: true,
-		error: null,
+		errors: {},
+		errorMessages: [],
 		lastChecked: null,
 	});
 	store.fetchAll.mockReset();
@@ -239,10 +243,61 @@ describe("OverviewView", () => {
 		expect(store.recheck).toHaveBeenCalledTimes(1);
 	});
 
-	it("shows the store error", async () => {
-		store.error = "agent_list failed";
+	it("shows every store error", async () => {
+		store.errorMessages = ["agent_list: down", "job_list: offline"];
 		const w = await mountView();
-		expect(w.text()).toContain("agent_list failed");
+		const banner = w.get('[data-testid="overview-errors"]');
+		expect(banner.findAll("p").map((p) => p.text())).toEqual([
+			"agent_list: down",
+			"job_list: offline",
+		]);
+	});
+
+	it("hides the error banner when nothing failed", async () => {
+		const w = await mountView();
+		expect(w.find('[data-testid="overview-errors"]').exists()).toBe(false);
+	});
+
+	it("shows an unknown health state when config validation fails", async () => {
+		store.errors = { config: "config_validate exploded" };
+		const w = await mountView();
+		const health = healthCard(w);
+		expect(health.text()).toContain("Unknown");
+		expect(health.text()).toContain("couldn't run checks");
+		expect(health.text()).not.toContain("Healthy");
+		expect(health.text()).not.toContain("all checks passed");
+		expect(health.classes()).not.toContain("border-green-200");
+		const panel = w.get('[data-testid="overview-config-failed"]');
+		expect(panel.text()).toContain("Couldn't run checks");
+		expect(panel.text()).toContain("config_validate exploded");
+		expect(w.text()).not.toContain("No issues found");
+	});
+
+	it("marks failed agent and job sections instead of showing counts", async () => {
+		store.agents = [agent("alpha", "idle")];
+		store.errors = { agents: "down", jobs: "offline" };
+		const w = await mountView();
+		const [agentsCard, jobsCard] = statCards(w).findAll("a");
+		expect(agentsCard.text()).toContain("couldn't load agents");
+		expect(agentsCard.text()).not.toContain("1 idle");
+		expect(jobsCard.text()).toContain("—");
+		expect(jobsCard.text()).toContain("couldn't load jobs");
+		expect(jobsCard.text()).not.toContain("no jobs yet");
+	});
+
+	it("disables Re-check and shows progress while checks run", async () => {
+		const w = await mountView();
+		const recheck = w.get('[data-testid="overview-recheck"]');
+		expect(recheck.text()).toBe("Re-check");
+		expect(recheck.attributes("disabled")).toBeUndefined();
+
+		store.checking = true;
+		await flushPromises();
+		expect(recheck.text()).toBe("Running checks…");
+		expect(recheck.attributes("disabled")).toBeDefined();
+		expect(
+			w.get('[data-testid="overview-refresh"]').attributes("disabled"),
+		).toBeDefined();
 	});
 
 	it.each([

@@ -201,9 +201,11 @@ The Overview page runs `config_validate` on each load. It checks:
 
 - Required fields (agent name, model)
 - Provider credentials present and resolvable
-- Provider connectivity (asynchronous, cached 30 s)
+- Provider connectivity (asynchronous, cached 30 s; see Provider Health below)
 - Cron expression syntax for scheduled tasks
 - TLS certificate and key paths (if configured)
+
+An agent's `fallbacks` entries are not checked for model format or credentials; only the connectivity ping covers them. (`models.defaults.fallbacks` are checked.)
 
 **Fix errors before saving** — `config_save` rejects configs with error-level issues. Warning-level issues are shown but do not block the save.
 
@@ -219,10 +221,12 @@ Backups rotate up to five copies in `~/.config/aviary/backups/`.
 
 ## Provider Health
 
-Provider connectivity is checked asynchronously and cached for 30 seconds. Results appear in:
+`config_validate` pings one model per API provider used by `models.defaults` or an agent (model or fallbacks; CLI providers are skipped). The ping runs in the background and its result is cached for 30 seconds, so:
 
-- **Settings → Providers & Authentication** — per-provider status badge
-- **config_validate** — `"provider connectivity check pending"` warnings become pass/fail on subsequent calls
+- **First call** — the ping starts, and nothing about connectivity is reported yet. There is no "pending" entry.
+- **Later calls** — a provider whose ping failed adds an **ERROR** on `models.<provider>` with the ping's error message. A reachable provider adds nothing. A provider with a missing credential can therefore appear twice: as the credential **WARN** on the agent's model field and as a `models.<provider>` **ERROR**.
+
+**Settings → Providers & Authentication** does not ping providers; it shows stored settings only.
 
 If a provider shows as unreachable:
 
