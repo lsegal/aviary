@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useMCP } from "../composables/useMCP";
 import type { Agent } from "./agents";
 
@@ -19,6 +19,19 @@ export interface DoctorIssue {
 	message: string;
 }
 
+/** A part of the overview page backed by its own tool call. */
+export type OverviewSection = "agents" | "jobs" | "config";
+
+const SECTION_TOOLS: Record<OverviewSection, string> = {
+	agents: "agent_list",
+	jobs: "job_list",
+	config: "config_validate",
+};
+
+function errorMessage(e: unknown): string {
+	return e instanceof Error ? e.message : String(e);
+}
+
 export const useOverviewStore = defineStore("overview", () => {
 	const { callTool } = useMCP();
 
@@ -26,47 +39,59 @@ export const useOverviewStore = defineStore("overview", () => {
 	const jobs = ref<Job[]>([]);
 	const issues = ref<DoctorIssue[]>([]);
 	const loading = ref(false);
+	const checking = ref(false);
 	const fetched = ref(false);
-	const error = ref<string | null>(null);
+	// Each section's last failure, cleared when it next loads. A failed
+	// section keeps no data the page could mistake for a good result.
+	const errors = ref<Partial<Record<OverviewSection, string>>>({});
 	const lastChecked = ref<Date | null>(null);
 
+	// Every failure, one line per section, in page order.
+	const errorMessages = computed(() =>
+		(Object.keys(SECTION_TOOLS) as OverviewSection[]).flatMap((section) => {
+			const message = errors.value[section];
+			return message ? [`${SECTION_TOOLS[section]}: ${message}`] : [];
+		}),
+	);
+
 	async function loadSection<T>(
-		loader: () => Promise<string>,
-		assign: (value: T) => void,
-	): Promise<void> {
+		section: OverviewSection,
+		assign: (value: T | null) => void,
+	): Promise<boolean> {
 		try {
-			assign((JSON.parse(await loader()) as T) ?? ([] as T));
+			const value = JSON.parse(await callTool(SECTION_TOOLS[section])) as T;
+			assign(value);
+			const { [section]: _, ...rest } = errors.value;
+			errors.value = rest;
+			return true;
 		} catch (e) {
-			error.value = e instanceof Error ? e.message : String(e);
+			errors.value = { ...errors.value, [section]: errorMessage(e) };
+			return false;
 		}
 	}
 
+	async function loadConfig(): Promise<void> {
+		const ok = await loadSection<DoctorIssue[]>("config", (value) => {
+			issues.value = value ?? [];
+			lastChecked.value = new Date();
+		});
+		if (!ok) issues.value = [];
+	}
+
 	async function fetchAll() {
+		if (loading.value || checking.value) return;
 		loading.value = true;
-		error.value = null;
 		try {
 			// MCP streamable HTTP sessions are reliable here when tool calls are
 			// issued in sequence; concurrent overview requests can leave the page
 			// stuck on the initial spinner against the live server.
-			await loadSection<Agent[]>(
-				() => callTool("agent_list"),
-				(value) => {
-					agents.value = value;
-				},
-			);
-			await loadSection<Job[] | null>(
-				() => callTool("job_list"),
-				(value) => {
-					jobs.value = value ?? [];
-				},
-			);
-			await loadSection<DoctorIssue[]>(
-				() => callTool("config_validate"),
-				(value) => {
-					issues.value = value;
-					lastChecked.value = new Date();
-				},
-			);
+			await loadSection<Agent[]>("agents", (value) => {
+				agents.value = value ?? [];
+			});
+			await loadSection<Job[]>("jobs", (value) => {
+				jobs.value = value ?? [];
+			});
+			await loadConfig();
 		} finally {
 			loading.value = false;
 			fetched.value = true;
@@ -74,12 +99,12 @@ export const useOverviewStore = defineStore("overview", () => {
 	}
 
 	async function recheck() {
+		if (loading.value || checking.value) return;
+		checking.value = true;
 		try {
-			const raw = await callTool("config_validate");
-			issues.value = (JSON.parse(raw) as DoctorIssue[]) ?? [];
-			lastChecked.value = new Date();
-		} catch (e) {
-			error.value = e instanceof Error ? e.message : String(e);
+			await loadConfig();
+		} finally {
+			checking.value = false;
 		}
 	}
 
@@ -88,8 +113,10 @@ export const useOverviewStore = defineStore("overview", () => {
 		jobs,
 		issues,
 		loading,
+		checking,
 		fetched,
-		error,
+		errors,
+		errorMessages,
 		lastChecked,
 		fetchAll,
 		recheck,
