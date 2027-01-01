@@ -298,8 +298,12 @@ func (m agentMgrModel) removeSelectedAgent() (tea.Model, tea.Cmd) {
 	}
 }
 
-// releaseAgentData disposes of a removed agent's data; tests replace it.
-var releaseAgentData = sessiontarget.ReleaseAgent
+// releaseAgentData and renameAgentDirs dispose of a removed agent's data and
+// move renamed agents' data; tests replace them.
+var (
+	releaseAgentData = sessiontarget.ReleaseAgent
+	renameAgentDirs  = store.RenameMatchingAgentDirs
+)
 
 func (m *agentMgrModel) beginEdit(index int, isNew bool) {
 	m.isNew = isNew
@@ -933,7 +937,7 @@ func (m agentMgrModel) saveConfig(prev *config.Config, renames []store.AgentRena
 		if err := config.Save(cfgPath, cfg); err != nil {
 			return errMsg(err.Error())
 		}
-		if err := store.RenameMatchingAgentDirs(prev, next, renames); err != nil {
+		if err := renameAgentDirs(prev, next, renames); err != nil {
 			return errMsg(fmt.Sprintf("config saved, but the agent's data was not moved: %v", err))
 		}
 		if pendingInit != "" {

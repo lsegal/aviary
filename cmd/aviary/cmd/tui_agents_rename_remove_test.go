@@ -161,7 +161,36 @@ func TestAgentMgrRemoveOnEmptyListIsNoop(t *testing.T) {
 	assert.Nil(t, cmd)
 	assert.Equal(t, agentModeList, m.mode)
 	m.mode = agentModeRemoveConfirm
+	assert.Contains(t, m.View(), `Remove agent ""?`)
+	m, cmd = pressKeys(t, m, "ctrl+c")
+	assert.True(t, isQuitCmd(cmd))
 	m, cmd = pressKeys(t, m, "enter")
 	assert.Nil(t, cmd)
 	assert.Equal(t, agentModeList, m.mode)
+}
+
+func TestAgentMgrRenameReportsMoveError(t *testing.T) {
+	cfgPath, _ := agentMgrTestPaths(t)
+	cfg := &config.Config{Agents: []config.AgentConfig{{Name: "bot", Model: config.Models("p/a")}}}
+	orig := renameAgentDirs
+	t.Cleanup(func() { renameAgentDirs = orig })
+	var gotRenames []store.AgentRename
+	renameAgentDirs = func(_, _ *config.Config, renames []store.AgentRename) error {
+		gotRenames = renames
+		return errors.New("boom")
+	}
+
+	m := newAgentMgrModel(cfg, cfgPath)
+	m, _ = pressKeys(t, m, "enter")
+	m.editCursor = editItemName
+	m, _ = pressKeys(t, m, "enter")
+	m = typeAgentText(t, m, "bot2")
+	m.editCursor = editItemSave
+	_, cmd := pressKeys(t, m, "enter")
+	require.NotNil(t, cmd)
+	msg, ok := cmd().(errMsg)
+	require.True(t, ok)
+	assert.Contains(t, string(msg), "config saved, but the agent's data was not moved: boom")
+	assert.Equal(t, []store.AgentRename{{From: "bot", To: "bot2"}}, gotRenames)
+	assert.Equal(t, []string{"bot2"}, agentNames(t, cfgPath))
 }
