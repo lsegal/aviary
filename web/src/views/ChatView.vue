@@ -283,8 +283,7 @@ type MessageItem = {
 };
 
 type DisplayItem =
-	| { type: "date-divider"; key: string; label: string }
-	| MessageItem;
+	{ type: "date-divider"; key: string; label: string } | MessageItem;
 
 /** Consecutive calls to one tool (#2720). */
 type ToolsItem = { type: "tools"; key: string; calls: ToolCallEntry[] };
@@ -300,10 +299,7 @@ type ToolTurnItem = {
 };
 
 type RenderItem =
-	| Exclude<DisplayItem, MessageItem>
-	| MessageItem
-	| ToolsItem
-	| ToolTurnItem;
+	Exclude<DisplayItem, MessageItem> | MessageItem | ToolsItem | ToolTurnItem;
 
 /** What a session's running turn has streamed so far, kept by the server so
  * any client that opens the chat mid-turn shows the same live state. */

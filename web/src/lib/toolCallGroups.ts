@@ -51,8 +51,7 @@ export function toolCallsStatus(calls: ToolCallEntry[]): ToolCallsStatus {
 /** A run of items: either one item that is not a tool call, or one or more
  * consecutive calls to the same tool. */
 export type ToolRun<T> =
-	| { kind: "item"; item: T }
-	| { kind: "tools"; name: string; items: T[] };
+	{ kind: "item"; item: T } | { kind: "tools"; name: string; items: T[] };
 
 /** Splits items into runs, joining consecutive calls to the same tool.
  * toolNameOf returns undefined for an item that is not a tool call, which

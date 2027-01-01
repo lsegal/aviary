@@ -20,9 +20,4 @@ export interface TaskRow {
 
 /** A task card's or row's quick actions. */
 export type TaskAction =
-	| "run"
-	| "toggle"
-	| "recompile"
-	| "runs"
-	| "duplicate"
-	| "settings";
+	"run" | "toggle" | "recompile" | "runs" | "duplicate" | "settings";
