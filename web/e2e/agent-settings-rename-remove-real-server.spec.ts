@@ -73,9 +73,6 @@ async function agentDirs(aviary: AviaryServer): Promise<string[]> {
 		.sort();
 }
 
-const agentDir = (aviary: AviaryServer, name: string) =>
-	path.join(aviary.dataDir, "agents", name);
-
 const general = (page: Page) => page.locator("#agent-settings-general");
 const nameField = (page: Page) => general(page).getByPlaceholder("assistant");
 const workingDir = (page: Page) =>
@@ -186,7 +183,7 @@ test.describe("Remove Agent", () => {
 			.poll(async () => (await agents(seeded.mcp)).map((a) => a.name))
 			.toEqual(["other"]);
 		expect(await readAviaryYaml(aviary)).not.toContain("name: bot");
-		await expect.poll(() => existsSync(agentDir(aviary, "bot"))).toBe(false);
+		await expect.poll(() => existsSync(aviary.agentDir)).toBe(false);
 	});
 
 	test("with Delete agent data unchecked, keeps the agent's directory", async ({
@@ -201,7 +198,7 @@ test.describe("Remove Agent", () => {
 			.poll(async () => (await agents(seeded.mcp)).map((a) => a.name))
 			.toEqual(["other"]);
 		expect(await readAviaryYaml(aviary)).not.toContain("name: bot");
-		expect(existsSync(path.join(agentDir(aviary, "bot"), "MEMORY.md"))).toBe(
+		expect(existsSync(path.join(aviary.agentDir, "MEMORY.md"))).toBe(
 			true,
 		);
 	});
@@ -227,8 +224,8 @@ test.describe("Remove Agent", () => {
 		}
 		await expect.poll(names).toEqual(["other"]);
 		expect(await readAviaryYaml(aviary)).not.toMatch(/name: (bot|renamed)\b/);
-		await expect.poll(() => existsSync(agentDir(aviary, "bot"))).toBe(false);
-		expect(existsSync(agentDir(aviary, "renamed"))).toBe(false);
+		await expect.poll(() => existsSync(aviary.agentDir)).toBe(false);
+		expect(existsSync(path.join(aviary.dataDir, "agents", "renamed"))).toBe(false);
 
 		// The page agrees with the server: the removed agent is not offered.
 		await page.reload();
