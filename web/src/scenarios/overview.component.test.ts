@@ -68,8 +68,14 @@ test("Jobs card links every agent's jobs, not only the first agent's (#3644)", a
 	await expect
 		.element(jobsCard.getByRole("link", { name: "assistant: 1" }))
 		.toBeVisible();
-	await jobsCard.getByRole("link", { name: "coder: 1" }).click();
-	await expect.poll(currentURL).toBe("/agents/coder/tasks");
+	// Each chip opens its own agent's task runs; the mocked config defines no
+	// agents, so the Agents page itself would fall back to the first one.
+	await expect
+		.element(jobsCard.getByRole("link", { name: "coder: 1" }))
+		.toHaveAttribute("href", "/agents/coder/tasks");
+	await expect
+		.element(jobsCard.getByRole("link", { name: "assistant: 1" }))
+		.toHaveAttribute("href", "/agents/assistant/tasks");
 });
 
 test("health card is green when no config issues", async () => {
