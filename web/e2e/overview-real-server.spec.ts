@@ -350,7 +350,7 @@ test("each stat card and System page card opens its page", async ({
 	const jobsHref = await jobsCard(page).getAttribute("href");
 	expect(jobsHref).toBeTruthy();
 	await jobsCard(page).click();
-	await expect(page).toHaveURL(new RegExp(`${escape(jobsHref ?? "")}$`));
+	await expect(page).toHaveURL(new RegExp(`${escapeRegExp(jobsHref ?? "")}$`));
 	await page.goto(overviewURL(aviary));
 
 	const systemCards = page
@@ -364,11 +364,11 @@ test("each stat card and System page card opens its page", async ({
 		const href = (await card.getAttribute("href")) ?? "";
 		expect(href).toMatch(/^\//);
 		await card.click();
-		await expect(page).toHaveURL(new RegExp(`${escape(href)}$`));
+		await expect(page).toHaveURL(new RegExp(`${escapeRegExp(href)}$`));
 		await page.goto(overviewURL(aviary));
 	}
 });
 
-function escape(text: string) {
+function escapeRegExp(text: string) {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
