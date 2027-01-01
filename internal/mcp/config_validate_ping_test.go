@@ -46,7 +46,7 @@ func clearProviderPings(t *testing.T, providers ...string) {
 
 func TestConfigValidateReportsPendingPing(t *testing.T) {
 	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		<-release
 		_, _ = w.Write([]byte(`{"data":[{"id":"llama3"}]}`))
 	}))

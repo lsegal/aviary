@@ -171,7 +171,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	}{
 		{editItemName, "helper"},
 		{editItemModel, "anthropic/claude"},
-		{editItemFallbacks, "a/one, , b/two"},
+		{editItemFallbacks, "ollama/one, , vllm/two"},
 		{editItemMemory, "shared"},
 		{editItemMemoryTokens, "1200"},
 		{editItemCompactKeep, "7"},
@@ -198,7 +198,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	assert.Equal(t, config.AgentConfig{
 		Name:         "helper",
 		Model:        config.Models("anthropic/claude"),
-		Fallbacks:    []string{"a/one", "b/two"},
+		Fallbacks:    []string{"ollama/one", "vllm/two"},
 		Memory:       "shared",
 		MemoryTokens: 1200,
 		CompactKeep:  7,
@@ -207,7 +207,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 		Verbose:      &on,
 	}, m.draft)
 	view := m.View()
-	assert.Contains(t, view, "a/one, b/two")
+	assert.Contains(t, view, "ollama/one, vllm/two")
 	assert.Contains(t, view, "1200")
 
 	m.editCursor = editItemSave
@@ -223,7 +223,7 @@ func TestAgentMgrCreateAgentSavesConfigAndSyncsTemplate(t *testing.T) {
 	require.Len(t, loaded.Agents, 1)
 	assert.Equal(t, "helper", loaded.Agents[0].Name)
 	assert.Equal(t, "anthropic/claude", loaded.Agents[0].Model.String())
-	assert.Equal(t, []string{"a/one", "b/two"}, loaded.Agents[0].Fallbacks)
+	assert.Equal(t, []string{"ollama/one", "vllm/two"}, loaded.Agents[0].Fallbacks)
 	assert.Equal(t, 1200, loaded.Agents[0].MemoryTokens)
 	assert.Equal(t, "~/work", loaded.Agents[0].WorkingDir)
 	assert.Equal(t, &on, loaded.Agents[0].Verbose)
