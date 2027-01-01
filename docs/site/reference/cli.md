@@ -327,7 +327,7 @@ Add, view, or remove agents interactively. The agent editor edits:
 - **Agent settings**, in this order: **Name**, **Model**, **Model balance**, **Fallbacks** (comma-separated), **Memory**, **Memory tokens**, **Compact keep**, **Rules**, **Working dir** (`working_dir`) and **Verbose**.
 - **Permissions**: the agent's `permissions` block. See [Security & Permissions](/guide/security-permissions#agent-access-permissions) for what each field does.
   - **Permissions preset**.
-  - **CLI built-in tools** (`cli_builtin_tools`). It can only be turned on with the Full preset, and switching the preset away from Full clears it, as in the web UI. With any other preset the row shows "off (requires Full preset)", and turning it on shows "CLI built-in tools requires the Full permissions preset".
+  - **CLI built-in tools** (`cli_builtin_tools`). It can only be turned on with the Full preset, and switching the preset away from Full clears it, as in the web UI. With any other preset the row shows "off (requires Full preset)", and turning it on shows "CLI built-in tools requires the Full permissions preset". With Full it shows `on` or `off`, and Enter or Space toggles it; turning it off always works. While the row is selected, the editor warns that the CLI's own shell, file-edit and web tools run outside Aviary's exec and filesystem policies.
   - **Allowed tools** and **Disabled tools**, comma-separated.
   - **Filesystem paths**: the filesystem allowed paths, comma-separated.
   - **Exec commands**, **Exec interpolate** and **Exec shell**: the exec allowed commands, shell interpolation and shell.
