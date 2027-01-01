@@ -15,8 +15,8 @@
 		"@heroicons/vue": "^2.2.0",
 		"@resvg/resvg-js": "^2.6.2",
 		"autoprefixer": "^10.7.1",
-		"satori": "^0.64.3",
-		"simple-icons": "^16.40.0",
+		"satori": "^0.67.0",
+		"simple-icons": "^16.41.0",
 		"vitepress": "^1.6.4",
 		"vue": "^3.5.47",
 		"yaml": "^2.9.1"
