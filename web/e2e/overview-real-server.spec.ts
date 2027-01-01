@@ -54,8 +54,8 @@ const statCards = (page: Page) =>
 	page.getByTestId("overview-stat-cards").locator(":scope > *");
 const agentsCard = (page: Page) =>
 	statCards(page).filter({ hasText: /^\s*Agents/ });
-const jobsCard = (page: Page) =>
-	statCards(page).filter({ hasText: /^\s*Jobs/ });
+const jobsCard = (page: Page) => page.getByTestId("overview-jobs-card");
+const jobsAgentChips = (page: Page) => page.getByTestId("overview-jobs-agent");
 const sessionsCard = (page: Page) =>
 	statCards(page).filter({ hasText: /^\s*Sessions/ });
 const healthCard = (page: Page) =>
@@ -110,6 +110,19 @@ async function failOnce(page: Page, failures: Record<string, string>) {
 	return () => page.unroute("**/mcp", handler);
 }
 
+/**
+ * Waits until config_validate reports nothing, so the provider ping that
+ * starts on the first check has passed and the page loads Healthy.
+ */
+async function waitUntilHealthy(aviary: AviaryServer) {
+	const mcp = new MCPClient(aviary);
+	await expect
+		.poll(async () => call<Issue[]>(mcp, "config_validate"), {
+			timeout: 15_000,
+		})
+		.toEqual([]);
+}
+
 /** Waits until every job is in one of statuses and there are count of them. */
 async function waitForJobs(
 	mcp: MCPClient,
@@ -131,9 +144,14 @@ async function waitForJobs(
 const count = (jobs: Job[], status: string) =>
 	jobs.filter((j) => j.status === status).length;
 
-/** Expects the card's badges to read exactly texts, in any order. */
+/**
+ * Expects the card's status badges, not its per-agent job chips, to read
+ * exactly texts, in any order.
+ */
 async function expectBadges(card: Locator, texts: string[]) {
-	const badges = card.locator("span.rounded-full");
+	const badges = card.locator(
+		'span.rounded-full:not([data-testid="overview-jobs-agent"])',
+	);
 	await expect(badges).toHaveCount(texts.length);
 	const shown = (await badges.allTextContents()).map((t) =>
 		t.replace(/\s+/g, " ").trim(),
@@ -192,6 +210,7 @@ test("the Agents and Jobs cards match agent_list and job_list", async ({
 		String(jobs.length),
 	);
 	await expectBadges(jobsCard(page), ["1 running", "1 failed"]);
+	await expect(jobsAgentChips(page)).toHaveText(["bot: 2", "other: 1"]);
 	model.release();
 });
 
@@ -257,6 +276,7 @@ test("a failed config_validate is not Healthy, and a later Re-check clears it", 
 	page,
 	aviary,
 }) => {
+	await waitUntilHealthy(aviary);
 	await page.goto(overviewURL(aviary));
 	await expect(healthCard(page)).toContainText("Healthy");
 
@@ -269,11 +289,13 @@ test("a failed config_validate is not Healthy, and a later Re-check clears it", 
 	await expect(healthCard(page)).not.toContainText("Healthy");
 	await expect(healthCard(page)).not.toContainText("all checks passed");
 	await expect(validationPanel(page)).not.toContainText("No issues found");
+	await expect(validationPanel(page)).toContainText("config_validate exploded");
 	await unroute();
 
 	await recheck(page).click();
 	await expect(healthCard(page)).toContainText("Healthy");
 	await expect(page.getByText("config_validate exploded")).toHaveCount(0);
+	await expect(validationPanel(page)).toContainText("No issues found");
 });
 
 test("a Refresh where job_list and config_validate fail shows both errors", async ({
@@ -298,6 +320,7 @@ test("a Refresh where job_list and config_validate fail shows both errors", asyn
 	await expect(page.getByText("job_list exploded")).toBeVisible();
 	await expect(page.getByText("config_validate exploded")).toBeVisible();
 	await expect(jobsCard(page)).not.toContainText("no jobs yet");
+	await expect(jobsCard(page).locator("span.text-2xl")).not.toHaveText("0");
 	await expect(healthCard(page)).not.toContainText("Healthy");
 });
 
@@ -330,6 +353,14 @@ test("each stat card and System page card opens its page", async ({
 	page,
 	aviary,
 }) => {
+	await addTask(aviary, "done", "finish");
+	await aviary.cli("task", "add", "other", "done", "finish", "--every", "1h");
+	await aviary.cli("task", "run", "bot/done");
+	await aviary.cli("task", "run", "other/done");
+	await waitForJobs(
+		new MCPClient(aviary),
+		(jobs) => jobs.length === 2 && count(jobs, "completed") === 2,
+	);
 	await page.goto(overviewURL(aviary));
 	const cards: { name: string; card: () => Locator; url: RegExp }[] = [
 		// /agents opens the first agent.
@@ -346,12 +377,16 @@ test("each stat card and System page card opens its page", async ({
 		await page.goto(overviewURL(aviary));
 	}
 
-	// #3644: the Jobs card opens a page covering every agent's jobs.
-	const jobsHref = await jobsCard(page).getAttribute("href");
-	expect(jobsHref).toBeTruthy();
-	await jobsCard(page).click();
-	await expect(page).toHaveURL(new RegExp(`${escapeRegExp(jobsHref ?? "")}$`));
-	await page.goto(overviewURL(aviary));
+	// #3644: the Jobs card links every agent whose jobs it counts to that
+	// agent's task runs.
+	await expect(jobsAgentChips(page)).toHaveText(["bot: 1", "other: 1"]);
+	for (const agent of ["bot", "other"]) {
+		await jobsAgentChips(page)
+			.filter({ hasText: `${agent}:` })
+			.click();
+		await expect(page).toHaveURL(new RegExp(`/agents/${agent}/tasks$`));
+		await page.goto(overviewURL(aviary));
+	}
 
 	const systemCards = page
 		.getByTestId("overview-system-pages")
