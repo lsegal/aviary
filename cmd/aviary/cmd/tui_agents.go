@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/lsegal/aviary/internal/config"
+	"github.com/lsegal/aviary/internal/sessiontarget"
 	"github.com/lsegal/aviary/internal/store"
 )
 
@@ -27,6 +28,7 @@ const (
 	agentModeTaskEdit
 	agentModeProjects
 	agentModeProjectEdit
+	agentModeRemoveConfirm
 )
 
 type agentTextTarget int
@@ -161,6 +163,9 @@ type agentMgrModel struct {
 	message     string
 	err         string
 	pendingInit string
+	// removeData is the remove confirmation's "Delete session data and
+	// files" choice; it defaults to keeping the data, as in the web UI.
+	removeData bool
 }
 
 func newAgentMgrModel(cfg *config.Config, cfgPath string) agentMgrModel {
@@ -210,6 +215,8 @@ func (m agentMgrModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateProjects(msg)
 		case agentModeProjectEdit:
 			return m.updateProjectEdit(msg)
+		case agentModeRemoveConfirm:
+			return m.updateRemoveConfirm(msg)
 		}
 	}
 	return m, nil
@@ -237,16 +244,62 @@ func (m agentMgrModel) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(m.cfg.Agents) == 0 {
 			return m, nil
 		}
-		name := m.cfg.Agents[m.cursor].Name
-		m.cfg.Agents = append(m.cfg.Agents[:m.cursor], m.cfg.Agents[m.cursor+1:]...)
-		if m.cursor > 0 && m.cursor >= len(m.cfg.Agents) {
-			m.cursor--
-		}
-		m.mode = agentModeList
-		return m, m.saveConfig("Deleted " + name)
+		m.removeData = false
+		m.err = ""
+		m.message = ""
+		m.mode = agentModeRemoveConfirm
 	}
 	return m, nil
 }
+
+// updateRemoveConfirm handles the Remove Agent confirmation: Space toggles
+// deleting the agent's data, Enter or y removes it, Esc or n cancels.
+func (m agentMgrModel) updateRemoveConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc", "n", "q":
+		m.mode = agentModeList
+		m.removeData = false
+	case " ", "x":
+		m.removeData = !m.removeData
+	case "enter", "y":
+		return m.removeSelectedAgent()
+	}
+	return m, nil
+}
+
+// removeSelectedAgent removes the agent under the cursor from the config
+// and, when the confirmation asked for it, deletes its data through the
+// same release agent_delete and config_save use.
+func (m agentMgrModel) removeSelectedAgent() (tea.Model, tea.Cmd) {
+	m.mode = agentModeList
+	if m.cursor < 0 || m.cursor >= len(m.cfg.Agents) {
+		return m, nil
+	}
+	removed := m.cfg.Agents[m.cursor]
+	deleteData := m.removeData
+	m.removeData = false
+	agents := append([]config.AgentConfig(nil), m.cfg.Agents[:m.cursor]...)
+	m.cfg.Agents = append(agents, m.cfg.Agents[m.cursor+1:]...)
+	if m.cursor > 0 && m.cursor >= len(m.cfg.Agents) {
+		m.cursor--
+	}
+	m.pendingInit = ""
+	save := m.saveConfig(nil, nil)
+	return m, func() tea.Msg {
+		if msg := save(); msg != (savedMsg{}) {
+			return msg
+		}
+		if err := releaseAgentData(removed, deleteData); err != nil {
+			return errMsg(fmt.Sprintf("agent %q removed, but its data was not deleted: %v", removed.Name, err))
+		}
+		return savedMsg{}
+	}
+}
+
+// releaseAgentData disposes of a removed agent's data; tests replace it.
+var releaseAgentData = sessiontarget.ReleaseAgent
 
 func (m *agentMgrModel) beginEdit(index int, isNew bool) {
 	m.isNew = isNew
@@ -664,14 +717,19 @@ func (m agentMgrModel) saveEditedAgent() (tea.Model, tea.Cmd) {
 		}
 	}
 	agents := append([]config.AgentConfig(nil), m.cfg.Agents...)
+	var renames []store.AgentRename
 	if m.isNew {
 		agents = append(agents, m.draft)
 	} else {
+		if from := agents[m.editIdx].Name; from != name {
+			renames = []store.AgentRename{{From: from, To: name}}
+		}
 		agents[m.editIdx] = m.draft
 	}
 	if !m.validateAgents(agents) {
 		return m, nil
 	}
+	prev := *m.cfg
 	m.cfg.Agents = agents
 	if m.isNew {
 		m.cursor = len(m.cfg.Agents) - 1
@@ -681,7 +739,7 @@ func (m agentMgrModel) saveEditedAgent() (tea.Model, tea.Cmd) {
 		m.pendingInit = ""
 	}
 	m.mode = agentModeList
-	return m, m.saveConfig("Saved " + name)
+	return m, m.saveConfig(&prev, renames)
 }
 
 func (m agentMgrModel) updateChannels(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -857,13 +915,26 @@ func (m *agentMgrModel) validateAgents(agents []config.AgentConfig) bool {
 	return true
 }
 
-func (m agentMgrModel) saveConfig(_ string) tea.Cmd {
+// saveConfig writes the config. When prev is the config before an agent
+// edit, renamed agents' data directories move with them as a web save moves
+// them (#3640): renames lists the Name changes, and an agent whose config
+// only changed its name is matched as well.
+func (m agentMgrModel) saveConfig(prev *config.Config, renames []store.AgentRename) tea.Cmd {
 	cfg := m.cfg
 	cfgPath := m.cfgPath
 	pendingInit := m.pendingInit
+	var next *config.Config
+	if prev != nil {
+		snapshot := *cfg
+		snapshot.Agents = append([]config.AgentConfig(nil), cfg.Agents...)
+		next = &snapshot
+	}
 	return func() tea.Msg {
 		if err := config.Save(cfgPath, cfg); err != nil {
 			return errMsg(err.Error())
+		}
+		if err := store.RenameMatchingAgentDirs(prev, next, renames); err != nil {
+			return errMsg(fmt.Sprintf("config saved, but the agent's data was not moved: %v", err))
 		}
 		if pendingInit != "" {
 			if err := store.SyncAgentTemplate(pendingInit); err != nil {
@@ -903,6 +974,8 @@ func (m agentMgrModel) View() string {
 		b.WriteString(m.viewProjects())
 	case agentModeProjectEdit:
 		b.WriteString(m.viewProjectEditor())
+	case agentModeRemoveConfirm:
+		b.WriteString(m.viewRemoveConfirm())
 	}
 	if m.message != "" {
 		b.WriteString("\n" + tuiSuccessStyle.Render(m.message))
@@ -929,6 +1002,27 @@ func (m agentMgrModel) viewAgentList() string {
 		}
 	}
 	b.WriteString("\n" + tuiHelpStyle.Render("Enter edit · n new · d delete · ↑/↓ navigate · Esc/q quit"))
+	return b.String()
+}
+
+func (m agentMgrModel) viewRemoveConfirm() string {
+	var b strings.Builder
+	name := ""
+	if m.cursor >= 0 && m.cursor < len(m.cfg.Agents) {
+		name = m.cfg.Agents[m.cursor].Name
+	}
+	b.WriteString(fmt.Sprintf("Remove agent %q?\n\n", name))
+	check := "[ ]"
+	if m.removeData {
+		check = "[x]"
+	}
+	b.WriteString(check + " Delete session data and files\n")
+	if m.removeData {
+		b.WriteString(tuiDimStyle.Render("  Deletes "+store.AgentDir(name)+": AGENTS.md, MEMORY.md, memory/, notes/, sessions and task files.") + "\n")
+	} else {
+		b.WriteString(tuiDimStyle.Render("  The agent's data stays in "+store.AgentDir(name)+".") + "\n")
+	}
+	b.WriteString("\n" + tuiHelpStyle.Render("Space toggle delete data · Enter/y remove · Esc/n cancel"))
 	return b.String()
 }
 
