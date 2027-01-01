@@ -64,8 +64,8 @@ const validationPanel = (page: Page) =>
 	page.locator("div.rounded-xl").filter({
 		has: page.getByRole("heading", { name: "Config Validation" }),
 	});
-const recheck = (page: Page) =>
-	page.getByRole("button", { name: "Re-check", exact: true });
+const recheck = (page: Page) => page.getByTestId("overview-recheck");
+const errors = (page: Page) => page.getByTestId("overview-errors");
 const refresh = (page: Page) => page.getByTestId("overview-refresh");
 
 /** The name of the tool an /mcp request calls, when it is a tools/call. */
@@ -284,7 +284,9 @@ test("a failed config_validate is not Healthy, and a later Re-check clears it", 
 		config_validate: "config_validate exploded",
 	});
 	await recheck(page).click();
-	await expect(page.getByText("config_validate exploded")).toBeVisible();
+	await expect(
+		errors(page).getByText("config_validate exploded"),
+	).toBeVisible();
 	// #3642: the checks did not run, so nothing says they passed.
 	await expect(healthCard(page)).not.toContainText("Healthy");
 	await expect(healthCard(page)).not.toContainText("all checks passed");
@@ -294,7 +296,9 @@ test("a failed config_validate is not Healthy, and a later Re-check clears it", 
 
 	await recheck(page).click();
 	await expect(healthCard(page)).toContainText("Healthy");
-	await expect(page.getByText("config_validate exploded")).toHaveCount(0);
+	await expect(errors(page).getByText("config_validate exploded")).toHaveCount(
+		0,
+	);
 	await expect(validationPanel(page)).toContainText("No issues found");
 });
 
@@ -317,8 +321,10 @@ test("a Refresh where job_list and config_validate fail shows both errors", asyn
 	});
 	await refresh(page).click();
 	// #3642: each failure is shown, not only the last one.
-	await expect(page.getByText("job_list exploded")).toBeVisible();
-	await expect(page.getByText("config_validate exploded")).toBeVisible();
+	await expect(errors(page).getByText("job_list exploded")).toBeVisible();
+	await expect(
+		errors(page).getByText("config_validate exploded"),
+	).toBeVisible();
 	await expect(jobsCard(page)).not.toContainText("no jobs yet");
 	await expect(jobsCard(page).locator("span.text-2xl")).not.toHaveText("0");
 	await expect(healthCard(page)).not.toContainText("Healthy");
@@ -343,6 +349,7 @@ test("Re-check is disabled while it runs", async ({ page, aviary }) => {
 	// #3642: a second click cannot send a second check.
 	await expect(recheck(page)).toBeDisabled();
 	await expect(validationPanel(page)).toContainText("Running checks…");
+	await expect(recheck(page)).toContainText("Running checks…");
 	await recheck(page).click({ force: true });
 	release();
 	await expect(recheck(page)).toBeEnabled();
