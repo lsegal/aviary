@@ -324,11 +324,13 @@ The General, Server, Browser, Chat and Scheduler forms check their values before
 
 Add, view, or remove agents interactively. The agent editor edits:
 
-- **Agent settings**: the agent's `working_dir` and `verbose`.
-- **Permissions**: **Permissions preset**, then **CLI built-in tools** (`permissions.cli_builtin_tools`), then **Allowed tools**, **Disabled tools**, **Filesystem paths**, **Exec commands**, **Exec interpolate** and **Exec shell**.
-  - Under the Full preset, **CLI built-in tools** shows `on` or `off`, and Enter or Space toggles it. Under Standard or Minimal it shows `off (requires Full preset)`, and turning it on is refused with "CLI built-in tools requires the Full permissions preset". Turning it off always works.
-  - Switching the preset away from Full turns **CLI built-in tools** off.
-  - While the row is selected, the editor warns that the CLI's own shell, file-edit and web tools run outside Aviary's exec and filesystem policies. See [Security and permissions](/guide/security-permissions).
+- **Agent settings**, in this order: **Name**, **Model**, **Model balance**, **Fallbacks** (comma-separated), **Memory**, **Memory tokens**, **Compact keep**, **Rules**, **Working dir** (`working_dir`) and **Verbose**.
+- **Permissions**: the agent's `permissions` block. See [Security & Permissions](/guide/security-permissions#agent-access-permissions) for what each field does.
+  - **Permissions preset**.
+  - **CLI built-in tools** (`cli_builtin_tools`). It can only be turned on with the Full preset, and switching the preset away from Full clears it, as in the web UI. With any other preset the row shows "off (requires Full preset)", and turning it on shows "CLI built-in tools requires the Full permissions preset". With Full it shows `on` or `off`, and Enter or Space toggles it; turning it off always works. While the row is selected, the editor warns that the CLI's own shell, file-edit and web tools run outside Aviary's exec and filesystem policies.
+  - **Allowed tools** and **Disabled tools**, comma-separated.
+  - **Filesystem paths**: the filesystem allowed paths, comma-separated.
+  - **Exec commands**, **Exec interpolate** and **Exec shell**: the exec allowed commands, shell interpolation and shell.
 - **Channels**: every channel setting, including enabled, `deliver_to`, primary, sessions, history and disabled tools, and the allow-from entries as a list, each with its groups, prefixes, `restrict_tools` and model.
   - Each allow-from entry has a **Restrict tools** on/off toggle and a separate **Allowed tools** list (comma-separated). An unrestricted entry shows "all tools". A restricted entry with an empty list saves `restrict_tools: []` and shows as "No tools". Confirming an empty **Allowed tools** list leaves the entry's restriction as it was: an unrestricted entry stays unrestricted, and a restricted one is left with no tools.
   - New allow-from entries start with `respond_to_mentions` on.
