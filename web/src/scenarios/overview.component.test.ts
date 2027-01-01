@@ -37,7 +37,7 @@ test("shows agent and job counts", async () => {
 
 	await expect.element(page.getByText("2").first()).toBeVisible(); // 2 agents
 	// scope to the Jobs card to avoid matching the agent state badge
-	const jobsCard = page.locator("a").filter({ hasText: "Jobs" });
+	const jobsCard = page.getByTestId("overview-jobs-card");
 	await expect.element(jobsCard.getByText("1 running")).toBeVisible();
 });
 

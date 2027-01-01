@@ -146,8 +146,8 @@ The System section groups the instance's settings and operational dashboards.
 
 The home screen. It shows:
 
-- **Agent health** — count of configured agents and their current state (idle, running, error).
-- **Job summary** — count of recent jobs, in-progress indicators, and failure flags.
+- **Agent health** — count of configured agents and their current state (idle, running, error). Like the sidebar, it leaves out the built-in Code Loop agent (`projects`).
+- **Job summary** — count of recent jobs, in-progress indicators, and failure flags, with each agent's job count linking to that agent's **Scheduled Tasks**.
 - **Config validation** — any errors or warnings in `aviary.yaml`, refreshed on each load.
 - **Setup wizard** — while no agent of your own is configured, every page opens the wizard first, even when a provider such as an installed CLI is already detected. The built-in Code Loop agent (`projects`) does not count, but a `projects` agent defined in `aviary.yaml` does. Walks through provider auth and first-agent creation (see [Getting Started](/guide/getting-started#create-your-first-agent)); **Skip for now** opens the control panel without an agent for the rest of the browser session.
 
