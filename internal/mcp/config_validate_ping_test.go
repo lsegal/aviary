@@ -38,10 +38,29 @@ func clearProviderPings(t *testing.T, providers ...string) {
 		defer providerPingMu.Unlock()
 		for _, p := range providers {
 			delete(providerPingCache, p)
+			providerPingActive.Delete(p)
 		}
 	}
 	reset()
 	t.Cleanup(reset)
+}
+
+// waitProviderPing waits for the background ping of provider to finish and
+// returns the cached result.
+func waitProviderPing(t *testing.T, provider string) providerPingEntry {
+	t.Helper()
+	var entry providerPingEntry
+	require.Eventually(t, func() bool {
+		if _, active := providerPingActive.Load(provider); active {
+			return false
+		}
+		providerPingMu.RLock()
+		defer providerPingMu.RUnlock()
+		var cached bool
+		entry, cached = providerPingCache[provider]
+		return cached
+	}, 10*time.Second, 10*time.Millisecond)
+	return entry
 }
 
 func TestConfigValidateReportsPendingPing(t *testing.T) {
@@ -56,10 +75,7 @@ func TestConfigValidateReportsPendingPing(t *testing.T) {
 	// Let the background ping finish before the cache is cleared again.
 	t.Cleanup(func() {
 		close(release)
-		require.Eventually(t, func() bool {
-			_, active := providerPingActive.Load("ollama")
-			return !active
-		}, 10*time.Second, 10*time.Millisecond)
+		waitProviderPing(t, "ollama")
 	})
 	d := useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
 
