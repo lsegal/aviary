@@ -150,8 +150,16 @@ The home screen. The header has a **Refresh** button that reloads the whole page
 - **Jobs** card — the number of jobs in the whole job history (every job `job_list` returns, not only recent ones). Only two status badges appear: **running** for in-progress jobs and **failed** for failed ones; pending, canceled and completed jobs have no badge. "no jobs yet" shows when there are none. The card is not a link; instead, a chip per agent with jobs, such as **bot: 2**, links to that agent's **Scheduled Tasks**. Jobs of an agent the sidebar doesn't list, such as the built-in one, show as a chip without a link.
 - **Sessions** card — a placeholder "—" with "history available in Sessions"; it links to [Sessions](#sessions-system-sessions) and shows no count.
 - **Config Health** card — **Healthy**, **Warnings** or **Errors**, with the number of errors and warnings, or "all checks passed".
-- **Config Validation** — the errors and warnings `config_validate` returns for `aviary.yaml` and stored credentials, grouped by level, each with its config field. It runs on each load. The "checked Xs ago" time shows when it last ran, and **Re-check** runs only the validation again. Provider connectivity results arrive on a later check (see [Provider Health](/guide/operations#provider-health)).
+- **Config Validation** — the errors and warnings `config_validate` returns for `aviary.yaml` and stored credentials, grouped by level, each with its config field. It runs on each load. The "checked Xs ago" time shows when it last ran, and **Re-check** runs only the validation again. On the first check, each provider still being pinged shows a `provider connectivity check pending` warning; the result replaces it on a later check (see [Provider Health](/guide/operations#provider-health)).
 - **System** — a card for every System page, as in the sidebar's System section, plus a **Watch: owner/repo** card for each runtime watch that no agent owns.
+
+**Re-check** and **Refresh** are both disabled while either one runs, and Re-check reads **Running checks…** meanwhile.
+
+When one of the page's data calls fails, the page shows that instead of stale or empty results:
+
+- An error banner at the top lists every failed call as `<tool>: <message>`, such as `agent_list: connection refused`. A section's error clears the next time that section loads successfully.
+- If `agent_list` or `job_list` fails, the **Agents** or **Jobs** card shows "—" with "couldn't load agents" or "couldn't load jobs", not a zero or an old count.
+- If `config_validate` fails, the **Config Health** card shows **Unknown** with "couldn't run checks" in neutral gray, and the **Config Validation** panel shows **Couldn't run checks** with the error, not "No issues found".
 
 ### Setup wizard (`/onboarding`)
 

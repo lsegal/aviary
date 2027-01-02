@@ -156,7 +156,7 @@ Restore `aviary.yaml` from the most recent rotating backup file (`backups/aviary
 
 ## config_validate
 
-Validate the current configuration and credentials. Returns all issues found. Provider connectivity is checked asynchronously; results improve on subsequent calls within the 30-second cache window.
+Validate the current configuration and credentials. Returns all issues found. Provider connectivity is checked asynchronously: while a provider's ping is still running, the result includes a `models.<provider>` warning, `provider connectivity check pending`, and a later call within the 30-second cache window reports the ping's result (an error on `models.<provider>` when it failed, nothing when it succeeded). A provider whose model already has an issue (malformed name, unknown provider or missing credential) is not pinged, so it gets no `models.<provider>` entry.
 
 **Arguments:** none
 
@@ -171,7 +171,7 @@ Validate the current configuration and credentials. Returns all issues found. Pr
   },
   {
     "level": "warning",
-    "field": "models.providers.anthropic",
+    "field": "models.anthropic",
     "message": "provider connectivity check pending"
   }
 ]

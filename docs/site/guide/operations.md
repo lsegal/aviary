@@ -205,9 +205,9 @@ The Overview page runs `config_validate` on each load. It checks:
 - Cron expression syntax for scheduled tasks
 - TLS certificate and key paths (if configured)
 
-An agent's `fallbacks` entries are not checked for model format or credentials; only the connectivity ping covers them. (`models.defaults.fallbacks` are checked.)
+Each model name is checked the same way wherever it appears: an agent's `model`, each of its `fallbacks` (`agents[i].fallbacks[j]`), and `models.defaults.fallbacks`. A malformed name or an unknown provider is an **error** on that field, and a missing credential is a **warning**. `config_save` runs the same checks. The Validation section of `aviary doctor` checks fallback names and providers the same way, and leaves credentials to its Model credentials section.
 
-**Fix errors before saving** — `config_save` rejects configs with error-level issues. Warning-level issues are shown but do not block the save.
+**Fix errors before saving** — `config_save` rejects configs with error-level issues, including invalid agent fallbacks as well as invalid default fallbacks. Warning-level issues are shown but do not block the save.
 
 **Restore a backup** if a bad config was saved:
 
@@ -223,8 +223,10 @@ Backups rotate up to five copies in `~/.config/aviary/backups/`.
 
 `config_validate` pings one model per API provider used by `models.defaults` or an agent (model or fallbacks; CLI providers are skipped). The ping runs in the background and its result is cached for 30 seconds, so:
 
-- **First call** — the ping starts, and nothing about connectivity is reported yet. There is no "pending" entry.
-- **Later calls** — a provider whose ping failed adds an **ERROR** on `models.<provider>` with the ping's error message. A reachable provider adds nothing. A provider with a missing credential can therefore appear twice: as the credential **WARN** on the agent's model field and as a `models.<provider>` **ERROR**.
+- **First call** — the ping starts. While it is still running, the provider adds a **WARN** on `models.<provider>`: `provider connectivity check pending`.
+- **Later calls** — a provider whose ping failed adds an **ERROR** on `models.<provider>` with the ping's error message. A reachable provider adds nothing.
+
+A provider whose model already has an issue (a malformed name, an unknown provider or a missing credential) is not pinged at all. A missing credential is therefore reported once, as the **WARN** on the field that uses it.
 
 **Settings → Providers & Authentication** does not ping providers; it shows stored settings only.
 
