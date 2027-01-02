@@ -64,12 +64,10 @@ export async function channelSessions(
 ): Promise<ChannelSession[]> {
 	let sessions: ChannelSession[] = [];
 	await expect(async () => {
-		sessions = JSON.parse(
-			await new MCPClient(aviary).callTool("channel_sessions", {
-				agent: "bot",
-				channel,
-			}),
-		) as ChannelSession[];
+		sessions = await new MCPClient(aviary).callJSON<ChannelSession[]>(
+			"channel_sessions",
+			{ agent: "bot", channel },
+		);
 	}).toPass({ timeout: 15_000 });
 	return sessions;
 }
