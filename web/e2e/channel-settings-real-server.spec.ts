@@ -19,6 +19,7 @@ import {
 	savedChannel,
 } from "./helpers/channels";
 import { MCPClient } from "./helpers/mcpClient";
+import { type HeldCall, holdTool } from "./helpers/mcpTools";
 import { chooseOption, chooseValue } from "./helpers/select";
 
 // A channel's Settings form (/agents/:agent/channels/:channel/settings)
@@ -502,44 +503,12 @@ test.describe("Browse Channels", () => {
 		]),
 	});
 
-	interface Pending {
-		token: string;
-		respond: (result: { text: string; isError?: boolean }) => Promise<void>;
-	}
-
 	/**
 	 * Holds every slack_channels_list call until the test answers it, so no
 	 * request reaches Slack. Returns the calls in order.
 	 */
-	async function routeBrowse(page: Page, aviary: AviaryServer) {
-		const calls: Pending[] = [];
-		await page.route(`${aviary.url}/mcp`, async (route) => {
-			const body = route.request().postData() ?? "";
-			if (!body.includes('"slack_channels_list"')) return route.continue();
-			const call = JSON.parse(body) as {
-				id: number;
-				params: { arguments: { bot_token: string } };
-			};
-			await new Promise<void>((done) =>
-				calls.push({
-					token: call.params.arguments.bot_token,
-					respond: async ({ text, isError }) => {
-						await route.fulfill({
-							status: 200,
-							contentType: "application/json",
-							body: JSON.stringify({
-								jsonrpc: "2.0",
-								id: call.id,
-								result: { isError, content: [{ type: "text", text }] },
-							}),
-						});
-						done();
-					},
-				}),
-			);
-		});
-		return calls;
-	}
+	const routeBrowse = (page: Page, aviary: AviaryServer) =>
+		holdTool(page, aviary, "slack_channels_list");
 
 	const workspace = JSON.stringify({
 		team_name: "Acme",
@@ -561,9 +530,9 @@ test.describe("Browse Channels", () => {
 			await mcp.callTool("auth_set", { name, value: `xoxb-${name}` });
 	}
 
-	async function nextCall(calls: Pending[], n: number): Promise<Pending> {
+	async function nextCall(calls: HeldCall[], n: number): Promise<HeldCall> {
 		await expect.poll(() => calls.length).toBeGreaterThanOrEqual(n);
-		return calls[n - 1] as Pending;
+		return calls[n - 1] as HeldCall;
 	}
 
 	async function expectNoResults(card: Locator) {
@@ -597,7 +566,7 @@ test.describe("Browse Channels", () => {
 		await expect(browse(page)).toHaveText("Loading…");
 		await expect(browse(page)).toBeDisabled();
 		const first = await nextCall(calls, 1);
-		expect(first.token).toBe("auth:slack-a");
+		expect(first.arguments.bot_token).toBe("auth:slack-a");
 		await first.respond({ text: workspace });
 		await expect(browse(page)).toHaveText("Browse Channels");
 		await expect(
@@ -614,7 +583,7 @@ test.describe("Browse Channels", () => {
 		// A failure shows the error text and no channels.
 		await browse(page).click();
 		const second = await nextCall(calls, 2);
-		expect(second.token).toBe("auth:slack-b");
+		expect(second.arguments.bot_token).toBe("auth:slack-b");
 		await second.respond({
 			text: "slack auth.test failed: invalid_auth",
 			isError: true,

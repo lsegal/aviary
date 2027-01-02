@@ -1,4 +1,6 @@
+import { expect } from "@playwright/test";
 import { type AviaryServer, test as serverTest } from "./aviaryServer";
+import type { MCPClient } from "./mcpClient";
 import { type StandInModel, startStandInModel } from "./standInModel";
 
 // The fixture task-page real-server specs share: bot's model, vllm/test, is
@@ -43,4 +45,37 @@ export async function addTask(
 		"1h",
 		...flags,
 	);
+}
+
+/** A job as job_list returns it. */
+export interface Job {
+	id: string;
+	status: string;
+}
+
+/** The jobs job_list returns, for filter's task when it names one. */
+export async function jobs(
+	mcp: MCPClient,
+	filter: { task?: string } = {},
+): Promise<Job[]> {
+	return (await mcp.callJSON<Job[] | null>("job_list", filter)) ?? [];
+}
+
+/** Waits until check passes for the jobs filter selects, and returns them. */
+export async function waitForJobs(
+	mcp: MCPClient,
+	check: (jobs: Job[]) => boolean,
+	filter: { task?: string } = {},
+): Promise<Job[]> {
+	let last: Job[] = [];
+	await expect
+		.poll(
+			async () => {
+				last = await jobs(mcp, filter);
+				return check(last);
+			},
+			{ timeout: 30_000 },
+		)
+		.toBe(true);
+	return last;
 }

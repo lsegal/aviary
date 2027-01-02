@@ -1,8 +1,15 @@
-import { expect, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { AviaryServer } from "./helpers/aviaryServer";
+import { type ValidationIssue, validationIssues } from "./helpers/config";
 import { MCPClient } from "./helpers/mcpClient";
+import { failTool, holdTool } from "./helpers/mcpTools";
 import { FAIL_MARKER, SLOW_MARKER } from "./helpers/standInModel";
-import { addTask, test as taskTest } from "./helpers/taskPage";
+import {
+	addTask,
+	type Job,
+	test as taskTest,
+	waitForJobs,
+} from "./helpers/taskPage";
 
 // The System → Overview page (/system/overview) against a real server: its
 // stat cards, Config Validation panel, Refresh and Re-check (#3646).
@@ -34,20 +41,6 @@ interface Agent {
 	builtin?: boolean;
 }
 
-interface Job {
-	id: string;
-	status: string;
-}
-
-interface Issue {
-	level: string;
-	field: string;
-	message: string;
-}
-
-const call = async <T>(mcp: MCPClient, tool: string, args: object = {}) =>
-	JSON.parse((await mcp.callTool(tool, args)) || "null") as T;
-
 const overviewURL = (aviary: AviaryServer) => `${aviary.url}/system/overview`;
 
 const statCards = (page: Page) =>
@@ -68,48 +61,6 @@ const recheck = (page: Page) => page.getByTestId("overview-recheck");
 const errors = (page: Page) => page.getByTestId("overview-errors");
 const refresh = (page: Page) => page.getByTestId("overview-refresh");
 
-/** The name of the tool an /mcp request calls, when it is a tools/call. */
-function toolCall(route: Route): { id: number; name: string } | undefined {
-	try {
-		const body = JSON.parse(route.request().postData() ?? "") as {
-			id: number;
-			method?: string;
-			params?: { name?: string };
-		};
-		if (body.method !== "tools/call" || !body.params?.name) return undefined;
-		return { id: body.id, name: body.params.name };
-	} catch {
-		return undefined;
-	}
-}
-
-const toolError = (id: number, message: string) => ({
-	status: 200,
-	contentType: "application/json",
-	body: JSON.stringify({
-		jsonrpc: "2.0",
-		id,
-		result: { isError: true, content: [{ type: "text", text: message }] },
-	}),
-});
-
-/**
- * Answers the next call of each tool in failures with a tool error carrying
- * its message, once; every other call reaches the server.
- */
-async function failOnce(page: Page, failures: Record<string, string>) {
-	const pending = new Map(Object.entries(failures));
-	const handler = async (route: Route) => {
-		const call = toolCall(route);
-		const message = call && pending.get(call.name);
-		if (!call || message === undefined) return route.fallback();
-		pending.delete(call.name);
-		await route.fulfill(toolError(call.id, message));
-	};
-	await page.route("**/mcp", handler);
-	return () => page.unroute("**/mcp", handler);
-}
-
 /**
  * Waits until config_validate reports nothing, so the provider ping that
  * starts on the first check has passed and the page loads Healthy.
@@ -117,28 +68,10 @@ async function failOnce(page: Page, failures: Record<string, string>) {
 async function waitUntilHealthy(aviary: AviaryServer) {
 	const mcp = new MCPClient(aviary);
 	await expect
-		.poll(async () => call<Issue[]>(mcp, "config_validate"), {
+		.poll(async () => validationIssues(mcp), {
 			timeout: 15_000,
 		})
 		.toEqual([]);
-}
-
-/** Waits until every job is in one of statuses and there are count of them. */
-async function waitForJobs(
-	mcp: MCPClient,
-	check: (jobs: Job[]) => boolean,
-): Promise<Job[]> {
-	let last: Job[] = [];
-	await expect
-		.poll(
-			async () => {
-				last = (await call<Job[] | null>(mcp, "job_list")) ?? [];
-				return check(last);
-			},
-			{ timeout: 30_000 },
-		)
-		.toBe(true);
-	return last;
 }
 
 const count = (jobs: Job[], status: string) =>
@@ -190,7 +123,7 @@ test("the Agents and Jobs cards match agent_list and job_list", async ({
 		mcp,
 		(list) => list.length === 3 && count(list, "in_progress") === 1,
 	);
-	const agents = (await call<Agent[]>(mcp, "agent_list")).filter(
+	const agents = (await mcp.callJSON<Agent[]>("agent_list")).filter(
 		(a) => !a.builtin,
 	);
 	expect(agents.map((a) => a.name).sort()).toEqual(["bot", "other"]);
@@ -248,11 +181,11 @@ scheduler:
 
 		// The provider ping finishes in the background; Re-check shows what
 		// config_validate reports once it has.
-		let issues: Issue[] = [];
+		let issues: ValidationIssue[] = [];
 		await expect
 			.poll(
 				async () => {
-					issues = await call<Issue[]>(mcp, "config_validate");
+					issues = await validationIssues(mcp);
 					return issues.some((i) => !/pending/i.test(i.message));
 				},
 				{ timeout: 15_000 },
@@ -260,7 +193,7 @@ scheduler:
 			.toBe(true);
 		await recheck(page).click();
 		await expect(recheck(page)).toBeEnabled();
-		issues = await call<Issue[]>(mcp, "config_validate");
+		issues = await validationIssues(mcp);
 		for (const issue of issues) {
 			const row = panel
 				.locator("li")
@@ -280,9 +213,13 @@ test("a failed config_validate is not Healthy, and a later Re-check clears it", 
 	await page.goto(overviewURL(aviary));
 	await expect(healthCard(page)).toContainText("Healthy");
 
-	const unroute = await failOnce(page, {
-		config_validate: "config_validate exploded",
-	});
+	const unroute = await failTool(
+		page,
+		aviary,
+		"config_validate",
+		"config_validate exploded",
+		{ once: true },
+	);
 	await recheck(page).click();
 	await expect(
 		errors(page).getByText("config_validate exploded"),
@@ -315,10 +252,8 @@ test("a Refresh where job_list and config_validate fail shows both errors", asyn
 	await page.goto(overviewURL(aviary));
 	await expect(jobsCard(page).locator("span.text-2xl")).toHaveText("1");
 
-	await failOnce(page, {
-		job_list: "job_list exploded",
-		config_validate: "config_validate exploded",
-	});
+	for (const tool of ["job_list", "config_validate"])
+		await failTool(page, aviary, tool, `${tool} exploded`, { once: true });
 	await refresh(page).click();
 	// #3642: each failure is shown, not only the last one.
 	await expect(errors(page).getByText("job_list exploded")).toBeVisible();
@@ -334,26 +269,17 @@ test("Re-check is disabled while it runs", async ({ page, aviary }) => {
 	await page.goto(overviewURL(aviary));
 	await expect(recheck(page)).toBeEnabled();
 
-	let release: () => void = () => {};
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	let calls = 0;
-	await page.route("**/mcp", async (route) => {
-		if (toolCall(route)?.name !== "config_validate") return route.fallback();
-		calls += 1;
-		await held;
-		await route.fallback();
-	});
+	const calls = await holdTool(page, aviary, "config_validate");
 	await recheck(page).click();
 	// #3642: a second click cannot send a second check.
 	await expect(recheck(page)).toBeDisabled();
 	await expect(validationPanel(page)).toContainText("Running checks…");
 	await expect(recheck(page)).toContainText("Running checks…");
 	await recheck(page).click({ force: true });
-	release();
+	await expect.poll(() => calls.length).toBe(1);
+	await calls[0]?.release();
 	await expect(recheck(page)).toBeEnabled();
-	expect(calls).toBe(1);
+	expect(calls).toHaveLength(1);
 });
 
 test("each stat card and System page card opens its page", async ({

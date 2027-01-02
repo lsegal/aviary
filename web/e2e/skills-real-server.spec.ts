@@ -59,7 +59,7 @@ const skillMd = (name: string, description: string) =>
 	`---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`;
 
 async function skillsList(mcp: MCPClient): Promise<Skill[]> {
-	return JSON.parse(await mcp.callTool("skills_list")) as Skill[];
+	return mcp.callJSON<Skill[]>("skills_list");
 }
 
 const names = async (mcp: MCPClient) =>

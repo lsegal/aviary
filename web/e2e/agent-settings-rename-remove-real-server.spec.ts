@@ -37,17 +37,17 @@ async function seed(aviary: AviaryServer): Promise<Seeded> {
 		file: "MEMORY.md",
 		content: MEMORY,
 	});
-	const { id } = JSON.parse(
-		await mcp.callTool("session_create", { agent: "bot" }),
-	) as { id: string };
+	const { id } = await mcp.callJSON<{ id: string }>("session_create", {
+		agent: "bot",
+	});
 	return { mcp, session: id };
 }
 
 /** The session IDs session_list shows for name. */
 async function sessionIds(mcp: MCPClient, name: string): Promise<string[]> {
-	const list = JSON.parse(
-		await mcp.callTool("session_list", { agent: name }),
-	) as { id: string }[] | null;
+	const list = await mcp.callJSON<{ id: string }[] | null>("session_list", {
+		agent: name,
+	});
 	return (list ?? []).map((s) => s.id);
 }
 

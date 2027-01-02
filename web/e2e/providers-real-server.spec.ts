@@ -4,7 +4,7 @@ import {
 	readAviaryYaml,
 	test,
 } from "./helpers/aviaryServer";
-import { credentials, providers } from "./helpers/config";
+import { credentials, providers, validationIssues } from "./helpers/config";
 import { MCPClient } from "./helpers/mcpClient";
 
 // Settings → Providers & Authentication against a real server: what the page
@@ -54,12 +54,7 @@ async function chooseProvider(page: Page, kind: string) {
 
 /** The ERRORs config_validate reports for models.providers. */
 async function providerErrors(mcp: MCPClient): Promise<string[]> {
-	const issues = JSON.parse(await mcp.callTool("config_validate")) as Array<{
-		level: string;
-		field: string;
-		message: string;
-	}>;
-	return issues
+	return (await validationIssues(mcp))
 		.filter(
 			(i) => i.level === "ERROR" && i.field.startsWith("models.providers"),
 		)
@@ -153,7 +148,7 @@ test("an API key provider round-trips through the credential store", async ({
 	await expect(row).toBeVisible();
 	expect(await credentials(mcp)).toContain("anthropic:default");
 	expect(
-		JSON.parse(await mcp.callTool("auth_get", { name: "anthropic:default" })),
+		await mcp.callJSON("auth_get", { name: "anthropic:default" }),
 	).toMatchObject({ set: true, preview: "sk-a******" });
 	// A stored key is a credential, not a config entry.
 	expect((await providers(mcp)).anthropic).toBeUndefined();

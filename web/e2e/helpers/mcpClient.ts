@@ -96,6 +96,11 @@ export class MCPClient {
 		return text;
 	}
 
+	/** What a tool returns, parsed as JSON; null for an empty result. */
+	async callJSON<T>(name: string, args: object = {}): Promise<T> {
+		return JSON.parse((await this.callTool(name, args)) || "null") as T;
+	}
+
 	/** The names of the tools the server lists now. */
 	async toolNames(): Promise<string[]> {
 		const { result } = await this.request("tools/list", {});

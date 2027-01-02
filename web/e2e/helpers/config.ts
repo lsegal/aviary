@@ -44,7 +44,7 @@ interface Config extends Settings {
 
 /** The config as the server loads it from aviary.yaml, through config_get. */
 async function config(mcp: MCPClient): Promise<Config> {
-	return JSON.parse(await mcp.callTool("config_get")) as Config;
+	return mcp.callJSON<Config>("config_get");
 }
 
 /** models.providers as the server loads it from aviary.yaml. */
@@ -98,5 +98,19 @@ export async function projects(
 
 /** The credential names the server's store holds, through auth_list. */
 export async function credentials(mcp: MCPClient): Promise<string[]> {
-	return (JSON.parse(await mcp.callTool("auth_list")) as string[] | null) ?? [];
+	return (await mcp.callJSON<string[] | null>("auth_list")) ?? [];
+}
+
+/** A problem config_validate reports. */
+export interface ValidationIssue {
+	level: string;
+	field: string;
+	message: string;
+}
+
+/** What config_validate reports now. */
+export async function validationIssues(
+	mcp: MCPClient,
+): Promise<ValidationIssue[]> {
+	return (await mcp.callJSON<ValidationIssue[] | null>("config_validate")) ?? [];
 }

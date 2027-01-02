@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import type { AviaryServer } from "./helpers/aviaryServer";
 import { MCPClient } from "./helpers/mcpClient";
 import { FAIL_MARKER, replyTo, SLOW_MARKER } from "./helpers/standInModel";
-import { addTask, test } from "./helpers/taskPage";
+import { addTask, jobs, test, waitForJobs } from "./helpers/taskPage";
 
 // A scheduled task's page (/agents/<agent>/tasks/<task>) and its run pages
 // against a real server: the scheduler and job store run, and bot's model,
@@ -11,31 +11,19 @@ import { addTask, test } from "./helpers/taskPage";
 // TaskView.test.ts and the task dashboard component scenario cover the page
 // with mocked data. Tests naming an issue guard its fix.
 
-interface Job {
-	id: string;
-	status: string;
-}
-
 /** bot's jobs for task, as job_list returns them. */
-async function jobs(mcp: MCPClient, task: string): Promise<Job[]> {
-	const text = await mcp.callTool("job_list", { task: `bot/${task}` });
-	return (JSON.parse(text || "[]") as Job[] | null) ?? [];
-}
+const botJobs = (mcp: MCPClient, task: string) =>
+	jobs(mcp, { task: `bot/${task}` });
 
 /** Waits until task has count jobs and none is still pending or running. */
 async function waitForRuns(mcp: MCPClient, task: string, count: number) {
-	await expect
-		.poll(
-			async () => {
-				const list = await jobs(mcp, task);
-				return (
-					list.length === count &&
-					list.every((j) => !["pending", "in_progress"].includes(j.status))
-				);
-			},
-			{ timeout: 30_000 },
-		)
-		.toBe(true);
+	await waitForJobs(
+		mcp,
+		(list) =>
+			list.length === count &&
+			list.every((j) => !["pending", "in_progress"].includes(j.status)),
+		{ task: `bot/${task}` },
+	);
 }
 
 /** Runs task now through the CLI and waits for that run to finish. */
@@ -78,7 +66,7 @@ test(// #3392: a run's log is only that run's turn, not the whole session.
 	await aviary.cli("task", "update", "bot/echo", "--prompt", "second prompt");
 	await runAndWait(aviary, mcp, "echo", 1);
 
-	const [newest, oldest] = await jobs(mcp, "echo").then((list) =>
+	const [newest, oldest] = await botJobs(mcp, "echo").then((list) =>
 		[...list].sort((a, b) => b.id.localeCompare(a.id)),
 	);
 	await page.goto(`${taskURL(aviary, "echo")}/runs/${oldest.id}`);
@@ -110,7 +98,7 @@ test(// #3392: overlapping runs each show only their own turn.
 	model.release();
 	await waitForRuns(mcp, "slow", 3);
 
-	const list = await jobs(mcp, "slow");
+	const list = await botJobs(mcp, "slow");
 	const runPage = page.getByTestId("task-run-page");
 	for (const job of list) {
 		await page.goto(`${taskURL(aviary, "slow")}/runs/${job.id}`);
@@ -161,7 +149,7 @@ test(// #3393: a new task under a deleted task's name starts empty.
 	const mcp = new MCPClient(aviary);
 	await addTask(aviary, "failer", `${FAIL_MARKER} old prompt`);
 	await runAndWait(aviary, mcp, "failer", 0);
-	expect((await jobs(mcp, "failer"))[0].status).toBe("failed");
+	expect((await botJobs(mcp, "failer"))[0].status).toBe("failed");
 
 	await mcp.callTool("task_delete", { name: "bot/failer" });
 	await aviary.cli(
@@ -190,7 +178,7 @@ test("a task named with URL characters opens its run and returns", async ({
 	const mcp = new MCPClient(aviary);
 	await addTask(aviary, task, "special prompt");
 	await runAndWait(aviary, mcp, task, 0);
-	const [job] = await jobs(mcp, task);
+	const [job] = await botJobs(mcp, task);
 
 	await page.goto(taskURL(aviary, task));
 	await expect(page.getByTestId("task-dashboard")).toBeVisible();
@@ -230,7 +218,7 @@ test("Run now ignores overlap: skip and runs every click", async ({
 	await expect(runRows(page).filter({ hasText: "Running" })).toHaveCount(3);
 	await expect(chip(page, /^3\s*running$/)).toHaveCount(1);
 	expect(
-		(await jobs(mcp, "busy")).filter((j) => j.status === "in_progress"),
+		(await botJobs(mcp, "busy")).filter((j) => j.status === "in_progress"),
 	).toHaveLength(3);
 
 	model.release();
