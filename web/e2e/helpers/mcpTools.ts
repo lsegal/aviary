@@ -7,7 +7,9 @@ import type { AviaryServer } from "./aviaryServer";
 // Other calls still reach the server.
 
 /** The tool a request to /mcp calls, with its arguments, if it is a tools/call. */
-export function calledTool(body: string):
+export function calledTool(
+	body: string,
+):
 	| { id: number; name?: string; arguments: Record<string, unknown> }
 	| undefined {
 	try {

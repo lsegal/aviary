@@ -112,5 +112,7 @@ export interface ValidationIssue {
 export async function validationIssues(
 	mcp: MCPClient,
 ): Promise<ValidationIssue[]> {
-	return (await mcp.callJSON<ValidationIssue[] | null>("config_validate")) ?? [];
+	return (
+		(await mcp.callJSON<ValidationIssue[] | null>("config_validate")) ?? []
+	);
 }
