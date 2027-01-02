@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/config"
@@ -325,9 +326,10 @@ func TestConfigValidate_WithProviders(t *testing.T) {
 	mgr.Reconcile(cfg)
 	d := useInProcessDispatch(t, &Deps{Agents: mgr})
 
-	out, err := d.CallTool(context.Background(), "config_validate", map[string]any{})
-	assert.NoError(t, err)
-	assert.False(t, // Returns array of issues
-		!strings.HasPrefix(strings.TrimSpace(out), "[") && strings.TrimSpace(out) != "null")
+	issues := callConfigValidate(t, d)
+	require.Len(t, issues, 1)
+	assert.Equal(t, string(config.LevelWarning), issues[0].Level)
+	assert.Equal(t, "agents[0].model", issues[0].Field)
+	assert.Contains(t, issues[0].Message, `credential "anthropic:default" not found`)
 
 }

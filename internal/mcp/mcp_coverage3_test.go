@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/lsegal/aviary/internal/agent"
 	"github.com/lsegal/aviary/internal/auth"
@@ -48,15 +47,10 @@ func TestLocalFileToDataURL_FileTooLarge(t *testing.T) {
 func TestStartProviderPingIfStale_AlreadyInFlight(t *testing.T) {
 	const provider = "test-inflight-provider"
 
-	// Clean up state from other tests
-	providerPingMu.Lock()
-	delete(providerPingCache, provider)
-	providerPingMu.Unlock()
-	providerPingActive.Delete(provider)
+	clearProviderPings(t, provider)
 
 	// Pre-load the active map to simulate an in-flight ping
 	providerPingActive.Store(provider, struct{}{})
-	defer providerPingActive.Delete(provider)
 
 	factory := llm.NewFactory(func(_ string) (string, error) { return "", nil }, nil)
 	// Calling when in-flight should return immediately without starting another goroutine
@@ -245,13 +239,10 @@ func TestConfigSave_ValidationError(t *testing.T) {
 
 // ── concurrent startProviderPingIfStale ──────────────────────────────────────
 
-func TestStartProviderPingIfStale_Concurrent(_ *testing.T) {
+func TestStartProviderPingIfStale_Concurrent(t *testing.T) {
 	const provider = "test-concurrent-ping"
 
-	providerPingMu.Lock()
-	delete(providerPingCache, provider)
-	providerPingMu.Unlock()
-	providerPingActive.Delete(provider)
+	clearProviderPings(t, provider)
 
 	factory := llm.NewFactory(func(_ string) (string, error) { return "", nil }, nil)
 
@@ -266,21 +257,7 @@ func TestStartProviderPingIfStale_Concurrent(_ *testing.T) {
 	}
 	wg.Wait()
 
-	// Wait for background goroutine to complete
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		providerPingMu.RLock()
-		_, cached := providerPingCache[provider]
-		providerPingMu.RUnlock()
-		if cached {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	// Clean up
-	providerPingMu.Lock()
-	delete(providerPingCache, provider)
-	providerPingMu.Unlock()
+	waitProviderPing(t, provider)
 }
 
 // ── job_list with scheduler ───────────────────────────────────────────────────

@@ -473,11 +473,11 @@ func TestConfigGetSaveValidateTools(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, strings.Contains(out, "bot"))
 
-	// config_validate returns issues array
-	out, err = d.CallTool(context.Background(), "config_validate", map[string]any{})
-	assert.NoError(t, err)
-	assert.False(t, // Should return a JSON array
-		!strings.HasPrefix(strings.TrimSpace(out), "[") && strings.TrimSpace(out) != "null")
+	issues := callConfigValidate(t, d)
+	require.Len(t, issues, 1)
+	assert.Equal(t, string(config.LevelWarning), issues[0].Level)
+	assert.Equal(t, "agents[0].model", issues[0].Field)
+	assert.Contains(t, issues[0].Message, `credential "anthropic:default" not found`)
 
 	// config_save with valid JSON config
 	cfgJSON := `{"agents":[{"name":"bot","model":"anthropic/claude-3-haiku","channels":[{"type":"slack","id":"alerts"}]}]}`

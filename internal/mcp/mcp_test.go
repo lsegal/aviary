@@ -1565,10 +1565,7 @@ func (rt *redirectTransport) RoundTrip(req *http.Request) (*http.Response, error
 }
 
 func TestStartProviderPingIfStale(t *testing.T) {
-	// Clear any cached entries so we start fresh.
-	providerPingMu.Lock()
-	delete(providerPingCache, "test-provider-stale")
-	providerPingMu.Unlock()
+	clearProviderPings(t, "test-provider-stale")
 
 	// Pre-seed the cache with a fresh entry so the function returns immediately
 	// without launching a goroutine (covers the "already fresh" path).
@@ -1592,30 +1589,13 @@ func TestStartProviderPingIfStale(t *testing.T) {
 
 	// Now test the stale path: clear the entry and call startProviderPingIfStale.
 	// It should fire a background goroutine (which will fail since there's no real provider).
-	providerPingMu.Lock()
-	delete(providerPingCache, "test-provider-stale")
-	providerPingMu.Unlock()
+	clearProviderPings(t, "test-provider-stale")
 
 	startProviderPingIfStale("test-provider-stale", "test/model", factory)
 
-	// Give the goroutine a chance to complete and write its (failed) result.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		providerPingMu.RLock()
-		_, cached := providerPingCache["test-provider-stale"]
-		providerPingMu.RUnlock()
-		if cached {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	// Entry should now be present (ok=false since no real provider).
-	providerPingMu.RLock()
-	_, cached := providerPingCache["test-provider-stale"]
-	providerPingMu.RUnlock()
-	if !cached {
-		t.Log("goroutine did not write cache in time — acceptable in CI")
-	}
+	// The background ping fails since there's no real provider.
+	entry = waitProviderPing(t, "test-provider-stale")
+	assert.False(t, entry.ok)
 }
 
 func TestAgentFileWriteTool(t *testing.T) {

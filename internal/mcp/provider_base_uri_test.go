@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,28 +57,16 @@ func TestConfigValidatePingsConfiguredBaseURI(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	saveBaseURIConfig(t, srv.URL)
-	clearPing := func() {
-		providerPingMu.Lock()
-		defer providerPingMu.Unlock()
-		delete(providerPingCache, "ollama")
-	}
-	clearPing()
-	t.Cleanup(clearPing)
+	clearProviderPings(t, "ollama")
 	d := useInProcessDispatch(t, &Deps{Agents: agent.NewManager(nil)})
 
-	_, err := d.CallTool(context.Background(), "config_validate", map[string]any{})
-	require.NoError(t, err)
+	callConfigValidate(t, d)
 	// The ping runs in the background; a later call reports its result.
-	require.Eventually(t, func() bool {
-		providerPingMu.RLock()
-		defer providerPingMu.RUnlock()
-		_, cached := providerPingCache["ollama"]
-		return cached
-	}, 10*time.Second, 10*time.Millisecond)
+	assert.True(t, waitProviderPing(t, "ollama").ok)
 
-	out, err := d.CallTool(context.Background(), "config_validate", map[string]any{})
-	require.NoError(t, err)
-	assert.NotContains(t, out, "models.ollama")
+	for _, iss := range callConfigValidate(t, d) {
+		assert.NotEqual(t, "models.ollama", iss.Field, "unexpected provider issue %+v", iss)
+	}
 	select {
 	case path := <-paths:
 		assert.Equal(t, "/v1/models", path)
